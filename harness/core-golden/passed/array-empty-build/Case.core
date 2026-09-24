@@ -5,30 +5,90 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 String
 
 shape : (Array.Array Basics.Int -> String.String)
 shape =
   \array ->
-    app
-      String.$i$Appendable$String$append
-      app
-        String.fromInt
-        app
-          Array.length
-          array
-      app
-        String.$i$Appendable$String$append
-        " ["
-        app
-          String.$i$Appendable$String$append
-          app
-            String.join
-            ","
-            app
-              Array.map
-              String.fromInt
+    let
+      $n7 =
+        let
+          $n0 =
+            prim arr_length
               array
-          "]"
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    in
+      let
+        $n8 =
+          let
+            $n6 =
+              let
+                $n5 =
+                  app
+                    String.join
+                    ","
+                    let
+                      $n2 =
+                        String.fromInt
+                    in
+                      let
+                        $n3 =
+                          prim arr_length
+                            array
+                      in
+                        let
+                          $n4 =
+                            app
+                              Array.mapHelp
+                              $n2
+                              array
+                              0i32
+                              $n3
+                              prim tr_new
+                                $n3
+                        in
+                          prim tr_to_array
+                            $n4
+              in
+                prim str_append
+                  $n5
+                  "]"
+          in
+            prim str_append
+              " ["
+              $n6
+      in
+        prim str_append
+          $n7
+          $n8
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -39,44 +99,56 @@ results =
       .value =
         app
           Case.shape
-          app
-            Array.initialize
-            -5i32
-            5i32
-            Basics.identity
+          let
+            $n0 =
+              Basics.identity
+          in
+            array
     record
       .name =
         "initialize -1"
       .value =
         app
           Case.shape
-          app
-            Array.initialize
-            -1i32
-            5i32
-            Basics.identity
+          let
+            $n2 =
+              Basics.identity
+          in
+            array
     record
       .name =
         "initialize 0"
       .value =
         app
           Case.shape
-          app
-            Array.initialize
-            0i32
-            5i32
-            Basics.identity
+          let
+            $n4 =
+              Basics.identity
+          in
+            array
     record
       .name =
         "initialize 3"
       .value =
         app
           Case.shape
-          app
-            Array.initialize
-            3i32
-            5i32
-            Basics.identity
+          let
+            $n6 =
+              Basics.identity
+          in
+            let
+              $n8 =
+                app
+                  Array.initializeHelp
+                  $n6
+                  5i32
+                  0i32
+                  3i32
+                  prim tr_new
+                    3i32
+            in
+              prim tr_to_array
+                $n8
     record
       .name =
         "repeat -1"
@@ -137,24 +209,35 @@ results =
       .value =
         app
           Case.shape
-          app
-            Array.takeFirst
-            -1i32
-            array
-              1i32
-              2i32
-              3i32
+          let
+            $n9 =
+              array
+                1i32
+                2i32
+                3i32
+          in
+            app
+              Array.slice
+              0i32
+              -1i32
+              $n9
     record
       .name =
         "dropFirst 5"
       .value =
         app
           Case.shape
-          app
-            Array.dropFirst
-            5i32
-            array
-              1i32
-              2i32
-              3i32
+          let
+            $n10 =
+              array
+                1i32
+                2i32
+                3i32
+          in
+            app
+              Array.slice
+              5i32
+              prim arr_length
+                $n10
+              $n10
 

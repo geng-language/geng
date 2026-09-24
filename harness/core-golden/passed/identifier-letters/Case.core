@@ -5,6 +5,10 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+  4 String
 
 data Case.ǅwarf
   | 0 Case.ǅwarf
@@ -39,15 +43,49 @@ $i$Eq$ǅwarf =
 $i$Inspect$ǅwarf$inspect : (Case.ǅwarf -> String.String)
 $i$Inspect$ǅwarf$inspect =
   \$0 ->
-    app
-      Inspect.ctor
-      "ǅwarf"
-      array
+    let
+      $n0 =
+        array
+    in
+      let
+        $m0 =
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            prim i32_eq
+              $n1
+              0i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            "ǅwarf"
+          Basics.False#1 ->
+            let
+              $n3 =
+                let
+                  $n2 =
+                    app
+                      String.join
+                      " "
+                      $n0
+                in
+                  prim str_append
+                    " "
+                    $n2
+            in
+              prim str_append
+                "ǅwarf"
+                $n3
+
 
 $i$Inspect$ǅwarf$inspectAnnotation : (Inspect.Proxy Case.ǅwarf -> Maybe.Maybe String.String)
 $i$Inspect$ǅwarf$inspectAnnotation =
   \$0 ->
-    Inspect.none
+    Maybe.Nothing#1
 
 $i$Inspect$ǅwarf : { inspect : (Case.ǅwarf -> String.String), inspectAnnotation : (Inspect.Proxy Case.ǅwarf -> Maybe.Maybe String.String) }
 $i$Inspect$ǅwarf =
@@ -71,15 +109,55 @@ $i$Ord$ǅwarf =
 describe : (Case.ǅwarf -> String.String)
 describe =
   \$0 ->
-    let
-      $m0 =
-        Case.ǅwarf#0
-    in
-      "matched"
+    "matched"
 
 nameالاسم : Basics.Int
 nameالاسم =
   5i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "x中 (Lo)"
+      .value =
+        app
+          String.intDigits
+          -1i32
+    record
+      .name =
+        "xʰ (Lm)"
+      .value =
+        app
+          String.intDigits
+          -2i32
+    record
+      .name =
+        "xǅ (Lt)"
+      .value =
+        app
+          String.intDigits
+          -3i32
+    record
+      .name =
+        "𝐚x (astral Ll)"
+      .value =
+        app
+          String.intDigits
+          -4i32
+    record
+      .name =
+        "nameالاسم (Lo)"
+      .value =
+        app
+          String.intDigits
+          -5i32
+    record
+      .name =
+        "type and constructor ǅwarf (Lt)"
+      .value =
+        "matched"
 
 xǅ : Basics.Int
 xǅ =
@@ -96,50 +174,4 @@ x中 =
 𝐚x : Basics.Int
 𝐚x =
   4i32
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    record
-      .name =
-        "x中 (Lo)"
-      .value =
-        app
-          String.fromInt
-          Case.x中
-    record
-      .name =
-        "xʰ (Lm)"
-      .value =
-        app
-          String.fromInt
-          Case.xʰ
-    record
-      .name =
-        "xǅ (Lt)"
-      .value =
-        app
-          String.fromInt
-          Case.xǅ
-    record
-      .name =
-        "𝐚x (astral Ll)"
-      .value =
-        app
-          String.fromInt
-          Case.𝐚x
-    record
-      .name =
-        "nameالاسم (Lo)"
-      .value =
-        app
-          String.fromInt
-          Case.nameالاسم
-    record
-      .name =
-        "type and constructor ǅwarf (Lt)"
-      .value =
-        app
-          Case.describe
-          Case.ǅwarf#0
 

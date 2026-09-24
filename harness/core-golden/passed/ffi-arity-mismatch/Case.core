@@ -5,6 +5,9 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 Inspect
+  3 String
 
 extern pure add : (Basics.Int, Basics.Int -> Basics.Int)
   js "Arity" "add"
@@ -17,10 +20,36 @@ results =
       .name =
         "add 1 2"
       .value =
-        app
-          Inspect.$i$Inspect$Int$inspect
-          app
-            Case.add
-            1i32
-            2i32
+        let
+          $n0 =
+            app
+              Case.add
+              1i32
+              2i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
 

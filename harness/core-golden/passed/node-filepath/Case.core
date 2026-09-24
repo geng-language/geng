@@ -5,36 +5,68 @@ module Case
 
 -- files
   0 Case
+  1 FileSystem.Path
+  2 String
 
 parts : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> String.String)
 parts =
   \path ->
-    app
-      String.$i$Appendable$String$append
-      access .root
-        path
-      app
-        String.$i$Appendable$String$append
-        "|"
-        app
-          String.$i$Appendable$String$append
-          app
-            String.join
-            ","
-            access .directory
-              path
-          app
-            String.$i$Appendable$String$append
-            "|"
-            app
-              String.$i$Appendable$String$append
-              access .filename
-                path
-              app
-                String.$i$Appendable$String$append
-                "|"
-                access .extension
-                  path
+    let
+      $n7 =
+        access .root
+          path
+    in
+      let
+        $n8 =
+          let
+            $n6 =
+              let
+                $n4 =
+                  app
+                    String.join
+                    ","
+                    access .directory
+                      path
+              in
+                let
+                  $n5 =
+                    let
+                      $n3 =
+                        let
+                          $n1 =
+                            access .filename
+                              path
+                        in
+                          let
+                            $n2 =
+                              let
+                                $n0 =
+                                  access .extension
+                                    path
+                              in
+                                prim str_append
+                                  "|"
+                                  $n0
+                          in
+                            prim str_append
+                              $n1
+                              $n2
+                    in
+                      prim str_append
+                        "|"
+                        $n3
+                in
+                  prim str_append
+                    $n4
+                    $n5
+          in
+            prim str_append
+              "|"
+              $n6
+      in
+        prim str_append
+          $n7
+          $n8
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -140,12 +172,20 @@ results =
       .value =
         app
           FileSystem.Path.toPosixString
-          app
-            FileSystem.Path.append
-            app
-              FileSystem.Path.fromPosixString
-              "c.d"
-            app
-              FileSystem.Path.fromPosixString
-              "/a/b"
+          let
+            $n0 =
+              app
+                FileSystem.Path.fromPosixString
+                "c.d"
+          in
+            let
+              $n1 =
+                app
+                  FileSystem.Path.fromPosixString
+                  "/a/b"
+            in
+              app
+                FileSystem.Path.prepend
+                $n1
+                $n0
 

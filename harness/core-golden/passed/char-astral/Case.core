@@ -5,28 +5,91 @@ module Case
 
 -- files
   0 Case
+  1 Array.Transient
+  2 Basics
+  3 Char
+  4 String
 
 codes : (String.String -> String.String)
 codes =
   \s ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          String.toArray
-          s
-        app
-          Array.map
-          \c ->
-            app
-              String.fromInt
+    let
+      $n8 =
+        let
+          $n6 =
+            let
+              $n2 =
+                let
+                  $n0 =
+                    Array.Builder.pushLast
+                in
+                  let
+                    $n1 =
+                      prim tr_new
+                        0i32
+                  in
+                    prim str_foldl
+                      s
+                      $n1
+                      $n0
+            in
+              let
+                $n3 =
+                  Array.Builder.toArray
+              in
+                app
+                  $n3
+                  $n2
+        in
+          let
+            $n7 =
               app
-                Char.toCode
-                c
-      app
-        String.join
-        "+"
+                Array.map
+                \c ->
+                  let
+                    $n4 =
+                      prim char_to_i32
+                        c
+                  in
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n4
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n5 =
+                              app
+                                String.intDigits
+                                $n4
+                          in
+                            prim str_append
+                              "-"
+                              $n5
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n4
+
+          in
+            app
+              $n7
+              $n6
+    in
+      let
+        $n9 =
+          app
+            String.join
+            "+"
+      in
+        app
+          $n9
+          $n8
 
 grin : Char.Char
 grin =
@@ -43,54 +106,203 @@ results =
       .name =
         "toCode of an astral literal"
       .value =
-        app
-          String.fromInt
-          app
-            Char.toCode
-            Case.grin
+        let
+          $n0 =
+            prim char_to_i32
+              char#128512
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
     record
       .name =
         "toCode of the last scalar"
       .value =
-        app
-          String.fromInt
-          app
-            Char.toCode
-            Case.last
+        let
+          $n2 =
+            prim char_to_i32
+              char#1114111
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
     record
       .name =
         "count of one astral char"
       .value =
-        app
-          String.fromInt
-          app
-            String.count
+        let
+          $n6 =
             app
-              String.fromChar
-              Case.grin
+              String.count
+              let
+                $n5 =
+                  let
+                    $n4 =
+                      array
+                        char#128512
+                  in
+                    prim str_from_codepoints
+                      $n4
+              in
+                prim str_append
+                  $n5
+                  ""
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n6
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      String.intDigits
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n6
+
     record
       .name =
         "toArray of one astral char"
       .value =
         app
           Case.codes
-          app
-            String.fromChar
-            Case.grin
+          let
+            $n9 =
+              let
+                $n8 =
+                  array
+                    char#128512
+              in
+                prim str_from_codepoints
+                  $n8
+          in
+            prim str_append
+              $n9
+              ""
     record
       .name =
         "count of an astral pair"
       .value =
-        app
-          String.fromInt
-          app
-            String.count
+        let
+          $n16 =
             app
-              String.$i$Appendable$String$append
-              app
-                String.fromChar
-                Case.grin
-              app
-                String.fromChar
-                Case.last
+              String.count
+              let
+                $n14 =
+                  let
+                    $n11 =
+                      let
+                        $n10 =
+                          array
+                            char#128512
+                      in
+                        prim str_from_codepoints
+                          $n10
+                  in
+                    prim str_append
+                      $n11
+                      ""
+              in
+                let
+                  $n15 =
+                    let
+                      $n13 =
+                        let
+                          $n12 =
+                            array
+                              char#1114111
+                        in
+                          prim str_from_codepoints
+                            $n12
+                    in
+                      prim str_append
+                        $n13
+                        ""
+                in
+                  prim str_append
+                    $n14
+                    $n15
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n16
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n17 =
+                    app
+                      String.intDigits
+                      $n16
+                in
+                  prim str_append
+                    "-"
+                    $n17
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n16
+
 

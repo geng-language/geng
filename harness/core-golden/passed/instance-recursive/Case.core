@@ -5,6 +5,9 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
 
 noInts : Array.Array Basics.Int
 noInts =
@@ -27,26 +30,61 @@ show =
 shown : (Array.Array (Array.Array Basics.Int) -> String.String)
 shown =
   \arrays ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        arrays
-        app
-          Array.map
-          \each ->
+    let
+      $n6 =
+        let
+          $n5 =
             app
-              Basics.apR
-              app
-                Array.map
-                String.fromInt
-                each
-              app
-                String.join
-                ","
-      app
-        String.join
-        " | "
+              Array.map
+              \each ->
+                let
+                  $n3 =
+                    let
+                      $n0 =
+                        String.fromInt
+                    in
+                      let
+                        $n1 =
+                          prim arr_length
+                            each
+                      in
+                        let
+                          $n2 =
+                            app
+                              Array.mapHelp
+                              $n0
+                              each
+                              0i32
+                              $n1
+                              prim tr_new
+                                $n1
+                        in
+                          prim tr_to_array
+                            $n2
+                in
+                  let
+                    $n4 =
+                      app
+                        String.join
+                        ","
+                  in
+                    app
+                      $n4
+                      $n3
+        in
+          app
+            $n5
+            arrays
+    in
+      let
+        $n7 =
+          app
+            String.join
+            " | "
+      in
+        app
+          $n7
+          $n6
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -55,133 +93,273 @@ results =
       .name =
         "Int"
       .value =
-        app
-          Case.show
-          app
-            Basics.$i$Ord$Int$compare
-            1i32
-            2i32
+        "LT"
     record
       .name =
         "Array Int, differing"
       .value =
-        app
-          Case.show
-          app
-            Array.$i$Ord$Array$compare$s1
-            array
-              1i32
-              2i32
-              3i32
-            array
-              1i32
-              3i32
-              3i32
+        let
+          $n2 =
+            let
+              $n0 =
+                array
+                  1i32
+                  2i32
+                  3i32
+            in
+              let
+                $n1 =
+                  array
+                    1i32
+                    3i32
+                    3i32
+              in
+                app
+                  Array.compareFrom$s1
+                  0i32
+                  $n0
+                  $n1
+        in
+          case
+            $n2
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "Array Int, equal"
       .value =
-        app
-          Case.show
-          app
-            Array.$i$Ord$Array$compare$s1
-            array
-              1i32
-              2i32
-              3i32
-            array
-              1i32
-              2i32
-              3i32
+        let
+          $n5 =
+            let
+              $n3 =
+                array
+                  1i32
+                  2i32
+                  3i32
+            in
+              let
+                $n4 =
+                  array
+                    1i32
+                    2i32
+                    3i32
+              in
+                app
+                  Array.compareFrom$s1
+                  0i32
+                  $n3
+                  $n4
+        in
+          case
+            $n5
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "Array Int, a prefix sorts first"
       .value =
-        app
-          Case.show
-          app
-            Array.$i$Ord$Array$compare$s1
-            array
-              1i32
-              2i32
-            array
-              1i32
-              2i32
-              3i32
+        let
+          $n8 =
+            let
+              $n6 =
+                array
+                  1i32
+                  2i32
+            in
+              let
+                $n7 =
+                  array
+                    1i32
+                    2i32
+                    3i32
+              in
+                app
+                  Array.compareFrom$s1
+                  0i32
+                  $n6
+                  $n7
+        in
+          case
+            $n8
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "Array Int, empty"
       .value =
-        app
-          Case.show
-          app
-            Array.$i$Ord$Array$compare$s1
-            Case.noInts
-            Case.noInts
+        let
+          $n11 =
+            let
+              $n9 =
+                Case.noInts
+            in
+              let
+                $n10 =
+                  Case.noInts
+              in
+                app
+                  Array.compareFrom$s1
+                  0i32
+                  $n9
+                  $n10
+        in
+          case
+            $n11
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "Array (Array Int)"
       .value =
-        app
-          Case.show
-          app
-            Array.$i$Ord$Array$compare$s0
-            array
-              array
-                1i32
-              array
-                2i32
-            array
-              array
-                1i32
-              array
-                3i32
+        let
+          $n14 =
+            let
+              $n12 =
+                array
+                  array
+                    1i32
+                  array
+                    2i32
+            in
+              let
+                $n13 =
+                  array
+                    array
+                      1i32
+                    array
+                      3i32
+              in
+                app
+                  Array.compareFrom$s0
+                  0i32
+                  $n12
+                  $n13
+        in
+          case
+            $n14
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "Array (Array Int), equal"
       .value =
-        app
-          Case.show
-          app
-            Array.$i$Ord$Array$compare$s0
-            array
-              array
-                1i32
-              array
-                2i32
-            array
-              array
-                1i32
-              array
-                2i32
+        let
+          $n17 =
+            let
+              $n15 =
+                array
+                  array
+                    1i32
+                  array
+                    2i32
+            in
+              let
+                $n16 =
+                  array
+                    array
+                      1i32
+                    array
+                      2i32
+              in
+                app
+                  Array.compareFrom$s0
+                  0i32
+                  $n15
+                  $n16
+        in
+          case
+            $n17
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "Array String"
       .value =
-        app
-          Case.show
-          app
-            Array.$i$Ord$Array$compare$s5
-            array
-              "a"
-              "b"
-            array
-              "a"
-              "c"
+        let
+          $n20 =
+            let
+              $n18 =
+                array
+                  "a"
+                  "b"
+            in
+              let
+                $n19 =
+                  array
+                    "a"
+                    "c"
+              in
+                app
+                  Array.compareFrom$s5
+                  0i32
+                  $n18
+                  $n19
+        in
+          case
+            $n20
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "sort, at Array Int"
       .value =
         app
           Case.shown
-          app
-            Array.sort$s0
-            array
+          let
+            $n21 =
               array
-                2i32
-              array
-                1i32
-                0i32
-              array
-                1i32
+                array
+                  2i32
+                array
+                  1i32
+                  0i32
+                array
+                  1i32
+          in
+            app
+              Array.sortWith
+              Array.$i$Ord$Array$compare$s1
+              $n21
 

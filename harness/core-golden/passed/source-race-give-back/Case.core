@@ -5,6 +5,11 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Source
+  5 String
 
 extern burst : (Source.Source String.String, String.String -> Task.Internal.Task x {  })
   js "Emitter" "burst"
@@ -32,8 +37,7 @@ describe =
           event
         of
           (Maybe.Just#0 value) ->
-            app
-              String.$i$Appendable$String$append
+            prim str_append
               "Just "
               value
 
@@ -42,190 +46,340 @@ describe =
 drain : (Source.Source String.String, Array.Array String.String -> Task.Internal.Task x (Array.Array String.String))
 drain =
   \source, acc ->
-    app
-      Basics.apR
-      app
-        Source.next
-        source
-      app
-        Task.andThen
-        \event ->
-          case
-            event
-          of
-            Maybe.Nothing#1 ->
-              app
-                Task.succeed
-                acc
-            (Maybe.Just#0 _) ->
+    let
+      $n1 =
+        app
+          Task.map
+          Array.first
+          app
+            Source.nextPrim
+            source
+    in
+      let
+        $n2 =
+          app
+            Task.andThen
+            \event ->
               case
                 event
               of
-                (Maybe.Just#0 value) ->
+                Maybe.Nothing#1 ->
                   app
-                    Case.drain
-                    source
-                    app
-                      Array.pushLast
-                      value
-                      acc
+                    Task.succeed
+                    acc
+                (Maybe.Just#0 _) ->
+                  case
+                    event
+                  of
+                    (Maybe.Just#0 value) ->
+                      app
+                        Case.drain
+                        source
+                        let
+                          $n0 =
+                            array
+                              value
+                        in
+                          prim arr_append
+                            acc
+                            $n0
 
 
+      in
+        app
+          $n2
+          $n1
 
 fresh : ((Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
 fresh =
   \use ->
-    app
-      Basics.apR
-      Source.new
-      app
-        Task.andThen
-        use
+    let
+      $n0 =
+        Source.new
+    in
+      let
+        $n1 =
+          app
+            Task.andThen
+            use
+      in
+        app
+          $n1
+          $n0
 
 row : (String.String, (Source.Source String.String -> Task.Internal.Task String.String String.String), Source.Source String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, rival, source ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Task.race
-          app
-            Basics.apR
+    let
+      $n13 =
+        let
+          $n2 =
             app
-              Source.next
-              source
-            app
-              Task.map
-              Case.describe
-          array
-            app
-              rival
-              source
-        app
-          Task.onError
-          \e ->
-            app
-              Task.succeed
-              app
-                String.$i$Appendable$String$append
-                "failed: "
-                e
-      app
-        Task.andThen
-        \raced ->
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Case.shut
-                source
-              app
-                Task.andThen
-                \$0 ->
+              Task.race
+              let
+                $n0 =
                   app
-                    Case.drain
-                    source
-                    array
-            app
-              Task.map
-              \rest ->
-                app
-                  String.$i$Appendable$String$append
-                  name
-                  app
-                    String.$i$Appendable$String$append
-                    " = race "
+                    Task.map
+                    Array.first
                     app
-                      String.$i$Appendable$String$append
-                      raced
+                      Source.nextPrim
+                      source
+              in
+                let
+                  $n1 =
+                    app
+                      Task.map
+                      Case.describe
+                in
+                  app
+                    $n1
+                    $n0
+              array
+                app
+                  rival
+                  source
+        in
+          let
+            $n3 =
+              app
+                Task.onError
+                \e ->
+                  app
+                    Task.succeed
+                    prim str_append
+                      "failed: "
+                      e
+          in
+            app
+              $n3
+              $n2
+    in
+      let
+        $n14 =
+          app
+            Task.andThen
+            \raced ->
+              let
+                $n11 =
+                  let
+                    $n4 =
                       app
-                        String.$i$Appendable$String$append
-                        ", after ["
+                        Case.shut
+                        source
+                  in
+                    let
+                      $n5 =
                         app
-                          String.$i$Appendable$String$append
-                          app
-                            String.join
-                            ","
-                            rest
-                          "]"
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Case.drain
+                              source
+                              array
+                    in
+                      app
+                        $n5
+                        $n4
+              in
+                let
+                  $n12 =
+                    app
+                      Task.map
+                      \rest ->
+                        let
+                          $n10 =
+                            let
+                              $n9 =
+                                let
+                                  $n8 =
+                                    let
+                                      $n7 =
+                                        let
+                                          $n6 =
+                                            app
+                                              String.join
+                                              ","
+                                              rest
+                                        in
+                                          prim str_append
+                                            $n6
+                                            "]"
+                                    in
+                                      prim str_append
+                                        ", after ["
+                                        $n7
+                                in
+                                  prim str_append
+                                    raced
+                                    $n8
+                            in
+                              prim str_append
+                                " = race "
+                                $n9
+                        in
+                          prim str_append
+                            name
+                            $n10
+                in
+                  app
+                    $n12
+                    $n11
+      in
+        app
+          $n14
+          $n13
 
 withQueued : (String.String, (Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
 withQueued =
   \value, use ->
-    app
-      Basics.apR
-      Source.new
-      app
-        Task.andThen
-        \source ->
+    let
+      $n2 =
+        Source.new
+    in
+      let
+        $n3 =
           app
-            Basics.apR
-            app
-              Case.burst
-              source
-              value
-            app
-              Task.andThen
-              \$0 ->
-                app
-                  use
-                  source
+            Task.andThen
+            \source ->
+              let
+                $n0 =
+                  app
+                    Case.burst
+                    source
+                    value
+              in
+                let
+                  $n1 =
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          use
+                          source
+                in
+                  app
+                    $n1
+                    $n0
+      in
+        app
+          $n3
+          $n2
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    app
-      Basics.apR
-      app
-        Basics.apR
+    let
+      $n12 =
+        let
+          $n10 =
+            let
+              $n6 =
+                array
+                  let
+                    $n0 =
+                      app
+                        Case.row
+                        "the deadline settles first, the event is emitted after it"
+                        \source ->
+                          app
+                            Case.failThenEmit
+                            source
+                            "e1"
+                  in
+                    let
+                      $n1 =
+                        Source.new
+                    in
+                      let
+                        $n2 =
+                          app
+                            Task.andThen
+                            $n0
+                      in
+                        app
+                          $n2
+                          $n1
+                  let
+                    $n3 =
+                      app
+                        Case.row
+                        "the event is read first, the deadline fails after it"
+                        \source ->
+                          app
+                            Case.emitThenFail
+                            source
+                            "e2"
+                  in
+                    let
+                      $n4 =
+                        Source.new
+                    in
+                      let
+                        $n5 =
+                          app
+                            Task.andThen
+                            $n3
+                      in
+                        app
+                          $n5
+                          $n4
+                  app
+                    Case.withQueued
+                    "e3"
+                    app
+                      Case.row
+                      "an event already queued, a sibling that fails at once"
+                      \$0 ->
+                        app
+                          Task.fail
+                          "deadline"
+            in
+              let
+                $n7 =
+                  Task.sequence
+              in
+                app
+                  $n7
+                  $n6
+        in
+          let
+            $n11 =
+              app
+                Task.andThen
+                \lines ->
+                  app
+                    Task.sequence
+                    let
+                      $n8 =
+                        prim arr_length
+                          lines
+                    in
+                      let
+                        $n9 =
+                          app
+                            Array.mapHelp
+                            write
+                            lines
+                            0i32
+                            $n8
+                            prim tr_new
+                              $n8
+                      in
+                        prim tr_to_array
+                          $n9
+          in
+            app
+              $n11
+              $n10
+    in
+      let
+        $n13 =
+          app
+            Task.map
+            \$0 ->
+              record
+      in
         app
-          Basics.apR
-          array
-            app
-              Case.fresh
-              app
-                Case.row
-                "the deadline settles first, the event is emitted after it"
-                \source ->
-                  app
-                    Case.failThenEmit
-                    source
-                    "e1"
-            app
-              Case.fresh
-              app
-                Case.row
-                "the event is read first, the deadline fails after it"
-                \source ->
-                  app
-                    Case.emitThenFail
-                    source
-                    "e2"
-            app
-              Case.withQueued
-              "e3"
-              app
-                Case.row
-                "an event already queued, a sibling that fails at once"
-                \$0 ->
-                  app
-                    Task.fail
-                    "deadline"
-          Task.sequence
-        app
-          Task.andThen
-          \lines ->
-            app
-              Task.sequence
-              app
-                Array.map
-                write
-                lines
-      app
-        Task.map
-        \$0 ->
-          record
+          $n13
+          $n12
 

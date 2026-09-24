@@ -5,36 +5,90 @@ module Helper
 
 -- files
   0 Helper
+  1 Array
+  2 Basics
 
 allSame : forall a. (Basics.Eq a) => (Array.Array a -> Basics.Bool)
 allSame =
   \wit $w0 ->
     \items ->
       let
-        $m0 =
-          app
-            Array.popFirst
-            items
+        $m2 =
+          let
+            $m0 =
+              app
+                Array.get
+                0i32
+                items
+          in
+            case
+              $m0
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $m0
+                of
+                  (Maybe.Just#0 $n0) ->
+                    Maybe.Just#0
+                      record
+                        .first =
+                          $n0
+                        .rest =
+                          app
+                            Array.slice
+                            1i32
+                            prim arr_length
+                              items
+                            items
+
+              Maybe.Nothing#1 ->
+                Maybe.Nothing#1
+
       in
         case
-          $m0
+          $m2
         of
           Maybe.Nothing#1 ->
             Basics.True#0
           (Maybe.Just#0 _) ->
             case
-              $m0
+              $m2
             of
               (Maybe.Just#0 { first = first, rest = rest }) ->
-                app
-                  Array.all
-                  \item ->
-                    app
-                      access .eq
-                        $w0
-                      item
-                      first
-                  rest
+                let
+                  $n1 =
+                    \item ->
+                      app
+                        access .eq
+                          $w0
+                        item
+                        first
+                in
+                  let
+                    $m1 =
+                      let
+                        $n2 =
+                          app
+                            Basics.composeL
+                            Basics.not
+                            $n1
+                      in
+                        app
+                          Array.findFirstHelp
+                          $n2
+                          rest
+                          0i32
+                          prim arr_length
+                            rest
+                  in
+                    case
+                      $m1
+                    of
+                      (Maybe.Just#0 _) ->
+                        Basics.False#1
+                      Maybe.Nothing#1 ->
+                        Basics.True#0
+
 
 
 
@@ -42,54 +96,120 @@ allSame$s0 : (Array.Array { x : Basics.Int, y : Basics.Int } -> Basics.Bool)
 allSame$s0 =
   \items ->
     let
-      $m1 =
-        app
-          Array.popFirst
-          items
+      $m3 =
+        let
+          $m0 =
+            app
+              Array.get
+              0i32
+              items
+        in
+          case
+            $m0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 $n0) ->
+                  Maybe.Just#0
+                    record
+                      .first =
+                        $n0
+                      .rest =
+                        app
+                          Array.slice
+                          1i32
+                          prim arr_length
+                            items
+                          items
+
+            Maybe.Nothing#1 ->
+              Maybe.Nothing#1
+
     in
       case
-        $m1
+        $m3
       of
         Maybe.Nothing#1 ->
           Basics.True#0
         (Maybe.Just#0 _) ->
           case
-            $m1
+            $m3
           of
             (Maybe.Just#0 { first = first, rest = rest }) ->
-              app
-                Array.all
-                \item ->
-                  app
-                    access .eq
-                      record
-                        .eq =
-                          \$el, $er ->
-                            let
-                              $m0 =
-                                app
-                                  Basics.$i$Eq$Int$eq
-                                  access .x
-                                    $el
-                                  access .x
-                                    $er
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  app
-                                    Basics.$i$Eq$Int$eq
-                                    access .y
-                                      $el
-                                    access .y
-                                      $er
-                                Basics.False#1 ->
-                                  Basics.False#1
+              let
+                $n5 =
+                  \item ->
+                    app
+                      access .eq
+                        record
+                          .eq =
+                            \$el, $er ->
+                              let
+                                $m1 =
+                                  let
+                                    $n1 =
+                                      access .x
+                                        $el
+                                  in
+                                    let
+                                      $n2 =
+                                        access .x
+                                          $er
+                                    in
+                                      prim i32_eq
+                                        $n1
+                                        $n2
+                              in
+                                case
+                                  $m1
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n3 =
+                                        access .y
+                                          $el
+                                    in
+                                      let
+                                        $n4 =
+                                          access .y
+                                            $er
+                                      in
+                                        prim i32_eq
+                                          $n3
+                                          $n4
+                                  Basics.False#1 ->
+                                    Basics.False#1
 
-                    item
-                    first
-                rest
+                      item
+                      first
+              in
+                let
+                  $m2 =
+                    let
+                      $n6 =
+                        app
+                          Basics.composeL
+                          Basics.not
+                          $n5
+                    in
+                      app
+                        Array.findFirstHelp
+                        $n6
+                        rest
+                        0i32
+                        prim arr_length
+                          rest
+                in
+                  case
+                    $m2
+                  of
+                    (Maybe.Just#0 _) ->
+                      Basics.False#1
+                    Maybe.Nothing#1 ->
+                      Basics.True#0
+
 
 
 

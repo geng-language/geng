@@ -5,28 +5,50 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Dict
+  5 String
 
 d0 : Dict.Dict Basics.Float String.String
 d0 =
-  app
-    Basics.apR
-    app
-      Basics.apR
-      app
-        Basics.apR
-        Dict.empty
+  let
+    $n3 =
+      let
+        $n1 =
+          let
+            $n0 =
+              app
+                Dict.set$s0
+                1.0f64
+                "one"
+          in
+            app
+              $n0
+              Dict.RBEmpty_gren_builtin#1
+      in
+        let
+          $n2 =
+            app
+              Dict.set$s0
+              2.0f64
+              "two"
+        in
+          app
+            $n2
+            $n1
+  in
+    let
+      $n4 =
         app
           Dict.set$s0
-          1.0f64
-          "one"
+          3.0f64
+          "three"
+    in
       app
-        Dict.set$s0
-        2.0f64
-        "two"
-    app
-      Dict.set$s0
-      3.0f64
-      "three"
+        $n4
+        $n3
 
 maybe : (Maybe.Maybe String.String -> String.String)
 maybe =
@@ -39,13 +61,15 @@ maybe =
           m
         of
           (Maybe.Just#0 s) ->
-            app
-              String.$i$Appendable$String$append
-              "Just ""
-              app
-                String.$i$Appendable$String$append
-                s
-                """
+            let
+              $n0 =
+                prim str_append
+                  s
+                  """
+            in
+              prim str_append
+                "Just ""
+                $n0
 
       Maybe.Nothing#1 ->
         "Nothing"
@@ -53,18 +77,73 @@ maybe =
 
 nan : Basics.Float
 nan =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     0.0f64
     0.0f64
 
 d1 : Dict.Dict Basics.Float String.String
 d1 =
-  app
-    Dict.set$s0
-    Case.nan
-    "nan"
-    Case.d0
+  let
+    $n0 =
+      Case.nan
+  in
+    let
+      $n1 =
+        Case.d0
+    in
+      let
+        $m0 =
+          app
+            Dict.setHelp$s0
+            $n0
+            "nan"
+            $n1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n6 ->
+                $n6
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n2, left = $n3, right = $n4, value = $n5 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n2
+                              .left =
+                                $n3
+                              .right =
+                                $n4
+                              .value =
+                                $n5
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -73,11 +152,42 @@ results =
       .name =
         "Dict.count d1"
       .value =
-        app
-          String.fromInt
-          app
-            Dict.count
-            Case.d1
+        let
+          $n1 =
+            let
+              $n0 =
+                Case.d1
+            in
+              app
+                Dict.countHelp
+                0i32
+                $n0
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n1
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      $n1
+                in
+                  prim str_append
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n1
+
     record
       .name =
         "Dict.keys d1"
@@ -85,50 +195,160 @@ results =
         app
           String.join
           ","
-          app
-            Array.map
-            String.fromFloat
-            app
-              Dict.keys
-              Case.d1
+          let
+            $n3 =
+              String.fromFloat
+          in
+            let
+              $n4 =
+                app
+                  Dict.keys
+                  Case.d1
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $n6 =
+                    app
+                      Array.mapHelp
+                      $n3
+                      $n4
+                      0i32
+                      $n5
+                      prim tr_new
+                        $n5
+                in
+                  prim tr_to_array
+                    $n6
     record
       .name =
         "Dict.get 1.0 d1"
       .value =
-        app
-          Case.maybe
-          app
-            Dict.get$s0
-            1.0f64
-            Case.d1
+        let
+          $n7 =
+            app
+              Dict.get$s0
+              1.0f64
+              Case.d1
+        in
+          case
+            $n7
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n7
+              of
+                (Maybe.Just#0 $n8) ->
+                  let
+                    $n9 =
+                      prim str_append
+                        $n8
+                        """
+                  in
+                    prim str_append
+                      "Just ""
+                      $n9
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "Dict.get 2.0 d1"
       .value =
-        app
-          Case.maybe
-          app
-            Dict.get$s0
-            2.0f64
-            Case.d1
+        let
+          $n10 =
+            app
+              Dict.get$s0
+              2.0f64
+              Case.d1
+        in
+          case
+            $n10
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n10
+              of
+                (Maybe.Just#0 $n11) ->
+                  let
+                    $n12 =
+                      prim str_append
+                        $n11
+                        """
+                  in
+                    prim str_append
+                      "Just ""
+                      $n12
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "Dict.get 3.0 d1"
       .value =
-        app
-          Case.maybe
-          app
-            Dict.get$s0
-            3.0f64
-            Case.d1
+        let
+          $n13 =
+            app
+              Dict.get$s0
+              3.0f64
+              Case.d1
+        in
+          case
+            $n13
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n13
+              of
+                (Maybe.Just#0 $n14) ->
+                  let
+                    $n15 =
+                      prim str_append
+                        $n14
+                        """
+                  in
+                    prim str_append
+                      "Just ""
+                      $n15
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "Dict.get nan d1"
       .value =
-        app
-          Case.maybe
-          app
-            Dict.get$s0
-            Case.nan
-            Case.d1
+        let
+          $n16 =
+            app
+              Dict.get$s0
+              Case.nan
+              Case.d1
+        in
+          case
+            $n16
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n16
+              of
+                (Maybe.Just#0 $n17) ->
+                  let
+                    $n18 =
+                      prim str_append
+                        $n17
+                        """
+                  in
+                    prim str_append
+                      "Just ""
+                      $n18
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
 

@@ -5,6 +5,15 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes
+  5 Bytes.Encode
+  6 Bytes.Transient
+  7 Char
+  8 Maybe
+  9 String
 
 bool : (Basics.Bool -> String.String)
 bool =
@@ -29,26 +38,99 @@ codepoints =
           result
         of
           (Maybe.Just#0 s) ->
-            app
-              String.$i$Appendable$String$append
-              "Just ["
-              app
-                String.$i$Appendable$String$append
-                app
-                  String.join
-                  ", "
-                  app
-                    Array.map
-                    \c ->
-                      app
-                        String.fromInt
-                        app
-                          Char.toCode
-                          c
+            let
+              $n11 =
+                let
+                  $n10 =
                     app
-                      String.toArray
-                      s
-                "]"
+                      String.join
+                      ", "
+                      let
+                        $n6 =
+                          \c ->
+                            let
+                              $n0 =
+                                prim char_to_i32
+                                  c
+                            in
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    $n0
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n1 =
+                                        app
+                                          String.intDigits
+                                          $n0
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n1
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n0
+
+                      in
+                        let
+                          $n7 =
+                            let
+                              $n4 =
+                                let
+                                  $n2 =
+                                    Array.Builder.pushLast
+                                in
+                                  let
+                                    $n3 =
+                                      prim tr_new
+                                        0i32
+                                  in
+                                    prim str_foldl
+                                      s
+                                      $n3
+                                      $n2
+                            in
+                              let
+                                $n5 =
+                                  Array.Builder.toArray
+                              in
+                                app
+                                  $n5
+                                  $n4
+                        in
+                          let
+                            $n8 =
+                              prim arr_length
+                                $n7
+                          in
+                            let
+                              $n9 =
+                                app
+                                  Array.mapHelp
+                                  $n6
+                                  $n7
+                                  0i32
+                                  $n8
+                                  prim tr_new
+                                    $n8
+                            in
+                              prim tr_to_array
+                                $n9
+                in
+                  prim str_append
+                    $n10
+                    "]"
+            in
+              prim str_append
+                "Just ["
+                $n11
 
       Maybe.Nothing#1 ->
         "Nothing"
@@ -57,14 +139,68 @@ codepoints =
 input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
   \ints ->
-    app
-      Bytes.Encode.encode
-      app
-        Bytes.Encode.sequence
-        app
-          Array.map
-          Bytes.Encode.unsignedInt8
-          ints
+    let
+      $n4 =
+        let
+          $n3 =
+            let
+              $n0 =
+                Bytes.Encode.unsignedInt8
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    ints
+              in
+                let
+                  $n2 =
+                    app
+                      Array.mapHelp
+                      $n0
+                      ints
+                      0i32
+                      $n1
+                      prim tr_new
+                        $n1
+                in
+                  prim tr_to_array
+                    $n2
+        in
+          Bytes.Encode.Seq#8
+            record
+              .items =
+                $n3
+              .width =
+                app
+                  Bytes.Encode.getLengths
+                  0i32
+                  $n3
+    in
+      let
+        $n8 =
+          app
+            Bytes.Encode.write
+            $n4
+            let
+              $n7 =
+                case
+                  $n4
+                of
+                  (Bytes.Encode.Seq#8 _) ->
+                    case
+                      $n4
+                    of
+                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
+                        $n5
+
+
+            in
+              prim bt_new
+                $n7
+            0i32
+      in
+        prim bt_to_bytes
+          $n8
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -75,87 +211,221 @@ results =
       .value =
         app
           Case.codepoints
-          app
-            Bytes.toString
-            app
-              Case.input
-              array
-                239i32
-                187i32
-                191i32
+          let
+            $n0 =
+              app
+                Case.input
+                array
+                  239i32
+                  187i32
+                  191i32
+          in
+            let
+              $m0 =
+                prim str_utf8_valid
+                  $n0
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Maybe.Just#0
+                    prim str_from_utf8
+                      $n0
+                Basics.False#1 ->
+                  Maybe.Nothing#1
+
     record
       .name =
         "toString, U+FEFF then a"
       .value =
         app
           Case.codepoints
-          app
-            Bytes.toString
-            app
-              Case.input
-              array
-                239i32
-                187i32
-                191i32
-                97i32
+          let
+            $n1 =
+              app
+                Case.input
+                array
+                  239i32
+                  187i32
+                  191i32
+                  97i32
+          in
+            let
+              $m1 =
+                prim str_utf8_valid
+                  $n1
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  Maybe.Just#0
+                    prim str_from_utf8
+                      $n1
+                Basics.False#1 ->
+                  Maybe.Nothing#1
+
     record
       .name =
         "toString, U+FEFF twice"
       .value =
         app
           Case.codepoints
-          app
-            Bytes.toString
-            app
-              Case.input
-              array
-                239i32
-                187i32
-                191i32
-                239i32
-                187i32
-                191i32
+          let
+            $n2 =
+              app
+                Case.input
+                array
+                  239i32
+                  187i32
+                  191i32
+                  239i32
+                  187i32
+                  191i32
+          in
+            let
+              $m2 =
+                prim str_utf8_valid
+                  $n2
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  Maybe.Just#0
+                    prim str_from_utf8
+                      $n2
+                Basics.False#1 ->
+                  Maybe.Nothing#1
+
     record
       .name =
         "toString, a then U+FEFF"
       .value =
         app
           Case.codepoints
-          app
-            Bytes.toString
-            app
-              Case.input
-              array
-                97i32
-                239i32
-                187i32
-                191i32
+          let
+            $n3 =
+              app
+                Case.input
+                array
+                  97i32
+                  239i32
+                  187i32
+                  191i32
+          in
+            let
+              $m3 =
+                prim str_utf8_valid
+                  $n3
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  Maybe.Just#0
+                    prim str_from_utf8
+                      $n3
+                Basics.False#1 ->
+                  Maybe.Nothing#1
+
     record
       .name =
         "fromString then toString, U+FEFF then a"
       .value =
-        app
-          Case.bool
-          app
-            Maybe.$i$Eq$Maybe$eq$s0
-            app
-              Bytes.toString
-              app
-                Bytes.fromString
-                "﻿a"
-            Maybe.Just#0
-              "﻿a"
+        let
+          $n9 =
+            let
+              $n5 =
+                let
+                  $n4 =
+                    app
+                      Bytes.fromString
+                      "﻿a"
+                in
+                  let
+                    $m4 =
+                      prim str_utf8_valid
+                        $n4
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim str_from_utf8
+                            $n4
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+            in
+              let
+                $n6 =
+                  Maybe.Just#0
+                    "﻿a"
+              in
+                case
+                  $n5
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n5
+                    of
+                      (Maybe.Just#0 $n7) ->
+                        prim str_eq
+                          $n7
+                          "﻿a"
+
+                  Maybe.Nothing#1 ->
+                    Basics.False#1
+
+        in
+          case
+            $n9
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "fromString, U+FEFF then a, is four bytes"
       .value =
-        app
-          String.fromInt
-          app
-            Bytes.length
+        let
+          $n10 =
             app
-              Bytes.fromString
-              "﻿a"
+              Bytes.length
+              app
+                Bytes.fromString
+                "﻿a"
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n10
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      String.intDigits
+                      $n10
+                in
+                  prim str_append
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n10
+
     record
       .name =
         "Decode.string, U+FEFF then a"
@@ -182,15 +452,22 @@ results =
           Case.codepoints
           app
             Bytes.Decode.decode
-            app
-              Basics.apR
-              app
-                Bytes.Decode.map
-                UInt8.toInt
-                Bytes.Decode.unsignedInt8
-              app
-                Bytes.Decode.andThen
-                Bytes.Decode.string
+            let
+              $n12 =
+                app
+                  Bytes.Decode.map
+                  UInt8.toInt
+                  Bytes.Decode.unsignedInt8
+            in
+              let
+                $n13 =
+                  app
+                    Bytes.Decode.andThen
+                    Bytes.Decode.string
+              in
+                app
+                  $n13
+                  $n12
             app
               Case.input
               array

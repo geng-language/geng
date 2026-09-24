@@ -5,18 +5,17 @@ module Case
 
 -- files
   0 Case
+  1 Basics
 
 inf : Basics.Float
 inf =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     1.0f64
     0.0f64
 
 nan : Basics.Float
 nan =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     0.0f64
     0.0f64
 
@@ -85,8 +84,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Basics.$i$Num$Float$negate
+          prim f64_neg
             42.0f64
     record
       .name =
@@ -108,8 +106,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Basics.$i$Num$Float$negate
+          prim f64_neg
             2.25f64
     record
       .name =
@@ -145,8 +142,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Basics.$i$Num$Float$add
+          prim f64_add
             0.1f64
             0.2f64
     record
@@ -155,8 +151,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Basics.$i$Fractional$Float$fdiv
+          prim f64_div
             1.0f64
             3.0f64
     record
@@ -165,8 +160,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Basics.$i$Fractional$Float$fdiv
+          prim f64_div
             2.0f64
             3.0f64
     record
@@ -210,17 +204,19 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Basics.$i$Num$Float$negate
-            Case.inf
+          let
+            $n0 =
+              Case.inf
+          in
+            prim f64_neg
+              $n0
     record
       .name =
         "negative zero"
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Basics.$i$Num$Float$negate
+          prim f64_neg
             0.0f64
     record
       .name =
@@ -242,17 +238,19 @@ results =
       .value =
         app
           String.fromFloat
-          app
-            Basics.$i$Num$Float$negate
-            Case.inf
+          let
+            $n1 =
+              Case.inf
+          in
+            prim f64_neg
+              $n1
     record
       .name =
         "fromFloat negative zero"
       .value =
         app
           String.fromFloat
-          app
-            Basics.$i$Num$Float$negate
+          prim f64_neg
             0.0f64
     record
       .name =

@@ -5,6 +5,24 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Float32
+  4 Inspect
+  5 Int64
+  6 String
+  7 UInt64
+
+atInt64 : Basics.Int64
+atInt64 =
+  let
+    $n0 =
+      prim i32_to_i64
+        41i32
+  in
+    prim i64_add
+      $n0
+      1i64
 
 base : { count : Basics.UInt64, seen : Basics.Bool }
 base =
@@ -16,13 +34,24 @@ base =
 
 counted : Basics.UInt64
 counted =
-  app
-    Basics.$i$Num$UInt64$add
-    app
-      UInt64.fromInt
-      3i32
-    access .count
-      Case.base
+  let
+    $n2 =
+      let
+        $n1 =
+          prim i32_to_i64
+            3i32
+      in
+        prim i64_as_u64
+          $n1
+  in
+    let
+      $n3 =
+        access .count
+          Case.base
+    in
+      prim u64_add
+        $n2
+        $n3
 
 holder : { size : Basics.Int, tag : Array.Array a }
 holder =
@@ -35,23 +64,21 @@ holder =
 isZero : (Basics.UInt64 -> Basics.Bool)
 isZero =
   \x ->
-    app
-      Basics.$i$Eq$UInt64$eq
-      x
-      access .count
-        Case.base
+    let
+      $n0 =
+        access .count
+          Case.base
+    in
+      prim u64_eq
+        x
+        $n0
 
 lessOne : (Basics.UInt64 -> Basics.UInt64)
 lessOne =
   \x ->
-    let
-      one =
-        1u64
-    in
-      app
-        Basics.$i$Num$UInt64$sub
-        x
-        one
+    prim u64_sub
+      x
+      1u64
 
 loose : Basics.Int
 loose =
@@ -64,48 +91,67 @@ looseFraction =
 plusOne : (Basics.Int -> Basics.Int)
 plusOne =
   \x ->
-    let
-      one =
-        1i32
-    in
-      app
-        Basics.$i$Num$Int$add
-        x
-        one
+    prim i32_add
+      x
+      1i32
 
 shared : Basics.Int64
 shared =
   1i64
 
-atInt64 : Basics.Int64
-atInt64 =
-  app
-    Basics.$i$Num$Int64$add
-    app
-      Int64.fromInt
-      41i32
-    Case.shared
-
 sized : Basics.Int
 sized =
-  app
-    Basics.$i$Num$Int$add
-    access .size
-      Case.holder
-    1i32
+  let
+    $n0 =
+      access .size
+        Case.holder
+  in
+    prim i32_add
+      $n0
+      1i32
 
 tenthIsTheSingle : Basics.Bool
 tenthIsTheSingle =
   let
-    tenth =
-      0.1f32
-  in
-    app
-      Basics.$i$Eq$Float32$eq
-      app
-        Float32.fromFloat
+    $n0 =
+      prim f64_to_f32
         0.1f64
-      tenth
+  in
+    let
+      $n1 =
+        prim f32_eq
+          $n0
+          0.1f32
+    in
+      let
+        $n4 =
+          let
+            $n2 =
+              prim f32_isnan
+                $n0
+          in
+            let
+              $n3 =
+                prim f32_isnan
+                  0.1f32
+            in
+              case
+                $n2
+              of
+                Basics.True#0 ->
+                  $n3
+                Basics.False#1 ->
+                  Basics.False#1
+
+      in
+        case
+          $n1
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            $n4
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -114,22 +160,56 @@ results =
       .name =
         "let one = 1, at UInt64"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Case.lessOne
-            app
-              UInt64.fromInt
-              7i32
+        let
+          $n3 =
+            let
+              $n2 =
+                let
+                  $n1 =
+                    prim i32_to_i64
+                      7i32
+                in
+                  prim i64_as_u64
+                    $n1
+            in
+              prim u64_sub
+                $n2
+                1u64
+        in
+          let
+            $n4 =
+              app
+                String.fromUInt64
+                $n3
+          in
+            let
+              $n7 =
+                let
+                  $n6 =
+                    let
+                      $n5 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n5
+                in
+                  prim str_append
+                    $n4
+                    $n6
+            in
+              prim str_append
+                "("
+                $n7
     record
       .name =
         "let one = 1, at Int"
       .value =
         app
-          Inspect.$i$Inspect$Int$inspect
-          app
-            Case.plusOne
-            41i32
+          String.intDigits
+          -42i32
     record
       .name =
         "an unannotated top-level literal, at Int64"
@@ -141,80 +221,267 @@ results =
       .name =
         "a bare field, at UInt64"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          access .count
-            Case.base
+        let
+          $n9 =
+            access .count
+              Case.base
+        in
+          let
+            $n10 =
+              app
+                String.fromUInt64
+                $n9
+          in
+            let
+              $n13 =
+                let
+                  $n12 =
+                    let
+                      $n11 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n11
+                in
+                  prim str_append
+                    $n10
+                    $n12
+            in
+              prim str_append
+                "("
+                $n13
     record
       .name =
         "the field plus three"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          Case.counted
+        let
+          $n14 =
+            Case.counted
+        in
+          let
+            $n15 =
+              app
+                String.fromUInt64
+                $n14
+          in
+            let
+              $n18 =
+                let
+                  $n17 =
+                    let
+                      $n16 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n16
+                in
+                  prim str_append
+                    $n15
+                    $n17
+            in
+              prim str_append
+                "("
+                $n18
     record
       .name =
         "the field, compared with a UInt64"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.isZero
-            app
-              UInt64.fromInt
-              0i32
+        let
+          $n23 =
+            let
+              $n21 =
+                let
+                  $n20 =
+                    prim i32_to_i64
+                      0i32
+                in
+                  prim i64_as_u64
+                    $n20
+            in
+              let
+                $n22 =
+                  access .count
+                    Case.base
+              in
+                prim u64_eq
+                  $n21
+                  $n22
+        in
+          case
+            $n23
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "a tenth in a let, at Float32"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          Case.tenthIsTheSingle
+        let
+          $n24 =
+            Case.tenthIsTheSingle
+        in
+          case
+            $n24
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "nothing pins it"
       .value =
         app
-          Inspect.$i$Inspect$Int$inspect
-          Case.loose
+          String.intDigits
+          -1i32
     record
       .name =
         "nothing pins it, and it is Fractional"
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          Case.looseFraction
+          0.5f64
     record
       .name =
         "an unconstrained field, at Array Bool"
       .value =
-        app
-          Inspect.$i$Inspect$Int$inspect
-          app
-            Array.length
-            app
-              Array.pushLast
-              Basics.True#0
-              access .tag
-                Case.holder
+        let
+          $n29 =
+            let
+              $n28 =
+                let
+                  $n26 =
+                    access .tag
+                      Case.holder
+                in
+                  let
+                    $n27 =
+                      array
+                        Basics.True#0
+                  in
+                    prim arr_append
+                      $n26
+                      $n27
+            in
+              prim arr_length
+                $n28
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n29
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n30 =
+                    app
+                      String.intDigits
+                      $n29
+                in
+                  prim str_append
+                    "-"
+                    $n30
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n29
+
     record
       .name =
         "the same field, at Array String"
       .value =
-        app
-          Inspect.$i$Inspect$Int$inspect
-          app
-            Array.length
-            app
-              Array.pushLast
-              "x"
-              access .tag
-                Case.holder
+        let
+          $n34 =
+            let
+              $n33 =
+                let
+                  $n31 =
+                    access .tag
+                      Case.holder
+                in
+                  let
+                    $n32 =
+                      array
+                        "x"
+                  in
+                    prim arr_append
+                      $n31
+                      $n32
+            in
+              prim arr_length
+                $n33
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n34
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n35 =
+                    app
+                      String.intDigits
+                      $n34
+                in
+                  prim str_append
+                    "-"
+                    $n35
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n34
+
     record
       .name =
         "the constrained field beside it"
       .value =
-        app
-          Inspect.$i$Inspect$Int$inspect
-          Case.sized
+        let
+          $n36 =
+            Case.sized
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n36
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n37 =
+                    app
+                      String.intDigits
+                      $n36
+                in
+                  prim str_append
+                    "-"
+                    $n37
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n36
+
 

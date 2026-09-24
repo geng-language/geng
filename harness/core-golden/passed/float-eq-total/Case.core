@@ -5,6 +5,7 @@ module Case
 
 -- files
   0 Case
+  1 Basics
 
 bool : (Basics.Bool -> String.String)
 bool =
@@ -20,15 +21,13 @@ bool =
 
 inf : Basics.Float
 inf =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     1.0f64
     0.0f64
 
 nan : Basics.Float
 nan =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     0.0f64
     0.0f64
 
@@ -53,94 +52,699 @@ results =
       .name =
         "nan == nan"
       .value =
-        app
-          Case.bool
-          app
-            Basics.$i$Eq$Float$eq
-            Case.nan
-            Case.nan
+        let
+          $n6 =
+            let
+              $n0 =
+                Case.nan
+            in
+              let
+                $n1 =
+                  Case.nan
+              in
+                let
+                  $n2 =
+                    prim f64_eq
+                      $n0
+                      $n1
+                in
+                  let
+                    $n5 =
+                      let
+                        $n3 =
+                          prim f64_isnan
+                            $n0
+                      in
+                        let
+                          $n4 =
+                            prim f64_isnan
+                              $n1
+                        in
+                          case
+                            $n3
+                          of
+                            Basics.True#0 ->
+                              $n4
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                  in
+                    case
+                      $n2
+                    of
+                      Basics.True#0 ->
+                        Basics.True#0
+                      Basics.False#1 ->
+                        $n5
+
+        in
+          case
+            $n6
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "nan /= nan"
       .value =
-        app
-          Case.bool
-          app
-            Basics.notEqual$s0
-            Case.nan
-            Case.nan
+        let
+          $n14 =
+            let
+              $n7 =
+                Case.nan
+            in
+              let
+                $n8 =
+                  Case.nan
+              in
+                let
+                  $n13 =
+                    let
+                      $n9 =
+                        prim f64_eq
+                          $n7
+                          $n8
+                    in
+                      let
+                        $n12 =
+                          let
+                            $n10 =
+                              prim f64_isnan
+                                $n7
+                          in
+                            let
+                              $n11 =
+                                prim f64_isnan
+                                  $n8
+                            in
+                              case
+                                $n10
+                              of
+                                Basics.True#0 ->
+                                  $n11
+                                Basics.False#1 ->
+                                  Basics.False#1
+
+                      in
+                        case
+                          $n9
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            $n12
+
+                in
+                  case
+                    $n13
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      Basics.True#0
+
+        in
+          case
+            $n14
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "compare nan nan"
       .value =
-        app
-          Case.order
-          app
-            Basics.$i$Ord$Float$compare
-            Case.nan
-            Case.nan
+        let
+          $n17 =
+            let
+              $n15 =
+                Case.nan
+            in
+              let
+                $n16 =
+                  Case.nan
+              in
+                let
+                  $m4 =
+                    prim f64_isnan
+                      $n15
+                in
+                  case
+                    $m4
+                  of
+                    Basics.True#0 ->
+                      let
+                        $m0 =
+                          prim f64_isnan
+                            $n16
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            Basics.EQ#1
+                          Basics.False#1 ->
+                            Basics.GT#2
+
+                    Basics.False#1 ->
+                      let
+                        $m3 =
+                          prim f64_isnan
+                            $n16
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m2 =
+                                prim f64_lt
+                                  $n15
+                                  $n16
+                            in
+                              case
+                                $m2
+                              of
+                                Basics.True#0 ->
+                                  Basics.LT#0
+                                Basics.False#1 ->
+                                  let
+                                    $m1 =
+                                      prim f64_lt
+                                        $n16
+                                        $n15
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.GT#2
+                                      Basics.False#1 ->
+                                        Basics.EQ#1
+
+
+
+
+        in
+          case
+            $n17
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare nan 1.0"
       .value =
-        app
-          Case.order
-          app
-            Basics.$i$Ord$Float$compare
-            Case.nan
-            1.0f64
+        let
+          $n19 =
+            let
+              $n18 =
+                Case.nan
+            in
+              let
+                $m9 =
+                  prim f64_isnan
+                    $n18
+              in
+                case
+                  $m9
+                of
+                  Basics.True#0 ->
+                    let
+                      $m5 =
+                        prim f64_isnan
+                          1.0f64
+                    in
+                      case
+                        $m5
+                      of
+                        Basics.True#0 ->
+                          Basics.EQ#1
+                        Basics.False#1 ->
+                          Basics.GT#2
+
+                  Basics.False#1 ->
+                    let
+                      $m8 =
+                        prim f64_isnan
+                          1.0f64
+                    in
+                      case
+                        $m8
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m7 =
+                              prim f64_lt
+                                $n18
+                                1.0f64
+                          in
+                            case
+                              $m7
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m6 =
+                                    prim f64_lt
+                                      1.0f64
+                                      $n18
+                                in
+                                  case
+                                    $m6
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+
+
+        in
+          case
+            $n19
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare 1.0 nan"
       .value =
-        app
-          Case.order
-          app
-            Basics.$i$Ord$Float$compare
-            1.0f64
-            Case.nan
+        let
+          $n21 =
+            let
+              $n20 =
+                Case.nan
+            in
+              let
+                $m14 =
+                  prim f64_isnan
+                    1.0f64
+              in
+                case
+                  $m14
+                of
+                  Basics.True#0 ->
+                    let
+                      $m10 =
+                        prim f64_isnan
+                          $n20
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          Basics.EQ#1
+                        Basics.False#1 ->
+                          Basics.GT#2
+
+                  Basics.False#1 ->
+                    let
+                      $m13 =
+                        prim f64_isnan
+                          $n20
+                    in
+                      case
+                        $m13
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m12 =
+                              prim f64_lt
+                                1.0f64
+                                $n20
+                          in
+                            case
+                              $m12
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m11 =
+                                    prim f64_lt
+                                      $n20
+                                      1.0f64
+                                in
+                                  case
+                                    $m11
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+
+
+        in
+          case
+            $n21
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare nan inf"
       .value =
-        app
-          Case.order
-          app
-            Basics.$i$Ord$Float$compare
-            Case.nan
-            Case.inf
+        let
+          $n24 =
+            let
+              $n22 =
+                Case.nan
+            in
+              let
+                $n23 =
+                  Case.inf
+              in
+                let
+                  $m19 =
+                    prim f64_isnan
+                      $n22
+                in
+                  case
+                    $m19
+                  of
+                    Basics.True#0 ->
+                      let
+                        $m15 =
+                          prim f64_isnan
+                            $n23
+                      in
+                        case
+                          $m15
+                        of
+                          Basics.True#0 ->
+                            Basics.EQ#1
+                          Basics.False#1 ->
+                            Basics.GT#2
+
+                    Basics.False#1 ->
+                      let
+                        $m18 =
+                          prim f64_isnan
+                            $n23
+                      in
+                        case
+                          $m18
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m17 =
+                                prim f64_lt
+                                  $n22
+                                  $n23
+                            in
+                              case
+                                $m17
+                              of
+                                Basics.True#0 ->
+                                  Basics.LT#0
+                                Basics.False#1 ->
+                                  let
+                                    $m16 =
+                                      prim f64_lt
+                                        $n23
+                                        $n22
+                                  in
+                                    case
+                                      $m16
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.GT#2
+                                      Basics.False#1 ->
+                                        Basics.EQ#1
+
+
+
+
+        in
+          case
+            $n24
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare inf nan"
       .value =
-        app
-          Case.order
-          app
-            Basics.$i$Ord$Float$compare
-            Case.inf
-            Case.nan
+        let
+          $n27 =
+            let
+              $n25 =
+                Case.inf
+            in
+              let
+                $n26 =
+                  Case.nan
+              in
+                let
+                  $m24 =
+                    prim f64_isnan
+                      $n25
+                in
+                  case
+                    $m24
+                  of
+                    Basics.True#0 ->
+                      let
+                        $m20 =
+                          prim f64_isnan
+                            $n26
+                      in
+                        case
+                          $m20
+                        of
+                          Basics.True#0 ->
+                            Basics.EQ#1
+                          Basics.False#1 ->
+                            Basics.GT#2
+
+                    Basics.False#1 ->
+                      let
+                        $m23 =
+                          prim f64_isnan
+                            $n26
+                      in
+                        case
+                          $m23
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m22 =
+                                prim f64_lt
+                                  $n25
+                                  $n26
+                            in
+                              case
+                                $m22
+                              of
+                                Basics.True#0 ->
+                                  Basics.LT#0
+                                Basics.False#1 ->
+                                  let
+                                    $m21 =
+                                      prim f64_lt
+                                        $n26
+                                        $n25
+                                  in
+                                    case
+                                      $m21
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.GT#2
+                                      Basics.False#1 ->
+                                        Basics.EQ#1
+
+
+
+
+        in
+          case
+            $n27
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "-0.0 == 0.0"
       .value =
-        app
-          Case.bool
-          app
-            Basics.$i$Eq$Float$eq
-            app
-              Basics.$i$Num$Float$negate
-              0.0f64
-            0.0f64
+        let
+          $n33 =
+            let
+              $n28 =
+                prim f64_neg
+                  0.0f64
+            in
+              let
+                $n29 =
+                  prim f64_eq
+                    $n28
+                    0.0f64
+              in
+                let
+                  $n32 =
+                    let
+                      $n30 =
+                        prim f64_isnan
+                          $n28
+                    in
+                      let
+                        $n31 =
+                          prim f64_isnan
+                            0.0f64
+                      in
+                        case
+                          $n30
+                        of
+                          Basics.True#0 ->
+                            $n31
+                          Basics.False#1 ->
+                            Basics.False#1
+
+                in
+                  case
+                    $n29
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      $n32
+
+        in
+          case
+            $n33
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "compare -0.0 0.0"
       .value =
-        app
-          Case.order
-          app
-            Basics.$i$Ord$Float$compare
-            app
-              Basics.$i$Num$Float$negate
-              0.0f64
-            0.0f64
+        let
+          $n35 =
+            let
+              $n34 =
+                prim f64_neg
+                  0.0f64
+            in
+              let
+                $m29 =
+                  prim f64_isnan
+                    $n34
+              in
+                case
+                  $m29
+                of
+                  Basics.True#0 ->
+                    let
+                      $m25 =
+                        prim f64_isnan
+                          0.0f64
+                    in
+                      case
+                        $m25
+                      of
+                        Basics.True#0 ->
+                          Basics.EQ#1
+                        Basics.False#1 ->
+                          Basics.GT#2
+
+                  Basics.False#1 ->
+                    let
+                      $m28 =
+                        prim f64_isnan
+                          0.0f64
+                    in
+                      case
+                        $m28
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m27 =
+                              prim f64_lt
+                                $n34
+                                0.0f64
+                          in
+                            case
+                              $m27
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m26 =
+                                    prim f64_lt
+                                      0.0f64
+                                      $n34
+                                in
+                                  case
+                                    $m26
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+
+
+        in
+          case
+            $n35
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
 

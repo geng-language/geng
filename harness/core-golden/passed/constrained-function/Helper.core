@@ -7,6 +7,10 @@ module Helper
 
 -- files
   0 Helper
+  1 Array
+  2 Basics
+  3 Char
+  4 String
 
 firstOf : forall a. (Basics.Eq a) => (Array.Array a, a -> Basics.Bool)
 firstOf =
@@ -15,7 +19,8 @@ firstOf =
       let
         $m0 =
           app
-            Array.first
+            Array.get
+            0i32
             items
       in
         case
@@ -42,7 +47,8 @@ firstOf$s0 =
     let
       $m0 =
         app
-          Array.first
+          Array.get
+          0i32
           items
     in
       case
@@ -53,8 +59,7 @@ firstOf$s0 =
             $m0
           of
             (Maybe.Just#0 head) ->
-              app
-                String.$i$Eq$String$eq
+              prim str_eq
                 head
                 wanted
 
@@ -75,24 +80,31 @@ same =
 same$s0 : (Basics.Int, Basics.Int -> Basics.Bool)
 same$s0 =
   \x, y ->
-    app
-      Basics.$i$Eq$Int$eq
+    prim i32_eq
       x
       y
 
 same$s1 : (Char.Char, Char.Char -> Basics.Bool)
 same$s1 =
   \x, y ->
-    app
-      Char.$i$Eq$Char$eq
-      x
-      y
+    let
+      $n0 =
+        prim char_to_i32
+          x
+    in
+      let
+        $n1 =
+          prim char_to_i32
+            y
+      in
+        prim i32_eq
+          $n0
+          $n1
 
 same$s2 : (String.String, String.String -> Basics.Bool)
 same$s2 =
   \x, y ->
-    app
-      String.$i$Eq$String$eq
+    prim str_eq
       x
       y
 
@@ -128,8 +140,7 @@ twice$s0 =
   \x, y ->
     let
       $m0 =
-        app
-          Helper.same$s2
+        prim str_eq
           x
           y
     in
@@ -137,8 +148,7 @@ twice$s0 =
         $m0
       of
         Basics.True#0 ->
-          app
-            Helper.same$s2
+          prim str_eq
             y
             x
         Basics.False#1 ->

@@ -5,6 +5,8 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 String
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
@@ -12,41 +14,64 @@ run =
     let
       say =
         \text ->
-          app
-            Basics.apR
-            app
-              write
-              text
-            app
-              Task.onError
-              Basics.never
+          let
+            $n0 =
+              app
+                write
+                text
+          in
+            let
+              $n1 =
+                app
+                  Task.onError
+                  Basics.never
+            in
+              app
+                $n1
+                $n0
     in
       let
         caught =
           \task ->
-            app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  Basics.apR
-                  task
-                  app
-                    Task.map
-                    \$0 ->
-                      record
-                app
-                  Task.onError
-                  \error ->
-                    app
-                      say
+            let
+              $n5 =
+                let
+                  $n3 =
+                    let
+                      $n2 =
+                        app
+                          Task.map
+                          \$0 ->
+                            record
+                    in
                       app
-                        String.$i$Appendable$String$append
-                        "caught: "
-                        error
-              app
-                Task.onError
-                Basics.never
+                        $n2
+                        task
+                in
+                  let
+                    $n4 =
+                      app
+                        Task.onError
+                        \error ->
+                          app
+                            say
+                            prim str_append
+                              "caught: "
+                              error
+                  in
+                    app
+                      $n4
+                      $n3
+            in
+              let
+                $n6 =
+                  app
+                    Task.onError
+                    Basics.never
+              in
+                app
+                  $n6
+                  $n5
       in
         let
           nest =
@@ -55,21 +80,71 @@ run =
                 Task.bracket
                 app
                   say
-                  app
-                    String.$i$Appendable$String$append
-                    "acquire "
-                    app
-                      String.fromInt
-                      depth
+                  let
+                    $n8 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            depth
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n7 =
+                                app
+                                  String.intDigits
+                                  depth
+                            in
+                              prim str_append
+                                "-"
+                                $n7
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                depth
+
+                  in
+                    prim str_append
+                      "acquire "
+                      $n8
                 \$0 ->
                   app
                     write
-                    app
-                      String.$i$Appendable$String$append
-                      "release "
-                      app
-                        String.fromInt
-                        depth
+                    let
+                      $n10 =
+                        let
+                          $m1 =
+                            prim i32_lt
+                              depth
+                              0i32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n9 =
+                                  app
+                                    String.intDigits
+                                    depth
+                              in
+                                prim str_append
+                                  "-"
+                                  $n9
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  depth
+
+                    in
+                      prim str_append
+                        "release "
+                        $n10
                 \$0 ->
                   body
         in
@@ -80,23 +155,29 @@ run =
                 app
                   nest
                   1i32
-                  app
-                    Basics.apR
-                    app
-                      nest
-                      2i32
+                  let
+                    $n11 =
                       app
-                        Task.fail
-                        "from inside 2"
-                    app
-                      Task.onError
-                      \error ->
+                        nest
+                        2i32
                         app
-                          say
-                          app
-                            String.$i$Appendable$String$append
-                            "handled: "
-                            error
+                          Task.fail
+                          "from inside 2"
+                  in
+                    let
+                      $n12 =
+                        app
+                          Task.onError
+                          \error ->
+                            app
+                              say
+                              prim str_append
+                                "handled: "
+                                error
+                    in
+                      app
+                        $n12
+                        $n11
           in
             let
               failsInside =
@@ -111,33 +192,46 @@ run =
                       app
                         nest
                         3i32
-                        app
-                          Basics.apR
-                          app
-                            say
-                            "use 3"
-                          app
-                            Task.andThen
-                            \$0 ->
+                        let
+                          $n13 =
+                            app
+                              say
+                              "use 3"
+                        in
+                          let
+                            $n14 =
                               app
-                                Task.fail
-                                "from inside 3"
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Task.fail
+                                    "from inside 3"
+                          in
+                            app
+                              $n14
+                              $n13
             in
               let
                 section =
                   \name, task ->
-                    app
-                      Basics.apR
-                      app
-                        write
+                    let
+                      $n15 =
                         app
-                          String.$i$Appendable$String$append
-                          "-- "
-                          name
-                      app
-                        Task.andThen
-                        \$0 ->
-                          task
+                          write
+                          prim str_append
+                            "-- "
+                            name
+                    in
+                      let
+                        $n16 =
+                          app
+                            Task.andThen
+                            \$0 ->
+                              task
+                      in
+                        app
+                          $n16
+                          $n15
               in
                 let
                   succeedsInside =
@@ -156,26 +250,40 @@ run =
                               say
                               "use 3"
                 in
-                  app
-                    Basics.apR
-                    app
-                      Basics.apR
-                      app
-                        section
-                        "failure"
-                        failsInside
-                      app
-                        Task.andThen
-                        \$0 ->
+                  let
+                    $n19 =
+                      let
+                        $n17 =
                           app
                             section
-                            "success"
-                            succeedsInside
-                    app
-                      Task.andThen
-                      \$0 ->
+                            "failure"
+                            failsInside
+                      in
+                        let
+                          $n18 =
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  section
+                                  "success"
+                                  succeedsInside
+                        in
+                          app
+                            $n18
+                            $n17
+                  in
+                    let
+                      $n20 =
                         app
-                          section
-                          "caught between"
-                          caughtInTheMiddle
+                          Task.andThen
+                          \$0 ->
+                            app
+                              section
+                              "caught between"
+                              caughtInTheMiddle
+                    in
+                      app
+                        $n20
+                        $n19
 

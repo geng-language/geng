@@ -5,6 +5,9 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 Math
+  3 String
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -15,21 +18,21 @@ results =
       .value =
         app
           String.fromFloat
-          Math.pi
+          3.141592653589793f64
     record
       .name =
         "e"
       .value =
         app
           String.fromFloat
-          Math.e
+          2.718281828459045f64
     record
       .name =
         "maxSafeInteger"
       .value =
         app
           String.fromFloat
-          Math.maxSafeInteger
+          9.007199254740991e15f64
     record
       .name =
         "minSafeInteger"
@@ -43,20 +46,22 @@ results =
       .value =
         app
           String.fromFloat
-          app
-            Basics.$i$Num$Float$add
-            app
-              Basics.$i$Num$Float$add
-              Math.maxSafeInteger
+          let
+            $n0 =
+              prim f64_add
+                9.007199254740991e15f64
+                1.0f64
+          in
+            prim f64_add
+              $n0
               1.0f64
-            1.0f64
     record
       .name =
         "maxFloat"
       .value =
         app
           String.fromFloat
-          Math.maxFloat
+          1.7976931348623157e308f64
     record
       .name =
         "minFloat"
@@ -70,9 +75,8 @@ results =
       .value =
         app
           String.fromFloat
-          app
-            Basics.$i$Num$Float$mul
-            Math.maxFloat
+          prim f64_mul
+            1.7976931348623157e308f64
             2.0f64
     record
       .name =
@@ -80,41 +84,53 @@ results =
       .value =
         app
           String.fromFloat
-          app
-            Math.sqrt
+          prim f64_sqrt
             2.0f64
     record
       .name =
         "sqrt 0 and -0"
       .value =
-        app
-          String.$i$Appendable$String$append
-          app
-            String.fromFloat
-            app
-              Math.sqrt
-              0.0f64
-          app
-            String.$i$Appendable$String$append
-            " "
+        let
+          $n4 =
             app
               String.fromFloat
-              app
-                Basics.$i$Fractional$Float$fdiv
-                1.0f64
-                app
-                  Math.sqrt
+              prim f64_sqrt
+                0.0f64
+        in
+          let
+            $n5 =
+              let
+                $n3 =
                   app
-                    Basics.$i$Num$Float$negate
-                    0.0f64
+                    String.fromFloat
+                    let
+                      $n2 =
+                        let
+                          $n1 =
+                            prim f64_neg
+                              0.0f64
+                        in
+                          prim f64_sqrt
+                            $n1
+                    in
+                      prim f64_div
+                        1.0f64
+                        $n2
+              in
+                prim str_append
+                  " "
+                  $n3
+          in
+            prim str_append
+              $n4
+              $n5
     record
       .name =
         "sqrt -1"
       .value =
         app
           String.fromFloat
-          app
-            Math.sqrt
+          prim f64_sqrt
             -1.0f64
     record
       .name =
@@ -122,7 +138,6 @@ results =
       .value =
         app
           String.fromFloat
-          app
-            Math.sqrt
-            Math.maxFloat
+          prim f64_sqrt
+            1.7976931348623157e308f64
 

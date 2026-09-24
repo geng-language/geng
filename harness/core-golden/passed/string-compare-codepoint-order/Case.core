@@ -5,6 +5,12 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Char
+  5 Dict
+  6 String
 
 ascii : String.String
 ascii =
@@ -21,35 +27,104 @@ bmp =
 codes : (Array.Array String.String -> String.String)
 codes =
   \strings ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        strings
-        app
-          Array.map
-          \s ->
+    let
+      $n11 =
+        let
+          $n10 =
             app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  String.toArray
-                  s
-                app
-                  Array.map
-                  \c ->
-                    app
-                      String.fromInt
+              Array.map
+              \s ->
+                let
+                  $n8 =
+                    let
+                      $n6 =
+                        let
+                          $n2 =
+                            let
+                              $n0 =
+                                Array.Builder.pushLast
+                            in
+                              let
+                                $n1 =
+                                  prim tr_new
+                                    0i32
+                              in
+                                prim str_foldl
+                                  s
+                                  $n1
+                                  $n0
+                        in
+                          let
+                            $n3 =
+                              Array.Builder.toArray
+                          in
+                            app
+                              $n3
+                              $n2
+                    in
+                      let
+                        $n7 =
+                          app
+                            Array.map
+                            \c ->
+                              let
+                                $n4 =
+                                  prim char_to_i32
+                                    c
+                              in
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      $n4
+                                      0i32
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      let
+                                        $n5 =
+                                          app
+                                            String.intDigits
+                                            $n4
+                                      in
+                                        prim str_append
+                                          "-"
+                                          $n5
+                                    Basics.False#1 ->
+                                      app
+                                        String.intDigits
+                                        prim i32_neg
+                                          $n4
+
+                      in
+                        app
+                          $n7
+                          $n6
+                in
+                  let
+                    $n9 =
                       app
-                        Char.toCode
-                        c
-              app
-                String.join
-                "+"
-      app
-        String.join
-        ","
+                        String.join
+                        "+"
+                  in
+                    app
+                      $n9
+                      $n8
+        in
+          app
+            $n10
+            strings
+    in
+      let
+        $n12 =
+          app
+            String.join
+            ","
+      in
+        app
+          $n12
+          $n11
 
 order : (Basics.Order -> String.String)
 order =
@@ -72,23 +147,82 @@ topmost =
 unsorted : Array.Array String.String
 unsorted =
   array
-    Case.astral
-    Case.bmp
-    Case.topmost
-    Case.ascii
+    "𐀀"
+    "￾"
+    "􏿿"
+    "A"
 
 asKeys : Dict.Dict String.String Basics.Int
 asKeys =
-  app
-    Array.foldl
-    \key, dict ->
+  let
+    $n5 =
+      \key, dict ->
+        let
+          $m0 =
+            app
+              Dict.setHelp$s1
+              key
+              0i32
+              dict
+        in
+          join
+            $j1 =
+              case
+                $m0
+              of
+                $n4 ->
+                  $n4
+
+          in
+            case
+              $m0
+            of
+              (Dict.RBNode_gren_builtin#0 $m2) ->
+                case
+                  $m2
+                of
+                  { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                    case
+                      $m3
+                    of
+                      Dict.Red#0 ->
+                        case
+                          $m0
+                        of
+                          (Dict.RBNode_gren_builtin#0 { key = $n0, left = $n1, right = $n2, value = $n3 }) ->
+                            Dict.RBNode_gren_builtin#0
+                              record
+                                .color =
+                                  Dict.Black#1
+                                .key =
+                                  $n0
+                                .left =
+                                  $n1
+                                .right =
+                                  $n2
+                                .value =
+                                  $n3
+
+                      _ ->
+                        jump $j1
+
+
+              _ ->
+                jump $j1
+
+  in
+    let
+      $n6 =
+        Case.unsorted
+    in
       app
-        Dict.set$s1
-        key
+        Array.foldlHelp
+        $n5
+        Dict.RBEmpty_gren_builtin#1
+        $n6
         0i32
-        dict
-    Dict.empty
-    Case.unsorted
+        prim arr_length
+          $n6
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -97,51 +231,268 @@ results =
       .name =
         "compare U+FFFE U+10000"
       .value =
-        app
-          Case.order
-          app
-            String.$i$Ord$String$compare
-            Case.bmp
-            Case.astral
+        let
+          $n1 =
+            let
+              $n0 =
+                prim str_cmp
+                  "￾"
+                  "𐀀"
+            in
+              let
+                $m2 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n0
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                0i32
+                                $n0
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          Basics.EQ#1
+
+
+        in
+          case
+            $n1
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare U+10000 U+FFFE"
       .value =
-        app
-          Case.order
-          app
-            String.$i$Ord$String$compare
-            Case.astral
-            Case.bmp
+        let
+          $n3 =
+            let
+              $n2 =
+                prim str_cmp
+                  "𐀀"
+                  "￾"
+            in
+              let
+                $m5 =
+                  prim i32_lt
+                    $n2
+                    0i32
+              in
+                case
+                  $m5
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m4 =
+                        let
+                          $m3 =
+                            prim i32_lt
+                              $n2
+                              0i32
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                0i32
+                                $n2
+
+                    in
+                      case
+                        $m4
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          Basics.EQ#1
+
+
+        in
+          case
+            $n3
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare U+0041 U+FFFE"
       .value =
-        app
-          Case.order
-          app
-            String.$i$Ord$String$compare
-            Case.ascii
-            Case.bmp
+        let
+          $n5 =
+            let
+              $n4 =
+                prim str_cmp
+                  "A"
+                  "￾"
+            in
+              let
+                $m8 =
+                  prim i32_lt
+                    $n4
+                    0i32
+              in
+                case
+                  $m8
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m7 =
+                        let
+                          $m6 =
+                            prim i32_lt
+                              $n4
+                              0i32
+                        in
+                          case
+                            $m6
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                0i32
+                                $n4
+
+                    in
+                      case
+                        $m7
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          Basics.EQ#1
+
+
+        in
+          case
+            $n5
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare "a" "b""
       .value =
-        app
-          Case.order
-          app
-            String.$i$Ord$String$compare
-            "a"
-            "b"
+        let
+          $n7 =
+            let
+              $n6 =
+                prim str_cmp
+                  "a"
+                  "b"
+            in
+              let
+                $m11 =
+                  prim i32_lt
+                    $n6
+                    0i32
+              in
+                case
+                  $m11
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m10 =
+                        let
+                          $m9 =
+                            prim i32_lt
+                              $n6
+                              0i32
+                        in
+                          case
+                            $m9
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim i32_lt
+                                0i32
+                                $n6
+
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          Basics.EQ#1
+
+
+        in
+          case
+            $n7
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "sorted"
       .value =
         app
           Case.codes
-          app
-            Array.sort$s0
-            Case.unsorted
+          let
+            $n8 =
+              Case.unsorted
+          in
+            app
+              Array.sortWith
+              String.$i$Ord$String$compare
+              $n8
     record
       .name =
         "Dict.keys"

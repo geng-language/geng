@@ -5,25 +5,33 @@ module Harness.Runner
 
 -- files
   0 Harness.Runner
+  1 Basics
+  2 String
 
 main task
 
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  app
-    Basics.apR
-    FileSystem.initialize
-    app
-      Task.andThen
-      app
-        Case.run
-        \text ->
+  let
+    $n0 =
+      FileSystem.initialize
+  in
+    let
+      $n1 =
+        app
+          Task.andThen
           app
-            Console.write
-            app
-              String.$i$Appendable$String$append
-              text
-              "
+            Case.run
+            \text ->
+              app
+                Console.write
+                prim str_append
+                  text
+                  "
 "
+    in
+      app
+        $n1
+        $n0
 

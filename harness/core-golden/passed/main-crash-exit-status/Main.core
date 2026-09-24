@@ -5,6 +5,7 @@ module Main
 
 -- files
   0 Main
+  1 Basics
 
 main task
 
@@ -12,42 +13,67 @@ main task
 deeper : (Basics.Int -> Basics.Int)
 deeper =
   \n ->
-    app
-      Basics.$i$Num$Int$add
-      1i32
-      app
-        Main.deeper
+    let
+      $n0 =
         app
-          Basics.$i$Num$Int$add
-          n
-          1i32
+          Main.deeper
+          prim i32_add
+            n
+            1i32
+    in
+      prim i32_add
+        1i32
+        $n0
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  app
-    Basics.apR
-    app
-      Console.write
-      "before the crash
+  let
+    $n1 =
+      app
+        Console.write
+        "before the crash
 "
-    app
-      Task.map
-      \$0 ->
-        let
-          $m0 =
-            app
-              Basics.gt$s1
-              app
-                Main.deeper
-                0i32
-              0i32
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              record
-            Basics.False#1 ->
-              record
+  in
+    let
+      $n2 =
+        app
+          Task.map
+          \$0 ->
+            let
+              $m1 =
+                let
+                  $n0 =
+                    app
+                      Main.deeper
+                      0i32
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n0
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        prim i32_lt
+                          0i32
+                          $n0
 
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  record
+                Basics.False#1 ->
+                  record
+
+    in
+      app
+        $n2
+        $n1
 

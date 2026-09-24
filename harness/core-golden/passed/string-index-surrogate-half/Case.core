@@ -5,6 +5,11 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Char
+  5 String
 
 clef : String.String
 clef =
@@ -18,13 +23,15 @@ fromJson =
         app
           Json.Decode.decodeString
           Json.Decode.string
-          app
-            String.$i$Appendable$String$append
-            """
-            app
-              String.$i$Appendable$String$append
-              escape
+          let
+            $n0 =
+              prim str_append
+                escape
+                """
+          in
+            prim str_append
               """
+              $n0
     in
       case
         $m0
@@ -42,9 +49,34 @@ fromJson =
 
 leadHalf : String.String
 leadHalf =
-  app
-    Case.fromJson
-    "\uD834"
+  let
+    $m0 =
+      app
+        Json.Decode.decodeString
+        Json.Decode.string
+        let
+          $n0 =
+            prim str_append
+              "\uD834"
+              """
+        in
+          prim str_append
+            """
+            $n0
+  in
+    case
+      $m0
+    of
+      (Result.Ok#0 _) ->
+        case
+          $m0
+        of
+          (Result.Ok#0 $n1) ->
+            $n1
+
+      (Result.Err#1 _) ->
+        "did not decode"
+
 
 showBool : (Basics.Bool -> String.String)
 showBool =
@@ -69,12 +101,37 @@ showIndex =
           m
         of
           (Maybe.Just#0 n) ->
-            app
-              String.$i$Appendable$String$append
-              "Just "
-              app
-                String.fromInt
-                n
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      n
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            n
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          n
+
+            in
+              prim str_append
+                "Just "
+                $n1
 
       Maybe.Nothing#1 ->
         "Nothing"
@@ -82,9 +139,34 @@ showIndex =
 
 trailHalf : String.String
 trailHalf =
-  app
-    Case.fromJson
-    "\uDD1E"
+  let
+    $m0 =
+      app
+        Json.Decode.decodeString
+        Json.Decode.string
+        let
+          $n0 =
+            prim str_append
+              "\uDD1E"
+              """
+        in
+          prim str_append
+            """
+            $n0
+  in
+    case
+      $m0
+    of
+      (Result.Ok#0 _) ->
+        case
+          $m0
+        of
+          (Result.Ok#0 $n1) ->
+            $n1
+
+      (Result.Err#1 _) ->
+        "did not decode"
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -93,15 +175,34 @@ results =
       .name =
         "the halves put together are the clef"
       .value =
-        app
-          Case.showBool
-          app
-            String.$i$Eq$String$eq
-            app
-              String.$i$Appendable$String$append
-              Case.leadHalf
-              Case.trailHalf
-            "𝄞"
+        let
+          $n3 =
+            let
+              $n2 =
+                let
+                  $n0 =
+                    Case.leadHalf
+                in
+                  let
+                    $n1 =
+                      Case.trailHalf
+                  in
+                    prim str_append
+                      $n0
+                      $n1
+            in
+              prim str_eq
+                $n2
+                "𝄞"
+        in
+          case
+            $n3
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "the lead half, as codepoints"
@@ -109,49 +210,302 @@ results =
         app
           String.join
           ","
-          app
-            String.foldl
-            \c, acc ->
-              app
-                Array.pushLast
-                app
-                  String.fromInt
-                  app
-                    Char.toCode
-                    c
-                acc
-            array
-            Case.leadHalf
+          let
+            $n8 =
+              \c, acc ->
+                let
+                  $n6 =
+                    let
+                      $n4 =
+                        prim char_to_i32
+                          c
+                    in
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n4
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n5 =
+                                app
+                                  String.intDigits
+                                  $n4
+                            in
+                              prim str_append
+                                "-"
+                                $n5
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n4
+
+                in
+                  let
+                    $n7 =
+                      array
+                        $n6
+                  in
+                    prim arr_append
+                      acc
+                      $n7
+          in
+            let
+              $n9 =
+                array
+            in
+              let
+                $n10 =
+                  Case.leadHalf
+              in
+                prim str_foldl
+                  $n10
+                  $n9
+                  $n8
     record
       .name =
         "firstIndexOf the trail half"
       .value =
-        app
-          Case.showIndex
-          app
-            String.firstIndexOf
-            Case.trailHalf
-            Case.clef
+        let
+          $n13 =
+            let
+              $n11 =
+                Case.trailHalf
+            in
+              let
+                $n12 =
+                  prim str_find
+                    "𝄞ab"
+                    $n11
+                    0i32
+              in
+                let
+                  $m1 =
+                    prim i32_lt
+                      $n12
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      Maybe.Nothing#1
+                    Basics.False#1 ->
+                      Maybe.Just#0
+                        prim str_offset_to_index
+                          "𝄞ab"
+                          $n12
+
+        in
+          case
+            $n13
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n13
+              of
+                (Maybe.Just#0 $n14) ->
+                  let
+                    $n16 =
+                      let
+                        $m2 =
+                          prim i32_lt
+                            $n14
+                            0i32
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n15 =
+                                app
+                                  String.intDigits
+                                  $n14
+                            in
+                              prim str_append
+                                "-"
+                                $n15
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n14
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n16
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "firstIndexOf the lead half"
       .value =
-        app
-          Case.showIndex
-          app
-            String.firstIndexOf
-            Case.leadHalf
-            Case.clef
+        let
+          $n19 =
+            let
+              $n17 =
+                Case.leadHalf
+            in
+              let
+                $n18 =
+                  prim str_find
+                    "𝄞ab"
+                    $n17
+                    0i32
+              in
+                let
+                  $m3 =
+                    prim i32_lt
+                      $n18
+                      0i32
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      Maybe.Nothing#1
+                    Basics.False#1 ->
+                      Maybe.Just#0
+                        prim str_offset_to_index
+                          "𝄞ab"
+                          $n18
+
+        in
+          case
+            $n19
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n19
+              of
+                (Maybe.Just#0 $n20) ->
+                  let
+                    $n22 =
+                      let
+                        $m4 =
+                          prim i32_lt
+                            $n20
+                            0i32
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n21 =
+                                app
+                                  String.intDigits
+                                  $n20
+                            in
+                              prim str_append
+                                "-"
+                                $n21
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n20
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n22
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "lastIndexOf the trail half"
       .value =
-        app
-          Case.showIndex
-          app
-            String.lastIndexOf
-            Case.trailHalf
-            Case.clef
+        let
+          $n26 =
+            let
+              $n23 =
+                Case.trailHalf
+            in
+              let
+                $n25 =
+                  let
+                    $n24 =
+                      prim str_end
+                        "𝄞ab"
+                  in
+                    prim str_find_last
+                      "𝄞ab"
+                      $n23
+                      $n24
+              in
+                let
+                  $m5 =
+                    prim i32_lt
+                      $n25
+                      0i32
+                in
+                  case
+                    $m5
+                  of
+                    Basics.True#0 ->
+                      Maybe.Nothing#1
+                    Basics.False#1 ->
+                      Maybe.Just#0
+                        prim str_offset_to_index
+                          "𝄞ab"
+                          $n25
+
+        in
+          case
+            $n26
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n26
+              of
+                (Maybe.Just#0 $n27) ->
+                  let
+                    $n29 =
+                      let
+                        $m6 =
+                          prim i32_lt
+                            $n27
+                            0i32
+                      in
+                        case
+                          $m6
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n28 =
+                                app
+                                  String.intDigits
+                                  $n27
+                            in
+                              prim str_append
+                                "-"
+                                $n28
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n27
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n29
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "indices of the trail half"
@@ -159,90 +513,481 @@ results =
         app
           String.join
           ","
-          app
-            Array.map
-            String.fromInt
-            app
-              String.indices
-              Case.trailHalf
-              Case.clef
+          let
+            $n32 =
+              String.fromInt
+          in
+            let
+              $n33 =
+                let
+                  $n30 =
+                    Case.trailHalf
+                in
+                  let
+                    $n31 =
+                      prim str_end
+                        $n30
+                  in
+                    let
+                      $m7 =
+                        prim i32_lt
+                          $n31
+                          1i32
+                    in
+                      case
+                        $m7
+                      of
+                        Basics.True#0 ->
+                          array
+                        Basics.False#1 ->
+                          app
+                            String.indicesHelp
+                            $n30
+                            $n31
+                            "𝄞ab"
+                            String.Offset#0
+                              0i32
+                            0i32
+                            String.Offset#0
+                              0i32
+                            prim tr_new
+                              0i32
+
+            in
+              let
+                $n34 =
+                  prim arr_length
+                    $n33
+              in
+                let
+                  $n35 =
+                    app
+                      Array.mapHelp
+                      $n32
+                      $n33
+                      0i32
+                      $n34
+                      prim tr_new
+                        $n34
+                in
+                  prim tr_to_array
+                    $n35
     record
       .name =
         "contains the trail half"
       .value =
-        app
-          Case.showBool
-          app
-            String.contains
-            Case.trailHalf
-            Case.clef
+        let
+          $n38 =
+            let
+              $n36 =
+                Case.trailHalf
+            in
+              let
+                $n37 =
+                  prim str_find
+                    "𝄞ab"
+                    $n36
+                    0i32
+              in
+                let
+                  $m8 =
+                    prim i32_lt
+                      $n37
+                      0i32
+                in
+                  case
+                    $m8
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      Basics.True#0
+
+        in
+          case
+            $n38
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "startsWith the lead half"
       .value =
-        app
-          Case.showBool
-          app
-            String.startsWith
-            Case.leadHalf
-            Case.clef
+        let
+          $n39 =
+            app
+              String.startsWith
+              Case.leadHalf
+              "𝄞ab"
+        in
+          case
+            $n39
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "endsWith the trail half"
       .value =
-        app
-          Case.showBool
-          app
-            String.endsWith
-            Case.trailHalf
-            "𝄞"
+        let
+          $n45 =
+            let
+              $n40 =
+                Case.trailHalf
+            in
+              let
+                $n43 =
+                  let
+                    $n41 =
+                      prim str_end
+                        "𝄞"
+                  in
+                    let
+                      $n42 =
+                        prim str_end
+                          $n40
+                    in
+                      prim i32_sub
+                        $n41
+                        $n42
+              in
+                let
+                  $m9 =
+                    prim i32_lt
+                      $n43
+                      0i32
+                in
+                  case
+                    $m9
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      let
+                        $n44 =
+                          prim str_find_last
+                            "𝄞"
+                            $n40
+                            $n43
+                      in
+                        prim i32_eq
+                          $n44
+                          $n43
+
+        in
+          case
+            $n45
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "firstIndexOf the whole character"
       .value =
-        app
-          Case.showIndex
-          app
-            String.firstIndexOf
-            "𝄞"
-            Case.clef
+        let
+          $n47 =
+            let
+              $n46 =
+                prim str_find
+                  "𝄞ab"
+                  "𝄞"
+                  0i32
+            in
+              let
+                $m10 =
+                  prim i32_lt
+                    $n46
+                    0i32
+              in
+                case
+                  $m10
+                of
+                  Basics.True#0 ->
+                    Maybe.Nothing#1
+                  Basics.False#1 ->
+                    Maybe.Just#0
+                      prim str_offset_to_index
+                        "𝄞ab"
+                        $n46
+
+        in
+          case
+            $n47
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n47
+              of
+                (Maybe.Just#0 $n48) ->
+                  let
+                    $n50 =
+                      let
+                        $m11 =
+                          prim i32_lt
+                            $n48
+                            0i32
+                      in
+                        case
+                          $m11
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n49 =
+                                app
+                                  String.intDigits
+                                  $n48
+                            in
+                              prim str_append
+                                "-"
+                                $n49
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n48
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n50
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "firstIndexOf b"
       .value =
-        app
-          Case.showIndex
-          app
-            String.firstIndexOf
-            "b"
-            Case.clef
+        let
+          $n52 =
+            let
+              $n51 =
+                prim str_find
+                  "𝄞ab"
+                  "b"
+                  0i32
+            in
+              let
+                $m12 =
+                  prim i32_lt
+                    $n51
+                    0i32
+              in
+                case
+                  $m12
+                of
+                  Basics.True#0 ->
+                    Maybe.Nothing#1
+                  Basics.False#1 ->
+                    Maybe.Just#0
+                      prim str_offset_to_index
+                        "𝄞ab"
+                        $n51
+
+        in
+          case
+            $n52
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n52
+              of
+                (Maybe.Just#0 $n53) ->
+                  let
+                    $n55 =
+                      let
+                        $m13 =
+                          prim i32_lt
+                            $n53
+                            0i32
+                      in
+                        case
+                          $m13
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n54 =
+                                app
+                                  String.intDigits
+                                  $n53
+                            in
+                              prim str_append
+                                "-"
+                                $n54
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n53
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n55
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "contains the whole character"
       .value =
-        app
-          Case.showBool
-          app
-            String.contains
-            "𝄞"
-            Case.clef
+        let
+          $n57 =
+            let
+              $n56 =
+                prim str_find
+                  "𝄞ab"
+                  "𝄞"
+                  0i32
+            in
+              let
+                $m14 =
+                  prim i32_lt
+                    $n56
+                    0i32
+              in
+                case
+                  $m14
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+        in
+          case
+            $n57
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "count of the trail half alone"
       .value =
-        app
-          String.fromInt
-          app
-            String.count
-            Case.trailHalf
+        let
+          $n58 =
+            app
+              String.count
+              Case.trailHalf
+        in
+          let
+            $m15 =
+              prim i32_lt
+                $n58
+                0i32
+          in
+            case
+              $m15
+            of
+              Basics.True#0 ->
+                let
+                  $n59 =
+                    app
+                      String.intDigits
+                      $n58
+                in
+                  prim str_append
+                    "-"
+                    $n59
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n58
+
     record
       .name =
         "firstIndexOf the trail half in itself"
       .value =
-        app
-          Case.showIndex
-          app
-            String.firstIndexOf
-            Case.trailHalf
-            Case.trailHalf
+        let
+          $n63 =
+            let
+              $n60 =
+                Case.trailHalf
+            in
+              let
+                $n61 =
+                  Case.trailHalf
+              in
+                let
+                  $n62 =
+                    prim str_find
+                      $n61
+                      $n60
+                      0i32
+                in
+                  let
+                    $m16 =
+                      prim i32_lt
+                        $n62
+                        0i32
+                  in
+                    case
+                      $m16
+                    of
+                      Basics.True#0 ->
+                        Maybe.Nothing#1
+                      Basics.False#1 ->
+                        Maybe.Just#0
+                          prim str_offset_to_index
+                            $n61
+                            $n62
+
+        in
+          case
+            $n63
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n63
+              of
+                (Maybe.Just#0 $n64) ->
+                  let
+                    $n66 =
+                      let
+                        $m17 =
+                          prim i32_lt
+                            $n64
+                            0i32
+                      in
+                        case
+                          $m17
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n65 =
+                                app
+                                  String.intDigits
+                                  $n64
+                            in
+                              prim str_append
+                                "-"
+                                $n65
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n64
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n66
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
 

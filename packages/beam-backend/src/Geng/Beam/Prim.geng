@@ -3,18 +3,26 @@ module Geng.Beam.Prim exposing (call)
 {-| An `EPrim` as an Erlang call (`docs/m2-beam.md` §BM19.4).
 
 Every primitive is a call to `geng_prim`, a hand-written Erlang module beside
-the runtime, and nothing is inlined. That is the prototype's rule for a first
-implementation and the reason it gives is the one that matters: *the inlined
-fast path and the fallback must agree, or there is no fast path*, and the way
-to have them agree is to have one of them. `i32_div` is where that bites — Geng
-truncates and Erlang's `div` raises on a zero divisor — and it is also where
-the JavaScript backend has the bug the prototype names.
+the runtime, except the few in `inlined`. The prototype's rule for a first
+implementation was that nothing is inlined, and the reason it gave is the one
+that matters: *the inlined fast path and the fallback must agree, or there is
+no fast path*. `i32_div` is where that bites — Geng truncates and Erlang's
+`div` raises on a zero divisor — and it is also where the JavaScript backend
+has the bug the prototype names.
 
-So this module is a name and nothing else: `Geng.Core.Prim` says what the code
-on the wire means, and the meaning is the function of that name in `geng_prim`.
-A primitive with no implementation yet is refused here rather than emitted, so
-that the backend's `cannot` list names it and the program is not compiled into
-a runtime `undef`.
+D442 relaxes it for the operations whose `geng_prim` body is one Erlang
+operator and the width's wrap or mask, which `m2-beam-toptier.md` §TT10.3
+measured as most of an arithmetic loop's time once the Core inliner has taken
+the calls around them away. `inlined` writes exactly the body `geng_prim.erl`
+has, with its macros spelled out, so there is still one meaning; everything
+else — the dividing, shifting, converting and string primitives — stays a
+call.
+
+So otherwise this module is a name and nothing else: `Geng.Core.Prim` says what
+the code on the wire means, and the meaning is the function of that name in
+`geng_prim`. A primitive with no implementation yet is refused here rather than
+emitted, so that the backend's `cannot` list names it and the program is not
+compiled into a runtime `undef`.
 
 @docs call
 
@@ -31,10 +39,96 @@ call op args =
 
         Just name ->
             if Array.member name implemented then
-                Ok ("geng_prim:" ++ name ++ "(" ++ String.join ", " args ++ ")")
+                when inlined name args is
+                    Just written ->
+                        Ok written
+
+                    Nothing ->
+                        Ok ("geng_prim:" ++ name ++ "(" ++ String.join ", " args ++ ")")
 
             else
                 Err ("the primitive " ++ name ++ ", which geng_prim does not implement yet")
+
+
+{-| The primitives written in place (D442): each is `geng_prim.erl`'s body for
+it, `wrap32(N)` as `((N + 16#80000000) band 16#FFFFFFFF) - 16#80000000` and
+`mask32(N)` as `N band 16#FFFFFFFF`, and the same at 64 bits. Every argument
+appears once, so each is evaluated once, as it is when it is a call's.
+-}
+inlined : String -> Array String -> Maybe String
+inlined name args =
+    when args is
+        [ a, b ] ->
+            let
+                op sym =
+                    "(" ++ a ++ ") " ++ sym ++ " (" ++ b ++ ")"
+
+                wrap bits n =
+                    "(((" ++ n ++ ") + 16#" ++ sign bits ++ ") band 16#" ++ mask bits ++ ") - 16#" ++ sign bits
+
+                masked bits n =
+                    "((" ++ n ++ ") band 16#" ++ mask bits ++ ")"
+
+                sign bits =
+                    if bits == 32 then
+                        "80000000"
+
+                    else
+                        "8000000000000000"
+
+                mask bits =
+                    if bits == 32 then
+                        "FFFFFFFF"
+
+                    else
+                        "FFFFFFFFFFFFFFFF"
+
+                arith width sym =
+                    when width is
+                        "i32" ->
+                            Just ("(" ++ wrap 32 (op sym) ++ ")")
+
+                        "i64" ->
+                            Just ("(" ++ wrap 64 (op sym) ++ ")")
+
+                        "u32" ->
+                            Just (masked 32 (op sym))
+
+                        "u64" ->
+                            Just (masked 64 (op sym))
+
+                        _ ->
+                            Nothing
+            in
+            when String.split "_" name is
+                [ width, "add" ] ->
+                    arith width "+"
+
+                [ width, "sub" ] ->
+                    arith width "-"
+
+                [ width, "mul" ] ->
+                    arith width "*"
+
+                [ width, "eq" ] ->
+                    if Array.member width [ "i32", "i64", "u32", "u64", "str" ] then
+                        Just ("(" ++ op "=:=" ++ ")")
+
+                    else
+                        Nothing
+
+                [ width, "lt" ] ->
+                    if Array.member width [ "i32", "i64", "u32", "u64" ] then
+                        Just ("(" ++ op "<" ++ ")")
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        _ ->
+            Nothing
 
 
 {-| The primitives `geng_prim` exports.

@@ -5,6 +5,9 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 Inspect
+  3 Time
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -15,201 +18,303 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inMilliseconds
-            app
-              Time.seconds
-              30i64
+          let
+            $n0 =
+              Time.Duration#0
+                30000i64
+          in
+            30000i64
     record
       .name =
         "minutes"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inMilliseconds
-            app
-              Time.minutes
-              5i64
+          let
+            $n2 =
+              Time.Duration#0
+                300000i64
+          in
+            300000i64
     record
       .name =
         "hours"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inMilliseconds
-            app
-              Time.hours
-              25i64
+          let
+            $n4 =
+              Time.Duration#0
+                90000000i64
+          in
+            90000000i64
     record
       .name =
         "days"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inMilliseconds
-            app
-              Time.days
-              365i64
+          let
+            $n6 =
+              Time.Duration#0
+                31536000000i64
+          in
+            31536000000i64
     record
       .name =
         "a year of milliseconds is past 2^31"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Basics.gt$s2
-            app
-              Time.inMilliseconds
-              app
-                Time.days
-                365i64
-            2147483647i64
+        let
+          $n11 =
+            let
+              $n10 =
+                let
+                  $n8 =
+                    Time.Duration#0
+                      31536000000i64
+                in
+                  31536000000i64
+            in
+              Basics.True#0
+        in
+          "True"
     record
       .name =
         "add an hour to the epoch"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.posixToMillis
-            app
-              Time.add
-              app
-                Time.hours
-                1i64
-              app
-                Time.millisToPosix
-                0i64
+          let
+            $n16 =
+              let
+                $n12 =
+                  Time.Duration#0
+                    3600000i64
+              in
+                let
+                  $n13 =
+                    Time.Posix#0
+                      0i64
+                in
+                  Time.Posix#0
+                    3600000i64
+          in
+            case
+              $n16
+            of
+              (Time.Posix#0 $n17) ->
+                $n17
+
     record
       .name =
         "add a duration past 2^31"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.posixToMillis
-            app
-              Time.add
-              app
-                Time.days
-                365i64
-              app
-                Time.millisToPosix
-                1735689600000i64
+          let
+            $n22 =
+              let
+                $n18 =
+                  Time.Duration#0
+                    31536000000i64
+              in
+                let
+                  $n19 =
+                    Time.Posix#0
+                      1735689600000i64
+                in
+                  Time.Posix#0
+                    1767225600000i64
+          in
+            case
+              $n22
+            of
+              (Time.Posix#0 $n23) ->
+                $n23
+
     record
       .name =
         "diff forwards"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inSeconds
-            app
-              Time.diff
-              app
-                Time.millisToPosix
-                0i64
-              app
-                Time.millisToPosix
-                90000i64
+          let
+            $n28 =
+              let
+                $n24 =
+                  Time.Posix#0
+                    0i64
+              in
+                let
+                  $n25 =
+                    Time.Posix#0
+                      90000i64
+                in
+                  Time.Duration#0
+                    90000i64
+          in
+            case
+              $n28
+            of
+              (Time.Duration#0 $n29) ->
+                prim i64_div
+                  $n29
+                  1000i64
+
     record
       .name =
         "diff backwards"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inSeconds
-            app
-              Time.diff
-              app
-                Time.millisToPosix
-                90000i64
-              app
-                Time.millisToPosix
-                0i64
+          let
+            $n34 =
+              let
+                $n30 =
+                  Time.Posix#0
+                    90000i64
+              in
+                let
+                  $n31 =
+                    Time.Posix#0
+                      0i64
+                in
+                  Time.Duration#0
+                    -90000i64
+          in
+            case
+              $n34
+            of
+              (Time.Duration#0 $n35) ->
+                prim i64_div
+                  $n35
+                  1000i64
+
     record
       .name =
         "diff in milliseconds"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inMilliseconds
-            app
-              Time.diff
-              app
-                Time.millisToPosix
-                1735689600000i64
-              app
-                Time.millisToPosix
-                2147483648000i64
+          let
+            $n40 =
+              let
+                $n36 =
+                  Time.Posix#0
+                    1735689600000i64
+              in
+                let
+                  $n37 =
+                    Time.Posix#0
+                      2147483648000i64
+                in
+                  Time.Duration#0
+                    411794048000i64
+          in
+            case
+              $n40
+            of
+              (Time.Duration#0 $n41) ->
+                $n41
+
     record
       .name =
         "add (diff a b) a == b"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.posixToMillis
-            app
-              Time.add
-              app
-                Time.diff
-                app
-                  Time.millisToPosix
-                  1735689600000i64
-                app
-                  Time.millisToPosix
-                  2147483648000i64
-              app
-                Time.millisToPosix
-                1735689600000i64
+          let
+            $n50 =
+              let
+                $n46 =
+                  let
+                    $n42 =
+                      Time.Posix#0
+                        1735689600000i64
+                  in
+                    let
+                      $n43 =
+                        Time.Posix#0
+                          2147483648000i64
+                    in
+                      Time.Duration#0
+                        411794048000i64
+              in
+                let
+                  $n47 =
+                    Time.Posix#0
+                      1735689600000i64
+                in
+                  case
+                    $n46
+                  of
+                    (Time.Duration#0 $n48) ->
+                      Time.Posix#0
+                        prim i64_add
+                          1735689600000i64
+                          $n48
+
+          in
+            case
+              $n50
+            of
+              (Time.Posix#0 $n51) ->
+                $n51
+
     record
       .name =
         "inMinutes truncates toward zero"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inMinutes
-            app
-              Time.seconds
-              90i64
+          let
+            $n52 =
+              Time.Duration#0
+                90000i64
+          in
+            prim i64_div
+              90000i64
+              60000i64
     record
       .name =
         "and does so from below too"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inMinutes
-            app
-              Time.seconds
-              -90i64
+          let
+            $n54 =
+              Time.Duration#0
+                -90000i64
+          in
+            prim i64_div
+              -90000i64
+              60000i64
     record
       .name =
         "inHours of a day"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inHours
-            app
-              Time.days
-              1i64
+          let
+            $n56 =
+              Time.Duration#0
+                86400000i64
+          in
+            prim i64_div
+              86400000i64
+              3600000i64
     record
       .name =
         "inDays of a year"
       .value =
         app
           Inspect.$i$Inspect$Int64$inspect
-          app
-            Time.inDays
-            app
-              Time.days
-              365i64
+          let
+            $n58 =
+              Time.Duration#0
+                31536000000i64
+          in
+            prim i64_div
+              31536000000i64
+              86400000i64
 

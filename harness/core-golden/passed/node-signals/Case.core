@@ -5,6 +5,12 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Maybe
+  5 Source
+  6 String
 
 extern listeners : (String.String -> Task.Internal.Task x Basics.Int)
   js "Signal" "listeners"
@@ -16,10 +22,19 @@ extern raise : (String.String -> Task.Internal.Task x {  })
 describe : (Maybe.Maybe String.String -> String.String)
 describe =
   \msg ->
-    app
-      Maybe.withDefault
-      "Nothing"
+    case
       msg
+    of
+      (Maybe.Just#0 _) ->
+        case
+          msg
+        of
+          (Maybe.Just#0 $n0) ->
+            $n0
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
 
 row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never String.String)
 row =
@@ -27,217 +42,430 @@ row =
     app
       Task.map
       \value ->
-        app
-          String.$i$Appendable$String$append
-          name
-          app
-            String.$i$Appendable$String$append
-            " = "
-            value
+        let
+          $n0 =
+            prim str_append
+              " = "
+              value
+        in
+          prim str_append
+            name
+            $n0
       task
 
 withSource : ((Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
 withSource =
   \use ->
-    app
-      Basics.apR
-      Source.new
-      app
-        Task.andThen
-        \source ->
+    let
+      $n0 =
+        Source.new
+    in
+      let
+        $n1 =
           app
-            Task.finally
-            app
-              Source.close
-              source
-            app
-              use
-              source
+            Task.andThen
+            \source ->
+              app
+                Task.finally
+                app
+                  Source.close
+                  source
+                app
+                  use
+                  source
+      in
+        app
+          $n1
+          $n0
 
 both : Task.Internal.Task Basics.Never String.String
 both =
   app
     Case.withSource
     \events ->
-      app
-        Basics.apR
-        app
-          Node.onSignalInterrupt
-          events
-          "int"
-        app
-          Task.andThen
-          \interrupt ->
+      let
+        $n18 =
+          app
+            Node.onSignalInterrupt
+            events
+            "int"
+      in
+        let
+          $n19 =
             app
-              Basics.apR
-              app
-                Node.onSignalTerminate
-                events
-                "term"
-              app
-                Task.andThen
-                \terminate ->
-                  app
-                    Basics.apR
+              Task.andThen
+              \interrupt ->
+                let
+                  $n16 =
                     app
-                      Basics.apR
-                      app
-                        Basics.apR
-                        app
-                          Basics.apR
-                          app
-                            Case.raise
-                            "SIGINT"
-                          app
-                            Task.andThen
-                            \$0 ->
-                              app
-                                Case.raise
-                                "SIGTERM"
-                        app
-                          Task.andThen
-                          \$0 ->
-                            app
-                              Source.next
-                              events
+                      Node.onSignalTerminate
+                      events
+                      "term"
+                in
+                  let
+                    $n17 =
                       app
                         Task.andThen
-                        \first ->
-                          app
-                            Basics.apR
-                            app
-                              Source.next
-                              events
-                            app
-                              Task.map
-                              \second ->
-                                array
+                        \terminate ->
+                          let
+                            $n14 =
+                              let
+                                $n8 =
+                                  let
+                                    $n2 =
+                                      let
+                                        $n0 =
+                                          app
+                                            Case.raise
+                                            "SIGINT"
+                                      in
+                                        let
+                                          $n1 =
+                                            app
+                                              Task.andThen
+                                              \$0 ->
+                                                app
+                                                  Case.raise
+                                                  "SIGTERM"
+                                        in
+                                          app
+                                            $n1
+                                            $n0
+                                  in
+                                    let
+                                      $n3 =
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            app
+                                              Task.map
+                                              Array.first
+                                              app
+                                                Source.nextPrim
+                                                events
+                                    in
+                                      app
+                                        $n3
+                                        $n2
+                              in
+                                let
+                                  $n9 =
+                                    app
+                                      Task.andThen
+                                      \first ->
+                                        let
+                                          $n6 =
+                                            app
+                                              Task.map
+                                              Array.first
+                                              app
+                                                Source.nextPrim
+                                                events
+                                        in
+                                          let
+                                            $n7 =
+                                              app
+                                                Task.map
+                                                \second ->
+                                                  array
+                                                    case
+                                                      first
+                                                    of
+                                                      (Maybe.Just#0 _) ->
+                                                        case
+                                                          first
+                                                        of
+                                                          (Maybe.Just#0 $n4) ->
+                                                            $n4
+
+                                                      Maybe.Nothing#1 ->
+                                                        "Nothing"
+
+                                                    case
+                                                      second
+                                                    of
+                                                      (Maybe.Just#0 _) ->
+                                                        case
+                                                          second
+                                                        of
+                                                          (Maybe.Just#0 $n5) ->
+                                                            $n5
+
+                                                      Maybe.Nothing#1 ->
+                                                        "Nothing"
+
+                                          in
+                                            app
+                                              $n7
+                                              $n6
+                                in
                                   app
-                                    Case.describe
-                                    first
-                                  app
-                                    Case.describe
-                                    second
-                    app
-                      Task.andThen
-                      \seen ->
-                        app
-                          Basics.apR
-                          app
-                            Basics.apR
-                            app
-                              Node.removeListener
-                              interrupt
-                            app
-                              Task.andThen
-                              \$0 ->
+                                    $n9
+                                    $n8
+                          in
+                            let
+                              $n15 =
                                 app
-                                  Node.removeListener
-                                  terminate
-                          app
-                            Task.map
-                            \$0 ->
+                                  Task.andThen
+                                  \seen ->
+                                    let
+                                      $n12 =
+                                        let
+                                          $n10 =
+                                            app
+                                              Node.removeListener
+                                              interrupt
+                                        in
+                                          let
+                                            $n11 =
+                                              app
+                                                Task.andThen
+                                                \$0 ->
+                                                  app
+                                                    Node.removeListener
+                                                    terminate
+                                          in
+                                            app
+                                              $n11
+                                              $n10
+                                    in
+                                      let
+                                        $n13 =
+                                          app
+                                            Task.map
+                                            \$0 ->
+                                              app
+                                                String.join
+                                                ","
+                                                app
+                                                  Array.sortWith
+                                                  String.$i$Ord$String$compare
+                                                  seen
+                                      in
+                                        app
+                                          $n13
+                                          $n12
+                            in
                               app
-                                String.join
-                                ","
-                                app
-                                  Array.sort$s0
-                                  seen
+                                $n15
+                                $n14
+                  in
+                    app
+                      $n17
+                      $n16
+        in
+          app
+            $n19
+            $n18
 
 counts : Task.Internal.Task Basics.Never String.String
 counts =
   app
     Case.withSource
     \events ->
-      app
-        Basics.apR
-        app
-          Case.listeners
-          "SIGINT"
-        app
-          Task.andThen
-          \before ->
+      let
+        $n23 =
+          app
+            Case.listeners
+            "SIGINT"
+      in
+        let
+          $n24 =
             app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  Node.onSignalInterrupt
-                  events
-                  "a"
-                app
-                  Task.andThen
-                  \a ->
-                    app
-                      Basics.apR
-                      app
-                        Node.onSignalInterrupt
-                        events
-                        "b"
-                      app
-                        Task.andThen
-                        \b ->
-                          app
-                            Basics.apR
-                            array
-                              app
-                                Case.listeners
-                                "SIGINT"
-                              app
-                                Basics.apR
-                                app
-                                  Node.removeListener
-                                  a
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      Case.listeners
-                                      "SIGINT"
-                              app
-                                Basics.apR
-                                app
-                                  Node.removeListener
-                                  a
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      Case.listeners
-                                      "SIGINT"
-                              app
-                                Basics.apR
-                                app
-                                  Node.removeListener
-                                  b
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      Case.listeners
-                                      "SIGINT"
-                            Task.sequence
-              app
-                Task.map
-                \after ->
-                  app
-                    Basics.apR
-                    app
-                      Array.map
-                      \n ->
+              Task.andThen
+              \before ->
+                let
+                  $n21 =
+                    let
+                      $n10 =
                         app
-                          String.fromInt
+                          Node.onSignalInterrupt
+                          events
+                          "a"
+                    in
+                      let
+                        $n11 =
                           app
-                            Basics.$i$Num$Int$sub
-                            n
-                            before
+                            Task.andThen
+                            \a ->
+                              let
+                                $n8 =
+                                  app
+                                    Node.onSignalInterrupt
+                                    events
+                                    "b"
+                              in
+                                let
+                                  $n9 =
+                                    app
+                                      Task.andThen
+                                      \b ->
+                                        let
+                                          $n6 =
+                                            array
+                                              app
+                                                Case.listeners
+                                                "SIGINT"
+                                              let
+                                                $n0 =
+                                                  app
+                                                    Node.removeListener
+                                                    a
+                                              in
+                                                let
+                                                  $n1 =
+                                                    app
+                                                      Task.andThen
+                                                      \$0 ->
+                                                        app
+                                                          Case.listeners
+                                                          "SIGINT"
+                                                in
+                                                  app
+                                                    $n1
+                                                    $n0
+                                              let
+                                                $n2 =
+                                                  app
+                                                    Node.removeListener
+                                                    a
+                                              in
+                                                let
+                                                  $n3 =
+                                                    app
+                                                      Task.andThen
+                                                      \$0 ->
+                                                        app
+                                                          Case.listeners
+                                                          "SIGINT"
+                                                in
+                                                  app
+                                                    $n3
+                                                    $n2
+                                              let
+                                                $n4 =
+                                                  app
+                                                    Node.removeListener
+                                                    b
+                                              in
+                                                let
+                                                  $n5 =
+                                                    app
+                                                      Task.andThen
+                                                      \$0 ->
+                                                        app
+                                                          Case.listeners
+                                                          "SIGINT"
+                                                in
+                                                  app
+                                                    $n5
+                                                    $n4
+                                        in
+                                          let
+                                            $n7 =
+                                              Task.sequence
+                                          in
+                                            app
+                                              $n7
+                                              $n6
+                                in
+                                  app
+                                    $n9
+                                    $n8
+                      in
+                        app
+                          $n11
+                          $n10
+                in
+                  let
+                    $n22 =
                       app
-                        Array.pushFirst
-                        before
-                        after
+                        Task.map
+                        \after ->
+                          let
+                            $n19 =
+                              let
+                                $n15 =
+                                  \n ->
+                                    let
+                                      $n12 =
+                                        prim i32_sub
+                                          n
+                                          before
+                                    in
+                                      let
+                                        $m0 =
+                                          prim i32_lt
+                                            $n12
+                                            0i32
+                                      in
+                                        case
+                                          $m0
+                                        of
+                                          Basics.True#0 ->
+                                            let
+                                              $n13 =
+                                                app
+                                                  String.intDigits
+                                                  $n12
+                                            in
+                                              prim str_append
+                                                "-"
+                                                $n13
+                                          Basics.False#1 ->
+                                            app
+                                              String.intDigits
+                                              prim i32_neg
+                                                $n12
+
+                              in
+                                let
+                                  $n16 =
+                                    let
+                                      $n14 =
+                                        array
+                                          before
+                                    in
+                                      prim arr_append
+                                        $n14
+                                        after
+                                in
+                                  let
+                                    $n17 =
+                                      prim arr_length
+                                        $n16
+                                  in
+                                    let
+                                      $n18 =
+                                        app
+                                          Array.mapHelp
+                                          $n15
+                                          $n16
+                                          0i32
+                                          $n17
+                                          prim tr_new
+                                            $n17
+                                    in
+                                      prim tr_to_array
+                                        $n18
+                          in
+                            let
+                              $n20 =
+                                app
+                                  String.join
+                                  " "
+                            in
+                              app
+                                $n20
+                                $n19
+                  in
                     app
-                      String.join
-                      " "
+                      $n22
+                      $n21
+        in
+          app
+            $n24
+            $n23
 
 one : ((Source.Source String.String, String.String -> Task.Internal.Task Basics.Never Node.Listener), String.String -> Task.Internal.Task Basics.Never String.String)
 one =
@@ -245,87 +473,163 @@ one =
     app
       Case.withSource
       \events ->
-        app
-          Basics.apR
-          app
-            listen
-            events
-            signal
-          app
-            Task.andThen
-            \listener ->
+        let
+          $n7 =
+            app
+              listen
+              events
+              signal
+        in
+          let
+            $n8 =
               app
-                Basics.apR
-                app
-                  Basics.apR
-                  app
-                    Case.raise
-                    signal
-                  app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        Source.next
-                        events
-                app
-                  Task.andThen
-                  \msg ->
-                    app
-                      Basics.apR
-                      app
-                        Node.removeListener
-                        listener
-                      app
-                        Task.map
-                        \$0 ->
+                Task.andThen
+                \listener ->
+                  let
+                    $n5 =
+                      let
+                        $n0 =
                           app
-                            Case.describe
-                            msg
+                            Case.raise
+                            signal
+                      in
+                        let
+                          $n1 =
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  Task.map
+                                  Array.first
+                                  app
+                                    Source.nextPrim
+                                    events
+                        in
+                          app
+                            $n1
+                            $n0
+                  in
+                    let
+                      $n6 =
+                        app
+                          Task.andThen
+                          \msg ->
+                            let
+                              $n3 =
+                                app
+                                  Node.removeListener
+                                  listener
+                            in
+                              let
+                                $n4 =
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      case
+                                        msg
+                                      of
+                                        (Maybe.Just#0 _) ->
+                                          case
+                                            msg
+                                          of
+                                            (Maybe.Just#0 $n2) ->
+                                              $n2
+
+                                        Maybe.Nothing#1 ->
+                                          "Nothing"
+
+                              in
+                                app
+                                  $n4
+                                  $n3
+                    in
+                      app
+                        $n6
+                        $n5
+          in
+            app
+              $n8
+              $n7
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    app
-      Basics.apR
-      app
-        Basics.apR
+    let
+      $n6 =
+        let
+          $n4 =
+            let
+              $n0 =
+                array
+                  app
+                    Case.row
+                    "SIGINT is delivered"
+                    app
+                      Case.one
+                      Node.onSignalInterrupt
+                      "SIGINT"
+                  app
+                    Case.row
+                    "SIGTERM is delivered"
+                    app
+                      Case.one
+                      Node.onSignalTerminate
+                      "SIGTERM"
+                  app
+                    Case.row
+                    "both fan in to one reader"
+                    Case.both
+                  app
+                    Case.row
+                    "listener counts: before, two added, one removed, removed again, both removed"
+                    Case.counts
+            in
+              let
+                $n1 =
+                  Task.sequence
+              in
+                app
+                  $n1
+                  $n0
+        in
+          let
+            $n5 =
+              app
+                Task.andThen
+                \lines ->
+                  app
+                    Task.sequence
+                    let
+                      $n2 =
+                        prim arr_length
+                          lines
+                    in
+                      let
+                        $n3 =
+                          app
+                            Array.mapHelp
+                            write
+                            lines
+                            0i32
+                            $n2
+                            prim tr_new
+                              $n2
+                      in
+                        prim tr_to_array
+                          $n3
+          in
+            app
+              $n5
+              $n4
+    in
+      let
+        $n7 =
+          app
+            Task.map
+            \$0 ->
+              record
+      in
         app
-          Basics.apR
-          array
-            app
-              Case.row
-              "SIGINT is delivered"
-              app
-                Case.one
-                Node.onSignalInterrupt
-                "SIGINT"
-            app
-              Case.row
-              "SIGTERM is delivered"
-              app
-                Case.one
-                Node.onSignalTerminate
-                "SIGTERM"
-            app
-              Case.row
-              "both fan in to one reader"
-              Case.both
-            app
-              Case.row
-              "listener counts: before, two added, one removed, removed again, both removed"
-              Case.counts
-          Task.sequence
-        app
-          Task.andThen
-          \lines ->
-            app
-              Task.sequence
-              app
-                Array.map
-                write
-                lines
-      app
-        Task.map
-        \$0 ->
-          record
+          $n7
+          $n6
 

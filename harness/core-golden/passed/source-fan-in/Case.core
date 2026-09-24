@@ -5,6 +5,11 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Source
+  5 String
 
 extern afterClose : (Source.Source String.String -> Task.Internal.Task x {  })
   js "Emitter" "afterClose"
@@ -35,8 +40,7 @@ describe =
           event
         of
           (Maybe.Just#0 value) ->
-            app
-              String.$i$Appendable$String$append
+            prim str_append
               "Just "
               value
 
@@ -44,76 +48,121 @@ describe =
 
 bracketCloses : Task.Internal.Task Basics.Never String.String
 bracketCloses =
-  app
-    Basics.apR
-    app
-      Basics.apR
-      Source.new
-      app
-        Task.andThen
-        \source ->
+  let
+    $n6 =
+      let
+        $n4 =
+          Source.new
+      in
+        let
+          $n5 =
+            app
+              Task.andThen
+              \source ->
+                let
+                  $n2 =
+                    app
+                      Task.bracket
+                      app
+                        Task.succeed
+                        source
+                      Source.close
+                      \$0 ->
+                        app
+                          Task.fail
+                          "the body failed"
+                in
+                  let
+                    $n3 =
+                      app
+                        Task.onError
+                        \$0 ->
+                          let
+                            $n0 =
+                              app
+                                Task.map
+                                Array.first
+                                app
+                                  Source.nextPrim
+                                  source
+                          in
+                            let
+                              $n1 =
+                                app
+                                  Task.map
+                                  Case.describe
+                            in
+                              app
+                                $n1
+                                $n0
+                  in
+                    app
+                      $n3
+                      $n2
+        in
           app
-            Basics.apR
-            app
-              Task.bracket
-              app
-                Task.succeed
-                source
-              Source.close
-              \$0 ->
-                app
-                  Task.fail
-                  "the body failed"
-            app
-              Task.onError
-              \$0 ->
-                app
-                  Basics.apR
-                  app
-                    Source.next
-                    source
-                  app
-                    Task.map
-                    Case.describe
-    app
-      Task.onError
-      \$0 ->
+            $n5
+            $n4
+  in
+    let
+      $n7 =
         app
-          Task.succeed
-          "unreachable"
+          Task.onError
+          \$0 ->
+            app
+              Task.succeed
+              "unreachable"
+    in
+      app
+        $n7
+        $n6
 
 drainHelp : (Source.Source String.String, Array.Array String.String -> Task.Internal.Task x (Array.Array String.String))
 drainHelp =
   \source, acc ->
-    app
-      Basics.apR
-      app
-        Source.next
-        source
-      app
-        Task.andThen
-        \event ->
-          case
-            event
-          of
-            Maybe.Nothing#1 ->
-              app
-                Task.succeed
-                acc
-            (Maybe.Just#0 _) ->
+    let
+      $n1 =
+        app
+          Task.map
+          Array.first
+          app
+            Source.nextPrim
+            source
+    in
+      let
+        $n2 =
+          app
+            Task.andThen
+            \event ->
               case
                 event
               of
-                (Maybe.Just#0 value) ->
+                Maybe.Nothing#1 ->
                   app
-                    Case.drainHelp
-                    source
-                    app
-                      Array.pushLast
-                      value
-                      acc
+                    Task.succeed
+                    acc
+                (Maybe.Just#0 _) ->
+                  case
+                    event
+                  of
+                    (Maybe.Just#0 value) ->
+                      app
+                        Case.drainHelp
+                        source
+                        let
+                          $n0 =
+                            array
+                              value
+                        in
+                          prim arr_append
+                            acc
+                            $n0
 
 
+      in
+        app
+          $n2
+          $n1
 
 drain : (Source.Source String.String -> Task.Internal.Task x (Array.Array String.String))
 drain =
@@ -129,32 +178,41 @@ row =
     app
       Task.map
       \value ->
-        app
-          String.$i$Appendable$String$append
-          name
-          app
-            String.$i$Appendable$String$append
-            " = "
-            value
+        let
+          $n0 =
+            prim str_append
+              " = "
+              value
+        in
+          prim str_append
+            name
+            $n0
       task
 
 withSource : ((Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
 withSource =
   \use ->
-    app
-      Basics.apR
-      Source.new
-      app
-        Task.andThen
-        \source ->
+    let
+      $n0 =
+        Source.new
+    in
+      let
+        $n1 =
           app
-            Task.finally
-            app
-              Source.close
-              source
-            app
-              use
-              source
+            Task.andThen
+            \source ->
+              app
+                Task.finally
+                app
+                  Source.close
+                  source
+                app
+                  use
+                  source
+      in
+        app
+          $n1
+          $n0
 
 checked : Task.Internal.Task Basics.Never String.String
 checked =
@@ -170,229 +228,411 @@ closedAfterDrain =
   app
     Case.withSource
     \source ->
-      app
-        Basics.apR
-        app
-          Basics.apR
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Case.burst
-                source
-                "x"
-                1i32
-              app
-                Task.andThen
-                \$0 ->
+      let
+        $n6 =
+          let
+            $n4 =
+              let
+                $n2 =
+                  let
+                    $n0 =
+                      app
+                        Case.burst
+                        source
+                        "x"
+                        1i32
+                  in
+                    let
+                      $n1 =
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Case.shut
+                              source
+                    in
+                      app
+                        $n1
+                        $n0
+              in
+                let
+                  $n3 =
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Task.map
+                          Array.first
+                          app
+                            Source.nextPrim
+                            source
+                in
                   app
-                    Case.shut
-                    source
-            app
-              Task.andThen
-              \$0 ->
+                    $n3
+                    $n2
+          in
+            let
+              $n5 =
                 app
-                  Source.next
-                  source
-          app
-            Task.andThen
-            \$0 ->
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Task.map
+                      Array.first
+                      app
+                        Source.nextPrim
+                        source
+            in
               app
-                Source.next
-                source
-        app
-          Task.map
-          Case.describe
+                $n5
+                $n4
+      in
+        let
+          $n7 =
+            app
+              Task.map
+              Case.describe
+        in
+          app
+            $n7
+            $n6
 
 closedTwice : Task.Internal.Task Basics.Never String.String
 closedTwice =
   app
     Case.withSource
     \source ->
-      app
-        Basics.apR
-        app
-          Basics.apR
-          app
-            Basics.apR
-            app
-              Source.close
-              source
-            app
-              Task.andThen
-              \$0 ->
+      let
+        $n4 =
+          let
+            $n2 =
+              let
+                $n0 =
+                  app
+                    Source.close
+                    source
+              in
+                let
+                  $n1 =
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Source.close
+                          source
+                in
+                  app
+                    $n1
+                    $n0
+          in
+            let
+              $n3 =
                 app
-                  Source.close
-                  source
-          app
-            Task.andThen
-            \$0 ->
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Task.map
+                      Array.first
+                      app
+                        Source.nextPrim
+                        source
+            in
               app
-                Source.next
-                source
-        app
-          Task.map
-          Case.describe
+                $n3
+                $n2
+      in
+        let
+          $n5 =
+            app
+              Task.map
+              Case.describe
+        in
+          app
+            $n5
+            $n4
 
 droppedAfterClose : Task.Internal.Task Basics.Never String.String
 droppedAfterClose =
   app
     Case.withSource
     \source ->
-      app
-        Basics.apR
-        app
-          Basics.apR
-          app
-            Case.afterClose
-            source
-          app
-            Task.andThen
-            \$0 ->
+      let
+        $n2 =
+          let
+            $n0 =
               app
-                Source.next
+                Case.afterClose
                 source
-        app
-          Task.map
-          Case.describe
+          in
+            let
+              $n1 =
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Task.map
+                      Array.first
+                      app
+                        Source.nextPrim
+                        source
+            in
+              app
+                $n1
+                $n0
+      in
+        let
+          $n3 =
+            app
+              Task.map
+              Case.describe
+        in
+          app
+            $n3
+            $n2
 
 fanIn : Task.Internal.Task Basics.Never String.String
 fanIn =
   app
     Case.withSource
     \source ->
-      app
-        Basics.apR
-        app
-          Basics.apR
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Case.burst
-                source
-                "a"
-                2i32
-              app
-                Task.andThen
-                \$0 ->
+      let
+        $n6 =
+          let
+            $n4 =
+              let
+                $n2 =
+                  let
+                    $n0 =
+                      app
+                        Case.burst
+                        source
+                        "a"
+                        2i32
+                  in
+                    let
+                      $n1 =
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Case.burst
+                              source
+                              "b"
+                              2i32
+                    in
+                      app
+                        $n1
+                        $n0
+              in
+                let
+                  $n3 =
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Case.shut
+                          source
+                in
                   app
-                    Case.burst
-                    source
-                    "b"
-                    2i32
-            app
-              Task.andThen
-              \$0 ->
+                    $n3
+                    $n2
+          in
+            let
+              $n5 =
                 app
-                  Case.shut
-                  source
-          app
-            Task.andThen
-            \$0 ->
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.drainHelp
+                      source
+                      array
+            in
               app
-                Case.drain
-                source
-        app
-          Task.map
+                $n5
+                $n4
+      in
+        let
+          $n7 =
+            app
+              Task.map
+              app
+                String.join
+                ","
+        in
           app
-            String.join
-            ","
+            $n7
+            $n6
 
 parked : Task.Internal.Task Basics.Never String.String
 parked =
   app
     Case.withSource
     \source ->
-      app
-        Basics.apR
-        app
-          Basics.apR
-          app
-            Case.later
-            source
-            "woken"
-          app
-            Task.andThen
-            \$0 ->
+      let
+        $n5 =
+          let
+            $n0 =
               app
-                Source.next
+                Case.later
                 source
-        app
-          Task.andThen
-          \event ->
+                "woken"
+          in
+            let
+              $n1 =
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Task.map
+                      Array.first
+                      app
+                        Source.nextPrim
+                        source
+            in
+              app
+                $n1
+                $n0
+      in
+        let
+          $n6 =
             app
-              Basics.apR
-              app
-                Case.shut
-                source
-              app
-                Task.map
-                \$0 ->
-                  app
-                    Case.describe
-                    event
+              Task.andThen
+              \event ->
+                let
+                  $n3 =
+                    app
+                      Case.shut
+                      source
+                in
+                  let
+                    $n4 =
+                      app
+                        Task.map
+                        \$0 ->
+                          case
+                            event
+                          of
+                            Maybe.Nothing#1 ->
+                              "Nothing"
+                            (Maybe.Just#0 _) ->
+                              case
+                                event
+                              of
+                                (Maybe.Just#0 $n2) ->
+                                  prim str_append
+                                    "Just "
+                                    $n2
+
+
+                  in
+                    app
+                      $n4
+                      $n3
+        in
+          app
+            $n6
+            $n5
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Basics.apR
-          app
-            Basics.apR
-            array
-              app
-                Case.row
-                "fan-in: two implementations, one reader, arrival order"
-                Case.fanIn
-              app
-                Case.row
-                "a reader parked before the event exists is woken"
-                Case.parked
-              app
-                Case.row
-                "next after close and drain is Nothing"
-                Case.closedAfterDrain
-              app
-                Case.row
-                "close is idempotent"
-                Case.closedTwice
-              app
-                Case.row
-                "an event emitted after close is dropped"
-                Case.droppedAfterClose
-              app
-                Case.row
-                "emit checks its value, as a returned one is checked"
-                Case.checked
-              app
-                Case.row
-                "a source closed by bracket on the failure path"
-                Case.bracketCloses
-            Task.sequence
-          app
-            Task.andThen
-            \lines ->
-              app
-                Task.sequence
+    let
+      $n8 =
+        let
+          $n6 =
+            let
+              $n4 =
+                let
+                  $n0 =
+                    array
+                      app
+                        Case.row
+                        "fan-in: two implementations, one reader, arrival order"
+                        Case.fanIn
+                      app
+                        Case.row
+                        "a reader parked before the event exists is woken"
+                        Case.parked
+                      app
+                        Case.row
+                        "next after close and drain is Nothing"
+                        Case.closedAfterDrain
+                      app
+                        Case.row
+                        "close is idempotent"
+                        Case.closedTwice
+                      app
+                        Case.row
+                        "an event emitted after close is dropped"
+                        Case.droppedAfterClose
+                      app
+                        Case.row
+                        "emit checks its value, as a returned one is checked"
+                        Case.checked
+                      app
+                        Case.row
+                        "a source closed by bracket on the failure path"
+                        Case.bracketCloses
+                in
+                  let
+                    $n1 =
+                      Task.sequence
+                  in
+                    app
+                      $n1
+                      $n0
+            in
+              let
+                $n5 =
+                  app
+                    Task.andThen
+                    \lines ->
+                      app
+                        Task.sequence
+                        let
+                          $n2 =
+                            prim arr_length
+                              lines
+                        in
+                          let
+                            $n3 =
+                              app
+                                Array.mapHelp
+                                write
+                                lines
+                                0i32
+                                $n2
+                                prim tr_new
+                                  $n2
+                          in
+                            prim tr_to_array
+                              $n3
+              in
                 app
-                  Array.map
-                  write
-                  lines
-        app
-          Task.map
-          \$0 ->
-            record
-      app
-        Task.onError
-        \$0 ->
+                  $n5
+                  $n4
+        in
+          let
+            $n7 =
+              app
+                Task.map
+                \$0 ->
+                  record
+          in
+            app
+              $n7
+              $n6
+    in
+      let
+        $n9 =
           app
-            Task.succeed
-            record
+            Task.onError
+            \$0 ->
+              app
+                Task.succeed
+                record
+      in
+        app
+          $n9
+          $n8
 

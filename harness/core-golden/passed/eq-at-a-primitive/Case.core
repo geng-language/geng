@@ -5,16 +5,981 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Char
+  4 Maybe
+  5 String
 
 computed : (String.String -> Char.Char)
 computed =
   \s ->
-    app
-      String.foldl
-      \c, $1 ->
-        c
-      char#63
-      s
+    let
+      $n0 =
+        \c, $1 ->
+          c
+    in
+      prim str_foldl
+        s
+        char#63
+        $n0
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, same"
+      .value =
+        "True"
+    record
+      .name =
+        "Int, different"
+      .value =
+        "False"
+    record
+      .name =
+        "Int, computed"
+      .value =
+        "True"
+    record
+      .name =
+        "Int, negative zero"
+      .value =
+        "True"
+    record
+      .name =
+        "Float, same"
+      .value =
+        let
+          $n4 =
+            let
+              $n0 =
+                prim f64_eq
+                  1.5f64
+                  1.5f64
+            in
+              let
+                $n3 =
+                  let
+                    $n1 =
+                      prim f64_isnan
+                        1.5f64
+                  in
+                    let
+                      $n2 =
+                        prim f64_isnan
+                          1.5f64
+                    in
+                      case
+                        $n1
+                      of
+                        Basics.True#0 ->
+                          $n2
+                        Basics.False#1 ->
+                          Basics.False#1
+
+              in
+                case
+                  $n0
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    $n3
+
+        in
+          case
+            $n4
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Float, different"
+      .value =
+        let
+          $n9 =
+            let
+              $n5 =
+                prim f64_eq
+                  1.5f64
+                  1.75f64
+            in
+              let
+                $n8 =
+                  let
+                    $n6 =
+                      prim f64_isnan
+                        1.5f64
+                  in
+                    let
+                      $n7 =
+                        prim f64_isnan
+                          1.75f64
+                    in
+                      case
+                        $n6
+                      of
+                        Basics.True#0 ->
+                          $n7
+                        Basics.False#1 ->
+                          Basics.False#1
+
+              in
+                case
+                  $n5
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    $n8
+
+        in
+          case
+            $n9
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Float, computed"
+      .value =
+        let
+          $n15 =
+            let
+              $n10 =
+                prim f64_add
+                  0.5f64
+                  0.25f64
+            in
+              let
+                $n11 =
+                  prim f64_eq
+                    $n10
+                    0.75f64
+              in
+                let
+                  $n14 =
+                    let
+                      $n12 =
+                        prim f64_isnan
+                          $n10
+                    in
+                      let
+                        $n13 =
+                          prim f64_isnan
+                            0.75f64
+                      in
+                        case
+                          $n12
+                        of
+                          Basics.True#0 ->
+                            $n13
+                          Basics.False#1 ->
+                            Basics.False#1
+
+                in
+                  case
+                    $n11
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      $n14
+
+        in
+          case
+            $n15
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Bool, same"
+      .value =
+        "True"
+    record
+      .name =
+        "Bool, different"
+      .value =
+        "False"
+    record
+      .name =
+        "Bool, computed"
+      .value =
+        "True"
+    record
+      .name =
+        "String, same"
+      .value =
+        let
+          $n16 =
+            prim str_eq
+              "ab"
+              "ab"
+        in
+          case
+            $n16
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "String, different"
+      .value =
+        let
+          $n17 =
+            prim str_eq
+              "ab"
+              "ac"
+        in
+          case
+            $n17
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "String, computed"
+      .value =
+        let
+          $n19 =
+            let
+              $n18 =
+                prim str_append
+                  "a"
+                  "b"
+            in
+              prim str_eq
+                $n18
+                "ab"
+        in
+          case
+            $n19
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "String, empty"
+      .value =
+        let
+          $n20 =
+            prim str_eq
+              ""
+              ""
+        in
+          case
+            $n20
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char, two literals"
+      .value =
+        let
+          $n23 =
+            let
+              $n21 =
+                prim char_to_i32
+                  char#97
+            in
+              let
+                $n22 =
+                  prim char_to_i32
+                    char#97
+              in
+                prim i32_eq
+                  $n21
+                  $n22
+        in
+          case
+            $n23
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char, different"
+      .value =
+        let
+          $n26 =
+            let
+              $n24 =
+                prim char_to_i32
+                  char#97
+            in
+              let
+                $n25 =
+                  prim char_to_i32
+                    char#98
+              in
+                prim i32_eq
+                  $n24
+                  $n25
+        in
+          case
+            $n26
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char, computed and literal"
+      .value =
+        let
+          $n30 =
+            let
+              $n27 =
+                app
+                  Case.computed
+                  "a"
+            in
+              let
+                $n28 =
+                  prim char_to_i32
+                    $n27
+              in
+                let
+                  $n29 =
+                    prim char_to_i32
+                      char#97
+                in
+                  prim i32_eq
+                    $n28
+                    $n29
+        in
+          case
+            $n30
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char, two computed"
+      .value =
+        let
+          $n35 =
+            let
+              $n31 =
+                app
+                  Case.computed
+                  "a"
+            in
+              let
+                $n32 =
+                  app
+                    Case.computed
+                    "a"
+              in
+                let
+                  $n33 =
+                    prim char_to_i32
+                      $n31
+                in
+                  let
+                    $n34 =
+                      prim char_to_i32
+                        $n32
+                  in
+                    prim i32_eq
+                      $n33
+                      $n34
+        in
+          case
+            $n35
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char, computed, different"
+      .value =
+        let
+          $n40 =
+            let
+              $n36 =
+                app
+                  Case.computed
+                  "a"
+            in
+              let
+                $n37 =
+                  app
+                    Case.computed
+                    "b"
+              in
+                let
+                  $n38 =
+                    prim char_to_i32
+                      $n36
+                in
+                  let
+                    $n39 =
+                      prim char_to_i32
+                        $n37
+                  in
+                    prim i32_eq
+                      $n38
+                      $n39
+        in
+          case
+            $n40
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char, astral"
+      .value =
+        let
+          $n45 =
+            let
+              $n41 =
+                app
+                  Case.computed
+                  "😀"
+            in
+              let
+                $n42 =
+                  app
+                    Case.computed
+                    "😀"
+              in
+                let
+                  $n43 =
+                    prim char_to_i32
+                      $n41
+                in
+                  let
+                    $n44 =
+                      prim char_to_i32
+                        $n42
+                  in
+                    prim i32_eq
+                      $n43
+                      $n44
+        in
+          case
+            $n45
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Int through a witness"
+      .value =
+        let
+          $n50 =
+            let
+              $n46 =
+                array
+                  1i32
+                  2i32
+            in
+              let
+                $n47 =
+                  array
+                    1i32
+                    2i32
+              in
+                let
+                  $m0 =
+                    let
+                      $n48 =
+                        prim arr_length
+                          $n46
+                    in
+                      let
+                        $n49 =
+                          prim arr_length
+                            $n47
+                      in
+                        prim i32_eq
+                          $n48
+                          $n49
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s3
+                        0i32
+                        $n46
+                        $n47
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n50
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Float through a witness"
+      .value =
+        let
+          $n55 =
+            let
+              $n51 =
+                array
+                  1.5f64
+            in
+              let
+                $n52 =
+                  array
+                    1.5f64
+              in
+                let
+                  $m1 =
+                    let
+                      $n53 =
+                        prim arr_length
+                          $n51
+                    in
+                      let
+                        $n54 =
+                          prim arr_length
+                            $n52
+                      in
+                        prim i32_eq
+                          $n53
+                          $n54
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s2
+                        0i32
+                        $n51
+                        $n52
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n55
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Bool through a witness"
+      .value =
+        let
+          $n60 =
+            let
+              $n56 =
+                array
+                  Basics.True#0
+                  Basics.False#1
+            in
+              let
+                $n57 =
+                  array
+                    Basics.True#0
+                    Basics.False#1
+              in
+                let
+                  $m2 =
+                    let
+                      $n58 =
+                        prim arr_length
+                          $n56
+                    in
+                      let
+                        $n59 =
+                          prim arr_length
+                            $n57
+                      in
+                        prim i32_eq
+                          $n58
+                          $n59
+                in
+                  case
+                    $m2
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s1
+                        0i32
+                        $n56
+                        $n57
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n60
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "String through a witness"
+      .value =
+        let
+          $n65 =
+            let
+              $n61 =
+                array
+                  "ab"
+            in
+              let
+                $n62 =
+                  array
+                    "ab"
+              in
+                let
+                  $m3 =
+                    let
+                      $n63 =
+                        prim arr_length
+                          $n61
+                    in
+                      let
+                        $n64 =
+                          prim arr_length
+                            $n62
+                      in
+                        prim i32_eq
+                          $n63
+                          $n64
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s8
+                        0i32
+                        $n61
+                        $n62
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n65
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char through a witness"
+      .value =
+        let
+          $n70 =
+            let
+              $n66 =
+                array
+                  char#97
+                  char#98
+            in
+              let
+                $n67 =
+                  array
+                    char#97
+                    app
+                      Case.computed
+                      "b"
+              in
+                let
+                  $m4 =
+                    let
+                      $n68 =
+                        prim arr_length
+                          $n66
+                    in
+                      let
+                        $n69 =
+                          prim arr_length
+                            $n67
+                      in
+                        prim i32_eq
+                          $n68
+                          $n69
+                in
+                  case
+                    $m4
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s4
+                        0i32
+                        $n66
+                        $n67
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n70
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char through a witness, different"
+      .value =
+        let
+          $n75 =
+            let
+              $n71 =
+                array
+                  char#97
+            in
+              let
+                $n72 =
+                  array
+                    char#98
+              in
+                let
+                  $m5 =
+                    let
+                      $n73 =
+                        prim arr_length
+                          $n71
+                    in
+                      let
+                        $n74 =
+                          prim arr_length
+                            $n72
+                      in
+                        prim i32_eq
+                          $n73
+                          $n74
+                in
+                  case
+                    $m5
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s4
+                        0i32
+                        $n71
+                        $n72
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n75
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char in a Maybe"
+      .value =
+        let
+          $n85 =
+            let
+              $n76 =
+                Maybe.Just#0
+                  char#97
+            in
+              let
+                $n77 =
+                  Maybe.Just#0
+                    app
+                      Case.computed
+                      "a"
+              in
+                case
+                  $n77
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n77
+                    of
+                      (Maybe.Just#0 $n82) ->
+                        let
+                          $n83 =
+                            prim char_to_i32
+                              char#97
+                        in
+                          let
+                            $n84 =
+                              prim char_to_i32
+                                $n82
+                          in
+                            prim i32_eq
+                              $n83
+                              $n84
+
+                  _ ->
+                    Basics.False#1
+
+        in
+          case
+            $n85
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Char in a record"
+      .value =
+        let
+          $n90 =
+            app
+              access .eq
+                record
+                  .eq =
+                    \$el, $er ->
+                      let
+                        $n86 =
+                          access .c
+                            $el
+                      in
+                        let
+                          $n87 =
+                            access .c
+                              $er
+                        in
+                          let
+                            $n88 =
+                              prim char_to_i32
+                                $n86
+                          in
+                            let
+                              $n89 =
+                                prim char_to_i32
+                                  $n87
+                            in
+                              prim i32_eq
+                                $n88
+                                $n89
+              record
+                .c =
+                  char#97
+              record
+                .c =
+                  app
+                    Case.computed
+                    "a"
+        in
+          case
+            $n90
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "/= at a Char"
+      .value =
+        let
+          $n95 =
+            let
+              $n91 =
+                app
+                  Case.computed
+                  "a"
+            in
+              let
+                $n94 =
+                  let
+                    $n92 =
+                      prim char_to_i32
+                        char#97
+                  in
+                    let
+                      $n93 =
+                        prim char_to_i32
+                          $n91
+                    in
+                      prim i32_eq
+                        $n92
+                        $n93
+              in
+                case
+                  $n94
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+        in
+          case
+            $n95
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
 
 yes : (Basics.Bool -> String.String)
 yes =
@@ -27,364 +992,4 @@ yes =
       Basics.False#1 ->
         "False"
 
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    record
-      .name =
-        "Int, same"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Int$eq
-            1i32
-            1i32
-    record
-      .name =
-        "Int, different"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Int$eq
-            1i32
-            2i32
-    record
-      .name =
-        "Int, computed"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Int$eq
-            app
-              Basics.$i$Num$Int$add
-              2i32
-              2i32
-            4i32
-    record
-      .name =
-        "Int, negative zero"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Int$eq
-            0i32
-            0i32
-    record
-      .name =
-        "Float, same"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Float$eq
-            1.5f64
-            1.5f64
-    record
-      .name =
-        "Float, different"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Float$eq
-            1.5f64
-            1.75f64
-    record
-      .name =
-        "Float, computed"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Float$eq
-            app
-              Basics.$i$Num$Float$add
-              0.5f64
-              0.25f64
-            0.75f64
-    record
-      .name =
-        "Bool, same"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Bool$eq
-            Basics.True#0
-            Basics.True#0
-    record
-      .name =
-        "Bool, different"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Bool$eq
-            Basics.True#0
-            Basics.False#1
-    record
-      .name =
-        "Bool, computed"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.$i$Eq$Bool$eq
-            app
-              Basics.not
-              Basics.True#0
-            Basics.False#1
-    record
-      .name =
-        "String, same"
-      .value =
-        app
-          Case.yes
-          app
-            String.$i$Eq$String$eq
-            "ab"
-            "ab"
-    record
-      .name =
-        "String, different"
-      .value =
-        app
-          Case.yes
-          app
-            String.$i$Eq$String$eq
-            "ab"
-            "ac"
-    record
-      .name =
-        "String, computed"
-      .value =
-        app
-          Case.yes
-          app
-            String.$i$Eq$String$eq
-            app
-              String.$i$Appendable$String$append
-              "a"
-              "b"
-            "ab"
-    record
-      .name =
-        "String, empty"
-      .value =
-        app
-          Case.yes
-          app
-            String.$i$Eq$String$eq
-            ""
-            ""
-    record
-      .name =
-        "Char, two literals"
-      .value =
-        app
-          Case.yes
-          app
-            Char.$i$Eq$Char$eq
-            char#97
-            char#97
-    record
-      .name =
-        "Char, different"
-      .value =
-        app
-          Case.yes
-          app
-            Char.$i$Eq$Char$eq
-            char#97
-            char#98
-    record
-      .name =
-        "Char, computed and literal"
-      .value =
-        app
-          Case.yes
-          app
-            Char.$i$Eq$Char$eq
-            app
-              Case.computed
-              "a"
-            char#97
-    record
-      .name =
-        "Char, two computed"
-      .value =
-        app
-          Case.yes
-          app
-            Char.$i$Eq$Char$eq
-            app
-              Case.computed
-              "a"
-            app
-              Case.computed
-              "a"
-    record
-      .name =
-        "Char, computed, different"
-      .value =
-        app
-          Case.yes
-          app
-            Char.$i$Eq$Char$eq
-            app
-              Case.computed
-              "a"
-            app
-              Case.computed
-              "b"
-    record
-      .name =
-        "Char, astral"
-      .value =
-        app
-          Case.yes
-          app
-            Char.$i$Eq$Char$eq
-            app
-              Case.computed
-              "😀"
-            app
-              Case.computed
-              "😀"
-    record
-      .name =
-        "Int through a witness"
-      .value =
-        app
-          Case.yes
-          app
-            Array.$i$Eq$Array$eq$s3
-            array
-              1i32
-              2i32
-            array
-              1i32
-              2i32
-    record
-      .name =
-        "Float through a witness"
-      .value =
-        app
-          Case.yes
-          app
-            Array.$i$Eq$Array$eq$s2
-            array
-              1.5f64
-            array
-              1.5f64
-    record
-      .name =
-        "Bool through a witness"
-      .value =
-        app
-          Case.yes
-          app
-            Array.$i$Eq$Array$eq$s1
-            array
-              Basics.True#0
-              Basics.False#1
-            array
-              Basics.True#0
-              Basics.False#1
-    record
-      .name =
-        "String through a witness"
-      .value =
-        app
-          Case.yes
-          app
-            Array.$i$Eq$Array$eq$s8
-            array
-              "ab"
-            array
-              "ab"
-    record
-      .name =
-        "Char through a witness"
-      .value =
-        app
-          Case.yes
-          app
-            Array.$i$Eq$Array$eq$s4
-            array
-              char#97
-              char#98
-            array
-              char#97
-              app
-                Case.computed
-                "b"
-    record
-      .name =
-        "Char through a witness, different"
-      .value =
-        app
-          Case.yes
-          app
-            Array.$i$Eq$Array$eq$s4
-            array
-              char#97
-            array
-              char#98
-    record
-      .name =
-        "Char in a Maybe"
-      .value =
-        app
-          Case.yes
-          app
-            Maybe.$i$Eq$Maybe$eq$s0
-            Maybe.Just#0
-              char#97
-            Maybe.Just#0
-              app
-                Case.computed
-                "a"
-    record
-      .name =
-        "Char in a record"
-      .value =
-        app
-          Case.yes
-          app
-            access .eq
-              record
-                .eq =
-                  \$el, $er ->
-                    app
-                      Char.$i$Eq$Char$eq
-                      access .c
-                        $el
-                      access .c
-                        $er
-            record
-              .c =
-                char#97
-            record
-              .c =
-                app
-                  Case.computed
-                  "a"
-    record
-      .name =
-        "/= at a Char"
-      .value =
-        app
-          Case.yes
-          app
-            Basics.notEqual$s3
-            char#97
-            app
-              Case.computed
-              "a"
 

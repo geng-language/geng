@@ -5,6 +5,10 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+  4 String
 
 data Case.Chain
   | 0 Case.End
@@ -59,12 +63,19 @@ $i$Eq$Chain$eq =
                         (Case.Link#1 $r0) ->
                           let
                             $m0 =
-                              app
-                                Basics.$i$Eq$Int$eq
-                                access .key
-                                  $l0
-                                access .key
-                                  $r0
+                              let
+                                $n0 =
+                                  access .key
+                                    $l0
+                              in
+                                let
+                                  $n1 =
+                                    access .key
+                                      $r0
+                                in
+                                  prim i32_eq
+                                    $n0
+                                    $n1
                           in
                             case
                               $m0
@@ -102,47 +113,141 @@ $i$Inspect$Chain$inspect =
       $0
     of
       Case.End#0 ->
-        app
-          Inspect.ctor
-          "End"
-          array
+        let
+          $n0 =
+            array
+        in
+          let
+            $m0 =
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                prim i32_eq
+                  $n1
+                  0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                "End"
+              Basics.False#1 ->
+                let
+                  $n3 =
+                    let
+                      $n2 =
+                        app
+                          String.join
+                          " "
+                          $n0
+                    in
+                      prim str_append
+                        " "
+                        $n2
+                in
+                  prim str_append
+                    "End"
+                    $n3
+
       (Case.Link#1 _) ->
         case
           $0
         of
           (Case.Link#1 $c0) ->
-            app
-              Inspect.ctor
-              "Link"
-              array
-                app
-                  Inspect.arg
+            let
+              $n6 =
+                array
                   app
-                    Inspect.record
-                    array
-                      record
-                        .name =
-                          "key"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Int$inspect
-                            access .key
-                              $c0
-                      record
-                        .name =
-                          "rest"
-                        .value =
-                          app
-                            Case.$i$Inspect$Chain$inspect
-                            access .rest
-                              $c0
+                    Inspect.arg
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "key"
+                          .value =
+                            let
+                              $n4 =
+                                access .key
+                                  $c0
+                            in
+                              let
+                                $m1 =
+                                  prim i32_lt
+                                    $n4
+                                    0i32
+                              in
+                                case
+                                  $m1
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n5 =
+                                        app
+                                          String.intDigits
+                                          $n4
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n5
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n4
+
+                        record
+                          .name =
+                            "rest"
+                          .value =
+                            app
+                              Case.$i$Inspect$Chain$inspect
+                              access .rest
+                                $c0
+            in
+              let
+                $m2 =
+                  let
+                    $n7 =
+                      prim arr_length
+                        $n6
+                  in
+                    prim i32_eq
+                      $n7
+                      0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    "Link"
+                  Basics.False#1 ->
+                    let
+                      $n9 =
+                        let
+                          $n8 =
+                            app
+                              String.join
+                              " "
+                              $n6
+                        in
+                          prim str_append
+                            " "
+                            $n8
+                    in
+                      prim str_append
+                        "Link"
+                        $n9
+
 
 
 
 $i$Inspect$Chain$inspectAnnotation : (Inspect.Proxy Case.Chain -> Maybe.Maybe String.String)
 $i$Inspect$Chain$inspectAnnotation =
   \$0 ->
-    Inspect.none
+    Maybe.Nothing#1
 
 $i$Inspect$Chain : { inspect : (Case.Chain -> String.String), inspectAnnotation : (Inspect.Proxy Case.Chain -> Maybe.Maybe String.String) }
 $i$Inspect$Chain =
@@ -184,16 +289,47 @@ $i$Ord$Chain$compare =
                       of
                         (Case.Link#1 $r0) ->
                           let
-                            $m0 =
-                              app
-                                Basics.$i$Ord$Int$compare
-                                access .key
-                                  $l0
-                                access .key
-                                  $r0
+                            $m2 =
+                              let
+                                $n0 =
+                                  access .key
+                                    $l0
+                              in
+                                let
+                                  $n1 =
+                                    access .key
+                                      $r0
+                                in
+                                  let
+                                    $m1 =
+                                      prim i32_lt
+                                        $n0
+                                        $n1
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.LT#0
+                                      Basics.False#1 ->
+                                        let
+                                          $m0 =
+                                            prim i32_lt
+                                              $n1
+                                              $n0
+                                        in
+                                          case
+                                            $m0
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.GT#2
+                                            Basics.False#1 ->
+                                              Basics.EQ#1
+
+
                           in
                             case
-                              $m0
+                              $m2
                             of
                               Basics.EQ#1 ->
                                 jump $t0
@@ -203,7 +339,7 @@ $i$Ord$Chain$compare =
                                     $r0
                               _ ->
                                 case
-                                  $m0
+                                  $m2
                                 of
                                   $o ->
                                     $o
@@ -234,8 +370,7 @@ buildFrom =
         \n, i, innermost, acc ->
           let
             $m1 =
-              app
-                Basics.$i$Eq$Int$eq
+              prim i32_eq
                 i
                 0i32
           in
@@ -249,8 +384,7 @@ buildFrom =
                   key =
                     let
                       $m0 =
-                        app
-                          Basics.$i$Eq$Int$eq
+                        prim i32_eq
                           i
                           n
                     in
@@ -265,8 +399,7 @@ buildFrom =
                 in
                   jump $t0
                     n
-                    app
-                      Basics.$i$Num$Int$sub
+                    prim i32_sub
                       i
                       1i32
                     innermost
@@ -294,23 +427,27 @@ build =
       innermost
       Case.End#0
 
+chain : Case.Chain
+chain =
+  app
+    Case.buildFrom
+    100000i32
+    100000i32
+    0i32
+    Case.End#0
+
 depth : Basics.Int
 depth =
   100000i32
 
-chain : Case.Chain
-chain =
-  app
-    Case.build
-    Case.depth
-    0i32
-
 innermostGreater : Case.Chain
 innermostGreater =
   app
-    Case.build
-    Case.depth
+    Case.buildFrom
+    100000i32
+    100000i32
     1i32
+    Case.End#0
 
 order : (Basics.Order -> String.String)
 order =
@@ -329,9 +466,11 @@ order =
 same : Case.Chain
 same =
   app
-    Case.build
-    Case.depth
+    Case.buildFrom
+    100000i32
+    100000i32
     0i32
+    Case.End#0
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -340,46 +479,89 @@ results =
       .name =
         "compare of two equal chains 100,000 deep"
       .value =
-        app
-          Case.order
-          app
-            Case.$i$Ord$Chain$compare
-            Case.chain
-            Case.same
+        let
+          $n0 =
+            app
+              Case.$i$Ord$Chain$compare
+              Case.chain
+              Case.same
+        in
+          case
+            $n0
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare when only the innermost key is greater"
       .value =
-        app
-          Case.order
-          app
-            Case.$i$Ord$Chain$compare
-            Case.chain
-            Case.innermostGreater
+        let
+          $n1 =
+            app
+              Case.$i$Ord$Chain$compare
+              Case.chain
+              Case.innermostGreater
+        in
+          case
+            $n1
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "the same, the other way"
       .value =
-        app
-          Case.order
-          app
-            Case.$i$Ord$Chain$compare
-            Case.innermostGreater
-            Case.chain
+        let
+          $n2 =
+            app
+              Case.$i$Ord$Chain$compare
+              Case.innermostGreater
+              Case.chain
+        in
+          case
+            $n2
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare with a chain one shorter"
       .value =
-        app
-          Case.order
-          app
-            Case.$i$Ord$Chain$compare
-            Case.chain
+        let
+          $n3 =
             app
-              Case.build
+              Case.$i$Ord$Chain$compare
+              Case.chain
               app
-                Basics.$i$Num$Int$sub
-                Case.depth
-                1i32
-              0i32
+                Case.buildFrom
+                99999i32
+                99999i32
+                0i32
+                Case.End#0
+        in
+          case
+            $n3
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
 

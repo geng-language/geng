@@ -5,112 +5,325 @@ module Case
 
 -- files
   0 Case
-
-text : (Bytes.Bytes -> String.String)
-text =
-  \bytes ->
-    app
-      Basics.apR
-      app
-        Bytes.toString
-        bytes
-      app
-        Maybe.withDefault
-        "<not UTF-8>"
+  1 Basics
+  2 Bytes
+  3 Dict
+  4 String
 
 describe : (Task.Internal.Task ChildProcess.FailedRun { stderr : Bytes.Bytes, stdout : Bytes.Bytes } -> Task.Internal.Task Basics.Never String.String)
 describe =
   \task ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        task
-        app
-          Task.map
-          \ok ->
+    let
+      $n34 =
+        let
+          $n12 =
             app
-              String.$i$Appendable$String$append
-              "ok, stdout "
-              app
-                String.$i$Appendable$String$append
-                app
-                  String.trim
-                  app
-                    Case.text
-                    access .stdout
-                      ok
-                app
-                  String.$i$Appendable$String$append
-                  ", stderr "
-                  app
-                    String.trim
-                    app
-                      Case.text
-                      access .stderr
-                        ok
-      app
-        Task.onError
-        \failure ->
-          app
-            Task.succeed
-            case
-              failure
-            of
-              (ChildProcess.ProgramError#1 _) ->
-                case
-                  failure
-                of
-                  (ChildProcess.ProgramError#1 e) ->
-                    app
-                      String.$i$Appendable$String$append
-                      "program error, exit "
-                      app
-                        String.$i$Appendable$String$append
-                        app
-                          String.fromInt
-                          access .exitCode
-                            e
-                        app
-                          String.$i$Appendable$String$append
-                          ", stdout "
-                          app
-                            String.$i$Appendable$String$append
-                            app
-                              String.trim
-                              app
-                                Case.text
+              Task.map
+              \ok ->
+                let
+                  $n11 =
+                    let
+                      $n9 =
+                        let
+                          $n3 =
+                            let
+                              $n0 =
                                 access .stdout
-                                  e
-                            app
-                              String.$i$Appendable$String$append
-                              ", stderr "
-                              app
-                                String.trim
-                                app
-                                  Case.text
-                                  access .stderr
-                                    e
+                                  ok
+                            in
+                              let
+                                $n1 =
+                                  let
+                                    $m0 =
+                                      prim str_utf8_valid
+                                        $n0
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        Maybe.Just#0
+                                          prim str_from_utf8
+                                            $n0
+                                      Basics.False#1 ->
+                                        Maybe.Nothing#1
 
-              (ChildProcess.InitError#0 _) ->
+                              in
+                                let
+                                  $n2 =
+                                    app
+                                      Maybe.withDefault
+                                      "<not UTF-8>"
+                                in
+                                  app
+                                    $n2
+                                    $n1
+                        in
+                          app
+                            String.trimRight
+                            app
+                              String.trimLeft
+                              $n3
+                    in
+                      let
+                        $n10 =
+                          let
+                            $n8 =
+                              let
+                                $n7 =
+                                  let
+                                    $n4 =
+                                      access .stderr
+                                        ok
+                                  in
+                                    let
+                                      $n5 =
+                                        let
+                                          $m1 =
+                                            prim str_utf8_valid
+                                              $n4
+                                        in
+                                          case
+                                            $m1
+                                          of
+                                            Basics.True#0 ->
+                                              Maybe.Just#0
+                                                prim str_from_utf8
+                                                  $n4
+                                            Basics.False#1 ->
+                                              Maybe.Nothing#1
+
+                                    in
+                                      let
+                                        $n6 =
+                                          app
+                                            Maybe.withDefault
+                                            "<not UTF-8>"
+                                      in
+                                        app
+                                          $n6
+                                          $n5
+                              in
+                                app
+                                  String.trimRight
+                                  app
+                                    String.trimLeft
+                                    $n7
+                          in
+                            prim str_append
+                              ", stderr "
+                              $n8
+                      in
+                        prim str_append
+                          $n9
+                          $n10
+                in
+                  prim str_append
+                    "ok, stdout "
+                    $n11
+        in
+          app
+            $n12
+            task
+    in
+      let
+        $n35 =
+          app
+            Task.onError
+            \failure ->
+              app
+                Task.succeed
                 case
                   failure
                 of
-                  (ChildProcess.InitError#0 e) ->
-                    app
-                      String.$i$Appendable$String$append
-                      "init error "
-                      app
-                        String.$i$Appendable$String$append
-                        access .errorCode
-                          e
-                        app
-                          String.$i$Appendable$String$append
-                          ", program "
-                          access .program
-                            e
+                  (ChildProcess.ProgramError#1 _) ->
+                    case
+                      failure
+                    of
+                      (ChildProcess.ProgramError#1 e) ->
+                        let
+                          $n29 =
+                            let
+                              $n27 =
+                                let
+                                  $n13 =
+                                    access .exitCode
+                                      e
+                                in
+                                  let
+                                    $m2 =
+                                      prim i32_lt
+                                        $n13
+                                        0i32
+                                  in
+                                    case
+                                      $m2
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n14 =
+                                            app
+                                              String.intDigits
+                                              $n13
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n14
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n13
+
+                            in
+                              let
+                                $n28 =
+                                  let
+                                    $n26 =
+                                      let
+                                        $n24 =
+                                          let
+                                            $n18 =
+                                              let
+                                                $n15 =
+                                                  access .stdout
+                                                    e
+                                              in
+                                                let
+                                                  $n16 =
+                                                    let
+                                                      $m3 =
+                                                        prim str_utf8_valid
+                                                          $n15
+                                                    in
+                                                      case
+                                                        $m3
+                                                      of
+                                                        Basics.True#0 ->
+                                                          Maybe.Just#0
+                                                            prim str_from_utf8
+                                                              $n15
+                                                        Basics.False#1 ->
+                                                          Maybe.Nothing#1
+
+                                                in
+                                                  let
+                                                    $n17 =
+                                                      app
+                                                        Maybe.withDefault
+                                                        "<not UTF-8>"
+                                                  in
+                                                    app
+                                                      $n17
+                                                      $n16
+                                          in
+                                            app
+                                              String.trimRight
+                                              app
+                                                String.trimLeft
+                                                $n18
+                                      in
+                                        let
+                                          $n25 =
+                                            let
+                                              $n23 =
+                                                let
+                                                  $n22 =
+                                                    let
+                                                      $n19 =
+                                                        access .stderr
+                                                          e
+                                                    in
+                                                      let
+                                                        $n20 =
+                                                          let
+                                                            $m4 =
+                                                              prim str_utf8_valid
+                                                                $n19
+                                                          in
+                                                            case
+                                                              $m4
+                                                            of
+                                                              Basics.True#0 ->
+                                                                Maybe.Just#0
+                                                                  prim str_from_utf8
+                                                                    $n19
+                                                              Basics.False#1 ->
+                                                                Maybe.Nothing#1
+
+                                                      in
+                                                        let
+                                                          $n21 =
+                                                            app
+                                                              Maybe.withDefault
+                                                              "<not UTF-8>"
+                                                        in
+                                                          app
+                                                            $n21
+                                                            $n20
+                                                in
+                                                  app
+                                                    String.trimRight
+                                                    app
+                                                      String.trimLeft
+                                                      $n22
+                                            in
+                                              prim str_append
+                                                ", stderr "
+                                                $n23
+                                        in
+                                          prim str_append
+                                            $n24
+                                            $n25
+                                  in
+                                    prim str_append
+                                      ", stdout "
+                                      $n26
+                              in
+                                prim str_append
+                                  $n27
+                                  $n28
+                        in
+                          prim str_append
+                            "program error, exit "
+                            $n29
+
+                  (ChildProcess.InitError#0 _) ->
+                    case
+                      failure
+                    of
+                      (ChildProcess.InitError#0 e) ->
+                        let
+                          $n33 =
+                            let
+                              $n31 =
+                                access .errorCode
+                                  e
+                            in
+                              let
+                                $n32 =
+                                  let
+                                    $n30 =
+                                      access .program
+                                        e
+                                  in
+                                    prim str_append
+                                      ", program "
+                                      $n30
+                              in
+                                prim str_append
+                                  $n31
+                                  $n32
+                        in
+                          prim str_append
+                            "init error "
+                            $n33
 
 
+      in
+        app
+          $n35
+          $n34
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
 run =
@@ -129,157 +342,269 @@ run =
         let
           row =
             \name, program, arguments, options ->
-              app
-                Basics.apR
-                app
-                  Case.describe
+              let
+                $n1 =
                   app
-                    ChildProcess.run
-                    permission
-                    program
-                    arguments
-                    options
-                app
-                  Task.andThen
-                  \answer ->
+                    Case.describe
                     app
-                      write
-                      app
-                        String.$i$Appendable$String$append
-                        name
+                      ChildProcess.run
+                      permission
+                      program
+                      arguments
+                      options
+              in
+                let
+                  $n2 =
+                    app
+                      Task.andThen
+                      \answer ->
                         app
-                          String.$i$Appendable$String$append
-                          ": "
-                          answer
+                          write
+                          let
+                            $n0 =
+                              prim str_append
+                                ": "
+                                answer
+                          in
+                            prim str_append
+                              name
+                              $n0
+                in
+                  app
+                    $n2
+                    $n1
         in
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Basics.apR
-                      app
-                        Basics.apR
-                        app
-                          Basics.apR
-                          app
-                            row
-                            "success"
-                            "echo"
-                            array
-                              "hi"
-                            noShell
-                          app
-                            Task.andThen
-                            \$0 ->
+          let
+            $n17 =
+              let
+                $n15 =
+                  let
+                    $n13 =
+                      let
+                        $n11 =
+                          let
+                            $n9 =
+                              let
+                                $n7 =
+                                  let
+                                    $n5 =
+                                      let
+                                        $n3 =
+                                          app
+                                            row
+                                            "success"
+                                            "echo"
+                                            array
+                                              "hi"
+                                            noShell
+                                      in
+                                        let
+                                          $n4 =
+                                            app
+                                              Task.andThen
+                                              \$0 ->
+                                                app
+                                                  row
+                                                  "exit 3"
+                                                  "sh"
+                                                  array
+                                                    "-c"
+                                                    "echo out; echo err >&2; exit 3"
+                                                  noShell
+                                        in
+                                          app
+                                            $n4
+                                            $n3
+                                  in
+                                    let
+                                      $n6 =
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            app
+                                              row
+                                              "not there"
+                                              "no-such-program-geng"
+                                              array
+                                              noShell
+                                    in
+                                      app
+                                        $n6
+                                        $n5
+                              in
+                                let
+                                  $n8 =
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          row
+                                          "a shell"
+                                          "echo"
+                                          array
+                                            "a"
+                                            "&&"
+                                            "echo"
+                                            "b"
+                                          defaultRunOptions
+                                in
+                                  app
+                                    $n8
+                                    $n7
+                          in
+                            let
+                              $n10 =
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      row
+                                      "a working directory"
+                                      "pwd"
+                                      array
+                                      update
+                                        noShell
+                                        .workingDirectory =
+                                          ChildProcess.SetWorkingDirectory#1
+                                            "/"
+                            in
                               app
-                                row
-                                "exit 3"
-                                "sh"
-                                array
-                                  "-c"
-                                  "echo out; echo err >&2; exit 3"
-                                noShell
+                                $n10
+                                $n9
+                      in
+                        let
+                          $n12 =
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  row
+                                  "merged environment"
+                                  "echo"
+                                  array
+                                    "$GENG_CASE_A"
+                                  update
+                                    defaultRunOptions
+                                    .environmentVariables =
+                                      ChildProcess.MergeWithEnvironmentVariables#1
+                                        Dict.RBNode_gren_builtin#0
+                                          record
+                                            .color =
+                                              Dict.Black#1
+                                            .key =
+                                              "GENG_CASE_A"
+                                            .left =
+                                              Dict.RBEmpty_gren_builtin#1
+                                            .right =
+                                              Dict.RBEmpty_gren_builtin#1
+                                            .value =
+                                              "merged"
+                        in
+                          app
+                            $n12
+                            $n11
+                  in
+                    let
+                      $n14 =
                         app
                           Task.andThen
                           \$0 ->
                             app
                               row
-                              "not there"
-                              "no-such-program-geng"
-                              array
-                              noShell
-                      app
-                        Task.andThen
-                        \$0 ->
-                          app
-                            row
-                            "a shell"
-                            "echo"
-                            array
-                              "a"
-                              "&&"
+                              "replaced environment"
                               "echo"
-                              "b"
-                            defaultRunOptions
+                              array
+                                "$GENG_CASE_B-$HOME"
+                              update
+                                defaultRunOptions
+                                .environmentVariables =
+                                  ChildProcess.ReplaceEnvironmentVariables#2
+                                    Dict.RBNode_gren_builtin#0
+                                      record
+                                        .color =
+                                          Dict.Black#1
+                                        .key =
+                                          "GENG_CASE_B"
+                                        .left =
+                                          Dict.RBEmpty_gren_builtin#1
+                                        .right =
+                                          Dict.RBEmpty_gren_builtin#1
+                                        .value =
+                                          "replaced"
+                    in
+                      app
+                        $n14
+                        $n13
+              in
+                let
+                  $n16 =
                     app
                       Task.andThen
                       \$0 ->
                         app
                           row
-                          "a working directory"
-                          "pwd"
+                          "run duration"
+                          "sleep"
                           array
+                            "5"
                           update
                             noShell
-                            .workingDirectory =
-                              ChildProcess.SetWorkingDirectory#1
-                                "/"
+                            .runDuration =
+                              ChildProcess.Milliseconds#1
+                                100i32
+                in
                   app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        row
-                        "merged environment"
-                        "echo"
-                        array
-                          "$GENG_CASE_A"
-                        update
-                          defaultRunOptions
-                          .environmentVariables =
-                            ChildProcess.MergeWithEnvironmentVariables#1
-                              app
-                                Dict.singleton$s0
-                                "GENG_CASE_A"
-                                "merged"
+                    $n16
+                    $n15
+          in
+            let
+              $n18 =
                 app
                   Task.andThen
                   \$0 ->
                     app
                       row
-                      "replaced environment"
+                      "output limit"
                       "echo"
                       array
-                        "$GENG_CASE_B-$HOME"
+                        "more than four bytes"
                       update
-                        defaultRunOptions
-                        .environmentVariables =
-                          ChildProcess.ReplaceEnvironmentVariables#2
-                            app
-                              Dict.singleton$s0
-                              "GENG_CASE_B"
-                              "replaced"
+                        noShell
+                        .maximumBytesWrittenToStreams =
+                          4i32
+            in
               app
-                Task.andThen
-                \$0 ->
-                  app
-                    row
-                    "run duration"
-                    "sleep"
-                    array
-                      "5"
-                    update
-                      noShell
-                      .runDuration =
-                        ChildProcess.Milliseconds#1
-                          100i32
-            app
-              Task.andThen
-              \$0 ->
-                app
-                  row
-                  "output limit"
-                  "echo"
-                  array
-                    "more than four bytes"
-                  update
-                    noShell
-                    .maximumBytesWrittenToStreams =
-                      4i32
+                $n18
+                $n17
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    let
+      $n0 =
+        let
+          $m0 =
+            prim str_utf8_valid
+              bytes
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim str_from_utf8
+                  bytes
+            Basics.False#1 ->
+              Maybe.Nothing#1
+
+    in
+      let
+        $n1 =
+          app
+            Maybe.withDefault
+            "<not UTF-8>"
+      in
+        app
+          $n1
+          $n0
 

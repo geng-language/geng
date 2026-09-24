@@ -5,15 +5,30 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
 
 big : Array.Array Basics.Int
 big =
-  app
-    Array.initialize
-    100000i32
-    0i32
-    \i ->
-      i
+  let
+    $n0 =
+      \i ->
+        i
+  in
+    let
+      $n2 =
+        app
+          Array.initializeHelp
+          $n0
+          0i32
+          0i32
+          100000i32
+          prim tr_new
+            100000i32
+    in
+      prim tr_to_array
+        $n2
 
 bool : (Basics.Bool -> String.String)
 bool =
@@ -43,12 +58,24 @@ order =
 
 same : Array.Array Basics.Int
 same =
-  app
-    Array.initialize
-    100000i32
-    0i32
-    \i ->
-      i
+  let
+    $n0 =
+      \i ->
+        i
+  in
+    let
+      $n2 =
+        app
+          Array.initializeHelp
+          $n0
+          0i32
+          0i32
+          100000i32
+          prim tr_new
+            100000i32
+    in
+      prim tr_to_array
+        $n2
 
 lastDiffers : Array.Array Basics.Int
 lastDiffers =
@@ -65,53 +92,228 @@ results =
       .name =
         "== of two equal 100,000"
       .value =
-        app
-          Case.bool
-          app
-            Array.$i$Eq$Array$eq$s1
-            Case.big
-            Case.same
+        let
+          $n4 =
+            let
+              $n0 =
+                Case.big
+            in
+              let
+                $n1 =
+                  Case.same
+              in
+                let
+                  $m0 =
+                    let
+                      $n2 =
+                        prim arr_length
+                          $n0
+                    in
+                      let
+                        $n3 =
+                          prim arr_length
+                            $n1
+                      in
+                        prim i32_eq
+                          $n2
+                          $n3
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s1
+                        0i32
+                        $n0
+                        $n1
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n4
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "== when the last element differs"
       .value =
-        app
-          Case.bool
-          app
-            Array.$i$Eq$Array$eq$s1
-            Case.big
-            Case.lastDiffers
+        let
+          $n9 =
+            let
+              $n5 =
+                Case.big
+            in
+              let
+                $n6 =
+                  Case.lastDiffers
+              in
+                let
+                  $m1 =
+                    let
+                      $n7 =
+                        prim arr_length
+                          $n5
+                    in
+                      let
+                        $n8 =
+                          prim arr_length
+                            $n6
+                      in
+                        prim i32_eq
+                          $n7
+                          $n8
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s1
+                        0i32
+                        $n5
+                        $n6
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n9
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "== of different lengths"
       .value =
-        app
-          Case.bool
-          app
-            Array.$i$Eq$Array$eq$s1
-            Case.big
-            app
-              Array.dropLast
-              1i32
-              Case.big
+        let
+          $n16 =
+            let
+              $n12 =
+                Case.big
+            in
+              let
+                $n13 =
+                  let
+                    $n10 =
+                      Case.big
+                  in
+                    app
+                      Array.slice
+                      0i32
+                      let
+                        $n11 =
+                          prim arr_length
+                            $n10
+                      in
+                        prim i32_sub
+                          $n11
+                          1i32
+                      $n10
+              in
+                let
+                  $m2 =
+                    let
+                      $n14 =
+                        prim arr_length
+                          $n12
+                    in
+                      let
+                        $n15 =
+                          prim arr_length
+                            $n13
+                      in
+                        prim i32_eq
+                          $n14
+                          $n15
+                in
+                  case
+                    $m2
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s1
+                        0i32
+                        $n12
+                        $n13
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n16
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "compare of two equal 100,000"
       .value =
-        app
-          Case.order
-          app
-            Array.$i$Ord$Array$compare$s0
-            Case.big
-            Case.same
+        let
+          $n19 =
+            let
+              $n17 =
+                Case.big
+            in
+              let
+                $n18 =
+                  Case.same
+              in
+                app
+                  Array.compareFrom$s0
+                  0i32
+                  $n17
+                  $n18
+        in
+          case
+            $n19
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
     record
       .name =
         "compare when the last element differs"
       .value =
-        app
-          Case.order
-          app
-            Array.$i$Ord$Array$compare$s0
-            Case.big
-            Case.lastDiffers
+        let
+          $n22 =
+            let
+              $n20 =
+                Case.big
+            in
+              let
+                $n21 =
+                  Case.lastDiffers
+              in
+                app
+                  Array.compareFrom$s0
+                  0i32
+                  $n20
+                  $n21
+        in
+          case
+            $n22
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
 

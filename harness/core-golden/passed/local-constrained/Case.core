@@ -5,6 +5,12 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Char
+  4 Inspect
+  5 Math
+  6 String
 
 annotated : (Basics.Int -> Basics.Bool)
 annotated =
@@ -13,66 +19,284 @@ annotated =
       between$s0 =
         \low, high, v ->
           let
-            $m0 =
-              app
-                Basics.le$s1
-                low
-                v
+            $m4 =
+              let
+                $m1 =
+                  prim i32_lt
+                    low
+                    v
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          v
+                          low
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
           in
             case
-              $m0
+              $m4
             of
               Basics.True#0 ->
-                app
-                  Basics.le$s1
-                  v
-                  high
+                let
+                  $m3 =
+                    prim i32_lt
+                      v
+                      high
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      let
+                        $m2 =
+                          prim i32_lt
+                            high
+                            v
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            Basics.True#0
+
+
               Basics.False#1 ->
                 Basics.False#1
 
       between$s1 =
         \low, high, v ->
           let
-            $m1 =
-              app
-                Basics.le$s3
-                low
-                v
+            $m10 =
+              let
+                $n0 =
+                  prim char_to_i32
+                    low
+              in
+                let
+                  $n1 =
+                    prim char_to_i32
+                      v
+                in
+                  let
+                    $m6 =
+                      prim i32_lt
+                        $n0
+                        $n1
+                  in
+                    case
+                      $m6
+                    of
+                      Basics.True#0 ->
+                        Basics.LT#0
+                      Basics.False#1 ->
+                        let
+                          $m5 =
+                            prim i32_lt
+                              $n1
+                              $n0
+                        in
+                          case
+                            $m5
+                          of
+                            Basics.True#0 ->
+                              Basics.GT#2
+                            Basics.False#1 ->
+                              Basics.EQ#1
+
+
           in
             case
-              $m1
+              $m10
             of
-              Basics.True#0 ->
-                app
-                  Basics.le$s3
-                  v
-                  high
-              Basics.False#1 ->
+              Basics.GT#2 ->
                 Basics.False#1
+              _ ->
+                let
+                  $m9 =
+                    let
+                      $n4 =
+                        prim char_to_i32
+                          v
+                    in
+                      let
+                        $n5 =
+                          prim char_to_i32
+                            high
+                      in
+                        let
+                          $m8 =
+                            prim i32_lt
+                              $n4
+                              $n5
+                        in
+                          case
+                            $m8
+                          of
+                            Basics.True#0 ->
+                              Basics.LT#0
+                            Basics.False#1 ->
+                              let
+                                $m7 =
+                                  prim i32_lt
+                                    $n5
+                                    $n4
+                              in
+                                case
+                                  $m7
+                                of
+                                  Basics.True#0 ->
+                                    Basics.GT#2
+                                  Basics.False#1 ->
+                                    Basics.EQ#1
+
+
+                in
+                  case
+                    $m9
+                  of
+                    Basics.GT#2 ->
+                      Basics.False#1
+                    _ ->
+                      Basics.True#0
+
 
       between$s2 =
         \low, high, v ->
           let
-            $m2 =
-              app
-                Basics.le$s4
-                low
-                v
+            $m18 =
+              let
+                $n6 =
+                  prim str_cmp
+                    low
+                    v
+              in
+                let
+                  $m13 =
+                    prim i32_lt
+                      $n6
+                      0i32
+                in
+                  case
+                    $m13
+                  of
+                    Basics.True#0 ->
+                      Basics.LT#0
+                    Basics.False#1 ->
+                      let
+                        $m12 =
+                          let
+                            $m11 =
+                              prim i32_lt
+                                $n6
+                                0i32
+                          in
+                            case
+                              $m11
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                prim i32_lt
+                                  0i32
+                                  $n6
+
+                      in
+                        case
+                          $m12
+                        of
+                          Basics.True#0 ->
+                            Basics.GT#2
+                          Basics.False#1 ->
+                            Basics.EQ#1
+
+
           in
             case
-              $m2
+              $m18
             of
-              Basics.True#0 ->
-                app
-                  Basics.le$s4
-                  v
-                  high
-              Basics.False#1 ->
+              Basics.GT#2 ->
                 Basics.False#1
+              _ ->
+                let
+                  $m17 =
+                    let
+                      $n8 =
+                        prim str_cmp
+                          v
+                          high
+                    in
+                      let
+                        $m16 =
+                          prim i32_lt
+                            $n8
+                            0i32
+                      in
+                        case
+                          $m16
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m15 =
+                                let
+                                  $m14 =
+                                    prim i32_lt
+                                      $n8
+                                      0i32
+                                in
+                                  case
+                                    $m14
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      prim i32_lt
+                                        0i32
+                                        $n8
+
+                            in
+                              case
+                                $m15
+                              of
+                                Basics.True#0 ->
+                                  Basics.GT#2
+                                Basics.False#1 ->
+                                  Basics.EQ#1
+
+
+                in
+                  case
+                    $m17
+                  of
+                    Basics.GT#2 ->
+                      Basics.False#1
+                    _ ->
+                      Basics.True#0
+
 
     in
       let
-        $m4 =
+        $m20 =
           app
             between$s0
             1i32
@@ -80,11 +304,11 @@ annotated =
             n
       in
         case
-          $m4
+          $m20
         of
           Basics.True#0 ->
             let
-              $m3 =
+              $m19 =
                 app
                   between$s1
                   char#97
@@ -92,16 +316,25 @@ annotated =
                   char#113
             in
               case
-                $m3
+                $m19
               of
                 Basics.True#0 ->
-                  app
-                    Basics.not
-                    app
-                      between$s2
-                      "b"
-                      "c"
-                      "a"
+                  let
+                    $n9 =
+                      app
+                        between$s2
+                        "b"
+                        "c"
+                        "a"
+                  in
+                    case
+                      $n9
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        Basics.True#0
+
                 Basics.False#1 ->
                   Basics.False#1
 
@@ -115,40 +348,93 @@ captures =
     let
       below$s0 =
         \cap, v ->
-          app
-            Basics.lt$s2
+          prim i32_lt
             v
             cap
       below$s1 =
         \cap, v ->
-          app
-            Basics.lt$s10
-            v
-            cap
+          let
+            $m2 =
+              let
+                $n0 =
+                  prim char_to_i32
+                    v
+              in
+                let
+                  $n1 =
+                    prim char_to_i32
+                      cap
+                in
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n0
+                        $n1
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        Basics.LT#0
+                      Basics.False#1 ->
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n1
+                              $n0
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.GT#2
+                            Basics.False#1 ->
+                              Basics.EQ#1
+
+
+          in
+            case
+              $m2
+            of
+              Basics.LT#0 ->
+                Basics.True#0
+              _ ->
+                Basics.False#1
+
     in
       let
         countBelow =
-          app
-            Basics.apR
-            app
-              Basics.apR
-              values
-              app
-                Array.keepIf
+          let
+            $n3 =
+              let
+                $n2 =
+                  app
+                    Array.keepIf
+                    app
+                      below$s0
+                      limit
+              in
                 app
-                  below$s0
-                  limit
-            Array.length
+                  $n2
+                  values
+          in
+            let
+              $n4 =
+                Array.length
+            in
+              app
+                $n4
+                $n3
       in
         let
-          $m0 =
+          $m3 =
             app
               below$s1
               char#109
               char#99
         in
           case
-            $m0
+            $m3
           of
             Basics.True#0 ->
               countBelow
@@ -181,20 +467,30 @@ generic =
                     0i32
 
       in
-        app
-          Array.foldl
-          \x, acc ->
-            app
-              Basics.$i$Num$Int$add
-              acc
-              app
-                witapp
-                  matches
-                  $w7
-                target
-                x
-          0i32
-          xs
+        let
+          $n1 =
+            \x, acc ->
+              let
+                $n0 =
+                  app
+                    witapp
+                      matches
+                      $w7
+                    target
+                    x
+              in
+                prim i32_add
+                  acc
+                  $n0
+        in
+          app
+            Array.foldlHelp
+            $n1
+            0i32
+            xs
+            0i32
+            prim arr_length
+              xs
 
 generic$s0 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
 generic$s0 =
@@ -204,8 +500,7 @@ generic$s0 =
         \x, y ->
           let
             $m0 =
-              app
-                Basics.$i$Eq$Int$eq
+              prim i32_eq
                 x
                 y
           in
@@ -218,18 +513,28 @@ generic$s0 =
                 0i32
 
     in
-      app
-        Array.foldl
-        \x, acc ->
-          app
-            Basics.$i$Num$Int$add
-            acc
-            app
-              matches$s0
-              target
-              x
-        0i32
-        xs
+      let
+        $n1 =
+          \x, acc ->
+            let
+              $n0 =
+                app
+                  matches$s0
+                  target
+                  x
+            in
+              prim i32_add
+                acc
+                $n0
+      in
+        app
+          Array.foldlHelp
+          $n1
+          0i32
+          xs
+          0i32
+          prim arr_length
+            xs
 
 generic$s1 : (String.String, Array.Array String.String -> Basics.Int)
 generic$s1 =
@@ -239,8 +544,7 @@ generic$s1 =
         \x, y ->
           let
             $m0 =
-              app
-                String.$i$Eq$String$eq
+              prim str_eq
                 x
                 y
           in
@@ -253,18 +557,28 @@ generic$s1 =
                 0i32
 
     in
-      app
-        Array.foldl
-        \x, acc ->
-          app
-            Basics.$i$Num$Int$add
-            acc
-            app
-              matches$s0
-              target
-              x
-        0i32
-        xs
+      let
+        $n1 =
+          \x, acc ->
+            let
+              $n0 =
+                app
+                  matches$s0
+                  target
+                  x
+            in
+              prim i32_add
+                acc
+                $n0
+      in
+        app
+          Array.foldlHelp
+          $n1
+          0i32
+          xs
+          0i32
+          prim arr_length
+            xs
 
 inferred : (Basics.Int -> Basics.Int)
 inferred =
@@ -272,27 +586,38 @@ inferred =
     let
       bump$s0 =
         \x ->
-          app
-            Basics.$i$Num$Float$add
+          prim f64_add
             x
             1.0f64
       bump$s1 =
         \x ->
-          app
-            Basics.$i$Num$Int$add
+          prim i32_add
             x
             1i32
     in
-      app
-        Basics.$i$Num$Int$add
-        app
-          bump$s1
-          n
-        app
-          Math.round
+      let
+        $n1 =
           app
-            bump$s0
-            1.25f64
+            bump$s1
+            n
+      in
+        let
+          $n2 =
+            let
+              $n0 =
+                app
+                  bump$s0
+                  1.25f64
+            in
+              app
+                Math.fromIntegralFloat
+                app
+                  Math.roundFloat
+                  $n0
+        in
+          prim i32_add
+            $n1
+            $n2
 
 record : (Basics.Int -> String.String)
 record =
@@ -320,13 +645,39 @@ record =
                           .name =
                             "value"
                           .value =
-                            app
-                              Inspect.$i$Inspect$Int$inspect
-                              access .value
-                                $el
+                            let
+                              $n0 =
+                                access .value
+                                  $el
+                            in
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    $n0
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n1 =
+                                        app
+                                          String.intDigits
+                                          $n0
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n1
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n0
+
                 .inspectAnnotation =
                   \$el ->
-                    Inspect.none
+                    Maybe.Nothing#1
             record
               .twice =
                 array
@@ -362,7 +713,7 @@ record =
                                 $el
                 .inspectAnnotation =
                   \$el ->
-                    Inspect.none
+                    Maybe.Nothing#1
             record
               .twice =
                 array
@@ -371,17 +722,27 @@ record =
               .value =
                 x
     in
-      app
-        String.$i$Appendable$String$append
-        app
-          boxed$s0
-          n
-        app
-          String.$i$Appendable$String$append
-          " "
+      let
+        $n3 =
           app
-            boxed$s1
-            "s"
+            boxed$s0
+            n
+      in
+        let
+          $n4 =
+            let
+              $n2 =
+                app
+                  boxed$s1
+                  "s"
+            in
+              prim str_append
+                " "
+                $n2
+        in
+          prim str_append
+            $n3
+            $n4
 
 recursive : (Basics.Int -> String.String)
 recursive =
@@ -390,37 +751,8 @@ recursive =
       repeatShown$s0 =
         \count, x ->
           let
-            $m0 =
-              app
-                Basics.le$s1
-                count
-                0i32
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                ""
-              Basics.False#1 ->
-                app
-                  String.$i$Appendable$String$append
-                  app
-                    Inspect.$i$Inspect$Char$inspect
-                    x
-                  app
-                    repeatShown$s0
-                    app
-                      Basics.$i$Num$Int$sub
-                      count
-                      1i32
-                    x
-
-      repeatShown$s1 =
-        \count, x ->
-          let
             $m1 =
-              app
-                Basics.le$s1
+              prim i32_lt
                 count
                 0i32
           in
@@ -430,33 +762,143 @@ recursive =
               Basics.True#0 ->
                 ""
               Basics.False#1 ->
-                app
-                  String.$i$Appendable$String$append
-                  app
-                    Inspect.$i$Inspect$Int$inspect
-                    x
-                  app
-                    repeatShown$s1
-                    app
-                      Basics.$i$Num$Int$sub
+                let
+                  $m0 =
+                    prim i32_lt
+                      0i32
                       count
-                      1i32
-                    x
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n6 =
+                          let
+                            $n5 =
+                              let
+                                $n4 =
+                                  app
+                                    Inspect.escape
+                                    char#39
+                                    x
+                              in
+                                prim str_append
+                                  $n4
+                                  "'"
+                          in
+                            prim str_append
+                              "'"
+                              $n5
+                      in
+                        let
+                          $n7 =
+                            app
+                              repeatShown$s0
+                              prim i32_sub
+                                count
+                                1i32
+                              x
+                        in
+                          prim str_append
+                            $n6
+                            $n7
+                    Basics.False#1 ->
+                      ""
+
+
+      repeatShown$s1 =
+        \count, x ->
+          let
+            $m4 =
+              prim i32_lt
+                count
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                ""
+              Basics.False#1 ->
+                let
+                  $m3 =
+                    prim i32_lt
+                      0i32
+                      count
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n12 =
+                          let
+                            $m2 =
+                              prim i32_lt
+                                x
+                                0i32
+                          in
+                            case
+                              $m2
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n11 =
+                                    app
+                                      String.intDigits
+                                      x
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n11
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    x
+
+                      in
+                        let
+                          $n13 =
+                            app
+                              repeatShown$s1
+                              prim i32_sub
+                                count
+                                1i32
+                              x
+                        in
+                          prim str_append
+                            $n12
+                            $n13
+                    Basics.False#1 ->
+                      ""
+
 
     in
-      app
-        String.$i$Appendable$String$append
-        app
-          repeatShown$s1
-          n
-          n
-        app
-          String.$i$Appendable$String$append
-          "|"
+      let
+        $n15 =
           app
-            repeatShown$s0
-            2i32
-            char#120
+            repeatShown$s1
+            n
+            n
+      in
+        let
+          $n16 =
+            let
+              $n14 =
+                app
+                  repeatShown$s0
+                  2i32
+                  char#120
+            in
+              prim str_append
+                "|"
+                $n14
+        in
+          prim str_append
+            $n15
+            $n16
 
 show : (Basics.Bool -> String.String)
 show =
@@ -474,46 +916,68 @@ siblingScopes : (Basics.Int -> Basics.Int)
 siblingScopes =
   \n ->
     let
-      $m0 =
-        app
-          Basics.gt$s1
-          n
-          0i32
+      $m1 =
+        let
+          $m0 =
+            prim i32_lt
+              n
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              prim i32_lt
+                0i32
+                n
+
     in
       case
-        $m0
+        $m1
       of
         Basics.True#0 ->
           let
             go$s0 =
               \x ->
-                app
-                  Basics.$i$Num$Float$mul
+                prim f64_mul
                   x
                   2.0f64
             go$s1 =
               \x ->
-                app
-                  Basics.$i$Num$Int$mul
+                prim i32_mul
                   x
                   2i32
           in
-            app
-              Basics.$i$Num$Int$add
-              app
-                go$s1
-                n
-              app
-                Math.round
+            let
+              $n1 =
                 app
-                  go$s0
-                  0.2f64
+                  go$s1
+                  n
+            in
+              let
+                $n2 =
+                  let
+                    $n0 =
+                      app
+                        go$s0
+                        0.2f64
+                  in
+                    app
+                      Math.fromIntegralFloat
+                      app
+                        Math.roundFloat
+                        $n0
+              in
+                prim i32_add
+                  $n1
+                  $n2
         Basics.False#1 ->
           let
             go$s0 =
               \x ->
-                app
-                  Basics.$i$Num$Int$sub
+                prim i32_sub
                   x
                   1i32
           in
@@ -528,14 +992,12 @@ siblings =
     let
       same$s0 =
         \x, y ->
-          app
-            Basics.$i$Eq$Int$eq
+          prim i32_eq
             x
             y
       same$s1 =
         \x, y ->
-          app
-            String.$i$Eq$String$eq
+          prim str_eq
             x
             y
     in
@@ -543,35 +1005,10 @@ siblings =
         allSame$s0 =
           \xs ->
             let
-              $m0 =
-                app
-                  Array.first
-                  xs
-            in
-              case
-                $m0
-              of
-                Maybe.Nothing#1 ->
-                  Basics.True#0
-                (Maybe.Just#0 _) ->
-                  case
-                    $m0
-                  of
-                    (Maybe.Just#0 first) ->
-                      app
-                        Array.all
-                        app
-                          same$s0
-                          first
-                        xs
-
-
-        allSame$s1 =
-          \xs ->
-            let
               $m1 =
                 app
-                  Array.first
+                  Array.get
+                  0i32
                   xs
             in
               case
@@ -584,17 +1021,94 @@ siblings =
                     $m1
                   of
                     (Maybe.Just#0 first) ->
-                      app
-                        Array.all
-                        app
-                          same$s1
-                          first
-                        xs
+                      let
+                        $n0 =
+                          app
+                            same$s0
+                            first
+                      in
+                        let
+                          $m0 =
+                            let
+                              $n1 =
+                                app
+                                  Basics.composeL
+                                  Basics.not
+                                  $n0
+                            in
+                              app
+                                Array.findFirstHelp
+                                $n1
+                                xs
+                                0i32
+                                prim arr_length
+                                  xs
+                        in
+                          case
+                            $m0
+                          of
+                            (Maybe.Just#0 _) ->
+                              Basics.False#1
+                            Maybe.Nothing#1 ->
+                              Basics.True#0
+
+
+
+        allSame$s1 =
+          \xs ->
+            let
+              $m3 =
+                app
+                  Array.get
+                  0i32
+                  xs
+            in
+              case
+                $m3
+              of
+                Maybe.Nothing#1 ->
+                  Basics.True#0
+                (Maybe.Just#0 _) ->
+                  case
+                    $m3
+                  of
+                    (Maybe.Just#0 first) ->
+                      let
+                        $n2 =
+                          app
+                            same$s1
+                            first
+                      in
+                        let
+                          $m2 =
+                            let
+                              $n3 =
+                                app
+                                  Basics.composeL
+                                  Basics.not
+                                  $n2
+                            in
+                              app
+                                Array.findFirstHelp
+                                $n3
+                                xs
+                                0i32
+                                prim arr_length
+                                  xs
+                        in
+                          case
+                            $m2
+                          of
+                            (Maybe.Just#0 _) ->
+                              Basics.False#1
+                            Maybe.Nothing#1 ->
+                              Basics.True#0
+
 
 
       in
         let
-          $m2 =
+          $m4 =
             app
               allSame$s0
               array
@@ -603,16 +1117,25 @@ siblings =
                 n
         in
           case
-            $m2
+            $m4
           of
             Basics.True#0 ->
-              app
-                Basics.not
-                app
-                  allSame$s1
-                  array
-                    "a"
-                    "b"
+              let
+                $n4 =
+                  app
+                    allSame$s1
+                    array
+                      "a"
+                      "b"
+              in
+                case
+                  $n4
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
             Basics.False#1 ->
               Basics.False#1
 
@@ -624,34 +1147,95 @@ results =
       .name =
         "annotated"
       .value =
-        app
-          Case.show
-          app
-            Case.annotated
-            5i32
+        let
+          $n0 =
+            app
+              Case.annotated
+              5i32
+        in
+          case
+            $n0
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "inferred"
       .value =
-        app
-          String.fromInt
-          app
-            Case.inferred
-            41i32
+        let
+          $n1 =
+            app
+              Case.inferred
+              41i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n1
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      $n1
+                in
+                  prim str_append
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n1
+
     record
       .name =
         "captures"
       .value =
-        app
-          String.fromInt
-          app
-            Case.captures
-            3i32
-            array
-              1i32
-              2i32
+        let
+          $n3 =
+            app
+              Case.captures
               3i32
-              4i32
+              array
+                1i32
+                2i32
+                3i32
+                4i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n3
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      String.intDigits
+                      $n3
+                in
+                  prim str_append
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n3
+
     record
       .name =
         "recursive"
@@ -663,58 +1247,168 @@ results =
       .name =
         "siblings"
       .value =
-        app
-          Case.show
-          app
-            Case.siblings
-            7i32
+        let
+          $n5 =
+            app
+              Case.siblings
+              7i32
+        in
+          case
+            $n5
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "generic, Int"
       .value =
-        app
-          String.fromInt
-          app
-            Case.generic$s0
-            2i32
-            array
-              1i32
+        let
+          $n6 =
+            app
+              Case.generic$s0
               2i32
-              2i32
-              3i32
+              array
+                1i32
+                2i32
+                2i32
+                3i32
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n6
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      String.intDigits
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n6
+
     record
       .name =
         "generic, String"
       .value =
-        app
-          String.fromInt
-          app
-            Case.generic$s1
-            "x"
-            array
+        let
+          $n8 =
+            app
+              Case.generic$s1
               "x"
-              "y"
+              array
+                "x"
+                "y"
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n8
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      String.intDigits
+                      $n8
+                in
+                  prim str_append
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n8
+
     record
       .name =
         "sibling scopes, then"
       .value =
-        app
-          String.fromInt
-          app
-            Case.siblingScopes
-            10i32
+        let
+          $n10 =
+            app
+              Case.siblingScopes
+              10i32
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n10
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      String.intDigits
+                      $n10
+                in
+                  prim str_append
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n10
+
     record
       .name =
         "sibling scopes, else"
       .value =
-        app
-          String.fromInt
-          app
-            Case.siblingScopes
+        let
+          $n12 =
             app
-              Basics.$i$Num$Int$sub
-              0i32
-              3i32
+              Case.siblingScopes
+              -3i32
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n12
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n13 =
+                    app
+                      String.intDigits
+                      $n12
+                in
+                  prim str_append
+                    "-"
+                    $n13
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n12
+
     record
       .name =
         "record"

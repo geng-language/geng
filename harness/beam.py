@@ -193,8 +193,11 @@ def plt_path() -> Path:
 # reach (§BM26.3). They are not about the specs -- they are the same with the
 # specs and without them -- and they are recorded rather than fixed because
 # each one is a dead clause and not a wrong answer. A move here is a change in
-# what the emitter writes, and belongs in a commit that says so.
-DEAD_CLAUSES = 30
+# what the emitter writes, and belongs in a commit that says so. 30 until
+# 2026-09-23, 10 since: D442's inliner folds the literal comparisons and the
+# cases of known constructors that most of them were (`m2-beam-toptier.md`
+# §TT11.3).
+DEAD_CLAUSES = 10
 
 
 def tool(name: str) -> str:

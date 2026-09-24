@@ -5,130 +5,510 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Encode
+  5 Bytes.Transient
+  6 String
+  7 UInt8
 
 distance : Bytes.Decode.Decoder String.String
 distance =
-  app
-    Basics.apR
-    Bytes.Decode.unsignedInt8
-    app
-      Bytes.Decode.andThen
-      \tag ->
-        case
-          tag
-        of
-          0i32 ->
-            app
-              Bytes.Decode.map
-              \$0 ->
-                "yards"
-              app
-                Bytes.Decode.float32
-                Bytes.BE#1
-          1i32 ->
-            app
-              Bytes.Decode.map
-              \$0 ->
-                "meters"
-              app
-                Bytes.Decode.float32
-                Bytes.BE#1
-          _ ->
-            Bytes.Decode.fail
+  let
+    $n0 =
+      Bytes.Decode.unsignedInt8
+  in
+    let
+      $n1 =
+        app
+          Bytes.Decode.andThen
+          \tag ->
+            case
+              tag
+            of
+              0i32 ->
+                app
+                  Bytes.Decode.map
+                  \$0 ->
+                    "yards"
+                  app
+                    Bytes.Decode.float32
+                    Bytes.BE#1
+              1i32 ->
+                app
+                  Bytes.Decode.map
+                  \$0 ->
+                    "meters"
+                  app
+                    Bytes.Decode.float32
+                    Bytes.BE#1
+              _ ->
+                Bytes.Decode.fail
 
+    in
+      app
+        $n1
+        $n0
 
 input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
   \ints ->
-    app
-      Bytes.Encode.encode
-      app
-        Bytes.Encode.sequence
-        app
-          Array.map
-          Bytes.Encode.unsignedInt8
-          ints
+    let
+      $n4 =
+        let
+          $n3 =
+            let
+              $n0 =
+                Bytes.Encode.unsignedInt8
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    ints
+              in
+                let
+                  $n2 =
+                    app
+                      Array.mapHelp
+                      $n0
+                      ints
+                      0i32
+                      $n1
+                      prim tr_new
+                        $n1
+                in
+                  prim tr_to_array
+                    $n2
+        in
+          Bytes.Encode.Seq#8
+            record
+              .items =
+                $n3
+              .width =
+                app
+                  Bytes.Encode.getLengths
+                  0i32
+                  $n3
+    in
+      let
+        $n8 =
+          app
+            Bytes.Encode.write
+            $n4
+            let
+              $n7 =
+                case
+                  $n4
+                of
+                  (Bytes.Encode.Seq#8 _) ->
+                    case
+                      $n4
+                    of
+                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
+                        $n5
+
+
+            in
+              prim bt_new
+                $n7
+            0i32
+      in
+        prim bt_to_bytes
+          $n8
 
 message : Bytes.Decode.Decoder String.String
 message =
-  app
-    Basics.apR
-    Bytes.Decode.unsignedInt8
-    app
-      Bytes.Decode.andThen
-      \b ->
-        let
-          $m0 =
-            app
-              Basics.$i$Eq$UInt8$eq
-              b
-              8i32
-        in
-          case
-            $m0
-          of
-            Basics.True#0 ->
-              app
-                Bytes.Decode.map
-                \n ->
+  let
+    $n5 =
+      Bytes.Decode.unsignedInt8
+  in
+    let
+      $n6 =
+        app
+          Bytes.Decode.andThen
+          \b ->
+            let
+              $m1 =
+                let
+                  $n0 =
+                    prim u8_to_i32
+                      b
+                in
+                  let
+                    $n1 =
+                      prim u8_to_i32
+                        8i32
+                  in
+                    prim i32_eq
+                      $n0
+                      $n1
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
                   app
-                    String.$i$Appendable$String$append
-                    "message "
-                    app
-                      String.fromInt
-                      app
-                        UInt8.toInt
-                        n
-                Bytes.Decode.unsignedInt8
-            Basics.False#1 ->
-              Bytes.Decode.fail
+                    Bytes.Decode.map
+                    \n ->
+                      let
+                        $n4 =
+                          let
+                            $n2 =
+                              prim u8_to_i32
+                                n
+                          in
+                            let
+                              $m0 =
+                                prim i32_lt
+                                  $n2
+                                  0i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n3 =
+                                      app
+                                        String.intDigits
+                                        $n2
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n3
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n2
 
+                      in
+                        prim str_append
+                          "message "
+                          $n4
+                    Bytes.Decode.unsignedInt8
+                Basics.False#1 ->
+                  Bytes.Decode.fail
+
+    in
+      app
+        $n6
+        $n5
 
 field : Bytes.Decode.Decoder String.String
 field =
-  app
-    Basics.apR
-    app
-      Basics.apR
-      app
-        Bytes.Decode.map
-        UInt8.toInt
-        Bytes.Decode.unsignedInt8
-      app
-        Bytes.Decode.andThen
-        Bytes.Decode.bytes
-    app
-      Bytes.Decode.map
-      \payload ->
+  let
+    $n6 =
+      let
+        $n0 =
+          app
+            Bytes.Decode.map
+            UInt8.toInt
+            Bytes.Decode.unsignedInt8
+      in
         let
-          $m0 =
+          $n1 =
+            app
+              Bytes.Decode.andThen
+              Bytes.Decode.bytes
+        in
+          app
+            $n1
+            $n0
+  in
+    let
+      $n7 =
+        app
+          Bytes.Decode.map
+          \payload ->
+            let
+              $m1 =
+                app
+                  Bytes.Decode.decode
+                  Case.message
+                  payload
+            in
+              case
+                $m1
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $m1
+                  of
+                    (Maybe.Just#0 m) ->
+                      m
+
+                Maybe.Nothing#1 ->
+                  let
+                    $n5 =
+                      let
+                        $n4 =
+                          let
+                            $n2 =
+                              app
+                                Bytes.length
+                                payload
+                          in
+                            let
+                              $m0 =
+                                prim i32_lt
+                                  $n2
+                                  0i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n3 =
+                                      app
+                                        String.intDigits
+                                        $n2
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n3
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n2
+
+                      in
+                        prim str_append
+                          $n4
+                          " bytes"
+                  in
+                    prim str_append
+                      "text of "
+                      $n5
+
+    in
+      app
+        $n7
+        $n6
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "known tag"
+      .value =
+        let
+          $n0 =
             app
               Bytes.Decode.decode
-              Case.message
-              payload
+              Case.distance
+              app
+                Case.input
+                array
+                  0i32
+                  63i32
+                  192i32
+                  0i32
+                  0i32
         in
           case
-            $m0
+            $n0
           of
             (Maybe.Just#0 _) ->
               case
-                $m0
+                $n0
               of
-                (Maybe.Just#0 m) ->
-                  m
+                (Maybe.Just#0 $n1) ->
+                  prim str_append
+                    "Just "
+                    $n1
 
             Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "known tag, input too short"
+      .value =
+        let
+          $n2 =
+            app
+              Bytes.Decode.decode
+              Case.distance
               app
-                String.$i$Appendable$String$append
-                "text of "
-                app
-                  String.$i$Appendable$String$append
-                  app
-                    String.fromInt
-                    app
-                      Bytes.length
-                      payload
-                  " bytes"
+                Case.input
+                array
+                  1i32
+        in
+          case
+            $n2
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n2
+              of
+                (Maybe.Just#0 $n3) ->
+                  prim str_append
+                    "Just "
+                    $n3
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "unknown tag"
+      .value =
+        let
+          $n4 =
+            app
+              Bytes.Decode.decode
+              Case.distance
+              app
+                Case.input
+                array
+                  7i32
+                  63i32
+                  192i32
+                  0i32
+                  0i32
+        in
+          case
+            $n4
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n4
+              of
+                (Maybe.Just#0 $n5) ->
+                  prim str_append
+                    "Just "
+                    $n5
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "fail on no input"
+      .value =
+        let
+          $n6 =
+            app
+              Bytes.Decode.decode
+              Bytes.Decode.fail
+              Bytes.empty
+        in
+          case
+            $n6
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n6
+              of
+                (Maybe.Just#0 $n7) ->
+                  prim str_append
+                    "Just "
+                    $n7
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "fail after a successful read"
+      .value =
+        let
+          $n8 =
+            app
+              Bytes.Decode.decode
+              app
+                Bytes.Decode.map2
+                \$0, s ->
+                  s
+                Bytes.Decode.unsignedInt8
+                Bytes.Decode.fail
+              app
+                Case.input
+                array
+                  1i32
+                  2i32
+        in
+          case
+            $n8
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n8
+              of
+                (Maybe.Just#0 $n9) ->
+                  prim str_append
+                    "Just "
+                    $n9
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "a payload that is a message"
+      .value =
+        let
+          $n10 =
+            app
+              Bytes.Decode.decode
+              Case.field
+              app
+                Case.input
+                array
+                  2i32
+                  8i32
+                  5i32
+        in
+          case
+            $n10
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n10
+              of
+                (Maybe.Just#0 $n11) ->
+                  prim str_append
+                    "Just "
+                    $n11
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "a payload that is not, falling back"
+      .value =
+        let
+          $n12 =
+            app
+              Bytes.Decode.decode
+              Case.field
+              app
+                Case.input
+                array
+                  2i32
+                  97i32
+                  98i32
+        in
+          case
+            $n12
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n12
+              of
+                (Maybe.Just#0 $n13) ->
+                  prim str_append
+                    "Just "
+                    $n13
+
+            Maybe.Nothing#1 ->
+              "Nothing"
 
 
 show : (Maybe.Maybe String.String -> String.String)
@@ -142,122 +522,11 @@ show =
           result
         of
           (Maybe.Just#0 s) ->
-            app
-              String.$i$Appendable$String$append
+            prim str_append
               "Just "
               s
 
       Maybe.Nothing#1 ->
         "Nothing"
 
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    record
-      .name =
-        "known tag"
-      .value =
-        app
-          Case.show
-          app
-            Bytes.Decode.decode
-            Case.distance
-            app
-              Case.input
-              array
-                0i32
-                63i32
-                192i32
-                0i32
-                0i32
-    record
-      .name =
-        "known tag, input too short"
-      .value =
-        app
-          Case.show
-          app
-            Bytes.Decode.decode
-            Case.distance
-            app
-              Case.input
-              array
-                1i32
-    record
-      .name =
-        "unknown tag"
-      .value =
-        app
-          Case.show
-          app
-            Bytes.Decode.decode
-            Case.distance
-            app
-              Case.input
-              array
-                7i32
-                63i32
-                192i32
-                0i32
-                0i32
-    record
-      .name =
-        "fail on no input"
-      .value =
-        app
-          Case.show
-          app
-            Bytes.Decode.decode
-            Bytes.Decode.fail
-            Bytes.empty
-    record
-      .name =
-        "fail after a successful read"
-      .value =
-        app
-          Case.show
-          app
-            Bytes.Decode.decode
-            app
-              Bytes.Decode.map2
-              \$0, s ->
-                s
-              Bytes.Decode.unsignedInt8
-              Bytes.Decode.fail
-            app
-              Case.input
-              array
-                1i32
-                2i32
-    record
-      .name =
-        "a payload that is a message"
-      .value =
-        app
-          Case.show
-          app
-            Bytes.Decode.decode
-            Case.field
-            app
-              Case.input
-              array
-                2i32
-                8i32
-                5i32
-    record
-      .name =
-        "a payload that is not, falling back"
-      .value =
-        app
-          Case.show
-          app
-            Bytes.Decode.decode
-            Case.field
-            app
-              Case.input
-              array
-                2i32
-                97i32
-                98i32
 

@@ -58,10 +58,10 @@ int : Array String
 int =
     let
         a =
-            7
+            opaque 0 7
 
         b =
-            -3
+            opaque 0 -3
     in
     [ row "Int + - * negate" (inspect [ a + b, a - b, a * b, negate a ])
     , row "Int // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a, a // 0 ])
@@ -79,11 +79,11 @@ int64 =
     let
         a : Int64
         a =
-            9000000000
+            opaque 0 9000000000
 
         b : Int64
         b =
-            -3
+            opaque 0 -3
     in
     [ row "Int64 + - * negate" (inspect [ a + b, a - b, a * b, negate a ])
     , row "Int64 // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a ])
@@ -101,11 +101,11 @@ uint32 =
     let
         a : UInt32
         a =
-            4000000000
+            opaque 0 4000000000
 
         b : UInt32
         b =
-            7
+            opaque 0 7
     in
     [ row "UInt32 + - * " (inspect [ a + b, a - b, a * b, negate b ])
     , row "UInt32 // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a ])
@@ -122,11 +122,11 @@ uint64 =
     let
         a : UInt64
         a =
-            18000000000000000000
+            opaque 0 18000000000000000000
 
         b : UInt64
         b =
-            7
+            opaque 0 7
     in
     [ row "UInt64 + - * " (inspect [ a + b, a - b, a * b, negate b ])
     , row "UInt64 // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a ])
@@ -169,6 +169,21 @@ narrow =
 b32 : UInt32
 b32 =
     5
+
+
+{-| A value the compiler cannot see through. D442's inliner computes arithmetic
+on literals as it compiles, which would answer these rows in the compiler
+rather than in each backend's primitives, and then the program would not reach
+them (`m2-beam-toptier.md` §TT11.3). A recursive function is never inlined, so
+what comes out of this one is not a literal to it.
+-}
+opaque : Int -> a -> a
+opaque n x =
+    if n > 0 then
+        opaque (n - 1) x
+
+    else
+        x
 
 
 float : Array String

@@ -5,6 +5,8 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 String
 
 extern pure double : (Basics.Int -> Basics.Int)
   js "Body" "double"
@@ -34,8 +36,7 @@ extern pure twice : (Basics.Int -> Basics.Int)
 double : (Basics.Int -> Basics.Int)
 double =
   \n ->
-    app
-      Basics.$i$Num$Int$mul
+    prim i32_mul
       n
       2i32
 
@@ -54,8 +55,7 @@ path =
 triple : (Basics.Int -> Basics.Int)
 triple =
   \n ->
-    app
-      Basics.$i$Num$Int$mul
+    prim i32_mul
       n
       3i32
 
@@ -63,29 +63,47 @@ sumTo : (Basics.Int -> Basics.Int)
 sumTo =
   \n ->
     let
-      $m0 =
-        app
-          Basics.le$s1
+      $m1 =
+        prim i32_lt
           n
           0i32
     in
       case
-        $m0
+        $m1
       of
         Basics.True#0 ->
           0i32
         Basics.False#1 ->
-          app
-            Basics.$i$Num$Int$add
-            app
-              Case.triple
-              n
-            app
-              Case.sumTo
-              app
-                Basics.$i$Num$Int$sub
+          let
+            $m0 =
+              prim i32_lt
+                0i32
                 n
-                1i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      Case.triple
+                      n
+                in
+                  let
+                    $n3 =
+                      app
+                        Case.sumTo
+                        prim i32_sub
+                          n
+                          1i32
+                  in
+                    prim i32_add
+                      $n2
+                      $n3
+              Basics.False#1 ->
+                0i32
+
 
 
 twice : (Basics.Int -> Basics.Int)
@@ -100,91 +118,251 @@ twice =
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Basics.apR
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  write
-                  app
-                    String.$i$Appendable$String$append
-                    "double 21 = "
-                    app
-                      String.fromInt
-                      app
-                        Case.double
-                        21i32
-                app
-                  Task.andThen
-                  \$0 ->
-                    app
-                      write
-                      app
-                        String.$i$Appendable$String$append
-                        "triple 5 = "
-                        app
-                          String.fromInt
+    let
+      $n23 =
+        let
+          $n20 =
+            let
+              $n18 =
+                let
+                  $n16 =
+                    let
+                      $n11 =
+                        let
+                          $n6 =
+                            app
+                              write
+                              let
+                                $n2 =
+                                  let
+                                    $n0 =
+                                      app
+                                        Case.double
+                                        21i32
+                                  in
+                                    let
+                                      $m0 =
+                                        prim i32_lt
+                                          $n0
+                                          0i32
+                                    in
+                                      case
+                                        $m0
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n1 =
+                                              app
+                                                String.intDigits
+                                                $n0
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n1
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n0
+
+                              in
+                                prim str_append
+                                  "double 21 = "
+                                  $n2
+                        in
+                          let
+                            $n7 =
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    write
+                                    let
+                                      $n5 =
+                                        let
+                                          $n3 =
+                                            app
+                                              Case.triple
+                                              5i32
+                                        in
+                                          let
+                                            $m1 =
+                                              prim i32_lt
+                                                $n3
+                                                0i32
+                                          in
+                                            case
+                                              $m1
+                                            of
+                                              Basics.True#0 ->
+                                                let
+                                                  $n4 =
+                                                    app
+                                                      String.intDigits
+                                                      $n3
+                                                in
+                                                  prim str_append
+                                                    "-"
+                                                    $n4
+                                              Basics.False#1 ->
+                                                app
+                                                  String.intDigits
+                                                  prim i32_neg
+                                                    $n3
+
+                                    in
+                                      prim str_append
+                                        "triple 5 = "
+                                        $n5
+                          in
+                            app
+                              $n7
+                              $n6
+                    in
+                      let
+                        $n12 =
                           app
-                            Case.triple
-                            5i32
+                            Task.andThen
+                            \$0 ->
+                              app
+                                write
+                                let
+                                  $n10 =
+                                    let
+                                      $n8 =
+                                        app
+                                          Case.sumTo
+                                          4i32
+                                    in
+                                      let
+                                        $m2 =
+                                          prim i32_lt
+                                            $n8
+                                            0i32
+                                      in
+                                        case
+                                          $m2
+                                        of
+                                          Basics.True#0 ->
+                                            let
+                                              $n9 =
+                                                app
+                                                  String.intDigits
+                                                  $n8
+                                            in
+                                              prim str_append
+                                                "-"
+                                                $n9
+                                          Basics.False#1 ->
+                                            app
+                                              String.intDigits
+                                              prim i32_neg
+                                                $n8
+
+                                in
+                                  prim str_append
+                                    "sumTo 4 = "
+                                    $n10
+                      in
+                        app
+                          $n12
+                          $n11
+                in
+                  let
+                    $n17 =
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            write
+                            let
+                              $n15 =
+                                let
+                                  $n13 =
+                                    app
+                                      Case.twice
+                                      5i32
+                                in
+                                  let
+                                    $m3 =
+                                      prim i32_lt
+                                        $n13
+                                        0i32
+                                  in
+                                    case
+                                      $m3
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n14 =
+                                            app
+                                              String.intDigits
+                                              $n13
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n14
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n13
+
+                            in
+                              prim str_append
+                                "twice 5 = "
+                                $n15
+                  in
+                    app
+                      $n17
+                      $n16
+            in
+              let
+                $n19 =
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Case.later
+                        "done"
+              in
+                app
+                  $n19
+                  $n18
+        in
+          let
+            $n21 =
               app
                 Task.andThen
-                \$0 ->
+                \s ->
                   app
                     write
-                    app
-                      String.$i$Appendable$String$append
-                      "sumTo 4 = "
-                      app
-                        String.fromInt
-                        app
-                          Case.sumTo
-                          4i32
+                    prim str_append
+                      "later = "
+                      s
+          in
             app
-              Task.andThen
-              \$0 ->
-                app
-                  write
-                  app
-                    String.$i$Appendable$String$append
-                    "twice 5 = "
-                    app
-                      String.fromInt
-                      app
-                        Case.twice
-                        5i32
+              $n21
+              $n20
+    in
+      let
+        $n24 =
           app
             Task.andThen
             \$0 ->
               app
-                Case.later
-                "done"
+                write
+                let
+                  $n22 =
+                    app
+                      Case.path
+                      0i32
+                in
+                  prim str_append
+                    "path = "
+                    $n22
+      in
         app
-          Task.andThen
-          \s ->
-            app
-              write
-              app
-                String.$i$Appendable$String$append
-                "later = "
-                s
-      app
-        Task.andThen
-        \$0 ->
-          app
-            write
-            app
-              String.$i$Appendable$String$append
-              "path = "
-              app
-                Case.path
-                0i32
+          $n24
+          $n23
 

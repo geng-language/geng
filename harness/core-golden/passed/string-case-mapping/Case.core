@@ -5,6 +5,10 @@ module Case
 
 -- files
   0 Case
+  1 Array.Transient
+  2 Basics
+  3 Char
+  4 String
 
 row : (String.String, String.String -> { name : String.String, value : String.String })
 row =
@@ -13,24 +17,83 @@ row =
       .name =
         name
       .value =
-        app
-          Basics.apR
-          app
-            Basics.apR
-            app
-              String.toArray
-              text
-            app
-              Array.map
-              \c ->
-                app
-                  String.fromInt
+        let
+          $n8 =
+            let
+              $n6 =
+                let
+                  $n2 =
+                    let
+                      $n0 =
+                        Array.Builder.pushLast
+                    in
+                      let
+                        $n1 =
+                          prim tr_new
+                            0i32
+                      in
+                        prim str_foldl
+                          text
+                          $n1
+                          $n0
+                in
+                  let
+                    $n3 =
+                      Array.Builder.toArray
+                  in
+                    app
+                      $n3
+                      $n2
+            in
+              let
+                $n7 =
                   app
-                    Char.toCode
-                    c
-          app
-            String.join
-            "+"
+                    Array.map
+                    \c ->
+                      let
+                        $n4 =
+                          prim char_to_i32
+                            c
+                      in
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n4
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n5 =
+                                  app
+                                    String.intDigits
+                                    $n4
+                              in
+                                prim str_append
+                                  "-"
+                                  $n5
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  $n4
+
+              in
+                app
+                  $n7
+                  $n6
+        in
+          let
+            $n9 =
+              app
+                String.join
+                "+"
+          in
+            app
+              $n9
+              $n8
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -38,91 +101,211 @@ results =
     app
       Case.row
       "toUpper "abc""
-      app
-        String.toUpper
-        "abc"
+      let
+        $n0 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "abc"
+          ""
+          $n0
     app
       Case.row
       "toLower "ABC""
-      app
-        String.toLower
-        "ABC"
+      let
+        $n1 =
+          app
+            String.mapCase
+            Unicode.Lookup.lowerDelta
+            Unicode.Lookup.lowerExpansion
+      in
+        prim str_foldl
+          "ABC"
+          ""
+          $n1
     app
       Case.row
       "toUpper "ß""
-      app
-        String.toUpper
-        "ß"
+      let
+        $n2 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "ß"
+          ""
+          $n2
     app
       Case.row
       "toUpper "straße""
-      app
-        String.toUpper
-        "straße"
+      let
+        $n3 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "straße"
+          ""
+          $n3
     app
       Case.row
       "toUpper "é""
-      app
-        String.toUpper
-        "é"
+      let
+        $n4 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "é"
+          ""
+          $n4
     app
       Case.row
       "toUpper "σ""
-      app
-        String.toUpper
-        "σ"
+      let
+        $n5 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "σ"
+          ""
+          $n5
     app
       Case.row
       "toLower "Σ""
-      app
-        String.toLower
-        "Σ"
+      let
+        $n6 =
+          app
+            String.mapCase
+            Unicode.Lookup.lowerDelta
+            Unicode.Lookup.lowerExpansion
+      in
+        prim str_foldl
+          "Σ"
+          ""
+          $n6
     app
       Case.row
       "toLower "ΑΣ" (no final sigma)"
-      app
-        String.toLower
-        "ΑΣ"
+      let
+        $n7 =
+          app
+            String.mapCase
+            Unicode.Lookup.lowerDelta
+            Unicode.Lookup.lowerExpansion
+      in
+        prim str_foldl
+          "ΑΣ"
+          ""
+          $n7
     app
       Case.row
       "toLower "ΟΔΟΣ" (no final sigma)"
-      app
-        String.toLower
-        "ΟΔΟΣ"
+      let
+        $n8 =
+          app
+            String.mapCase
+            Unicode.Lookup.lowerDelta
+            Unicode.Lookup.lowerExpansion
+      in
+        prim str_foldl
+          "ΟΔΟΣ"
+          ""
+          $n8
     app
       Case.row
       "toUpper "привет""
-      app
-        String.toUpper
-        "привет"
+      let
+        $n9 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "привет"
+          ""
+          $n9
     app
       Case.row
       "toUpper "ǅ" (titlecase digraph)"
-      app
-        String.toUpper
-        "ǅ"
+      let
+        $n10 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "ǅ"
+          ""
+          $n10
     app
       Case.row
       "toLower "ǅ" (titlecase digraph)"
-      app
-        String.toLower
-        "ǅ"
+      let
+        $n11 =
+          app
+            String.mapCase
+            Unicode.Lookup.lowerDelta
+            Unicode.Lookup.lowerExpansion
+      in
+        prim str_foldl
+          "ǅ"
+          ""
+          $n11
     app
       Case.row
       "toUpper "ﬁ" (ligature)"
-      app
-        String.toUpper
-        "ﬁ"
+      let
+        $n12 =
+          app
+            String.mapCase
+            Unicode.Lookup.upperDelta
+            Unicode.Lookup.upperExpansion
+      in
+        prim str_foldl
+          "ﬁ"
+          ""
+          $n12
     app
       Case.row
       "toLower U+A7CE (new in 17.0)"
-      app
-        String.toLower
-        "꟎"
+      let
+        $n13 =
+          app
+            String.mapCase
+            Unicode.Lookup.lowerDelta
+            Unicode.Lookup.lowerExpansion
+      in
+        prim str_foldl
+          "꟎"
+          ""
+          $n13
     app
       Case.row
       "toLower U+16EA0 (new in 17.0, astral)"
-      app
-        String.toLower
-        "𖺠"
+      let
+        $n14 =
+          app
+            String.mapCase
+            Unicode.Lookup.lowerDelta
+            Unicode.Lookup.lowerExpansion
+      in
+        prim str_foldl
+          "𖺠"
+          ""
+          $n14
 

@@ -5,6 +5,11 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Float32
+  4 Inspect
+  5 String
 
 extern pure anything : (a -> a)
   js "Roundtrip" "same"
@@ -68,29 +73,109 @@ results =
       .name =
         "Int max"
       .value =
-        app
-          Inspect.$i$Inspect$Int$inspect
-          app
-            Case.int
-            2147483647i32
+        let
+          $n0 =
+            app
+              Case.int
+              2147483647i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
     record
       .name =
         "Int min"
       .value =
-        app
-          Inspect.$i$Inspect$Int$inspect
-          app
-            Case.int
-            -2147483648i32
+        let
+          $n2 =
+            app
+              Case.int
+              -2147483648i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
     record
       .name =
         "UInt32 max"
       .value =
-        app
-          Inspect.$i$Inspect$UInt32$inspect
-          app
-            Case.uint32
-            UInt32.maxValue
+        let
+          $n4 =
+            app
+              Case.uint32
+              4294967295u32
+        in
+          let
+            $n5 =
+              app
+                String.fromUInt32
+                $n4
+          in
+            let
+              $n8 =
+                let
+                  $n7 =
+                    let
+                      $n6 =
+                        prim str_append
+                          "UInt32"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n6
+                in
+                  prim str_append
+                    $n5
+                    $n7
+            in
+              prim str_append
+                "("
+                $n8
     record
       .name =
         "Int64 max"
@@ -99,7 +184,7 @@ results =
           Inspect.$i$Inspect$Int64$inspect
           app
             Case.int64
-            Int64.maxValue
+            9223372036854775807i64
     record
       .name =
         "Int64 min"
@@ -108,16 +193,44 @@ results =
           Inspect.$i$Inspect$Int64$inspect
           app
             Case.int64
-            Int64.minValue
+            -9223372036854775808i64
     record
       .name =
         "UInt64 max"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Case.uint64
-            UInt64.maxValue
+        let
+          $n9 =
+            app
+              Case.uint64
+              18446744073709551615u64
+        in
+          let
+            $n10 =
+              app
+                String.fromUInt64
+                $n9
+          in
+            let
+              $n13 =
+                let
+                  $n12 =
+                    let
+                      $n11 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n11
+                in
+                  prim str_append
+                    $n10
+                    $n12
+            in
+              prim str_append
+                "("
+                $n13
     record
       .name =
         "Float"
@@ -131,36 +244,108 @@ results =
       .name =
         "Float32"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Basics.$i$Eq$Float32$eq
-            app
-              Case.float32
-              app
-                Float32.fromFloat
-                0.1f64
-            app
-              Float32.fromFloat
-              0.1f64
+        let
+          $n20 =
+            let
+              $n14 =
+                app
+                  Case.float32
+                  prim f64_to_f32
+                    0.1f64
+            in
+              let
+                $n15 =
+                  prim f64_to_f32
+                    0.1f64
+              in
+                let
+                  $n16 =
+                    prim f32_eq
+                      $n14
+                      $n15
+                in
+                  let
+                    $n19 =
+                      let
+                        $n17 =
+                          prim f32_isnan
+                            $n14
+                      in
+                        let
+                          $n18 =
+                            prim f32_isnan
+                              $n15
+                        in
+                          case
+                            $n17
+                          of
+                            Basics.True#0 ->
+                              $n18
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                  in
+                    case
+                      $n16
+                    of
+                      Basics.True#0 ->
+                        Basics.True#0
+                      Basics.False#1 ->
+                        $n19
+
+        in
+          case
+            $n20
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "Bool"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.bool
-            Basics.False#1
+        let
+          $n21 =
+            app
+              Case.bool
+              Basics.False#1
+        in
+          case
+            $n21
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "Char astral"
       .value =
-        app
-          Inspect.$i$Inspect$Char$inspect
-          app
-            Case.char
-            char#128512
+        let
+          $n22 =
+            app
+              Case.char
+              char#128512
+        in
+          let
+            $n24 =
+              let
+                $n23 =
+                  app
+                    Inspect.escape
+                    char#39
+                    $n22
+              in
+                prim str_append
+                  $n23
+                  "'"
+          in
+            prim str_append
+              "'"
+              $n24
     record
       .name =
         "String astral"
@@ -174,18 +359,27 @@ results =
       .name =
         "Bytes"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Bytes.$i$Eq$Bytes$eq
+        let
+          $n25 =
             app
-              Case.bytes
+              Bytes.$i$Eq$Bytes$eq
+              app
+                Case.bytes
+                app
+                  Bytes.fromString
+                  "hi"
               app
                 Bytes.fromString
                 "hi"
-            app
-              Bytes.fromString
-              "hi"
+        in
+          case
+            $n25
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "Bytes seen from JavaScript"
@@ -226,22 +420,63 @@ results =
       .name =
         "Array Bytes"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Array.$i$Eq$Array$eq$s2
-            app
-              Case.bytesArray
-              array
+        let
+          $n30 =
+            let
+              $n26 =
                 app
-                  Bytes.fromString
-                  "x"
-                Bytes.empty
-            array
-              app
-                Bytes.fromString
-                "x"
-              Bytes.empty
+                  Case.bytesArray
+                  array
+                    app
+                      Bytes.fromString
+                      "x"
+                    Bytes.empty
+            in
+              let
+                $n27 =
+                  array
+                    app
+                      Bytes.fromString
+                      "x"
+                    Bytes.empty
+              in
+                let
+                  $m2 =
+                    let
+                      $n28 =
+                        prim arr_length
+                          $n26
+                    in
+                      let
+                        $n29 =
+                          prim arr_length
+                            $n27
+                      in
+                        prim i32_eq
+                          $n28
+                          $n29
+                in
+                  case
+                    $m2
+                  of
+                    Basics.True#0 ->
+                      app
+                        Array.eqFrom$s2
+                        0i32
+                        $n26
+                        $n27
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        in
+          case
+            $n30
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "a type variable at a record"
@@ -258,10 +493,36 @@ results =
                         .name =
                           "x"
                         .value =
-                          app
-                            Inspect.$i$Inspect$Int$inspect
-                            access .x
-                              $el
+                          let
+                            $n31 =
+                              access .x
+                                $el
+                          in
+                            let
+                              $m3 =
+                                prim i32_lt
+                                  $n31
+                                  0i32
+                            in
+                              case
+                                $m3
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n32 =
+                                      app
+                                        String.intDigits
+                                        $n31
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n32
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n31
+
                       record
                         .name =
                           "y"
@@ -272,7 +533,7 @@ results =
                               $el
               .inspectAnnotation =
                 \$el ->
-                  Inspect.none
+                  Maybe.Nothing#1
           app
             Case.anything
             record
@@ -297,9 +558,10 @@ results =
           Case.applyTwo
           \n, s ->
             app
-              String.repeat
+              String.repeatHelp
               n
               s
+              ""
           3i32
           "ab"
 

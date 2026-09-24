@@ -5,20 +5,29 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 String
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
     let
       blocked =
-        app
-          Basics.apR
-          app
-            Process.sleep
-            5000.0f64
-          app
-            Task.onError
-            Basics.never
+        let
+          $n0 =
+            app
+              Process.sleep
+              5000.0f64
+        in
+          let
+            $n1 =
+              app
+                Task.onError
+                Basics.never
+          in
+            app
+              $n1
+              $n0
     in
       let
         held =
@@ -31,8 +40,7 @@ run =
               \$0 ->
                 app
                   write
-                  app
-                    String.$i$Appendable$String$append
+                  prim str_append
                     "released "
                     name
               \$0 ->
@@ -41,90 +49,133 @@ run =
         let
           say =
             \text ->
-              app
-                Basics.apR
-                app
-                  write
-                  text
-                app
-                  Task.onError
-                  Basics.never
+              let
+                $n2 =
+                  app
+                    write
+                    text
+              in
+                let
+                  $n3 =
+                    app
+                      Task.onError
+                      Basics.never
+                in
+                  app
+                    $n3
+                    $n2
         in
           let
             caught =
               \task ->
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Basics.apR
-                      task
-                      app
-                        Task.map
-                        \$0 ->
-                          record
-                    app
-                      Task.onError
-                      \error ->
-                        app
-                          say
+                let
+                  $n7 =
+                    let
+                      $n5 =
+                        let
+                          $n4 =
+                            app
+                              Task.map
+                              \$0 ->
+                                record
+                        in
                           app
-                            String.$i$Appendable$String$append
-                            "caught: "
-                            error
-                  app
-                    Task.onError
-                    Basics.never
+                            $n4
+                            task
+                    in
+                      let
+                        $n6 =
+                          app
+                            Task.onError
+                            \error ->
+                              app
+                                say
+                                prim str_append
+                                  "caught: "
+                                  error
+                      in
+                        app
+                          $n6
+                          $n5
+                in
+                  let
+                    $n8 =
+                      app
+                        Task.onError
+                        Basics.never
+                  in
+                    app
+                      $n8
+                      $n7
           in
             let
               section =
                 \name, task ->
-                  app
-                    Basics.apR
-                    app
-                      write
+                  let
+                    $n9 =
                       app
-                        String.$i$Appendable$String$append
-                        "-- "
-                        name
-                    app
-                      Task.andThen
-                      \$0 ->
-                        task
+                        write
+                        prim str_append
+                          "-- "
+                          name
+                  in
+                    let
+                      $n10 =
+                        app
+                          Task.andThen
+                          \$0 ->
+                            task
+                    in
+                      app
+                        $n10
+                        $n9
             in
               let
                 uncancelled =
                   app
                     caught
-                    app
-                      Basics.apR
-                      app
-                        Task.concurrent
-                        array
-                          app
-                            held
-                            "the only child"
+                    let
+                      $n11 =
+                        app
+                          Task.concurrent
+                          array
                             app
-                              say
-                              "used"
-                      app
-                        Task.andThen
-                        \$0 ->
+                              held
+                              "the only child"
+                              app
+                                say
+                                "used"
+                    in
+                      let
+                        $n12 =
                           app
-                            say
-                            "concurrent answered"
+                            Task.andThen
+                            \$0 ->
+                              app
+                                say
+                                "concurrent answered"
+                      in
+                        app
+                          $n12
+                          $n11
               in
                 let
                   yield =
-                    app
-                      Basics.apR
-                      app
-                        Process.sleep
-                        0.0f64
-                      app
-                        Task.onError
-                        Basics.never
+                    let
+                      $n13 =
+                        app
+                          Process.sleep
+                          0.0f64
+                    in
+                      let
+                        $n14 =
+                          app
+                            Task.onError
+                            Basics.never
+                      in
+                        app
+                          $n14
+                          $n13
                 in
                   let
                     cancelled =
@@ -139,28 +190,38 @@ run =
                                 Task.succeed
                                 record
                               \$0 ->
-                                app
-                                  Basics.apR
-                                  app
-                                    write
-                                    "released, first line"
-                                  app
-                                    Task.andThen
-                                    \$0 ->
+                                let
+                                  $n15 =
+                                    app
+                                      write
+                                      "released, first line"
+                                in
+                                  let
+                                    $n16 =
                                       app
-                                        write
-                                        "released, second line"
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            write
+                                            "released, second line"
+                                  in
+                                    app
+                                      $n16
+                                      $n15
                               \$0 ->
                                 blocked
-                            app
-                              Basics.apR
-                              yield
+                            let
+                              $n17 =
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Task.fail
+                                      "the sibling's error"
+                            in
                               app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    Task.fail
-                                    "the sibling's error"
+                                $n17
+                                yield
                   in
                     let
                       nested =
@@ -172,49 +233,73 @@ run =
                               app
                                 held
                                 "outer"
-                                app
-                                  Basics.apR
-                                  app
-                                    Task.concurrent
-                                    array
+                                let
+                                  $n18 =
+                                    app
+                                      Task.concurrent
+                                      array
+                                        app
+                                          held
+                                          "inner"
+                                          blocked
+                                in
+                                  let
+                                    $n19 =
                                       app
-                                        held
-                                        "inner"
-                                        blocked
+                                        Task.map
+                                        \$0 ->
+                                          record
+                                  in
+                                    app
+                                      $n19
+                                      $n18
+                              let
+                                $n20 =
                                   app
-                                    Task.map
+                                    Task.andThen
                                     \$0 ->
-                                      record
+                                      app
+                                        Task.fail
+                                        "from the top"
+                              in
+                                app
+                                  $n20
+                                  yield
+                    in
+                      let
+                        $n23 =
+                          let
+                            $n21 =
                               app
-                                Basics.apR
-                                yield
+                                section
+                                "no cancellation"
+                                uncancelled
+                          in
+                            let
+                              $n22 =
                                 app
                                   Task.andThen
                                   \$0 ->
                                     app
-                                      Task.fail
-                                      "from the top"
-                    in
-                      app
-                        Basics.apR
-                        app
-                          Basics.apR
-                          app
-                            section
-                            "no cancellation"
-                            uncancelled
-                          app
-                            Task.andThen
-                            \$0 ->
+                                      section
+                                      "cancelled sibling"
+                                      cancelled
+                            in
                               app
-                                section
-                                "cancelled sibling"
-                                cancelled
-                        app
-                          Task.andThen
-                          \$0 ->
+                                $n22
+                                $n21
+                      in
+                        let
+                          $n24 =
                             app
-                              section
-                              "nested scope"
-                              nested
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  section
+                                  "nested scope"
+                                  nested
+                        in
+                          app
+                            $n24
+                            $n23
 

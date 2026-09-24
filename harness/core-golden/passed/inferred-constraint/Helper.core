@@ -7,6 +7,9 @@ module Helper
 
 -- files
   0 Helper
+  1 Array
+  2 Array.Transient
+  3 Basics
 
 atLeastOne : forall number. (Basics.Num number, Basics.Ord number) => (Array.Array number -> Array.Array number)
 atLeastOne =
@@ -15,16 +18,34 @@ atLeastOne =
       let
         keepOver =
           \limit ->
-            app
-              Array.keepIf
-              \item ->
-                app
-                  witapp
-                    Basics.ge
-                    $w3
-                  item
-                  limit
-              items
+            let
+              $n0 =
+                \item ->
+                  app
+                    witapp
+                      Basics.ge
+                      $w3
+                    item
+                    limit
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    items
+              in
+                let
+                  $n2 =
+                    app
+                      Array.keepIfHelp
+                      $n0
+                      items
+                      0i32
+                      $n1
+                      prim tr_new
+                        $n1
+                in
+                  prim tr_to_array
+                    $n2
       in
         app
           keepOver
@@ -39,14 +60,78 @@ atLeastOne$s0 =
     let
       keepOver =
         \limit ->
-          app
-            Array.keepIf
-            \item ->
-              app
-                Basics.ge$s0
-                item
-                limit
-            items
+          let
+            $n0 =
+              \item ->
+                let
+                  $m3 =
+                    prim f64_isnan
+                      item
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      let
+                        $m0 =
+                          prim f64_isnan
+                            limit
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            Basics.True#0
+
+                    Basics.False#1 ->
+                      let
+                        $m2 =
+                          prim f64_isnan
+                            limit
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            let
+                              $m1 =
+                                prim f64_lt
+                                  item
+                                  limit
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  Basics.False#1
+                                Basics.False#1 ->
+                                  Basics.True#0
+
+
+
+          in
+            let
+              $n1 =
+                prim arr_length
+                  items
+            in
+              let
+                $n2 =
+                  app
+                    Array.keepIfHelp
+                    $n0
+                    items
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
     in
       app
         keepOver
@@ -58,14 +143,42 @@ atLeastOne$s1 =
     let
       keepOver =
         \limit ->
-          app
-            Array.keepIf
-            \item ->
-              app
-                Basics.ge$s1
-                item
-                limit
-            items
+          let
+            $n0 =
+              \item ->
+                let
+                  $m0 =
+                    prim i32_lt
+                      item
+                      limit
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      Basics.True#0
+
+          in
+            let
+              $n1 =
+                prim arr_length
+                  items
+            in
+              let
+                $n2 =
+                  app
+                    Array.keepIfHelp
+                    $n0
+                    items
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
     in
       app
         keepOver
@@ -93,76 +206,158 @@ countDown =
           Basics.True#0 ->
             array
           Basics.False#1 ->
-            app
-              Array.pushLast
-              n
-              app
-                witapp
-                  Helper.countDown
-                  $w0
-                  $w1
+            let
+              $n0 =
                 app
-                  access .sub
+                  witapp
+                    Helper.countDown
                     $w0
-                  n
+                    $w1
                   app
-                    access .fromInt
+                    access .sub
                       $w0
-                    1i32
+                    n
+                    app
+                      access .fromInt
+                        $w0
+                      1i32
+            in
+              let
+                $n1 =
+                  array
+                    n
+              in
+                prim arr_append
+                  $n0
+                  $n1
 
 
 countDown$s0 : (Basics.Float -> Array.Array Basics.Float)
 countDown$s0 =
   \n ->
     let
-      $m0 =
-        app
-          Basics.le$s0
-          n
-          0.0f64
+      $m4 =
+        let
+          $m3 =
+            prim f64_isnan
+              n
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              prim f64_isnan
+                0.0f64
+            Basics.False#1 ->
+              let
+                $m2 =
+                  prim f64_isnan
+                    0.0f64
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        prim f64_lt
+                          n
+                          0.0f64
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.True#0
+                        Basics.False#1 ->
+                          let
+                            $m0 =
+                              prim f64_lt
+                                0.0f64
+                                n
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                Basics.True#0
+
+
+
+
     in
       case
-        $m0
+        $m4
       of
         Basics.True#0 ->
           array
         Basics.False#1 ->
-          app
-            Array.pushLast
-            n
-            app
-              Helper.countDown$s0
+          let
+            $n0 =
               app
-                Basics.$i$Num$Float$sub
-                n
-                1.0f64
+                Helper.countDown$s0
+                prim f64_sub
+                  n
+                  1.0f64
+          in
+            let
+              $n1 =
+                array
+                  n
+            in
+              prim arr_append
+                $n0
+                $n1
 
 
 countDown$s1 : (Basics.Int -> Array.Array Basics.Int)
 countDown$s1 =
   \n ->
     let
-      $m0 =
-        app
-          Basics.le$s1
+      $m1 =
+        prim i32_lt
           n
           0i32
     in
       case
-        $m0
+        $m1
       of
         Basics.True#0 ->
           array
         Basics.False#1 ->
-          app
-            Array.pushLast
-            n
-            app
-              Helper.countDown$s1
-              app
-                Basics.$i$Num$Int$sub
+          let
+            $m0 =
+              prim i32_lt
+                0i32
                 n
-                1i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      Helper.countDown$s1
+                      prim i32_sub
+                        n
+                        1i32
+                in
+                  let
+                    $n3 =
+                      array
+                        n
+                  in
+                    prim arr_append
+                      $n2
+                      $n3
+              Basics.False#1 ->
+                array
+
 
 
 zero : Basics.Int

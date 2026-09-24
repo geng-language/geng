@@ -5,55 +5,103 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 Bitwise
+  3 Float32
+  4 Inspect
+  5 Math
+  6 String
 
 exponentField : (Basics.Float -> Basics.UInt64)
 exponentField =
   \f ->
-    app
-      Bitwise.$i$Bits$UInt64$and
-      app
-        Bitwise.$i$Bits$UInt64$shiftRightZfBy
-        52i32
-        app
-          Math.toBits
-          f
-      2047u64
+    let
+      $n1 =
+        let
+          $n0 =
+            prim f64_bits
+              f
+        in
+          prim u64_ushr
+            $n0
+            52i32
+    in
+      prim u64_and
+        $n1
+        2047u64
 
 inf : Basics.Float
 inf =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     1.0f64
     0.0f64
 
 mantissaField : (Basics.Float -> Basics.UInt64)
 mantissaField =
   \f ->
-    app
-      Bitwise.$i$Bits$UInt64$and
-      app
-        Math.toBits
-        f
-      4503599627370495u64
+    let
+      $n0 =
+        prim f64_bits
+          f
+    in
+      prim u64_and
+        $n0
+        4503599627370495u64
 
 nan : Basics.Float
 nan =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     0.0f64
     0.0f64
 
 roundTrips : (Basics.Float -> Basics.Bool)
 roundTrips =
   \f ->
-    app
-      Basics.$i$Eq$Float$eq
-      app
-        Math.fromBits
-        app
-          Math.toBits
-          f
-      f
+    let
+      $n1 =
+        let
+          $n0 =
+            prim f64_bits
+              f
+        in
+          prim f64_from_bits
+            $n0
+    in
+      let
+        $n2 =
+          prim f64_eq
+            $n1
+            f
+      in
+        let
+          $n5 =
+            let
+              $n3 =
+                prim f64_isnan
+                  $n1
+            in
+              let
+                $n4 =
+                  prim f64_isnan
+                    f
+              in
+                case
+                  $n3
+                of
+                  Basics.True#0 ->
+                    $n4
+                  Basics.False#1 ->
+                    Basics.False#1
+
+        in
+          case
+            $n2
+          of
+            Basics.True#0 ->
+              Basics.True#0
+            Basics.False#1 ->
+              $n5
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -62,243 +110,793 @@ results =
       .name =
         "1.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            1.0f64
+        let
+          $n0 =
+            prim f64_bits
+              1.0f64
+        in
+          let
+            $n1 =
+              app
+                String.fromUInt64
+                $n0
+          in
+            let
+              $n4 =
+                let
+                  $n3 =
+                    let
+                      $n2 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n2
+                in
+                  prim str_append
+                    $n1
+                    $n3
+            in
+              prim str_append
+                "("
+                $n4
     record
       .name =
         "2.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            2.0f64
+        let
+          $n5 =
+            prim f64_bits
+              2.0f64
+        in
+          let
+            $n6 =
+              app
+                String.fromUInt64
+                $n5
+          in
+            let
+              $n9 =
+                let
+                  $n8 =
+                    let
+                      $n7 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n7
+                in
+                  prim str_append
+                    $n6
+                    $n8
+            in
+              prim str_append
+                "("
+                $n9
     record
       .name =
         "0.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            0.0f64
+        let
+          $n10 =
+            prim f64_bits
+              0.0f64
+        in
+          let
+            $n11 =
+              app
+                String.fromUInt64
+                $n10
+          in
+            let
+              $n14 =
+                let
+                  $n13 =
+                    let
+                      $n12 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n12
+                in
+                  prim str_append
+                    $n11
+                    $n13
+            in
+              prim str_append
+                "("
+                $n14
     record
       .name =
         "-0.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            app
-              Basics.$i$Num$Float$negate
-              0.0f64
+        let
+          $n16 =
+            let
+              $n15 =
+                prim f64_neg
+                  0.0f64
+            in
+              prim f64_bits
+                $n15
+        in
+          let
+            $n17 =
+              app
+                String.fromUInt64
+                $n16
+          in
+            let
+              $n20 =
+                let
+                  $n19 =
+                    let
+                      $n18 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n18
+                in
+                  prim str_append
+                    $n17
+                    $n19
+            in
+              prim str_append
+                "("
+                $n20
     record
       .name =
         "-1.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            app
-              Basics.$i$Num$Float$negate
-              1.0f64
+        let
+          $n22 =
+            let
+              $n21 =
+                prim f64_neg
+                  1.0f64
+            in
+              prim f64_bits
+                $n21
+        in
+          let
+            $n23 =
+              app
+                String.fromUInt64
+                $n22
+          in
+            let
+              $n26 =
+                let
+                  $n25 =
+                    let
+                      $n24 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n24
+                in
+                  prim str_append
+                    $n23
+                    $n25
+            in
+              prim str_append
+                "("
+                $n26
     record
       .name =
         "exponent of 1.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Case.exponentField
-            1.0f64
+        let
+          $n29 =
+            let
+              $n28 =
+                let
+                  $n27 =
+                    prim f64_bits
+                      1.0f64
+                in
+                  prim u64_ushr
+                    $n27
+                    52i32
+            in
+              prim u64_and
+                $n28
+                2047u64
+        in
+          let
+            $n30 =
+              app
+                String.fromUInt64
+                $n29
+          in
+            let
+              $n33 =
+                let
+                  $n32 =
+                    let
+                      $n31 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n31
+                in
+                  prim str_append
+                    $n30
+                    $n32
+            in
+              prim str_append
+                "("
+                $n33
     record
       .name =
         "mantissa of 1.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Case.mantissaField
-            1.0f64
+        let
+          $n35 =
+            let
+              $n34 =
+                prim f64_bits
+                  1.0f64
+            in
+              prim u64_and
+                $n34
+                4503599627370495u64
+        in
+          let
+            $n36 =
+              app
+                String.fromUInt64
+                $n35
+          in
+            let
+              $n39 =
+                let
+                  $n38 =
+                    let
+                      $n37 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n37
+                in
+                  prim str_append
+                    $n36
+                    $n38
+            in
+              prim str_append
+                "("
+                $n39
     record
       .name =
         "mantissa of 1.5"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Case.mantissaField
-            1.5f64
+        let
+          $n41 =
+            let
+              $n40 =
+                prim f64_bits
+                  1.5f64
+            in
+              prim u64_and
+                $n40
+                4503599627370495u64
+        in
+          let
+            $n42 =
+              app
+                String.fromUInt64
+                $n41
+          in
+            let
+              $n45 =
+                let
+                  $n44 =
+                    let
+                      $n43 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n43
+                in
+                  prim str_append
+                    $n42
+                    $n44
+            in
+              prim str_append
+                "("
+                $n45
     record
       .name =
         "infinity"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            Case.inf
+        let
+          $n47 =
+            let
+              $n46 =
+                Case.inf
+            in
+              prim f64_bits
+                $n46
+        in
+          let
+            $n48 =
+              app
+                String.fromUInt64
+                $n47
+          in
+            let
+              $n51 =
+                let
+                  $n50 =
+                    let
+                      $n49 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n49
+                in
+                  prim str_append
+                    $n48
+                    $n50
+            in
+              prim str_append
+                "("
+                $n51
     record
       .name =
         "-infinity"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            app
-              Basics.$i$Num$Float$negate
-              Case.inf
+        let
+          $n54 =
+            let
+              $n53 =
+                let
+                  $n52 =
+                    Case.inf
+                in
+                  prim f64_neg
+                    $n52
+            in
+              prim f64_bits
+                $n53
+        in
+          let
+            $n55 =
+              app
+                String.fromUInt64
+                $n54
+          in
+            let
+              $n58 =
+                let
+                  $n57 =
+                    let
+                      $n56 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n56
+                in
+                  prim str_append
+                    $n55
+                    $n57
+            in
+              prim str_append
+                "("
+                $n58
     record
       .name =
         "largest finite"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            1.7976931348623157e308f64
+        let
+          $n59 =
+            prim f64_bits
+              1.7976931348623157e308f64
+        in
+          let
+            $n60 =
+              app
+                String.fromUInt64
+                $n59
+          in
+            let
+              $n63 =
+                let
+                  $n62 =
+                    let
+                      $n61 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n61
+                in
+                  prim str_append
+                    $n60
+                    $n62
+            in
+              prim str_append
+                "("
+                $n63
     record
       .name =
         "smallest normal"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            2.2250738585072014e-308f64
+        let
+          $n64 =
+            prim f64_bits
+              2.2250738585072014e-308f64
+        in
+          let
+            $n65 =
+              app
+                String.fromUInt64
+                $n64
+          in
+            let
+              $n68 =
+                let
+                  $n67 =
+                    let
+                      $n66 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n66
+                in
+                  prim str_append
+                    $n65
+                    $n67
+            in
+              prim str_append
+                "("
+                $n68
     record
       .name =
         "smallest subnormal"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            5.0e-324f64
+        let
+          $n69 =
+            prim f64_bits
+              5.0e-324f64
+        in
+          let
+            $n70 =
+              app
+                String.fromUInt64
+                $n69
+          in
+            let
+              $n73 =
+                let
+                  $n72 =
+                    let
+                      $n71 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n71
+                in
+                  prim str_append
+                    $n70
+                    $n72
+            in
+              prim str_append
+                "("
+                $n73
     record
       .name =
         "nan exponent is full"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Basics.$i$Eq$UInt64$eq
-            app
-              Case.exponentField
-              Case.nan
-            2047u64
+        let
+          $n78 =
+            let
+              $n77 =
+                let
+                  $n74 =
+                    Case.nan
+                in
+                  let
+                    $n76 =
+                      let
+                        $n75 =
+                          prim f64_bits
+                            $n74
+                      in
+                        prim u64_ushr
+                          $n75
+                          52i32
+                  in
+                    prim u64_and
+                      $n76
+                      2047u64
+            in
+              prim u64_eq
+                $n77
+                2047u64
+        in
+          case
+            $n78
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "nan mantissa is not"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Basics.notEqual$s2
-            app
-              Case.mantissaField
-              Case.nan
-            0u64
+        let
+          $n83 =
+            let
+              $n81 =
+                let
+                  $n79 =
+                    Case.nan
+                in
+                  let
+                    $n80 =
+                      prim f64_bits
+                        $n79
+                  in
+                    prim u64_and
+                      $n80
+                      4503599627370495u64
+            in
+              let
+                $n82 =
+                  prim u64_eq
+                    $n81
+                    0u64
+              in
+                case
+                  $n82
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+        in
+          case
+            $n83
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "round trip 0.1"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.roundTrips
-            0.1f64
+        let
+          $n84 =
+            app
+              Case.roundTrips
+              0.1f64
+        in
+          case
+            $n84
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "round trip -2.25"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.roundTrips
+        let
+          $n85 =
             app
-              Basics.$i$Num$Float$negate
-              2.25f64
+              Case.roundTrips
+              prim f64_neg
+                2.25f64
+        in
+          case
+            $n85
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "round trip 1.0e21"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.roundTrips
-            1.0e21f64
+        let
+          $n86 =
+            app
+              Case.roundTrips
+              1.0e21f64
+        in
+          case
+            $n86
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "round trip subnormal"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.roundTrips
-            5.0e-324f64
+        let
+          $n87 =
+            app
+              Case.roundTrips
+              5.0e-324f64
+        in
+          case
+            $n87
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "round trip infinity"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.roundTrips
-            Case.inf
+        let
+          $n88 =
+            app
+              Case.roundTrips
+              Case.inf
+        in
+          case
+            $n88
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "round trip nan"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Basics.$i$Fractional$Float$isNaN
-            app
-              Math.fromBits
-              app
-                Math.toBits
-                Case.nan
+        let
+          $n92 =
+            let
+              $n91 =
+                let
+                  $n90 =
+                    let
+                      $n89 =
+                        Case.nan
+                    in
+                      prim f64_bits
+                        $n89
+                in
+                  prim f64_from_bits
+                    $n90
+            in
+              prim f64_isnan
+                $n91
+        in
+          case
+            $n92
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "round trip 0.0"
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Math.fromBits
-            app
-              Math.toBits
-              0.0f64
+          let
+            $n93 =
+              prim f64_bits
+                0.0f64
+          in
+            prim f64_from_bits
+              $n93
     record
       .name =
         "round trip -0.0 keeps its sign"
       .value =
-        app
-          Inspect.$i$Inspect$UInt64$inspect
-          app
-            Math.toBits
-            app
-              Math.fromBits
+        let
+          $n97 =
+            let
+              $n96 =
+                let
+                  $n95 =
+                    let
+                      $n94 =
+                        prim f64_neg
+                          0.0f64
+                    in
+                      prim f64_bits
+                        $n94
+                in
+                  prim f64_from_bits
+                    $n95
+            in
+              prim f64_bits
+                $n96
+        in
+          let
+            $n98 =
               app
-                Math.toBits
-                app
-                  Basics.$i$Num$Float$negate
-                  0.0f64
+                String.fromUInt64
+                $n97
+          in
+            let
+              $n101 =
+                let
+                  $n100 =
+                    let
+                      $n99 =
+                        prim str_append
+                          "UInt64"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n99
+                in
+                  prim str_append
+                    $n98
+                    $n100
+            in
+              prim str_append
+                "("
+                $n101
     record
       .name =
         "one is what fromBits says"
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Math.fromBits
+          prim f64_from_bits
             4607182418800017408u64
     record
       .name =
@@ -306,75 +904,233 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Math.fromBits
+          prim f64_from_bits
             4591870180066957722u64
     record
       .name =
         "f32 1.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt32$inspect
-          app
-            Float32.toBits
-            app
-              Float32.fromFloat
-              1.0f64
+        let
+          $n103 =
+            let
+              $n102 =
+                prim f64_to_f32
+                  1.0f64
+            in
+              prim f32_bits
+                $n102
+        in
+          let
+            $n104 =
+              app
+                String.fromUInt32
+                $n103
+          in
+            let
+              $n107 =
+                let
+                  $n106 =
+                    let
+                      $n105 =
+                        prim str_append
+                          "UInt32"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n105
+                in
+                  prim str_append
+                    $n104
+                    $n106
+            in
+              prim str_append
+                "("
+                $n107
     record
       .name =
         "f32 -0.0"
       .value =
-        app
-          Inspect.$i$Inspect$UInt32$inspect
-          app
-            Float32.toBits
-            app
-              Float32.fromFloat
+        let
+          $n110 =
+            let
+              $n109 =
+                let
+                  $n108 =
+                    prim f64_neg
+                      0.0f64
+                in
+                  prim f64_to_f32
+                    $n108
+            in
+              prim f32_bits
+                $n109
+        in
+          let
+            $n111 =
               app
-                Basics.$i$Num$Float$negate
-                0.0f64
+                String.fromUInt32
+                $n110
+          in
+            let
+              $n114 =
+                let
+                  $n113 =
+                    let
+                      $n112 =
+                        prim str_append
+                          "UInt32"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n112
+                in
+                  prim str_append
+                    $n111
+                    $n113
+            in
+              prim str_append
+                "("
+                $n114
     record
       .name =
         "f32 smallest subnormal"
       .value =
-        app
-          Inspect.$i$Inspect$UInt32$inspect
-          app
-            Float32.toBits
-            app
-              Float32.fromFloat
-              1.0e-45f64
+        let
+          $n116 =
+            let
+              $n115 =
+                prim f64_to_f32
+                  1.0e-45f64
+            in
+              prim f32_bits
+                $n115
+        in
+          let
+            $n117 =
+              app
+                String.fromUInt32
+                $n116
+          in
+            let
+              $n120 =
+                let
+                  $n119 =
+                    let
+                      $n118 =
+                        prim str_append
+                          "UInt32"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n118
+                in
+                  prim str_append
+                    $n117
+                    $n119
+            in
+              prim str_append
+                "("
+                $n120
     record
       .name =
         "f32 infinity"
       .value =
-        app
-          Inspect.$i$Inspect$UInt32$inspect
-          app
-            Float32.toBits
-            app
-              Float32.fromFloat
-              Case.inf
+        let
+          $n123 =
+            let
+              $n122 =
+                let
+                  $n121 =
+                    Case.inf
+                in
+                  prim f64_to_f32
+                    $n121
+            in
+              prim f32_bits
+                $n122
+        in
+          let
+            $n124 =
+              app
+                String.fromUInt32
+                $n123
+          in
+            let
+              $n127 =
+                let
+                  $n126 =
+                    let
+                      $n125 =
+                        prim str_append
+                          "UInt32"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n125
+                in
+                  prim str_append
+                    $n124
+                    $n126
+            in
+              prim str_append
+                "("
+                $n127
     record
       .name =
         "f32 round trip"
       .value =
         app
           Inspect.$i$Inspect$Float$inspect
-          app
-            Float32.toFloat
-            app
-              Float32.fromBits
-              1065353216u32
+          let
+            $n128 =
+              prim f32_from_bits
+                1065353216u32
+          in
+            prim f32_to_f64
+              $n128
     record
       .name =
         "f32 of a tenth"
       .value =
-        app
-          Inspect.$i$Inspect$UInt32$inspect
-          app
-            Float32.toBits
-            app
-              Float32.fromFloat
-              0.1f64
+        let
+          $n130 =
+            let
+              $n129 =
+                prim f64_to_f32
+                  0.1f64
+            in
+              prim f32_bits
+                $n129
+        in
+          let
+            $n131 =
+              app
+                String.fromUInt32
+                $n130
+          in
+            let
+              $n134 =
+                let
+                  $n133 =
+                    let
+                      $n132 =
+                        prim str_append
+                          "UInt32"
+                          ")"
+                    in
+                      prim str_append
+                        " : "
+                        $n132
+                in
+                  prim str_append
+                    $n131
+                    $n133
+            in
+              prim str_append
+                "("
+                $n134
 

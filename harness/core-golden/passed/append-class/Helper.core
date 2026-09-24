@@ -7,6 +7,9 @@ module Helper
 
 -- files
   0 Helper
+  1 Array
+  2 Basics
+  3 String
 
 join : forall a. (Basics.Appendable a) => (a, a -> a)
 join =
@@ -21,16 +24,14 @@ join =
 join$s0 : (Array.Array a, Array.Array a -> Array.Array a)
 join$s0 =
   \a, b ->
-    app
-      Array.$i$Appendable$Array$append
+    prim arr_append
       a
       b
 
 join$s1 : (String.String, String.String -> String.String)
 join$s1 =
   \a, b ->
-    app
-      String.$i$Appendable$String$append
+    prim str_append
       a
       b
 
@@ -53,24 +54,28 @@ surround =
 surround$s0 : (Array.Array a, Array.Array a -> Array.Array a)
 surround$s0 =
   \edge, middle ->
-    app
-      Helper.join$s0
-      edge
-      app
-        Helper.join$s0
-        middle
+    let
+      $n0 =
+        prim arr_append
+          middle
+          edge
+    in
+      prim arr_append
         edge
+        $n0
 
 surround$s1 : (String.String, String.String -> String.String)
 surround$s1 =
   \edge, middle ->
-    app
-      Helper.join$s1
-      edge
-      app
-        Helper.join$s1
-        middle
+    let
+      $n0 =
+        prim str_append
+          middle
+          edge
+    in
+      prim str_append
         edge
+        $n0
 
 tally : forall a b. (Basics.Num a, Basics.Appendable b) => (a, b, b -> { text : b, total : a })
 tally =
@@ -96,13 +101,11 @@ tally$s0 =
   \n, before, after ->
     record
       .text =
-        app
-          Helper.join$s1
+        prim str_append
           before
           after
       .total =
-        app
-          Basics.$i$Num$Int$add
+        prim i32_add
           n
           n
 

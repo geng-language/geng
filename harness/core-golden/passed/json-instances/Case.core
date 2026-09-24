@@ -5,6 +5,16 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Inspect
+  5 Json.Decode
+  6 Json.Encode
+  7 Json.Value
+  8 Maybe
+  9 Result
+  10 String
 
 eqRow : (String.String, Basics.Bool -> { name : String.String, value : String.String })
 eqRow =
@@ -41,7 +51,7 @@ failure =
               .message =
                 "decoded"
               .value =
-                Json.Encode.null
+                Json.Value.Null#0
         (Result.Err#1 _) ->
           case
             $m0
@@ -85,1051 +95,4995 @@ parsed =
             $m0
           of
             (Result.Err#1 e) ->
-              app
-                Json.Encode.string
-                app
-                  String.$i$Appendable$String$append
-                  "did not parse: "
-                  app
-                    Json.Decode.errorToString
-                    e
+              let
+                $n1 =
+                  let
+                    $n0 =
+                      app
+                        Json.Decode.errorToString
+                        e
+                  in
+                    prim str_append
+                      "did not parse: "
+                      $n0
+              in
+                Json.Value.Str#3
+                  $n1
 
 
 
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
-    app
-      Case.eqRow
-      "null == null"
-      app
-        Json.Value.$i$Eq$Value$eq
-        Json.Encode.null
-        app
-          Case.parsed
-          "null"
-    app
-      Case.eqRow
-      "null == false"
-      app
-        Json.Value.$i$Eq$Value$eq
-        Json.Encode.null
-        app
-          Json.Encode.bool
-          Basics.False#1
-    app
-      Case.eqRow
-      "true == true"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.bool
-          Basics.True#0
-        app
-          Case.parsed
-          "true"
-    app
-      Case.eqRow
-      "true == false"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.bool
-          Basics.True#0
-        app
-          Json.Encode.bool
-          Basics.False#1
-    app
-      Case.eqRow
-      "int 1 == float 1.0"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.int
-          1i32
-        app
-          Json.Encode.float
-          1.0f64
-    app
-      Case.eqRow
-      "1 == parsed 1e0"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.int
-          1i32
-        app
-          Case.parsed
-          "1e0"
-    app
-      Case.eqRow
-      "1 == 2"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.int
-          1i32
-        app
-          Json.Encode.int
-          2i32
-    app
-      Case.eqRow
-      "0.1 + 0.2 == 0.3"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.float
-          app
-            Basics.$i$Num$Float$add
-            0.1f64
-            0.2f64
-        app
-          Json.Encode.float
-          0.3f64
-    app
-      Case.eqRow
-      "nan == nan"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.float
-          app
-            Basics.$i$Fractional$Float$fdiv
-            0.0f64
-            0.0f64
-        app
-          Json.Encode.float
-          app
-            Basics.$i$Fractional$Float$fdiv
-            0.0f64
-            0.0f64
-    app
-      Case.eqRow
-      "-0 == 0"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.float
-          app
-            Basics.$i$Num$Float$negate
-            0.0f64
-        app
-          Json.Encode.int
-          0i32
-    app
-      Case.eqRow
-      "parsed -0 == parsed 0"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "-0"
-        app
-          Case.parsed
-          "0"
-    app
-      Case.eqRow
-      "infinity == parsed 1e400"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.float
-          app
-            Basics.$i$Fractional$Float$fdiv
-            1.0f64
-            0.0f64
-        app
-          Case.parsed
-          "1e400"
-    app
-      Case.eqRow
-      "1 == string 1"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.int
-          1i32
-        app
-          Json.Encode.string
-          "1"
-    app
-      Case.eqRow
-      "string a == parsed a"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.string
-          "a"
-        app
-          Case.parsed
-          ""a""
-    app
-      Case.eqRow
-      "string é == parsed \u00e9"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.string
-          "é"
-        app
-          Case.parsed
-          ""\u00e9""
-    app
-      Case.eqRow
-      "string é == e and U+0301"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.string
-          "é"
-        app
-          Json.Encode.string
-          "é"
-    app
-      Case.eqRow
-      "parsed \uD834 == string U+FFFD"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          ""\uD834""
-        app
-          Json.Encode.string
-          "�"
-    app
-      Case.eqRow
-      "empty string == null"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.string
-          ""
-        Json.Encode.null
-    app
-      Case.eqRow
-      "[] == []"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.array
-          Basics.identity
-          array
-        app
-          Case.parsed
-          "[]"
-    app
-      Case.eqRow
-      "[] == {}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.array
-          Basics.identity
-          array
-        app
-          Json.Encode.object
-          array
-    app
-      Case.eqRow
-      "[1,2] == parsed [1, 2]"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.array
-          Json.Encode.int
-          array
-            1i32
-            2i32
-        app
-          Case.parsed
-          "[1, 2]"
-    app
-      Case.eqRow
-      "[1,2] == [2,1]"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.array
-          Json.Encode.int
-          array
-            1i32
-            2i32
-        app
-          Json.Encode.array
-          Json.Encode.int
-          array
-            2i32
-            1i32
-    app
-      Case.eqRow
-      "[1,2] == [1,2,3]"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.array
-          Json.Encode.int
-          array
-            1i32
-            2i32
-        app
-          Json.Encode.array
-          Json.Encode.int
-          array
-            1i32
-            2i32
-            3i32
-    app
-      Case.eqRow
-      "[1,2,3] == [1,2]"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.array
-          Json.Encode.int
-          array
-            1i32
-            2i32
-            3i32
-        app
-          Json.Encode.array
-          Json.Encode.int
-          array
-            1i32
-            2i32
-    app
-      Case.eqRow
-      "[[1],[2]] == [[1],[2]]"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "[[1],[2]]"
-        app
-          Json.Encode.array
-          app
-            Json.Encode.array
-            Json.Encode.int
-          array
-            array
-              1i32
-            array
-              2i32
-    app
-      Case.eqRow
-      "[[1],[2]] == [[1],[3]]"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "[[1],[2]]"
-        app
-          Case.parsed
-          "[[1],[3]]"
-    app
-      Case.eqRow
-      "[null] == [false]"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "[null]"
-        app
-          Case.parsed
-          "[false]"
-    app
-      Case.eqRow
-      "{} == {}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.object
-          array
-        app
-          Case.parsed
-          "{}"
-    app
-      Case.eqRow
-      "{a:1,b:2} == parsed"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.object
-          array
-            app
-              Case.pair
-              "a"
-              app
-                Json.Encode.int
-                1i32
-            app
-              Case.pair
-              "b"
-              app
-                Json.Encode.int
-                2i32
-        app
-          Case.parsed
-          "{"a":1,"b":2}"
-    app
-      Case.eqRow
-      "{a:1,b:2} == {b:2,a:1}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":1,"b":2}"
-        app
-          Case.parsed
-          "{"b":2,"a":1}"
-    app
-      Case.eqRow
-      "{a:1} == {b:1}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":1}"
-        app
-          Case.parsed
-          "{"b":1}"
-    app
-      Case.eqRow
-      "{a:1} == {a:2}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":1}"
-        app
-          Case.parsed
-          "{"a":2}"
-    app
-      Case.eqRow
-      "{a:1} == {a:1,b:2}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":1}"
-        app
-          Case.parsed
-          "{"a":1,"b":2}"
-    app
-      Case.eqRow
-      "{a:1,b:2} == {a:1}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":1,"b":2}"
-        app
-          Case.parsed
-          "{"a":1}"
-    app
-      Case.eqRow
-      "parsed {a:1,b:2,a:3} == {a:3,b:2}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":1,"b":2,"a":3}"
-        app
-          Case.parsed
-          "{"a":3,"b":2}"
-    app
-      Case.eqRow
-      "object [a 1, b 2, a 3] == parsed {a:1,b:2,a:3}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.object
-          array
-            app
-              Case.pair
-              "a"
-              app
-                Json.Encode.int
-                1i32
-            app
-              Case.pair
-              "b"
-              app
-                Json.Encode.int
-                2i32
-            app
-              Case.pair
-              "a"
-              app
-                Json.Encode.int
-                3i32
-        app
-          Case.parsed
-          "{"a":1,"b":2,"a":3}"
-    app
-      Case.eqRow
-      "dict {b,a} == parsed {a,b}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Json.Encode.dict
-          Basics.identity
-          Json.Encode.int
-          app
-            Basics.apR
-            app
-              Basics.apR
-              Dict.empty
-              app
-                Dict.set$s1
-                "b"
-                2i32
-            app
-              Dict.set$s1
-              "a"
-              1i32
-        app
-          Case.parsed
-          "{"a":1,"b":2}"
-    app
-      Case.eqRow
-      "{a:[1,{b:null}]} == parsed with spaces"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":[1,{"b":null}]}"
-        app
-          Case.parsed
-          " { "a" : [ 1 , { "b" : null } ] } "
-    app
-      Case.eqRow
-      "{a:[1,{b:null}]} == {a:[1,{b:false}]}"
-      app
-        Json.Value.$i$Eq$Value$eq
-        app
-          Case.parsed
-          "{"a":[1,{"b":null}]}"
-        app
-          Case.parsed
-          "{"a":[1,{"b":false}]}"
-    app
-      Case.eqRow
-      "/= on values"
-      app
-        Basics.notEqual$s4
-        app
-          Json.Encode.int
-          1i32
-        app
-          Json.Encode.int
-          2i32
-    app
-      Case.eqRow
-      "Just value == Just value"
-      app
-        Maybe.$i$Eq$Maybe$eq$s0
-        Maybe.Just#0
-          app
-            Case.parsed
-            "[1]"
-        Maybe.Just#0
-          app
-            Json.Encode.array
-            Json.Encode.int
-            array
-              1i32
-    app
-      Case.eqRow
-      "[value] == [value]"
-      app
-        Array.$i$Eq$Array$eq$s4
-        array
-          app
-            Case.parsed
-            "{}"
-          Json.Encode.null
-        array
-          app
-            Json.Encode.object
-            array
-          app
-            Case.parsed
-            "null"
-    app
-      Case.eqRow
-      "record with a value"
-      app
-        access .eq
-          record
-            .eq =
-              \$el, $er ->
-                let
-                  $m0 =
-                    app
-                      Json.Value.$i$Eq$Value$eq
-                      access .body
-                        $el
-                      access .body
-                        $er
-                in
+    let
+      $n5 =
+        let
+          $n4 =
+            let
+              $m0 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "null"
+            in
+              case
+                $m0
+              of
+                (Result.Ok#0 _) ->
                   case
                     $m0
                   of
-                    Basics.True#0 ->
-                      app
-                        Basics.$i$Eq$Int$eq
-                        access .id
-                          $el
-                        access .id
-                          $er
-                    Basics.False#1 ->
-                      Basics.False#1
+                    (Result.Ok#0 $n0) ->
+                      $n0
 
-        record
-          .body =
-            app
-              Case.parsed
-              "{"a":1}"
-          .id =
-            1i32
-        record
-          .body =
-            app
-              Json.Encode.object
-              array
-                app
-                  Case.pair
-                  "a"
+                (Result.Err#1 _) ->
+                  case
+                    $m0
+                  of
+                    (Result.Err#1 $n1) ->
+                      let
+                        $n3 =
+                          let
+                            $n2 =
+                              app
+                                Json.Decode.errorToString
+                                $n1
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n2
+                      in
+                        Json.Value.Str#3
+                          $n3
+
+
+        in
+          app
+            Json.Value.equal
+            Json.Value.Compare#1
+              record
+                .left =
+                  Json.Value.Null#0
+                .rest =
+                  Json.Value.Equal#0
+                .right =
+                  $n4
+    in
+      record
+        .name =
+          "null == null"
+        .value =
+          case
+            $n5
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n7 =
+        let
+          $n6 =
+            Json.Value.Bool#1
+              Basics.False#1
+        in
+          app
+            Json.Value.equal
+            Json.Value.Compare#1
+              record
+                .left =
+                  Json.Value.Null#0
+                .rest =
+                  Json.Value.Equal#0
+                .right =
+                  $n6
+    in
+      record
+        .name =
+          "null == false"
+        .value =
+          case
+            $n7
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n14 =
+        let
+          $n12 =
+            Json.Value.Bool#1
+              Basics.True#0
+        in
+          let
+            $n13 =
+              let
+                $m1 =
                   app
-                    Json.Encode.int
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "true"
+              in
+                case
+                  $m1
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m1
+                    of
+                      (Result.Ok#0 $n8) ->
+                        $n8
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m1
+                    of
+                      (Result.Err#1 $n9) ->
+                        let
+                          $n11 =
+                            let
+                              $n10 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n9
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n10
+                        in
+                          Json.Value.Str#3
+                            $n11
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n12
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n13
+    in
+      record
+        .name =
+          "true == true"
+        .value =
+          case
+            $n14
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n17 =
+        let
+          $n15 =
+            Json.Value.Bool#1
+              Basics.True#0
+        in
+          let
+            $n16 =
+              Json.Value.Bool#1
+                Basics.False#1
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n15
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n16
+    in
+      record
+        .name =
+          "true == false"
+        .value =
+          case
+            $n17
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n20 =
+        let
+          $n18 =
+            Json.Value.Number#2
+              app
+                Basics.toFloat
+                1i32
+        in
+          let
+            $n19 =
+              Json.Value.Number#2
+                1.0f64
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n18
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n19
+    in
+      record
+        .name =
+          "int 1 == float 1.0"
+        .value =
+          case
+            $n20
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n27 =
+        let
+          $n25 =
+            Json.Value.Number#2
+              app
+                Basics.toFloat
+                1i32
+        in
+          let
+            $n26 =
+              let
+                $m2 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "1e0"
+              in
+                case
+                  $m2
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m2
+                    of
+                      (Result.Ok#0 $n21) ->
+                        $n21
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m2
+                    of
+                      (Result.Err#1 $n22) ->
+                        let
+                          $n24 =
+                            let
+                              $n23 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n22
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n23
+                        in
+                          Json.Value.Str#3
+                            $n24
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n25
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n26
+    in
+      record
+        .name =
+          "1 == parsed 1e0"
+        .value =
+          case
+            $n27
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n30 =
+        let
+          $n28 =
+            Json.Value.Number#2
+              app
+                Basics.toFloat
+                1i32
+        in
+          let
+            $n29 =
+              Json.Value.Number#2
+                app
+                  Basics.toFloat
+                  2i32
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n28
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n29
+    in
+      record
+        .name =
+          "1 == 2"
+        .value =
+          case
+            $n30
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n34 =
+        let
+          $n32 =
+            let
+              $n31 =
+                prim f64_add
+                  0.1f64
+                  0.2f64
+            in
+              Json.Value.Number#2
+                $n31
+        in
+          let
+            $n33 =
+              Json.Value.Number#2
+                0.3f64
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n32
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n33
+    in
+      record
+        .name =
+          "0.1 + 0.2 == 0.3"
+        .value =
+          case
+            $n34
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n39 =
+        let
+          $n37 =
+            let
+              $n35 =
+                prim f64_div
+                  0.0f64
+                  0.0f64
+            in
+              Json.Value.Number#2
+                $n35
+        in
+          let
+            $n38 =
+              let
+                $n36 =
+                  prim f64_div
+                    0.0f64
+                    0.0f64
+              in
+                Json.Value.Number#2
+                  $n36
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n37
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n38
+    in
+      record
+        .name =
+          "nan == nan"
+        .value =
+          case
+            $n39
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n43 =
+        let
+          $n41 =
+            let
+              $n40 =
+                prim f64_neg
+                  0.0f64
+            in
+              Json.Value.Number#2
+                $n40
+        in
+          let
+            $n42 =
+              Json.Value.Number#2
+                app
+                  Basics.toFloat
+                  0i32
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n41
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n42
+    in
+      record
+        .name =
+          "-0 == 0"
+        .value =
+          case
+            $n43
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n54 =
+        let
+          $n52 =
+            let
+              $m3 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "-0"
+            in
+              case
+                $m3
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m3
+                  of
+                    (Result.Ok#0 $n44) ->
+                      $n44
+
+                (Result.Err#1 _) ->
+                  case
+                    $m3
+                  of
+                    (Result.Err#1 $n45) ->
+                      let
+                        $n47 =
+                          let
+                            $n46 =
+                              app
+                                Json.Decode.errorToString
+                                $n45
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n46
+                      in
+                        Json.Value.Str#3
+                          $n47
+
+
+        in
+          let
+            $n53 =
+              let
+                $m4 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "0"
+              in
+                case
+                  $m4
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m4
+                    of
+                      (Result.Ok#0 $n48) ->
+                        $n48
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m4
+                    of
+                      (Result.Err#1 $n49) ->
+                        let
+                          $n51 =
+                            let
+                              $n50 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n49
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n50
+                        in
+                          Json.Value.Str#3
+                            $n51
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n52
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n53
+    in
+      record
+        .name =
+          "parsed -0 == parsed 0"
+        .value =
+          case
+            $n54
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n62 =
+        let
+          $n60 =
+            let
+              $n55 =
+                prim f64_div
+                  1.0f64
+                  0.0f64
+            in
+              Json.Value.Number#2
+                $n55
+        in
+          let
+            $n61 =
+              let
+                $m5 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "1e400"
+              in
+                case
+                  $m5
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m5
+                    of
+                      (Result.Ok#0 $n56) ->
+                        $n56
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m5
+                    of
+                      (Result.Err#1 $n57) ->
+                        let
+                          $n59 =
+                            let
+                              $n58 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n57
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n58
+                        in
+                          Json.Value.Str#3
+                            $n59
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n60
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n61
+    in
+      record
+        .name =
+          "infinity == parsed 1e400"
+        .value =
+          case
+            $n62
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n65 =
+        let
+          $n63 =
+            Json.Value.Number#2
+              app
+                Basics.toFloat
+                1i32
+        in
+          let
+            $n64 =
+              Json.Value.Str#3
+                "1"
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n63
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n64
+    in
+      record
+        .name =
+          "1 == string 1"
+        .value =
+          case
+            $n65
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n72 =
+        let
+          $n70 =
+            Json.Value.Str#3
+              "a"
+        in
+          let
+            $n71 =
+              let
+                $m6 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    ""a""
+              in
+                case
+                  $m6
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m6
+                    of
+                      (Result.Ok#0 $n66) ->
+                        $n66
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m6
+                    of
+                      (Result.Err#1 $n67) ->
+                        let
+                          $n69 =
+                            let
+                              $n68 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n67
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n68
+                        in
+                          Json.Value.Str#3
+                            $n69
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n70
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n71
+    in
+      record
+        .name =
+          "string a == parsed a"
+        .value =
+          case
+            $n72
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n79 =
+        let
+          $n77 =
+            Json.Value.Str#3
+              "é"
+        in
+          let
+            $n78 =
+              let
+                $m7 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    ""\u00e9""
+              in
+                case
+                  $m7
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m7
+                    of
+                      (Result.Ok#0 $n73) ->
+                        $n73
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m7
+                    of
+                      (Result.Err#1 $n74) ->
+                        let
+                          $n76 =
+                            let
+                              $n75 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n74
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n75
+                        in
+                          Json.Value.Str#3
+                            $n76
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n77
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n78
+    in
+      record
+        .name =
+          "string é == parsed \u00e9"
+        .value =
+          case
+            $n79
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n82 =
+        let
+          $n80 =
+            Json.Value.Str#3
+              "é"
+        in
+          let
+            $n81 =
+              Json.Value.Str#3
+                "é"
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n80
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n81
+    in
+      record
+        .name =
+          "string é == e and U+0301"
+        .value =
+          case
+            $n82
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n89 =
+        let
+          $n87 =
+            let
+              $m8 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  ""\uD834""
+            in
+              case
+                $m8
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m8
+                  of
+                    (Result.Ok#0 $n83) ->
+                      $n83
+
+                (Result.Err#1 _) ->
+                  case
+                    $m8
+                  of
+                    (Result.Err#1 $n84) ->
+                      let
+                        $n86 =
+                          let
+                            $n85 =
+                              app
+                                Json.Decode.errorToString
+                                $n84
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n85
+                      in
+                        Json.Value.Str#3
+                          $n86
+
+
+        in
+          let
+            $n88 =
+              Json.Value.Str#3
+                "�"
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n87
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n88
+    in
+      record
+        .name =
+          "parsed \uD834 == string U+FFFD"
+        .value =
+          case
+            $n89
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n91 =
+        let
+          $n90 =
+            Json.Value.Str#3
+              ""
+        in
+          app
+            Json.Value.equal
+            Json.Value.Compare#1
+              record
+                .left =
+                  $n90
+                .rest =
+                  Json.Value.Equal#0
+                .right =
+                  Json.Value.Null#0
+    in
+      record
+        .name =
+          "empty string == null"
+        .value =
+          case
+            $n91
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n102 =
+        let
+          $n100 =
+            let
+              $n92 =
+                Basics.identity
+            in
+              let
+                $n93 =
+                  array
+              in
+                Json.Value.Arr#4
+                  let
+                    $n94 =
+                      prim arr_length
+                        $n93
+                  in
+                    let
+                      $n95 =
+                        app
+                          Array.mapHelp
+                          $n92
+                          $n93
+                          0i32
+                          $n94
+                          prim tr_new
+                            $n94
+                    in
+                      prim tr_to_array
+                        $n95
+        in
+          let
+            $n101 =
+              let
+                $m9 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "[]"
+              in
+                case
+                  $m9
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m9
+                    of
+                      (Result.Ok#0 $n96) ->
+                        $n96
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m9
+                    of
+                      (Result.Err#1 $n97) ->
+                        let
+                          $n99 =
+                            let
+                              $n98 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n97
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n98
+                        in
+                          Json.Value.Str#3
+                            $n99
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n100
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n101
+    in
+      record
+        .name =
+          "[] == []"
+        .value =
+          case
+            $n102
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n110 =
+        let
+          $n108 =
+            let
+              $n103 =
+                Basics.identity
+            in
+              let
+                $n104 =
+                  array
+              in
+                Json.Value.Arr#4
+                  let
+                    $n105 =
+                      prim arr_length
+                        $n104
+                  in
+                    let
+                      $n106 =
+                        app
+                          Array.mapHelp
+                          $n103
+                          $n104
+                          0i32
+                          $n105
+                          prim tr_new
+                            $n105
+                    in
+                      prim tr_to_array
+                        $n106
+        in
+          let
+            $n109 =
+              let
+                $n107 =
+                  array
+              in
+                Json.Value.Obj#5
+                  app
+                    Json.Value.members
+                    $n107
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n108
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n109
+    in
+      record
+        .name =
+          "[] == {}"
+        .value =
+          case
+            $n110
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n121 =
+        let
+          $n119 =
+            let
+              $n111 =
+                Json.Encode.int
+            in
+              let
+                $n112 =
+                  array
                     1i32
-          .id =
-            1i32
-    app
-      Case.eqRow
-      "record with a different value"
-      app
-        access .eq
-          record
-            .eq =
-              \$el, $er ->
+                    2i32
+              in
+                Json.Value.Arr#4
+                  let
+                    $n113 =
+                      prim arr_length
+                        $n112
+                  in
+                    let
+                      $n114 =
+                        app
+                          Array.mapHelp
+                          $n111
+                          $n112
+                          0i32
+                          $n113
+                          prim tr_new
+                            $n113
+                    in
+                      prim tr_to_array
+                        $n114
+        in
+          let
+            $n120 =
+              let
+                $m10 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "[1, 2]"
+              in
+                case
+                  $m10
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m10
+                    of
+                      (Result.Ok#0 $n115) ->
+                        $n115
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m10
+                    of
+                      (Result.Err#1 $n116) ->
+                        let
+                          $n118 =
+                            let
+                              $n117 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n116
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n117
+                        in
+                          Json.Value.Str#3
+                            $n118
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n119
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n120
+    in
+      record
+        .name =
+          "[1,2] == parsed [1, 2]"
+        .value =
+          case
+            $n121
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n132 =
+        let
+          $n130 =
+            let
+              $n122 =
+                Json.Encode.int
+            in
+              let
+                $n123 =
+                  array
+                    1i32
+                    2i32
+              in
+                Json.Value.Arr#4
+                  let
+                    $n124 =
+                      prim arr_length
+                        $n123
+                  in
+                    let
+                      $n125 =
+                        app
+                          Array.mapHelp
+                          $n122
+                          $n123
+                          0i32
+                          $n124
+                          prim tr_new
+                            $n124
+                    in
+                      prim tr_to_array
+                        $n125
+        in
+          let
+            $n131 =
+              let
+                $n126 =
+                  Json.Encode.int
+              in
                 let
-                  $m1 =
+                  $n127 =
+                    array
+                      2i32
+                      1i32
+                in
+                  Json.Value.Arr#4
+                    let
+                      $n128 =
+                        prim arr_length
+                          $n127
+                    in
+                      let
+                        $n129 =
+                          app
+                            Array.mapHelp
+                            $n126
+                            $n127
+                            0i32
+                            $n128
+                            prim tr_new
+                              $n128
+                      in
+                        prim tr_to_array
+                          $n129
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n130
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n131
+    in
+      record
+        .name =
+          "[1,2] == [2,1]"
+        .value =
+          case
+            $n132
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n143 =
+        let
+          $n141 =
+            let
+              $n133 =
+                Json.Encode.int
+            in
+              let
+                $n134 =
+                  array
+                    1i32
+                    2i32
+              in
+                Json.Value.Arr#4
+                  let
+                    $n135 =
+                      prim arr_length
+                        $n134
+                  in
+                    let
+                      $n136 =
+                        app
+                          Array.mapHelp
+                          $n133
+                          $n134
+                          0i32
+                          $n135
+                          prim tr_new
+                            $n135
+                    in
+                      prim tr_to_array
+                        $n136
+        in
+          let
+            $n142 =
+              let
+                $n137 =
+                  Json.Encode.int
+              in
+                let
+                  $n138 =
+                    array
+                      1i32
+                      2i32
+                      3i32
+                in
+                  Json.Value.Arr#4
+                    let
+                      $n139 =
+                        prim arr_length
+                          $n138
+                    in
+                      let
+                        $n140 =
+                          app
+                            Array.mapHelp
+                            $n137
+                            $n138
+                            0i32
+                            $n139
+                            prim tr_new
+                              $n139
+                      in
+                        prim tr_to_array
+                          $n140
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n141
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n142
+    in
+      record
+        .name =
+          "[1,2] == [1,2,3]"
+        .value =
+          case
+            $n143
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n154 =
+        let
+          $n152 =
+            let
+              $n144 =
+                Json.Encode.int
+            in
+              let
+                $n145 =
+                  array
+                    1i32
+                    2i32
+                    3i32
+              in
+                Json.Value.Arr#4
+                  let
+                    $n146 =
+                      prim arr_length
+                        $n145
+                  in
+                    let
+                      $n147 =
+                        app
+                          Array.mapHelp
+                          $n144
+                          $n145
+                          0i32
+                          $n146
+                          prim tr_new
+                            $n146
+                    in
+                      prim tr_to_array
+                        $n147
+        in
+          let
+            $n153 =
+              let
+                $n148 =
+                  Json.Encode.int
+              in
+                let
+                  $n149 =
+                    array
+                      1i32
+                      2i32
+                in
+                  Json.Value.Arr#4
+                    let
+                      $n150 =
+                        prim arr_length
+                          $n149
+                    in
+                      let
+                        $n151 =
+                          app
+                            Array.mapHelp
+                            $n148
+                            $n149
+                            0i32
+                            $n150
+                            prim tr_new
+                              $n150
+                      in
+                        prim tr_to_array
+                          $n151
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n152
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n153
+    in
+      record
+        .name =
+          "[1,2,3] == [1,2]"
+        .value =
+          case
+            $n154
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n165 =
+        let
+          $n163 =
+            let
+              $m11 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "[[1],[2]]"
+            in
+              case
+                $m11
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m11
+                  of
+                    (Result.Ok#0 $n155) ->
+                      $n155
+
+                (Result.Err#1 _) ->
+                  case
+                    $m11
+                  of
+                    (Result.Err#1 $n156) ->
+                      let
+                        $n158 =
+                          let
+                            $n157 =
+                              app
+                                Json.Decode.errorToString
+                                $n156
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n157
+                      in
+                        Json.Value.Str#3
+                          $n158
+
+
+        in
+          let
+            $n164 =
+              let
+                $n159 =
+                  app
+                    Json.Encode.array
+                    Json.Encode.int
+              in
+                let
+                  $n160 =
+                    array
+                      array
+                        1i32
+                      array
+                        2i32
+                in
+                  Json.Value.Arr#4
+                    let
+                      $n161 =
+                        prim arr_length
+                          $n160
+                    in
+                      let
+                        $n162 =
+                          app
+                            Array.mapHelp
+                            $n159
+                            $n160
+                            0i32
+                            $n161
+                            prim tr_new
+                              $n161
+                      in
+                        prim tr_to_array
+                          $n162
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n163
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n164
+    in
+      record
+        .name =
+          "[[1],[2]] == [[1],[2]]"
+        .value =
+          case
+            $n165
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n176 =
+        let
+          $n174 =
+            let
+              $m12 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "[[1],[2]]"
+            in
+              case
+                $m12
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m12
+                  of
+                    (Result.Ok#0 $n166) ->
+                      $n166
+
+                (Result.Err#1 _) ->
+                  case
+                    $m12
+                  of
+                    (Result.Err#1 $n167) ->
+                      let
+                        $n169 =
+                          let
+                            $n168 =
+                              app
+                                Json.Decode.errorToString
+                                $n167
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n168
+                      in
+                        Json.Value.Str#3
+                          $n169
+
+
+        in
+          let
+            $n175 =
+              let
+                $m13 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "[[1],[3]]"
+              in
+                case
+                  $m13
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m13
+                    of
+                      (Result.Ok#0 $n170) ->
+                        $n170
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m13
+                    of
+                      (Result.Err#1 $n171) ->
+                        let
+                          $n173 =
+                            let
+                              $n172 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n171
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n172
+                        in
+                          Json.Value.Str#3
+                            $n173
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n174
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n175
+    in
+      record
+        .name =
+          "[[1],[2]] == [[1],[3]]"
+        .value =
+          case
+            $n176
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n187 =
+        let
+          $n185 =
+            let
+              $m14 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "[null]"
+            in
+              case
+                $m14
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m14
+                  of
+                    (Result.Ok#0 $n177) ->
+                      $n177
+
+                (Result.Err#1 _) ->
+                  case
+                    $m14
+                  of
+                    (Result.Err#1 $n178) ->
+                      let
+                        $n180 =
+                          let
+                            $n179 =
+                              app
+                                Json.Decode.errorToString
+                                $n178
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n179
+                      in
+                        Json.Value.Str#3
+                          $n180
+
+
+        in
+          let
+            $n186 =
+              let
+                $m15 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "[false]"
+              in
+                case
+                  $m15
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m15
+                    of
+                      (Result.Ok#0 $n181) ->
+                        $n181
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m15
+                    of
+                      (Result.Err#1 $n182) ->
+                        let
+                          $n184 =
+                            let
+                              $n183 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n182
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n183
+                        in
+                          Json.Value.Str#3
+                            $n184
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n185
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n186
+    in
+      record
+        .name =
+          "[null] == [false]"
+        .value =
+          case
+            $n187
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n195 =
+        let
+          $n193 =
+            let
+              $n188 =
+                array
+            in
+              Json.Value.Obj#5
+                app
+                  Json.Value.members
+                  $n188
+        in
+          let
+            $n194 =
+              let
+                $m16 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{}"
+              in
+                case
+                  $m16
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m16
+                    of
+                      (Result.Ok#0 $n189) ->
+                        $n189
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m16
+                    of
+                      (Result.Err#1 $n190) ->
+                        let
+                          $n192 =
+                            let
+                              $n191 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n190
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n191
+                        in
+                          Json.Value.Str#3
+                            $n192
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n193
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n194
+    in
+      record
+        .name =
+          "{} == {}"
+        .value =
+          case
+            $n195
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n205 =
+        let
+          $n203 =
+            let
+              $n198 =
+                array
+                  let
+                    $n196 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          1i32
+                  in
+                    record
+                      .key =
+                        "a"
+                      .value =
+                        $n196
+                  let
+                    $n197 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          2i32
+                  in
+                    record
+                      .key =
+                        "b"
+                      .value =
+                        $n197
+            in
+              Json.Value.Obj#5
+                app
+                  Json.Value.members
+                  $n198
+        in
+          let
+            $n204 =
+              let
+                $m17 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":1,"b":2}"
+              in
+                case
+                  $m17
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m17
+                    of
+                      (Result.Ok#0 $n199) ->
+                        $n199
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m17
+                    of
+                      (Result.Err#1 $n200) ->
+                        let
+                          $n202 =
+                            let
+                              $n201 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n200
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n201
+                        in
+                          Json.Value.Str#3
+                            $n202
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n203
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n204
+    in
+      record
+        .name =
+          "{a:1,b:2} == parsed"
+        .value =
+          case
+            $n205
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n216 =
+        let
+          $n214 =
+            let
+              $m18 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":1,"b":2}"
+            in
+              case
+                $m18
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m18
+                  of
+                    (Result.Ok#0 $n206) ->
+                      $n206
+
+                (Result.Err#1 _) ->
+                  case
+                    $m18
+                  of
+                    (Result.Err#1 $n207) ->
+                      let
+                        $n209 =
+                          let
+                            $n208 =
+                              app
+                                Json.Decode.errorToString
+                                $n207
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n208
+                      in
+                        Json.Value.Str#3
+                          $n209
+
+
+        in
+          let
+            $n215 =
+              let
+                $m19 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"b":2,"a":1}"
+              in
+                case
+                  $m19
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m19
+                    of
+                      (Result.Ok#0 $n210) ->
+                        $n210
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m19
+                    of
+                      (Result.Err#1 $n211) ->
+                        let
+                          $n213 =
+                            let
+                              $n212 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n211
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n212
+                        in
+                          Json.Value.Str#3
+                            $n213
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n214
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n215
+    in
+      record
+        .name =
+          "{a:1,b:2} == {b:2,a:1}"
+        .value =
+          case
+            $n216
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n227 =
+        let
+          $n225 =
+            let
+              $m20 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":1}"
+            in
+              case
+                $m20
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m20
+                  of
+                    (Result.Ok#0 $n217) ->
+                      $n217
+
+                (Result.Err#1 _) ->
+                  case
+                    $m20
+                  of
+                    (Result.Err#1 $n218) ->
+                      let
+                        $n220 =
+                          let
+                            $n219 =
+                              app
+                                Json.Decode.errorToString
+                                $n218
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n219
+                      in
+                        Json.Value.Str#3
+                          $n220
+
+
+        in
+          let
+            $n226 =
+              let
+                $m21 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"b":1}"
+              in
+                case
+                  $m21
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m21
+                    of
+                      (Result.Ok#0 $n221) ->
+                        $n221
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m21
+                    of
+                      (Result.Err#1 $n222) ->
+                        let
+                          $n224 =
+                            let
+                              $n223 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n222
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n223
+                        in
+                          Json.Value.Str#3
+                            $n224
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n225
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n226
+    in
+      record
+        .name =
+          "{a:1} == {b:1}"
+        .value =
+          case
+            $n227
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n238 =
+        let
+          $n236 =
+            let
+              $m22 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":1}"
+            in
+              case
+                $m22
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m22
+                  of
+                    (Result.Ok#0 $n228) ->
+                      $n228
+
+                (Result.Err#1 _) ->
+                  case
+                    $m22
+                  of
+                    (Result.Err#1 $n229) ->
+                      let
+                        $n231 =
+                          let
+                            $n230 =
+                              app
+                                Json.Decode.errorToString
+                                $n229
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n230
+                      in
+                        Json.Value.Str#3
+                          $n231
+
+
+        in
+          let
+            $n237 =
+              let
+                $m23 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":2}"
+              in
+                case
+                  $m23
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m23
+                    of
+                      (Result.Ok#0 $n232) ->
+                        $n232
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m23
+                    of
+                      (Result.Err#1 $n233) ->
+                        let
+                          $n235 =
+                            let
+                              $n234 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n233
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n234
+                        in
+                          Json.Value.Str#3
+                            $n235
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n236
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n237
+    in
+      record
+        .name =
+          "{a:1} == {a:2}"
+        .value =
+          case
+            $n238
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n249 =
+        let
+          $n247 =
+            let
+              $m24 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":1}"
+            in
+              case
+                $m24
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m24
+                  of
+                    (Result.Ok#0 $n239) ->
+                      $n239
+
+                (Result.Err#1 _) ->
+                  case
+                    $m24
+                  of
+                    (Result.Err#1 $n240) ->
+                      let
+                        $n242 =
+                          let
+                            $n241 =
+                              app
+                                Json.Decode.errorToString
+                                $n240
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n241
+                      in
+                        Json.Value.Str#3
+                          $n242
+
+
+        in
+          let
+            $n248 =
+              let
+                $m25 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":1,"b":2}"
+              in
+                case
+                  $m25
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m25
+                    of
+                      (Result.Ok#0 $n243) ->
+                        $n243
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m25
+                    of
+                      (Result.Err#1 $n244) ->
+                        let
+                          $n246 =
+                            let
+                              $n245 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n244
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n245
+                        in
+                          Json.Value.Str#3
+                            $n246
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n247
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n248
+    in
+      record
+        .name =
+          "{a:1} == {a:1,b:2}"
+        .value =
+          case
+            $n249
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n260 =
+        let
+          $n258 =
+            let
+              $m26 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":1,"b":2}"
+            in
+              case
+                $m26
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m26
+                  of
+                    (Result.Ok#0 $n250) ->
+                      $n250
+
+                (Result.Err#1 _) ->
+                  case
+                    $m26
+                  of
+                    (Result.Err#1 $n251) ->
+                      let
+                        $n253 =
+                          let
+                            $n252 =
+                              app
+                                Json.Decode.errorToString
+                                $n251
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n252
+                      in
+                        Json.Value.Str#3
+                          $n253
+
+
+        in
+          let
+            $n259 =
+              let
+                $m27 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":1}"
+              in
+                case
+                  $m27
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m27
+                    of
+                      (Result.Ok#0 $n254) ->
+                        $n254
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m27
+                    of
+                      (Result.Err#1 $n255) ->
+                        let
+                          $n257 =
+                            let
+                              $n256 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n255
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n256
+                        in
+                          Json.Value.Str#3
+                            $n257
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n258
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n259
+    in
+      record
+        .name =
+          "{a:1,b:2} == {a:1}"
+        .value =
+          case
+            $n260
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n271 =
+        let
+          $n269 =
+            let
+              $m28 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":1,"b":2,"a":3}"
+            in
+              case
+                $m28
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m28
+                  of
+                    (Result.Ok#0 $n261) ->
+                      $n261
+
+                (Result.Err#1 _) ->
+                  case
+                    $m28
+                  of
+                    (Result.Err#1 $n262) ->
+                      let
+                        $n264 =
+                          let
+                            $n263 =
+                              app
+                                Json.Decode.errorToString
+                                $n262
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n263
+                      in
+                        Json.Value.Str#3
+                          $n264
+
+
+        in
+          let
+            $n270 =
+              let
+                $m29 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":3,"b":2}"
+              in
+                case
+                  $m29
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m29
+                    of
+                      (Result.Ok#0 $n265) ->
+                        $n265
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m29
+                    of
+                      (Result.Err#1 $n266) ->
+                        let
+                          $n268 =
+                            let
+                              $n267 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n266
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n267
+                        in
+                          Json.Value.Str#3
+                            $n268
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n269
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n270
+    in
+      record
+        .name =
+          "parsed {a:1,b:2,a:3} == {a:3,b:2}"
+        .value =
+          case
+            $n271
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n282 =
+        let
+          $n280 =
+            let
+              $n275 =
+                array
+                  let
+                    $n272 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          1i32
+                  in
+                    record
+                      .key =
+                        "a"
+                      .value =
+                        $n272
+                  let
+                    $n273 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          2i32
+                  in
+                    record
+                      .key =
+                        "b"
+                      .value =
+                        $n273
+                  let
+                    $n274 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          3i32
+                  in
+                    record
+                      .key =
+                        "a"
+                      .value =
+                        $n274
+            in
+              Json.Value.Obj#5
+                app
+                  Json.Value.members
+                  $n275
+        in
+          let
+            $n281 =
+              let
+                $m30 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":1,"b":2,"a":3}"
+              in
+                case
+                  $m30
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m30
+                    of
+                      (Result.Ok#0 $n276) ->
+                        $n276
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m30
+                    of
+                      (Result.Err#1 $n277) ->
+                        let
+                          $n279 =
+                            let
+                              $n278 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n277
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n278
+                        in
+                          Json.Value.Str#3
+                            $n279
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n280
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n281
+    in
+      record
+        .name =
+          "object [a 1, b 2, a 3] == parsed {a:1,b:2,a:3}"
+        .value =
+          case
+            $n282
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n292 =
+        let
+          $n290 =
+            app
+              Json.Encode.dict
+              Basics.identity
+              Json.Encode.int
+              let
+                $n284 =
+                  let
+                    $n283 =
+                      app
+                        Dict.set$s1
+                        "b"
+                        2i32
+                  in
                     app
-                      Json.Value.$i$Eq$Value$eq
-                      access .body
-                        $el
-                      access .body
-                        $er
+                      $n283
+                      Dict.RBEmpty_gren_builtin#1
+              in
+                let
+                  $n285 =
+                    app
+                      Dict.set$s1
+                      "a"
+                      1i32
+                in
+                  app
+                    $n285
+                    $n284
+        in
+          let
+            $n291 =
+              let
+                $m31 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":1,"b":2}"
+              in
+                case
+                  $m31
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m31
+                    of
+                      (Result.Ok#0 $n286) ->
+                        $n286
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m31
+                    of
+                      (Result.Err#1 $n287) ->
+                        let
+                          $n289 =
+                            let
+                              $n288 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n287
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n288
+                        in
+                          Json.Value.Str#3
+                            $n289
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n290
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n291
+    in
+      record
+        .name =
+          "dict {b,a} == parsed {a,b}"
+        .value =
+          case
+            $n292
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n303 =
+        let
+          $n301 =
+            let
+              $m32 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":[1,{"b":null}]}"
+            in
+              case
+                $m32
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m32
+                  of
+                    (Result.Ok#0 $n293) ->
+                      $n293
+
+                (Result.Err#1 _) ->
+                  case
+                    $m32
+                  of
+                    (Result.Err#1 $n294) ->
+                      let
+                        $n296 =
+                          let
+                            $n295 =
+                              app
+                                Json.Decode.errorToString
+                                $n294
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n295
+                      in
+                        Json.Value.Str#3
+                          $n296
+
+
+        in
+          let
+            $n302 =
+              let
+                $m33 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    " { "a" : [ 1 , { "b" : null } ] } "
+              in
+                case
+                  $m33
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m33
+                    of
+                      (Result.Ok#0 $n297) ->
+                        $n297
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m33
+                    of
+                      (Result.Err#1 $n298) ->
+                        let
+                          $n300 =
+                            let
+                              $n299 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n298
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n299
+                        in
+                          Json.Value.Str#3
+                            $n300
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n301
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n302
+    in
+      record
+        .name =
+          "{a:[1,{b:null}]} == parsed with spaces"
+        .value =
+          case
+            $n303
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n314 =
+        let
+          $n312 =
+            let
+              $m34 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "{"a":[1,{"b":null}]}"
+            in
+              case
+                $m34
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m34
+                  of
+                    (Result.Ok#0 $n304) ->
+                      $n304
+
+                (Result.Err#1 _) ->
+                  case
+                    $m34
+                  of
+                    (Result.Err#1 $n305) ->
+                      let
+                        $n307 =
+                          let
+                            $n306 =
+                              app
+                                Json.Decode.errorToString
+                                $n305
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n306
+                      in
+                        Json.Value.Str#3
+                          $n307
+
+
+        in
+          let
+            $n313 =
+              let
+                $m35 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":[1,{"b":false}]}"
+              in
+                case
+                  $m35
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m35
+                    of
+                      (Result.Ok#0 $n308) ->
+                        $n308
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m35
+                    of
+                      (Result.Err#1 $n309) ->
+                        let
+                          $n311 =
+                            let
+                              $n310 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n309
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n310
+                        in
+                          Json.Value.Str#3
+                            $n311
+
+
+          in
+            app
+              Json.Value.equal
+              Json.Value.Compare#1
+                record
+                  .left =
+                    $n312
+                  .rest =
+                    Json.Value.Equal#0
+                  .right =
+                    $n313
+    in
+      record
+        .name =
+          "{a:[1,{b:null}]} == {a:[1,{b:false}]}"
+        .value =
+          case
+            $n314
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n318 =
+        let
+          $n315 =
+            Json.Value.Number#2
+              app
+                Basics.toFloat
+                1i32
+        in
+          let
+            $n316 =
+              Json.Value.Number#2
+                app
+                  Basics.toFloat
+                  2i32
+          in
+            let
+              $n317 =
+                app
+                  Json.Value.equal
+                  Json.Value.Compare#1
+                    record
+                      .left =
+                        $n315
+                      .rest =
+                        Json.Value.Equal#0
+                      .right =
+                        $n316
+            in
+              case
+                $n317
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  Basics.True#0
+
+    in
+      record
+        .name =
+          "/= on values"
+        .value =
+          case
+            $n318
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n331 =
+        let
+          $n327 =
+            Maybe.Just#0
+              let
+                $m36 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "[1]"
+              in
+                case
+                  $m36
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m36
+                    of
+                      (Result.Ok#0 $n319) ->
+                        $n319
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m36
+                    of
+                      (Result.Err#1 $n320) ->
+                        let
+                          $n322 =
+                            let
+                              $n321 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n320
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n321
+                        in
+                          Json.Value.Str#3
+                            $n322
+
+
+        in
+          let
+            $n328 =
+              Maybe.Just#0
+                let
+                  $n323 =
+                    Json.Encode.int
+                in
+                  let
+                    $n324 =
+                      array
+                        1i32
+                  in
+                    Json.Value.Arr#4
+                      let
+                        $n325 =
+                          prim arr_length
+                            $n324
+                      in
+                        let
+                          $n326 =
+                            app
+                              Array.mapHelp
+                              $n323
+                              $n324
+                              0i32
+                              $n325
+                              prim tr_new
+                                $n325
+                        in
+                          prim tr_to_array
+                            $n326
+          in
+            case
+              $n327
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $n327
+                of
+                  (Maybe.Just#0 $n329) ->
+                    case
+                      $n328
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $n328
+                        of
+                          (Maybe.Just#0 $n330) ->
+                            app
+                              Json.Value.equal
+                              Json.Value.Compare#1
+                                record
+                                  .left =
+                                    $n329
+                                  .rest =
+                                    Json.Value.Equal#0
+                                  .right =
+                                    $n330
+
+                      _ ->
+                        Basics.False#1
+
+
+
+    in
+      record
+        .name =
+          "Just value == Just value"
+        .value =
+          case
+            $n331
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n345 =
+        let
+          $n341 =
+            array
+              let
+                $m37 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{}"
+              in
+                case
+                  $m37
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m37
+                    of
+                      (Result.Ok#0 $n332) ->
+                        $n332
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m37
+                    of
+                      (Result.Err#1 $n333) ->
+                        let
+                          $n335 =
+                            let
+                              $n334 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n333
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n334
+                        in
+                          Json.Value.Str#3
+                            $n335
+
+
+              Json.Value.Null#0
+        in
+          let
+            $n342 =
+              array
+                let
+                  $n336 =
+                    array
+                in
+                  Json.Value.Obj#5
+                    app
+                      Json.Value.members
+                      $n336
+                let
+                  $m38 =
+                    app
+                      Json.Decode.decodeString
+                      Json.Decode.value
+                      "null"
                 in
                   case
-                    $m1
+                    $m38
                   of
-                    Basics.True#0 ->
-                      app
-                        Basics.$i$Eq$Int$eq
-                        access .id
-                          $el
-                        access .id
-                          $er
-                    Basics.False#1 ->
-                      Basics.False#1
+                    (Result.Ok#0 _) ->
+                      case
+                        $m38
+                      of
+                        (Result.Ok#0 $n337) ->
+                          $n337
 
-        record
-          .body =
-            app
-              Case.parsed
-              "{"a":1}"
-          .id =
-            1i32
-        record
-          .body =
-            app
-              Json.Encode.object
-              array
-                app
-                  Case.pair
-                  "a"
+                    (Result.Err#1 _) ->
+                      case
+                        $m38
+                      of
+                        (Result.Err#1 $n338) ->
+                          let
+                            $n340 =
+                              let
+                                $n339 =
+                                  app
+                                    Json.Decode.errorToString
+                                    $n338
+                              in
+                                prim str_append
+                                  "did not parse: "
+                                  $n339
+                          in
+                            Json.Value.Str#3
+                              $n340
+
+
+          in
+            let
+              $m39 =
+                let
+                  $n343 =
+                    prim arr_length
+                      $n341
+                in
+                  let
+                    $n344 =
+                      prim arr_length
+                        $n342
+                  in
+                    prim i32_eq
+                      $n343
+                      $n344
+            in
+              case
+                $m39
+              of
+                Basics.True#0 ->
                   app
-                    Json.Encode.int
-                    2i32
-          .id =
-            1i32
-    app
-      Case.eqRow
-      "Ok value == decodeString value"
-      app
-        Result.$i$Eq$Result$eq$s0
-        Result.Ok#0
-          app
-            Json.Encode.int
-            5i32
+                    Array.eqFrom$s4
+                    0i32
+                    $n341
+                    $n342
+                Basics.False#1 ->
+                  Basics.False#1
+
+    in
+      record
+        .name =
+          "[value] == [value]"
+        .value =
+          case
+            $n345
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n356 =
         app
-          Json.Decode.decodeString
-          Json.Decode.value
-          "5"
-    app
-      Case.eqRow
-      "same Failure"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          Json.Decode.int
-          "true"
-        app
-          Case.failure
-          Json.Decode.int
-          "true"
-    app
-      Case.eqRow
-      "Failure, different value"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          Json.Decode.int
-          "true"
-        app
-          Case.failure
-          Json.Decode.int
-          "false"
-    app
-      Case.eqRow
-      "Failure, different message"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          Json.Decode.int
-          "true"
-        app
-          Case.failure
-          Json.Decode.string
-          "true"
-    app
-      Case.eqRow
-      "Field error == Field error"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          app
-            Json.Decode.field
-            "a"
-            Json.Decode.int
-          "{"a":null}"
-        app
-          Case.failure
-          app
-            Json.Decode.field
-            "a"
-            Json.Decode.int
-          "{"a":null}"
-    app
-      Case.eqRow
-      "Field error, other name"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          app
-            Json.Decode.field
-            "a"
-            Json.Decode.int
-          "{"a":null}"
-        Json.Decode.Field#0
+          access .eq
+            record
+              .eq =
+                \$el, $er ->
+                  let
+                    $m40 =
+                      let
+                        $n346 =
+                          access .body
+                            $el
+                      in
+                        let
+                          $n347 =
+                            access .body
+                              $er
+                        in
+                          app
+                            Json.Value.equal
+                            Json.Value.Compare#1
+                              record
+                                .left =
+                                  $n346
+                                .rest =
+                                  Json.Value.Equal#0
+                                .right =
+                                  $n347
+                  in
+                    case
+                      $m40
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n348 =
+                            access .id
+                              $el
+                        in
+                          let
+                            $n349 =
+                              access .id
+                                $er
+                          in
+                            prim i32_eq
+                              $n348
+                              $n349
+                      Basics.False#1 ->
+                        Basics.False#1
+
           record
-            .error =
-              app
-                Case.failure
-                Json.Decode.int
-                "null"
-            .name =
-              "b"
-    app
-      Case.eqRow
-      "Field error built by hand"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          app
-            Json.Decode.field
-            "a"
-            Json.Decode.int
-          "{"a":null}"
-        Json.Decode.Field#0
-          record
-            .error =
-              app
-                Case.failure
-                Json.Decode.int
-                "null"
-            .name =
-              "a"
-    app
-      Case.eqRow
-      "Index error == Index error"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          app
-            Json.Decode.index
-            1i32
-            Json.Decode.int
-          "[1,true]"
-        Json.Decode.Index#1
-          record
-            .error =
-              app
-                Case.failure
-                Json.Decode.int
-                "true"
-            .index =
+            .body =
+              let
+                $m41 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":1}"
+              in
+                case
+                  $m41
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m41
+                    of
+                      (Result.Ok#0 $n350) ->
+                        $n350
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m41
+                    of
+                      (Result.Err#1 $n351) ->
+                        let
+                          $n353 =
+                            let
+                              $n352 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n351
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n352
+                        in
+                          Json.Value.Str#3
+                            $n353
+
+
+            .id =
               1i32
-    app
-      Case.eqRow
-      "OneOf == OneOf"
-      app
-        Json.Decode.$i$Eq$Error$eq
+          record
+            .body =
+              let
+                $n355 =
+                  array
+                    let
+                      $n354 =
+                        Json.Value.Number#2
+                          app
+                            Basics.toFloat
+                            1i32
+                    in
+                      record
+                        .key =
+                          "a"
+                        .value =
+                          $n354
+              in
+                Json.Value.Obj#5
+                  app
+                    Json.Value.members
+                    $n355
+            .id =
+              1i32
+    in
+      record
+        .name =
+          "record with a value"
+        .value =
+          case
+            $n356
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n367 =
         app
-          Case.failure
-          app
-            Json.Decode.oneOf
-            array
-              Json.Decode.int
+          access .eq
+            record
+              .eq =
+                \$el, $er ->
+                  let
+                    $m42 =
+                      let
+                        $n357 =
+                          access .body
+                            $el
+                      in
+                        let
+                          $n358 =
+                            access .body
+                              $er
+                        in
+                          app
+                            Json.Value.equal
+                            Json.Value.Compare#1
+                              record
+                                .left =
+                                  $n357
+                                .rest =
+                                  Json.Value.Equal#0
+                                .right =
+                                  $n358
+                  in
+                    case
+                      $m42
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n359 =
+                            access .id
+                              $el
+                        in
+                          let
+                            $n360 =
+                              access .id
+                                $er
+                          in
+                            prim i32_eq
+                              $n359
+                              $n360
+                      Basics.False#1 ->
+                        Basics.False#1
+
+          record
+            .body =
+              let
+                $m43 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":1}"
+              in
+                case
+                  $m43
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m43
+                    of
+                      (Result.Ok#0 $n361) ->
+                        $n361
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m43
+                    of
+                      (Result.Err#1 $n362) ->
+                        let
+                          $n364 =
+                            let
+                              $n363 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n362
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n363
+                        in
+                          Json.Value.Str#3
+                            $n364
+
+
+            .id =
+              1i32
+          record
+            .body =
+              let
+                $n366 =
+                  array
+                    let
+                      $n365 =
+                        Json.Value.Number#2
+                          app
+                            Basics.toFloat
+                            2i32
+                    in
+                      record
+                        .key =
+                          "a"
+                        .value =
+                          $n365
+              in
+                Json.Value.Obj#5
+                  app
+                    Json.Value.members
+                    $n366
+            .id =
+              1i32
+    in
+      record
+        .name =
+          "record with a different value"
+        .value =
+          case
+            $n367
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n374 =
+        let
+          $n368 =
+            Result.Ok#0
+              Json.Value.Number#2
+                app
+                  Basics.toFloat
+                  5i32
+        in
+          let
+            $n369 =
               app
-                Json.Decode.map
-                String.count
-                Json.Decode.string
-          "null"
+                Json.Decode.decodeString
+                Json.Decode.value
+                "5"
+          in
+            case
+              $n368
+            of
+              (Result.Ok#0 _) ->
+                case
+                  $n368
+                of
+                  (Result.Ok#0 $n370) ->
+                    case
+                      $n369
+                    of
+                      (Result.Ok#0 _) ->
+                        case
+                          $n369
+                        of
+                          (Result.Ok#0 $n371) ->
+                            app
+                              Json.Value.equal
+                              Json.Value.Compare#1
+                                record
+                                  .left =
+                                    $n370
+                                  .rest =
+                                    Json.Value.Equal#0
+                                  .right =
+                                    $n371
+
+                      _ ->
+                        Basics.False#1
+
+
+
+    in
+      record
+        .name =
+          "Ok value == decodeString value"
+        .value =
+          case
+            $n374
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n379 =
         app
-          Case.failure
-          app
-            Json.Decode.oneOf
-            array
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n375 =
               Json.Decode.int
-              app
-                Json.Decode.map
-                String.count
-                Json.Decode.string
-          "null"
-    app
-      Case.eqRow
-      "OneOf, reordered"
-      app
-        Json.Decode.$i$Eq$Error$eq
-        app
-          Case.failure
-          app
-            Json.Decode.oneOf
-            array
+          in
+            let
+              $m44 =
+                app
+                  Json.Decode.decodeString
+                  $n375
+                  "true"
+            in
+              case
+                $m44
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m44
+                  of
+                    (Result.Err#1 $n376) ->
+                      $n376
+
+
+          let
+            $n377 =
               Json.Decode.int
-              app
-                Json.Decode.map
-                String.count
-                Json.Decode.string
-          "null"
+          in
+            let
+              $m45 =
+                app
+                  Json.Decode.decodeString
+                  $n377
+                  "true"
+            in
+              case
+                $m45
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m45
+                  of
+                    (Result.Err#1 $n378) ->
+                      $n378
+
+
+    in
+      record
+        .name =
+          "same Failure"
+        .value =
+          case
+            $n379
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n384 =
         app
-          Case.failure
-          app
-            Json.Decode.oneOf
-            array
-              app
-                Json.Decode.map
-                String.count
-                Json.Decode.string
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n380 =
               Json.Decode.int
-          "null"
-    app
-      Case.eqRow
-      "parse error == parse error"
-      app
-        Json.Decode.$i$Eq$Error$eq
+          in
+            let
+              $m46 =
+                app
+                  Json.Decode.decodeString
+                  $n380
+                  "true"
+            in
+              case
+                $m46
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m46
+                  of
+                    (Result.Err#1 $n381) ->
+                      $n381
+
+
+          let
+            $n382 =
+              Json.Decode.int
+          in
+            let
+              $m47 =
+                app
+                  Json.Decode.decodeString
+                  $n382
+                  "false"
+            in
+              case
+                $m47
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m47
+                  of
+                    (Result.Err#1 $n383) ->
+                      $n383
+
+
+    in
+      record
+        .name =
+          "Failure, different value"
+        .value =
+          case
+            $n384
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n389 =
         app
-          Case.failure
-          Json.Decode.value
-          "[1,]"
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n385 =
+              Json.Decode.int
+          in
+            let
+              $m48 =
+                app
+                  Json.Decode.decodeString
+                  $n385
+                  "true"
+            in
+              case
+                $m48
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m48
+                  of
+                    (Result.Err#1 $n386) ->
+                      $n386
+
+
+          let
+            $n387 =
+              Json.Decode.string
+          in
+            let
+              $m49 =
+                app
+                  Json.Decode.decodeString
+                  $n387
+                  "true"
+            in
+              case
+                $m49
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m49
+                  of
+                    (Result.Err#1 $n388) ->
+                      $n388
+
+
+    in
+      record
+        .name =
+          "Failure, different message"
+        .value =
+          case
+            $n389
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n394 =
         app
-          Case.failure
-          Json.Decode.value
-          "[1,]"
-    app
-      Case.eqRow
-      "parse error == other parse error"
-      app
-        Json.Decode.$i$Eq$Error$eq
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n390 =
+              app
+                Json.Decode.field
+                "a"
+                Json.Decode.int
+          in
+            let
+              $m50 =
+                app
+                  Json.Decode.decodeString
+                  $n390
+                  "{"a":null}"
+            in
+              case
+                $m50
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m50
+                  of
+                    (Result.Err#1 $n391) ->
+                      $n391
+
+
+          let
+            $n392 =
+              app
+                Json.Decode.field
+                "a"
+                Json.Decode.int
+          in
+            let
+              $m51 =
+                app
+                  Json.Decode.decodeString
+                  $n392
+                  "{"a":null}"
+            in
+              case
+                $m51
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m51
+                  of
+                    (Result.Err#1 $n393) ->
+                      $n393
+
+
+    in
+      record
+        .name =
+          "Field error == Field error"
+        .value =
+          case
+            $n394
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n399 =
         app
-          Case.failure
-          Json.Decode.value
-          "[1,]"
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n395 =
+              app
+                Json.Decode.field
+                "a"
+                Json.Decode.int
+          in
+            let
+              $m52 =
+                app
+                  Json.Decode.decodeString
+                  $n395
+                  "{"a":null}"
+            in
+              case
+                $m52
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m52
+                  of
+                    (Result.Err#1 $n396) ->
+                      $n396
+
+
+          Json.Decode.Field#0
+            record
+              .error =
+                let
+                  $n397 =
+                    Json.Decode.int
+                in
+                  let
+                    $m53 =
+                      app
+                        Json.Decode.decodeString
+                        $n397
+                        "null"
+                  in
+                    case
+                      $m53
+                    of
+                      (Result.Ok#0 _) ->
+                        Json.Decode.Failure#3
+                          record
+                            .message =
+                              "decoded"
+                            .value =
+                              Json.Value.Null#0
+                      (Result.Err#1 _) ->
+                        case
+                          $m53
+                        of
+                          (Result.Err#1 $n398) ->
+                            $n398
+
+
+              .name =
+                "b"
+    in
+      record
+        .name =
+          "Field error, other name"
+        .value =
+          case
+            $n399
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n404 =
         app
-          Case.failure
-          Json.Decode.value
-          "[1,,]"
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n400 =
+              app
+                Json.Decode.field
+                "a"
+                Json.Decode.int
+          in
+            let
+              $m54 =
+                app
+                  Json.Decode.decodeString
+                  $n400
+                  "{"a":null}"
+            in
+              case
+                $m54
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m54
+                  of
+                    (Result.Err#1 $n401) ->
+                      $n401
+
+
+          Json.Decode.Field#0
+            record
+              .error =
+                let
+                  $n402 =
+                    Json.Decode.int
+                in
+                  let
+                    $m55 =
+                      app
+                        Json.Decode.decodeString
+                        $n402
+                        "null"
+                  in
+                    case
+                      $m55
+                    of
+                      (Result.Ok#0 _) ->
+                        Json.Decode.Failure#3
+                          record
+                            .message =
+                              "decoded"
+                            .value =
+                              Json.Value.Null#0
+                      (Result.Err#1 _) ->
+                        case
+                          $m55
+                        of
+                          (Result.Err#1 $n403) ->
+                            $n403
+
+
+              .name =
+                "a"
+    in
+      record
+        .name =
+          "Field error built by hand"
+        .value =
+          case
+            $n404
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n409 =
+        app
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n405 =
+              app
+                Json.Decode.index
+                1i32
+                Json.Decode.int
+          in
+            let
+              $m56 =
+                app
+                  Json.Decode.decodeString
+                  $n405
+                  "[1,true]"
+            in
+              case
+                $m56
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m56
+                  of
+                    (Result.Err#1 $n406) ->
+                      $n406
+
+
+          Json.Decode.Index#1
+            record
+              .error =
+                let
+                  $n407 =
+                    Json.Decode.int
+                in
+                  let
+                    $m57 =
+                      app
+                        Json.Decode.decodeString
+                        $n407
+                        "true"
+                  in
+                    case
+                      $m57
+                    of
+                      (Result.Ok#0 _) ->
+                        Json.Decode.Failure#3
+                          record
+                            .message =
+                              "decoded"
+                            .value =
+                              Json.Value.Null#0
+                      (Result.Err#1 _) ->
+                        case
+                          $m57
+                        of
+                          (Result.Err#1 $n408) ->
+                            $n408
+
+
+              .index =
+                1i32
+    in
+      record
+        .name =
+          "Index error == Index error"
+        .value =
+          case
+            $n409
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n414 =
+        app
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n410 =
+              app
+                Json.Decode.oneOf
+                array
+                  Json.Decode.int
+                  app
+                    Json.Decode.map
+                    String.count
+                    Json.Decode.string
+          in
+            let
+              $m58 =
+                app
+                  Json.Decode.decodeString
+                  $n410
+                  "null"
+            in
+              case
+                $m58
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m58
+                  of
+                    (Result.Err#1 $n411) ->
+                      $n411
+
+
+          let
+            $n412 =
+              app
+                Json.Decode.oneOf
+                array
+                  Json.Decode.int
+                  app
+                    Json.Decode.map
+                    String.count
+                    Json.Decode.string
+          in
+            let
+              $m59 =
+                app
+                  Json.Decode.decodeString
+                  $n412
+                  "null"
+            in
+              case
+                $m59
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m59
+                  of
+                    (Result.Err#1 $n413) ->
+                      $n413
+
+
+    in
+      record
+        .name =
+          "OneOf == OneOf"
+        .value =
+          case
+            $n414
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n419 =
+        app
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n415 =
+              app
+                Json.Decode.oneOf
+                array
+                  Json.Decode.int
+                  app
+                    Json.Decode.map
+                    String.count
+                    Json.Decode.string
+          in
+            let
+              $m60 =
+                app
+                  Json.Decode.decodeString
+                  $n415
+                  "null"
+            in
+              case
+                $m60
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m60
+                  of
+                    (Result.Err#1 $n416) ->
+                      $n416
+
+
+          let
+            $n417 =
+              app
+                Json.Decode.oneOf
+                array
+                  app
+                    Json.Decode.map
+                    String.count
+                    Json.Decode.string
+                  Json.Decode.int
+          in
+            let
+              $m61 =
+                app
+                  Json.Decode.decodeString
+                  $n417
+                  "null"
+            in
+              case
+                $m61
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m61
+                  of
+                    (Result.Err#1 $n418) ->
+                      $n418
+
+
+    in
+      record
+        .name =
+          "OneOf, reordered"
+        .value =
+          case
+            $n419
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n424 =
+        app
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n420 =
+              Json.Decode.value
+          in
+            let
+              $m62 =
+                app
+                  Json.Decode.decodeString
+                  $n420
+                  "[1,]"
+            in
+              case
+                $m62
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m62
+                  of
+                    (Result.Err#1 $n421) ->
+                      $n421
+
+
+          let
+            $n422 =
+              Json.Decode.value
+          in
+            let
+              $m63 =
+                app
+                  Json.Decode.decodeString
+                  $n422
+                  "[1,]"
+            in
+              case
+                $m63
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m63
+                  of
+                    (Result.Err#1 $n423) ->
+                      $n423
+
+
+    in
+      record
+        .name =
+          "parse error == parse error"
+        .value =
+          case
+            $n424
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    let
+      $n429 =
+        app
+          Json.Decode.$i$Eq$Error$eq
+          let
+            $n425 =
+              Json.Decode.value
+          in
+            let
+              $m64 =
+                app
+                  Json.Decode.decodeString
+                  $n425
+                  "[1,]"
+            in
+              case
+                $m64
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m64
+                  of
+                    (Result.Err#1 $n426) ->
+                      $n426
+
+
+          let
+            $n427 =
+              Json.Decode.value
+          in
+            let
+              $m65 =
+                app
+                  Json.Decode.decodeString
+                  $n427
+                  "[1,,]"
+            in
+              case
+                $m65
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m65
+                  of
+                    (Result.Err#1 $n428) ->
+                      $n428
+
+
+    in
+      record
+        .name =
+          "parse error == other parse error"
+        .value =
+          case
+            $n429
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "inspect null"
       .value =
         app
-          Json.Value.$i$Inspect$Value$inspect
-          Json.Encode.null
+          Json.Value.encode
+          0i32
+          Json.Value.Null#0
     record
       .name =
         "inspect true"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n434 =
+            let
+              $m66 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "true"
+            in
+              case
+                $m66
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m66
+                  of
+                    (Result.Ok#0 $n430) ->
+                      $n430
+
+                (Result.Err#1 _) ->
+                  case
+                    $m66
+                  of
+                    (Result.Err#1 $n431) ->
+                      let
+                        $n433 =
+                          let
+                            $n432 =
+                              app
+                                Json.Decode.errorToString
+                                $n431
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n432
+                      in
+                        Json.Value.Str#3
+                          $n433
+
+
+        in
           app
-            Case.parsed
-            "true"
+            Json.Value.encode
+            0i32
+            $n434
     record
       .name =
         "inspect 1"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n435 =
+            Json.Value.Number#2
+              app
+                Basics.toFloat
+                1i32
+        in
           app
-            Json.Encode.int
-            1i32
+            Json.Value.encode
+            0i32
+            $n435
     record
       .name =
         "inspect 1.5"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n436 =
+            Json.Value.Number#2
+              1.5f64
+        in
           app
-            Json.Encode.float
-            1.5f64
+            Json.Value.encode
+            0i32
+            $n436
     record
       .name =
         "inspect 1e21"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n437 =
+            Json.Value.Number#2
+              1.0e21f64
+        in
           app
-            Json.Encode.float
-            1.0e21f64
+            Json.Value.encode
+            0i32
+            $n437
     record
       .name =
         "inspect -0"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n439 =
+            let
+              $n438 =
+                prim f64_neg
+                  0.0f64
+            in
+              Json.Value.Number#2
+                $n438
+        in
           app
-            Json.Encode.float
-            app
-              Basics.$i$Num$Float$negate
-              0.0f64
+            Json.Value.encode
+            0i32
+            $n439
     record
       .name =
         "inspect nan"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n441 =
+            let
+              $n440 =
+                prim f64_div
+                  0.0f64
+                  0.0f64
+            in
+              Json.Value.Number#2
+                $n440
+        in
           app
-            Json.Encode.float
-            app
-              Basics.$i$Fractional$Float$fdiv
-              0.0f64
-              0.0f64
+            Json.Value.encode
+            0i32
+            $n441
     record
       .name =
         "inspect -infinity"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n443 =
+            let
+              $n442 =
+                prim f64_div
+                  -1.0f64
+                  0.0f64
+            in
+              Json.Value.Number#2
+                $n442
+        in
           app
-            Json.Encode.float
-            app
-              Basics.$i$Fractional$Float$fdiv
-              -1.0f64
-              0.0f64
+            Json.Value.encode
+            0i32
+            $n443
     record
       .name =
         "inspect string a b"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n444 =
+            Json.Value.Str#3
+              "a b"
+        in
           app
-            Json.Encode.string
-            "a b"
+            Json.Value.encode
+            0i32
+            $n444
     record
       .name =
         "inspect string with escapes"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
-          app
-            Json.Encode.string
-            "q"b\n
+        let
+          $n445 =
+            Json.Value.Str#3
+              "q"b\n
 "
+        in
+          app
+            Json.Value.encode
+            0i32
+            $n445
     record
       .name =
         "inspect string é😀"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n450 =
+            let
+              $m67 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  ""\u00e9\ud83d\ude00""
+            in
+              case
+                $m67
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m67
+                  of
+                    (Result.Ok#0 $n446) ->
+                      $n446
+
+                (Result.Err#1 _) ->
+                  case
+                    $m67
+                  of
+                    (Result.Err#1 $n447) ->
+                      let
+                        $n449 =
+                          let
+                            $n448 =
+                              app
+                                Json.Decode.errorToString
+                                $n447
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n448
+                      in
+                        Json.Value.Str#3
+                          $n449
+
+
+        in
           app
-            Case.parsed
-            ""\u00e9\ud83d\ude00""
+            Json.Value.encode
+            0i32
+            $n450
     record
       .name =
         "inspect []"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n455 =
+            let
+              $n451 =
+                Basics.identity
+            in
+              let
+                $n452 =
+                  array
+              in
+                Json.Value.Arr#4
+                  let
+                    $n453 =
+                      prim arr_length
+                        $n452
+                  in
+                    let
+                      $n454 =
+                        app
+                          Array.mapHelp
+                          $n451
+                          $n452
+                          0i32
+                          $n453
+                          prim tr_new
+                            $n453
+                    in
+                      prim tr_to_array
+                        $n454
+        in
           app
-            Json.Encode.array
-            Basics.identity
-            array
+            Json.Value.encode
+            0i32
+            $n455
     record
       .name =
         "inspect {}"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n457 =
+            let
+              $n456 =
+                array
+            in
+              Json.Value.Obj#5
+                app
+                  Json.Value.members
+                  $n456
+        in
           app
-            Json.Encode.object
-            array
+            Json.Value.encode
+            0i32
+            $n457
     record
       .name =
         "inspect parsed with spaces"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n462 =
+            let
+              $m68 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  " { "b" : [ 1 , 2.50 ] , "a" : { } } "
+            in
+              case
+                $m68
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m68
+                  of
+                    (Result.Ok#0 $n458) ->
+                      $n458
+
+                (Result.Err#1 _) ->
+                  case
+                    $m68
+                  of
+                    (Result.Err#1 $n459) ->
+                      let
+                        $n461 =
+                          let
+                            $n460 =
+                              app
+                                Json.Decode.errorToString
+                                $n459
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n460
+                      in
+                        Json.Value.Str#3
+                          $n461
+
+
+        in
           app
-            Case.parsed
-            " { "b" : [ 1 , 2.50 ] , "a" : { } } "
+            Json.Value.encode
+            0i32
+            $n462
     record
       .name =
         "inspect object with duplicates"
       .value =
-        app
-          Json.Value.$i$Inspect$Value$inspect
+        let
+          $n467 =
+            let
+              $n466 =
+                array
+                  let
+                    $n463 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          1i32
+                  in
+                    record
+                      .key =
+                        "a"
+                      .value =
+                        $n463
+                  let
+                    $n464 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          2i32
+                  in
+                    record
+                      .key =
+                        "b"
+                      .value =
+                        $n464
+                  let
+                    $n465 =
+                      Json.Value.Number#2
+                        app
+                          Basics.toFloat
+                          3i32
+                  in
+                    record
+                      .key =
+                        "a"
+                      .value =
+                        $n465
+            in
+              Json.Value.Obj#5
+                app
+                  Json.Value.members
+                  $n466
+        in
           app
-            Json.Encode.object
-            array
-              app
-                Case.pair
-                "a"
-                app
-                  Json.Encode.int
-                  1i32
-              app
-                Case.pair
-                "b"
-                app
-                  Json.Encode.int
-                  2i32
-              app
-                Case.pair
-                "a"
-                app
-                  Json.Encode.int
-                  3i32
+            Json.Value.encode
+            0i32
+            $n467
     record
       .name =
         "inspect Just string a b"
@@ -1137,8 +5091,7 @@ results =
         app
           Inspect.$i$Inspect$Maybe$inspect$s0
           Maybe.Just#0
-            app
-              Json.Encode.string
+            Json.Value.Str#3
               "a b"
     record
       .name =
@@ -1147,9 +5100,44 @@ results =
         app
           Inspect.$i$Inspect$Maybe$inspect$s0
           Maybe.Just#0
-            app
-              Case.parsed
-              "[1, "x y"]"
+            let
+              $m69 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  "[1, "x y"]"
+            in
+              case
+                $m69
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $m69
+                  of
+                    (Result.Ok#0 $n468) ->
+                      $n468
+
+                (Result.Err#1 _) ->
+                  case
+                    $m69
+                  of
+                    (Result.Err#1 $n469) ->
+                      let
+                        $n471 =
+                          let
+                            $n470 =
+                              app
+                                Json.Decode.errorToString
+                                $n469
+                          in
+                            prim str_append
+                              "did not parse: "
+                              $n470
+                      in
+                        Json.Value.Str#3
+                          $n471
+
+
     record
       .name =
         "inspect Just -1"
@@ -1157,9 +5145,10 @@ results =
         app
           Inspect.$i$Inspect$Maybe$inspect$s0
           Maybe.Just#0
-            app
-              Json.Encode.int
-              -1i32
+            Json.Value.Number#2
+              app
+                Basics.toFloat
+                -1i32
     record
       .name =
         "inspect array of values"
@@ -1167,9 +5156,8 @@ results =
         app
           Inspect.$i$Inspect$Array$inspect$s4
           array
-            Json.Encode.null
-            app
-              Json.Encode.string
+            Json.Value.Null#0
+            Json.Value.Str#3
               "a"
     record
       .name =
@@ -1187,26 +5175,92 @@ results =
                         .name =
                           "body"
                         .value =
-                          app
-                            Json.Value.$i$Inspect$Value$inspect
-                            access .body
-                              $el
+                          let
+                            $n472 =
+                              access .body
+                                $el
+                          in
+                            app
+                              Json.Value.encode
+                              0i32
+                              $n472
                       record
                         .name =
                           "id"
                         .value =
-                          app
-                            Inspect.$i$Inspect$Int$inspect
-                            access .id
-                              $el
+                          let
+                            $n473 =
+                              access .id
+                                $el
+                          in
+                            let
+                              $m70 =
+                                prim i32_lt
+                                  $n473
+                                  0i32
+                            in
+                              case
+                                $m70
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n474 =
+                                      app
+                                        String.intDigits
+                                        $n473
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n474
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n473
+
               .inspectAnnotation =
                 \$el ->
-                  Inspect.none
+                  Maybe.Nothing#1
           record
             .body =
-              app
-                Case.parsed
-                "{"a":[true]}"
+              let
+                $m71 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    "{"a":[true]}"
+              in
+                case
+                  $m71
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m71
+                    of
+                      (Result.Ok#0 $n475) ->
+                        $n475
+
+                  (Result.Err#1 _) ->
+                    case
+                      $m71
+                    of
+                      (Result.Err#1 $n476) ->
+                        let
+                          $n478 =
+                            let
+                              $n477 =
+                                app
+                                  Json.Decode.errorToString
+                                  $n476
+                            in
+                              prim str_append
+                                "did not parse: "
+                                $n477
+                        in
+                          Json.Value.Str#3
+                            $n478
+
+
             .id =
               1i32
     record
@@ -1225,77 +5279,248 @@ results =
       .value =
         app
           Json.Decode.$i$Inspect$Error$inspect
-          app
-            Case.failure
-            Json.Decode.int
-            "true"
+          let
+            $n479 =
+              Json.Decode.int
+          in
+            let
+              $m72 =
+                app
+                  Json.Decode.decodeString
+                  $n479
+                  "true"
+            in
+              case
+                $m72
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m72
+                  of
+                    (Result.Err#1 $n480) ->
+                      $n480
+
+
     record
       .name =
         "inspect Field"
       .value =
         app
           Json.Decode.$i$Inspect$Error$inspect
-          app
-            Case.failure
-            app
-              Json.Decode.field
-              "a"
-              Json.Decode.int
-            "{"a":"x y"}"
+          let
+            $n481 =
+              app
+                Json.Decode.field
+                "a"
+                Json.Decode.int
+          in
+            let
+              $m73 =
+                app
+                  Json.Decode.decodeString
+                  $n481
+                  "{"a":"x y"}"
+            in
+              case
+                $m73
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m73
+                  of
+                    (Result.Err#1 $n482) ->
+                      $n482
+
+
     record
       .name =
         "inspect Index"
       .value =
         app
           Json.Decode.$i$Inspect$Error$inspect
-          app
-            Case.failure
-            app
-              Json.Decode.index
-              1i32
-              Json.Decode.int
-            "[1,true]"
+          let
+            $n483 =
+              app
+                Json.Decode.index
+                1i32
+                Json.Decode.int
+          in
+            let
+              $m74 =
+                app
+                  Json.Decode.decodeString
+                  $n483
+                  "[1,true]"
+            in
+              case
+                $m74
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m74
+                  of
+                    (Result.Err#1 $n484) ->
+                      $n484
+
+
     record
       .name =
         "inspect OneOf"
       .value =
         app
           Json.Decode.$i$Inspect$Error$inspect
-          app
-            Case.failure
-            app
-              Json.Decode.oneOf
-              array
-                Json.Decode.int
+          let
+            $n485 =
+              app
+                Json.Decode.oneOf
+                array
+                  Json.Decode.int
+                  app
+                    Json.Decode.null
+                    0i32
+          in
+            let
+              $m75 =
                 app
-                  Json.Decode.null
-                  0i32
-            ""s""
+                  Json.Decode.decodeString
+                  $n485
+                  ""s""
+            in
+              case
+                $m75
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m75
+                  of
+                    (Result.Err#1 $n486) ->
+                      $n486
+
+
     record
       .name =
         "inspect nested at"
       .value =
         app
           Json.Decode.$i$Inspect$Error$inspect
-          app
-            Case.failure
-            app
-              Json.Decode.at
-              array
-                "a"
-                "b"
-              Json.Decode.int
-            "{"a":{"b":[]}}"
+          let
+            $n491 =
+              let
+                $n487 =
+                  array
+                    "a"
+                    "b"
+              in
+                let
+                  $n488 =
+                    Json.Decode.int
+                in
+                  let
+                    $n489 =
+                      Json.Decode.field
+                  in
+                    app
+                      Array.foldrHelp
+                      $n489
+                      $n488
+                      $n487
+                      let
+                        $n490 =
+                          prim arr_length
+                            $n487
+                      in
+                        prim i32_add
+                          $n490
+                          -1i32
+          in
+            let
+              $m76 =
+                app
+                  Json.Decode.decodeString
+                  $n491
+                  "{"a":{"b":[]}}"
+            in
+              case
+                $m76
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m76
+                  of
+                    (Result.Err#1 $n492) ->
+                      $n492
+
+
     record
       .name =
         "inspect parse error"
       .value =
         app
           Json.Decode.$i$Inspect$Error$inspect
-          app
-            Case.failure
-            Json.Decode.value
-            "{"a" 1}"
+          let
+            $n493 =
+              Json.Decode.value
+          in
+            let
+              $m77 =
+                app
+                  Json.Decode.decodeString
+                  $n493
+                  "{"a" 1}"
+            in
+              case
+                $m77
+              of
+                (Result.Ok#0 _) ->
+                  Json.Decode.Failure#3
+                    record
+                      .message =
+                        "decoded"
+                      .value =
+                        Json.Value.Null#0
+                (Result.Err#1 _) ->
+                  case
+                    $m77
+                  of
+                    (Result.Err#1 $n494) ->
+                      $n494
+
+
     record
       .name =
         "inspect Err from decodeString"

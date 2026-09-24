@@ -5,6 +5,13 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes
+  5 Bytes.Decode
+  6 Crypto
+  7 String
 
 failsWith : (String.String, Task.Internal.Task x a -> Task.Internal.Task String.String a)
 failsWith =
@@ -14,190 +21,368 @@ failsWith =
       \$0 ->
         what
 
+generatedAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+generatedAes =
+  \context ->
+    let
+      $n10 =
+        let
+          $n5 =
+            let
+              $n3 =
+                let
+                  $n0 =
+                    record
+                      .extractable =
+                        Crypto.CanBeExtracted#0
+                      .length =
+                        Crypto.AesLength192#1
+                in
+                  case
+                    $n0
+                  of
+                    { extractable = $n1, length = $n2 } ->
+                      app
+                        Crypto.hostGenerateAesKey
+                        "AES-CTR"
+                        case
+                          $n2
+                        of
+                          Crypto.AesLength128#0 ->
+                            128i32
+                          Crypto.AesLength192#1 ->
+                            192i32
+                          Crypto.AesLength256#2 ->
+                            256i32
+
+                        case
+                          $n1
+                        of
+                          Crypto.CanBeExtracted#0 ->
+                            Basics.True#0
+                          Crypto.CannotBeExtracted#1 ->
+                            Basics.False#1
+
+                        array
+                          "encrypt"
+                          "decrypt"
+
+            in
+              let
+                $n4 =
+                  app
+                    Task.andThen
+                    Crypto.exportAesCtrKeyAsRaw
+              in
+                app
+                  $n4
+                  $n3
+        in
+          let
+            $n6 =
+              app
+                Case.failsWith
+                "export"
+          in
+            app
+              $n6
+              $n5
+    in
+      let
+        $n11 =
+          app
+            Task.map
+            \raw ->
+              let
+                $n9 =
+                  let
+                    $n7 =
+                      app
+                        Bytes.length
+                        raw
+                  in
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n7
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n8 =
+                              app
+                                String.intDigits
+                                $n7
+                          in
+                            prim str_append
+                              "-"
+                              $n8
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n7
+
+              in
+                prim str_append
+                  $n9
+                  " bytes"
+      in
+        app
+          $n11
+          $n10
+
+hex : (Bytes.Bytes -> String.String)
+hex =
+  \bytes ->
+    let
+      $n11 =
+        app
+          Bytes.Decode.decode
+          let
+            $n9 =
+              record
+                .acc =
+                  ""
+                .left =
+                  app
+                    Bytes.length
+                    bytes
+          in
+            let
+              $n10 =
+                \$0 ->
+                  case
+                    $0
+                  of
+                    { acc = acc, left = left } ->
+                      let
+                        $m0 =
+                          prim i32_eq
+                            left
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            app
+                              Bytes.Decode.succeed
+                              Bytes.Decode.Done#1
+                                acc
+                          Basics.False#1 ->
+                            let
+                              $n7 =
+                                app
+                                  Bytes.Decode.map
+                                  UInt8.toInt
+                                  Bytes.Decode.unsignedInt8
+                            in
+                              let
+                                $n8 =
+                                  app
+                                    Bytes.Decode.map
+                                    \n ->
+                                      Bytes.Decode.Loop#0
+                                        record
+                                          .acc =
+                                            let
+                                              $n6 =
+                                                let
+                                                  $n4 =
+                                                    let
+                                                      $n0 =
+                                                        prim i32_div
+                                                          n
+                                                          16i32
+                                                    in
+                                                      app
+                                                        String.slice
+                                                        $n0
+                                                        prim i32_add
+                                                          $n0
+                                                          1i32
+                                                        "0123456789abcdef"
+                                                in
+                                                  let
+                                                    $n5 =
+                                                      let
+                                                        $n3 =
+                                                          let
+                                                            $n2 =
+                                                              let
+                                                                $n1 =
+                                                                  prim i32_div
+                                                                    n
+                                                                    16i32
+                                                              in
+                                                                prim i32_mul
+                                                                  $n1
+                                                                  16i32
+                                                          in
+                                                            prim i32_sub
+                                                              n
+                                                              $n2
+                                                      in
+                                                        app
+                                                          String.slice
+                                                          $n3
+                                                          prim i32_add
+                                                            $n3
+                                                            1i32
+                                                          "0123456789abcdef"
+                                                  in
+                                                    prim str_append
+                                                      $n4
+                                                      $n5
+                                            in
+                                              prim str_append
+                                                acc
+                                                $n6
+                                          .left =
+                                            prim i32_sub
+                                              left
+                                              1i32
+                              in
+                                app
+                                  $n8
+                                  $n7
+
+
+            in
+              Bytes.Decode.Decoder#0
+                app
+                  Bytes.Decode.loopHelp
+                  $n9
+                  $n10
+          bytes
+    in
+      let
+        $n12 =
+          app
+            Maybe.withDefault
+            "?"
+      in
+        app
+          $n12
+          $n11
+
 hexDigit : (Basics.Int -> String.String)
 hexDigit =
   \n ->
     app
       String.slice
       n
-      app
-        Basics.$i$Num$Int$add
+      prim i32_add
         n
         1i32
       "0123456789abcdef"
 
-hex : (Bytes.Bytes -> String.String)
-hex =
-  \bytes ->
-    app
-      Basics.apR
-      app
-        Bytes.Decode.decode
-        app
-          Bytes.Decode.loop
-          record
-            .acc =
-              ""
-            .left =
-              app
-                Bytes.length
-                bytes
-          \$0 ->
-            case
-              $0
-            of
-              { acc = acc, left = left } ->
-                let
-                  $m0 =
-                    app
-                      Basics.$i$Eq$Int$eq
-                      left
-                      0i32
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      app
-                        Bytes.Decode.succeed
-                        Bytes.Decode.Done#1
-                          acc
-                    Basics.False#1 ->
-                      app
-                        Basics.apR
-                        app
-                          Bytes.Decode.map
-                          UInt8.toInt
-                          Bytes.Decode.unsignedInt8
-                        app
-                          Bytes.Decode.map
-                          \n ->
-                            Bytes.Decode.Loop#0
-                              record
-                                .acc =
-                                  app
-                                    String.$i$Appendable$String$append
-                                    acc
-                                    app
-                                      String.$i$Appendable$String$append
-                                      app
-                                        Case.hexDigit
-                                        app
-                                          Basics.$i$Integral$Int$idiv
-                                          n
-                                          16i32
-                                      app
-                                        Case.hexDigit
-                                        app
-                                          Basics.$i$Num$Int$sub
-                                          n
-                                          app
-                                            Basics.$i$Num$Int$mul
-                                            app
-                                              Basics.$i$Integral$Int$idiv
-                                              n
-                                              16i32
-                                            16i32
-                                .left =
-                                  app
-                                    Basics.$i$Num$Int$sub
-                                    left
-                                    1i32
-
-
-        bytes
-      app
-        Maybe.withDefault
-        "?"
-
 hmacBadLength : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 hmacBadLength =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.generateHmacKey
-          context
-          record
-            .extractable =
-              Crypto.CanBeExtracted#0
-            .hash =
-              Crypto.Sha256#0
-            .length =
-              Maybe.Just#0
-                12i32
-        app
-          Task.map
-          \$0 ->
-            "generated"
-      app
-        Task.onError
-        \$0 ->
+    let
+      $n2 =
+        let
+          $n0 =
+            app
+              Crypto.generateHmacKey
+              context
+              record
+                .extractable =
+                  Crypto.CanBeExtracted#0
+                .hash =
+                  Crypto.Sha256#0
+                .length =
+                  Maybe.Just#0
+                    12i32
+        in
+          let
+            $n1 =
+              app
+                Task.map
+                \$0 ->
+                  "generated"
+          in
+            app
+              $n1
+              $n0
+    in
+      let
+        $n3 =
           app
-            Task.succeed
-            "HmacLengthNotDivisibleByEight"
+            Task.onError
+            \$0 ->
+              app
+                Task.succeed
+                "HmacLengthNotDivisibleByEight"
+      in
+        app
+          $n3
+          $n2
 
 hmacKey : (Crypto.SecureContext -> Task.Internal.Task String.String (Crypto.Key Crypto.HmacKey { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, length : Maybe.Maybe Basics.Int }))
 hmacKey =
   \context ->
-    app
-      Basics.apR
-      app
-        Crypto.importHmacKeyFromRaw
-        context
-        Crypto.CanBeExtracted#0
-        Crypto.Sha256#0
-        Maybe.Nothing#1
+    let
+      $n0 =
         app
-          Bytes.fromString
-          "key"
-      app
-        Case.failsWith
-        "import"
+          Crypto.importHmacKeyFromRaw
+          context
+          Crypto.CanBeExtracted#0
+          Crypto.Sha256#0
+          Maybe.Nothing#1
+          app
+            Bytes.fromString
+            "key"
+    in
+      let
+        $n1 =
+          app
+            Case.failsWith
+            "import"
+      in
+        app
+          $n1
+          $n0
 
 length : (Bytes.Bytes -> String.String)
 length =
   \bytes ->
-    app
-      String.fromInt
-      app
-        Bytes.length
-        bytes
-
-generatedAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
-generatedAes =
-  \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
+    let
+      $n0 =
         app
-          Basics.apR
-          app
-            Crypto.generateAesCtrKey
-            context
-            record
-              .extractable =
-                Crypto.CanBeExtracted#0
-              .length =
-                Crypto.AesLength192#1
-          app
-            Task.andThen
-            Crypto.exportAesCtrKeyAsRaw
-        app
-          Case.failsWith
-          "export"
-      app
-        Task.map
-        \raw ->
-          app
-            String.$i$Appendable$String$append
+          Bytes.length
+          bytes
+    in
+      let
+        $m0 =
+          prim i32_lt
+            $n0
+            0i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            let
+              $n1 =
+                app
+                  String.intDigits
+                  $n0
+            in
+              prim str_append
+                "-"
+                $n1
+          Basics.False#1 ->
             app
-              Case.length
-              raw
-            " bytes"
+              String.intDigits
+              prim i32_neg
+                $n0
+
 
 message : Bytes.Bytes
 message =
@@ -208,197 +393,420 @@ message =
 generatedHmac : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 generatedHmac =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.generateHmacKey
-          context
-          record
-            .extractable =
-              Crypto.CanBeExtracted#0
-            .hash =
-              Crypto.Sha384#1
-            .length =
-              Maybe.Nothing#1
-        app
-          Case.failsWith
-          "generate"
-      app
-        Task.andThen
-        \key ->
+    let
+      $n17 =
+        let
+          $n0 =
+            app
+              Crypto.generateHmacKey
+              context
+              record
+                .extractable =
+                  Crypto.CanBeExtracted#0
+                .hash =
+                  Crypto.Sha384#1
+                .length =
+                  Maybe.Nothing#1
+        in
+          let
+            $n1 =
+              app
+                Case.failsWith
+                "generate"
+          in
+            app
+              $n1
+              $n0
+    in
+      let
+        $n18 =
           app
-            Basics.apR
-            app
-              Crypto.signWithHmac
-              key
-              Case.message
-            app
-              Task.andThen
-              \signature ->
-                app
-                  Basics.apR
+            Task.andThen
+            \key ->
+              let
+                $n15 =
                   app
-                    Basics.apR
+                    Crypto.signWithHmac
+                    key
+                    Case.message
+              in
+                let
+                  $n16 =
                     app
-                      Crypto.exportHmacKeyAsRaw
-                      key
-                    app
-                      Case.failsWith
-                      "export"
-                  app
-                    Task.map
-                    \raw ->
-                      app
-                        String.$i$Appendable$String$append
-                        "a "
-                        app
-                          String.$i$Appendable$String$append
-                          app
-                            Case.length
-                            signature
-                          app
-                            String.$i$Appendable$String$append
-                            "-byte MAC, a "
-                            app
-                              String.$i$Appendable$String$append
+                      Task.andThen
+                      \signature ->
+                        let
+                          $n13 =
+                            let
+                              $n2 =
+                                app
+                                  Crypto.exportHmacKeyAsRaw
+                                  key
+                            in
+                              let
+                                $n3 =
+                                  app
+                                    Case.failsWith
+                                    "export"
+                              in
+                                app
+                                  $n3
+                                  $n2
+                        in
+                          let
+                            $n14 =
                               app
-                                Case.length
-                                raw
-                              "-byte key"
+                                Task.map
+                                \raw ->
+                                  let
+                                    $n12 =
+                                      let
+                                        $n10 =
+                                          let
+                                            $n4 =
+                                              app
+                                                Bytes.length
+                                                signature
+                                          in
+                                            let
+                                              $m0 =
+                                                prim i32_lt
+                                                  $n4
+                                                  0i32
+                                            in
+                                              case
+                                                $m0
+                                              of
+                                                Basics.True#0 ->
+                                                  let
+                                                    $n5 =
+                                                      app
+                                                        String.intDigits
+                                                        $n4
+                                                  in
+                                                    prim str_append
+                                                      "-"
+                                                      $n5
+                                                Basics.False#1 ->
+                                                  app
+                                                    String.intDigits
+                                                    prim i32_neg
+                                                      $n4
+
+                                      in
+                                        let
+                                          $n11 =
+                                            let
+                                              $n9 =
+                                                let
+                                                  $n8 =
+                                                    let
+                                                      $n6 =
+                                                        app
+                                                          Bytes.length
+                                                          raw
+                                                    in
+                                                      let
+                                                        $m1 =
+                                                          prim i32_lt
+                                                            $n6
+                                                            0i32
+                                                      in
+                                                        case
+                                                          $m1
+                                                        of
+                                                          Basics.True#0 ->
+                                                            let
+                                                              $n7 =
+                                                                app
+                                                                  String.intDigits
+                                                                  $n6
+                                                            in
+                                                              prim str_append
+                                                                "-"
+                                                                $n7
+                                                          Basics.False#1 ->
+                                                            app
+                                                              String.intDigits
+                                                              prim i32_neg
+                                                                $n6
+
+                                                in
+                                                  prim str_append
+                                                    $n8
+                                                    "-byte key"
+                                            in
+                                              prim str_append
+                                                "-byte MAC, a "
+                                                $n9
+                                        in
+                                          prim str_append
+                                            $n10
+                                            $n11
+                                  in
+                                    prim str_append
+                                      "a "
+                                      $n12
+                          in
+                            app
+                              $n14
+                              $n13
+                in
+                  app
+                    $n16
+                    $n15
+      in
+        app
+          $n18
+          $n17
 
 hmacJwk : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 hmacJwk =
   \context ->
-    app
-      Basics.apR
-      app
-        Case.hmacKey
-        context
-      app
-        Task.andThen
-        \key ->
-          app
-            Basics.apR
+    let
+      $n15 =
+        let
+          $n0 =
             app
-              Basics.apR
+              Crypto.importHmacKeyFromRaw
+              context
+              Crypto.CanBeExtracted#0
+              Crypto.Sha256#0
+              Maybe.Nothing#1
               app
-                Crypto.exportHmacKeyAsJwk
-                key
+                Bytes.fromString
+                "key"
+        in
+          let
+            $n1 =
               app
                 Case.failsWith
-                "export"
+                "import"
+          in
             app
-              Task.andThen
-              \jwk ->
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Basics.apR
+              $n1
+              $n0
+    in
+      let
+        $n16 =
+          app
+            Task.andThen
+            \key ->
+              let
+                $n13 =
+                  let
+                    $n2 =
                       app
-                        Crypto.importHmacKeyFromJwk
-                        context
-                        Crypto.CanBeExtracted#0
-                        Crypto.Sha256#0
-                        Maybe.Nothing#1
-                        jwk
+                        Crypto.exportHmacKeyAsJwk
+                        key
+                  in
+                    let
+                      $n3 =
+                        app
+                          Case.failsWith
+                          "export"
+                    in
                       app
-                        Case.failsWith
-                        "import the JWK"
+                        $n3
+                        $n2
+              in
+                let
+                  $n14 =
                     app
                       Task.andThen
-                      \again ->
-                        app
-                          Crypto.signWithHmac
-                          again
-                          Case.message
+                      \jwk ->
+                        let
+                          $n11 =
+                            let
+                              $n6 =
+                                let
+                                  $n4 =
+                                    app
+                                      Crypto.importHmacKeyFromJwk
+                                      context
+                                      Crypto.CanBeExtracted#0
+                                      Crypto.Sha256#0
+                                      Maybe.Nothing#1
+                                      jwk
+                                in
+                                  let
+                                    $n5 =
+                                      app
+                                        Case.failsWith
+                                        "import the JWK"
+                                  in
+                                    app
+                                      $n5
+                                      $n4
+                            in
+                              let
+                                $n7 =
+                                  app
+                                    Task.andThen
+                                    \again ->
+                                      app
+                                        Crypto.signWithHmac
+                                        again
+                                        Case.message
+                              in
+                                app
+                                  $n7
+                                  $n6
+                        in
+                          let
+                            $n12 =
+                              app
+                                Task.map
+                                \signature ->
+                                  let
+                                    $n9 =
+                                      app
+                                        Json.Encode.encode
+                                        0i32
+                                        jwk
+                                  in
+                                    let
+                                      $n10 =
+                                        let
+                                          $n8 =
+                                            app
+                                              Case.hex
+                                              signature
+                                        in
+                                          prim str_append
+                                            ", signs "
+                                            $n8
+                                    in
+                                      prim str_append
+                                        $n9
+                                        $n10
+                          in
+                            app
+                              $n12
+                              $n11
+                in
                   app
-                    Task.map
-                    \signature ->
-                      app
-                        String.$i$Appendable$String$append
-                        app
-                          Json.Encode.encode
-                          0i32
-                          jwk
-                        app
-                          String.$i$Appendable$String$append
-                          ", signs "
-                          app
-                            Case.hex
-                            signature
+                    $n14
+                    $n13
+      in
+        app
+          $n16
+          $n15
 
 randomLengths : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 randomLengths =
   \$0 ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        array
-          app
-            Crypto.getRandomInt8Values
-            3i32
-          app
-            Crypto.getRandomUInt8Values
-            70000i32
-          app
-            Crypto.getRandomInt16Values
-            3i32
-          app
-            Crypto.getRandomUInt16Values
-            40000i32
-          app
-            Crypto.getRandomInt32Values
-            3i32
-          app
-            Crypto.getRandomUInt32Values
-            -1i32
-        Task.sequence
-      app
-        Task.map
-        \all ->
-          app
-            String.join
-            " "
+    let
+      $n5 =
+        let
+          $n0 =
+            array
+              app
+                Crypto.getRandomInt8Values
+                3i32
+              app
+                Crypto.getRandomUInt8Values
+                70000i32
+              app
+                Crypto.getRandomInt16Values
+                3i32
+              app
+                Crypto.getRandomUInt16Values
+                40000i32
+              app
+                Crypto.getRandomInt32Values
+                3i32
+              app
+                Crypto.getRandomUInt32Values
+                -1i32
+        in
+          let
+            $n1 =
+              Task.sequence
+          in
             app
-              Array.map
-              Case.length
-              all
+              $n1
+              $n0
+    in
+      let
+        $n6 =
+          app
+            Task.map
+            \all ->
+              app
+                String.join
+                " "
+                let
+                  $n2 =
+                    Case.length
+                in
+                  let
+                    $n3 =
+                      prim arr_length
+                        all
+                  in
+                    let
+                      $n4 =
+                        app
+                          Array.mapHelp
+                          $n2
+                          all
+                          0i32
+                          $n3
+                          prim tr_new
+                            $n3
+                    in
+                      prim tr_to_array
+                        $n4
+      in
+        app
+          $n6
+          $n5
 
 row : (String.String, Task.Internal.Task String.String String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, task ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        task
-        app
-          Task.map
-          \answer ->
+    let
+      $n3 =
+        let
+          $n1 =
             app
-              String.$i$Appendable$String$append
-              name
-              app
-                String.$i$Appendable$String$append
-                ": "
-                answer
-      app
-        Task.onError
-        \err ->
+              Task.map
+              \answer ->
+                let
+                  $n0 =
+                    prim str_append
+                      ": "
+                      answer
+                in
+                  prim str_append
+                    name
+                    $n0
+        in
           app
-            Task.succeed
-            app
-              String.$i$Appendable$String$append
-              name
+            $n1
+            task
+    in
+      let
+        $n4 =
+          app
+            Task.onError
+            \err ->
               app
-                String.$i$Appendable$String$append
-                ": fails, "
-                err
+                Task.succeed
+                let
+                  $n2 =
+                    prim str_append
+                      ": fails, "
+                      err
+                in
+                  prim str_append
+                    name
+                    $n2
+      in
+        app
+          $n4
+          $n3
 
 rsaParams : { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, modulusLength : Basics.Int }
 rsaParams =
@@ -410,389 +818,1060 @@ rsaParams =
     .modulusLength =
       2048i32
 
-sixteen : Bytes.Bytes
-sixteen =
-  app
-    Bytes.fromString
-    "0123456789abcdef"
-
-aesCbcGarbage : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
-aesCbcGarbage =
-  \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.importAesCbcKeyFromRaw
-          context
-          Crypto.CanBeExtracted#0
-          Case.sixteen
-        app
-          Case.failsWith
-          "import"
-      app
-        Task.andThen
-        \key ->
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Crypto.decryptWithAesCbc
-                record
-                  .iv =
-                    Case.sixteen
-                key
-                Case.sixteen
-              app
-                Task.map
-                \$0 ->
-                  "decrypted"
-            app
-              Task.onError
-              \e ->
-                app
-                  Task.succeed
-                  case
-                    e
-                  of
-                    Crypto.AesCbcDecryptionError#1 ->
-                      "AesCbcDecryptionError"
-                    Crypto.AesCtrDecryptionErrorIvTooLong#0 ->
-                      "AesCtrDecryptionErrorIvTooLong"
-
-
-text : (Bytes.Bytes -> String.String)
-text =
-  \bytes ->
-    app
-      Basics.apR
-      app
-        Bytes.toString
-        bytes
-      app
-        Maybe.withDefault
-        "not UTF-8"
-
-aesCbc : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
-aesCbc =
-  \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.importAesCbcKeyFromRaw
-          context
-          Crypto.CanBeExtracted#0
-          Case.sixteen
-        app
-          Case.failsWith
-          "import"
-      app
-        Task.andThen
-        \key ->
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Crypto.encryptWithAesCbc
-                record
-                  .iv =
-                    Case.sixteen
-                key
-                Case.message
-              app
-                Case.failsWith
-                "encrypt"
-            app
-              Task.andThen
-              \cipher ->
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Crypto.decryptWithAesCbc
-                      record
-                        .iv =
-                          Case.sixteen
-                      key
-                      cipher
-                    app
-                      Case.failsWith
-                      "decrypt"
-                  app
-                    Task.map
-                    \plain ->
-                      app
-                        String.$i$Appendable$String$append
-                        app
-                          Case.hex
-                          cipher
-                        app
-                          String.$i$Appendable$String$append
-                          ", back: "
-                          app
-                            Case.text
-                            plain
-
-aesCtr : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
-aesCtr =
-  \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.importAesCtrKeyFromRaw
-          context
-          Crypto.CanBeExtracted#0
-          Case.sixteen
-        app
-          Case.failsWith
-          "import"
-      app
-        Task.andThen
-        \key ->
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Crypto.encryptWithAesCtr
-                record
-                  .counter =
-                    Case.sixteen
-                  .length =
-                    64i32
-                key
-                Case.message
-              app
-                Case.failsWith
-                "encrypt"
-            app
-              Task.andThen
-              \cipher ->
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Crypto.decryptWithAesCtr
-                      record
-                        .counter =
-                          Case.sixteen
-                        .length =
-                          64i32
-                      key
-                      cipher
-                    app
-                      Case.failsWith
-                      "decrypt"
-                  app
-                    Task.map
-                    \plain ->
-                      app
-                        String.$i$Appendable$String$append
-                        app
-                          Case.hex
-                          cipher
-                        app
-                          String.$i$Appendable$String$append
-                          ", back: "
-                          app
-                            Case.text
-                            plain
-
 rsaOaep : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaOaep =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.generateRsaOaepKeyPair
-          context
-          Case.rsaParams
-        app
-          Case.failsWith
-          "generate"
-      app
-        Task.andThen
-        \pair ->
+    let
+      $n38 =
+        let
+          $n1 =
+            let
+              $n0 =
+                Case.rsaParams
+            in
+              app
+                Crypto.generateRsaKeyHelper
+                "RSA-OAEP"
+                array
+                  "encrypt"
+                  "decrypt"
+                $n0
+        in
+          let
+            $n2 =
+              app
+                Case.failsWith
+                "generate"
+          in
+            app
+              $n2
+              $n1
+    in
+      let
+        $n39 =
           app
-            Basics.apR
-            app
-              Crypto.encryptWithRsaOaep
-              record
-                .label =
-                  Maybe.Just#0
-                    app
-                      Bytes.fromString
-                      "label"
-              access .publicKey
-                pair
-              Case.message
-            app
-              Task.andThen
-              \cipher ->
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Crypto.decryptWithRsaOaep
+            Task.andThen
+            \pair ->
+              let
+                $n36 =
+                  let
+                    $n3 =
                       record
                         .label =
                           Maybe.Just#0
                             app
                               Bytes.fromString
                               "label"
-                      access .privateKey
-                        pair
-                      cipher
+                  in
+                    let
+                      $n4 =
+                        access .publicKey
+                          pair
+                    in
+                      let
+                        $n5 =
+                          Case.message
+                      in
+                        case
+                          $n3
+                        of
+                          { label = $n6 } ->
+                            case
+                              $n4
+                            of
+                              (Crypto.PublicKey#0 (Crypto.Key#0 { key = $n7 })) ->
+                                app
+                                  Crypto.hostEncryptWithRsaOaep
+                                  $n6
+                                  $n7
+                                  $n5
+
+
+              in
+                let
+                  $n37 =
                     app
-                      Case.failsWith
-                      "decrypt"
-                  app
-                    Task.andThen
-                    \plain ->
-                      app
-                        Basics.apR
-                        app
-                          Basics.apR
-                          app
-                            Basics.apR
-                            app
-                              Crypto.decryptWithRsaOaep
-                              record
-                                .label =
-                                  Maybe.Nothing#1
-                              access .privateKey
-                                pair
-                              cipher
-                            app
-                              Task.map
-                              \$0 ->
-                                "decrypts"
-                          app
-                            Task.onError
-                            \$0 ->
-                              app
-                                Task.succeed
-                                "RsaOaepDecryptionError"
-                        app
-                          Task.map
-                          \withoutLabel ->
-                            app
-                              String.$i$Appendable$String$append
-                              "a "
-                              app
-                                String.$i$Appendable$String$append
-                                app
-                                  Case.length
-                                  cipher
-                                app
-                                  String.$i$Appendable$String$append
-                                  "-byte ciphertext, back: "
+                      Task.andThen
+                      \cipher ->
+                        let
+                          $n34 =
+                            let
+                              $n12 =
+                                let
+                                  $n8 =
+                                    record
+                                      .label =
+                                        Maybe.Just#0
+                                          app
+                                            Bytes.fromString
+                                            "label"
+                                in
+                                  let
+                                    $n9 =
+                                      access .privateKey
+                                        pair
+                                  in
+                                    case
+                                      $n8
+                                    of
+                                      { label = $n10 } ->
+                                        case
+                                          $n9
+                                        of
+                                          (Crypto.PrivateKey#0 (Crypto.Key#0 { key = $n11 })) ->
+                                            app
+                                              Crypto.hostDecryptWithRsaOaep
+                                              $n10
+                                              $n11
+                                              cipher
+
+
+                            in
+                              let
+                                $n13 =
                                   app
-                                    String.$i$Appendable$String$append
-                                    app
-                                      Case.text
-                                      plain
-                                    app
-                                      String.$i$Appendable$String$append
-                                      ", without the label: "
-                                      withoutLabel
+                                    Case.failsWith
+                                    "decrypt"
+                              in
+                                app
+                                  $n13
+                                  $n12
+                        in
+                          let
+                            $n35 =
+                              app
+                                Task.andThen
+                                \plain ->
+                                  let
+                                    $n32 =
+                                      let
+                                        $n20 =
+                                          let
+                                            $n18 =
+                                              let
+                                                $n14 =
+                                                  record
+                                                    .label =
+                                                      Maybe.Nothing#1
+                                              in
+                                                let
+                                                  $n15 =
+                                                    access .privateKey
+                                                      pair
+                                                in
+                                                  case
+                                                    $n14
+                                                  of
+                                                    { label = $n16 } ->
+                                                      case
+                                                        $n15
+                                                      of
+                                                        (Crypto.PrivateKey#0 (Crypto.Key#0 { key = $n17 })) ->
+                                                          app
+                                                            Crypto.hostDecryptWithRsaOaep
+                                                            $n16
+                                                            $n17
+                                                            cipher
+
+
+                                          in
+                                            let
+                                              $n19 =
+                                                app
+                                                  Task.map
+                                                  \$0 ->
+                                                    "decrypts"
+                                            in
+                                              app
+                                                $n19
+                                                $n18
+                                      in
+                                        let
+                                          $n21 =
+                                            app
+                                              Task.onError
+                                              \$0 ->
+                                                app
+                                                  Task.succeed
+                                                  "RsaOaepDecryptionError"
+                                        in
+                                          app
+                                            $n21
+                                            $n20
+                                  in
+                                    let
+                                      $n33 =
+                                        app
+                                          Task.map
+                                          \withoutLabel ->
+                                            let
+                                              $n31 =
+                                                let
+                                                  $n29 =
+                                                    let
+                                                      $n22 =
+                                                        app
+                                                          Bytes.length
+                                                          cipher
+                                                    in
+                                                      let
+                                                        $m0 =
+                                                          prim i32_lt
+                                                            $n22
+                                                            0i32
+                                                      in
+                                                        case
+                                                          $m0
+                                                        of
+                                                          Basics.True#0 ->
+                                                            let
+                                                              $n23 =
+                                                                app
+                                                                  String.intDigits
+                                                                  $n22
+                                                            in
+                                                              prim str_append
+                                                                "-"
+                                                                $n23
+                                                          Basics.False#1 ->
+                                                            app
+                                                              String.intDigits
+                                                              prim i32_neg
+                                                                $n22
+
+                                                in
+                                                  let
+                                                    $n30 =
+                                                      let
+                                                        $n28 =
+                                                          let
+                                                            $n26 =
+                                                              let
+                                                                $n24 =
+                                                                  let
+                                                                    $m1 =
+                                                                      prim str_utf8_valid
+                                                                        plain
+                                                                  in
+                                                                    case
+                                                                      $m1
+                                                                    of
+                                                                      Basics.True#0 ->
+                                                                        Maybe.Just#0
+                                                                          prim str_from_utf8
+                                                                            plain
+                                                                      Basics.False#1 ->
+                                                                        Maybe.Nothing#1
+
+                                                              in
+                                                                let
+                                                                  $n25 =
+                                                                    app
+                                                                      Maybe.withDefault
+                                                                      "not UTF-8"
+                                                                in
+                                                                  app
+                                                                    $n25
+                                                                    $n24
+                                                          in
+                                                            let
+                                                              $n27 =
+                                                                prim str_append
+                                                                  ", without the label: "
+                                                                  withoutLabel
+                                                            in
+                                                              prim str_append
+                                                                $n26
+                                                                $n27
+                                                      in
+                                                        prim str_append
+                                                          "-byte ciphertext, back: "
+                                                          $n28
+                                                  in
+                                                    prim str_append
+                                                      $n29
+                                                      $n30
+                                            in
+                                              prim str_append
+                                                "a "
+                                                $n31
+                                    in
+                                      app
+                                        $n33
+                                        $n32
+                          in
+                            app
+                              $n35
+                              $n34
+                in
+                  app
+                    $n37
+                    $n36
+      in
+        app
+          $n39
+          $n38
 
 rsaOaepJwk : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaOaepJwk =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.generateRsaOaepKeyPair
-          context
-          Case.rsaParams
-        app
-          Case.failsWith
-          "generate"
-      app
-        Task.andThen
-        \pair ->
-          app
-            Basics.apR
-            app
-              Basics.apR
+    let
+      $n30 =
+        let
+          $n1 =
+            let
+              $n0 =
+                Case.rsaParams
+            in
               app
-                Basics.apR
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Crypto.exportRsaOaepPublicKeyAsJwk
-                      access .publicKey
-                        pair
-                    app
-                      Case.failsWith
-                      "export"
-                  app
-                    Task.andThen
-                    \jwk ->
-                      app
-                        Basics.apR
+                Crypto.generateRsaKeyHelper
+                "RSA-OAEP"
+                array
+                  "encrypt"
+                  "decrypt"
+                $n0
+        in
+          let
+            $n2 =
+              app
+                Case.failsWith
+                "generate"
+          in
+            app
+              $n2
+              $n1
+    in
+      let
+        $n31 =
+          app
+            Task.andThen
+            \pair ->
+              let
+                $n28 =
+                  let
+                    $n23 =
+                      let
+                        $n15 =
+                          let
+                            $n9 =
+                              let
+                                $n5 =
+                                  let
+                                    $n3 =
+                                      access .publicKey
+                                        pair
+                                  in
+                                    case
+                                      $n3
+                                    of
+                                      (Crypto.PublicKey#0 $n4) ->
+                                        app
+                                          Crypto.exportJwkHelper
+                                          record
+                                          $n4
+
+                              in
+                                let
+                                  $n6 =
+                                    app
+                                      Case.failsWith
+                                      "export"
+                                in
+                                  app
+                                    $n6
+                                    $n5
+                          in
+                            let
+                              $n10 =
+                                app
+                                  Task.andThen
+                                  \jwk ->
+                                    let
+                                      $n7 =
+                                        app
+                                          Crypto.importRsaOaepPublicKeyFromJwk
+                                          context
+                                          record
+                                            .hash =
+                                              Crypto.Sha256#0
+                                          jwk
+                                    in
+                                      let
+                                        $n8 =
+                                          app
+                                            Case.failsWith
+                                            "import"
+                                      in
+                                        app
+                                          $n8
+                                          $n7
+                            in
+                              app
+                                $n10
+                                $n9
+                      in
+                        let
+                          $n16 =
+                            app
+                              Task.andThen
+                              \public ->
+                                let
+                                  $n11 =
+                                    record
+                                      .label =
+                                        Maybe.Nothing#1
+                                in
+                                  let
+                                    $n12 =
+                                      Case.message
+                                  in
+                                    case
+                                      $n11
+                                    of
+                                      { label = $n13 } ->
+                                        case
+                                          public
+                                        of
+                                          (Crypto.PublicKey#0 (Crypto.Key#0 { key = $n14 })) ->
+                                            app
+                                              Crypto.hostEncryptWithRsaOaep
+                                              $n13
+                                              $n14
+                                              $n12
+
+
+                        in
+                          app
+                            $n16
+                            $n15
+                  in
+                    let
+                      $n24 =
                         app
-                          Crypto.importRsaOaepPublicKeyFromJwk
-                          context
+                          Task.andThen
+                          \cipher ->
+                            let
+                              $n21 =
+                                let
+                                  $n17 =
+                                    record
+                                      .label =
+                                        Maybe.Nothing#1
+                                in
+                                  let
+                                    $n18 =
+                                      access .privateKey
+                                        pair
+                                  in
+                                    case
+                                      $n17
+                                    of
+                                      { label = $n19 } ->
+                                        case
+                                          $n18
+                                        of
+                                          (Crypto.PrivateKey#0 (Crypto.Key#0 { key = $n20 })) ->
+                                            app
+                                              Crypto.hostDecryptWithRsaOaep
+                                              $n19
+                                              $n20
+                                              cipher
+
+
+                            in
+                              let
+                                $n22 =
+                                  app
+                                    Case.failsWith
+                                    "decrypt"
+                              in
+                                app
+                                  $n22
+                                  $n21
+                    in
+                      app
+                        $n24
+                        $n23
+              in
+                let
+                  $n29 =
+                    app
+                      Task.map
+                      \plain ->
+                        let
+                          $n27 =
+                            let
+                              $n25 =
+                                let
+                                  $m0 =
+                                    prim str_utf8_valid
+                                      plain
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      Maybe.Just#0
+                                        prim str_from_utf8
+                                          plain
+                                    Basics.False#1 ->
+                                      Maybe.Nothing#1
+
+                            in
+                              let
+                                $n26 =
+                                  app
+                                    Maybe.withDefault
+                                    "not UTF-8"
+                              in
+                                app
+                                  $n26
+                                  $n25
+                        in
+                          prim str_append
+                            "encrypts for the private key, back: "
+                            $n27
+                in
+                  app
+                    $n29
+                    $n28
+      in
+        app
+          $n31
+          $n30
+
+sixteen : Bytes.Bytes
+sixteen =
+  app
+    Bytes.fromString
+    "0123456789abcdef"
+
+aesCbc : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+aesCbc =
+  \context ->
+    let
+      $n25 =
+        let
+          $n1 =
+            let
+              $n0 =
+                Case.sixteen
+            in
+              app
+                Crypto.hostImportAesKey
+                "raw"
+                $n0
+                "AES-CBC"
+                Basics.True#0
+                array
+                  "encrypt"
+                  "decrypt"
+        in
+          let
+            $n2 =
+              app
+                Case.failsWith
+                "import"
+          in
+            app
+              $n2
+              $n1
+    in
+      let
+        $n26 =
+          app
+            Task.andThen
+            \key ->
+              let
+                $n23 =
+                  let
+                    $n8 =
+                      let
+                        $n3 =
                           record
-                            .hash =
-                              Crypto.Sha256#0
-                          jwk
+                            .iv =
+                              Case.sixteen
+                      in
+                        let
+                          $n4 =
+                            Case.message
+                        in
+                          case
+                            $n3
+                          of
+                            { iv = $n5 } ->
+                              case
+                                key
+                              of
+                                (Crypto.Key#0 { key = $n6 }) ->
+                                  let
+                                    $m0 =
+                                      let
+                                        $n7 =
+                                          app
+                                            Bytes.length
+                                            $n5
+                                      in
+                                        prim i32_eq
+                                          $n7
+                                          16i32
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        app
+                                          Crypto.hostEncryptWithAesCbc
+                                          $n5
+                                          $n6
+                                          $n4
+                                      Basics.False#1 ->
+                                        app
+                                          Task.fail
+                                          Crypto.AesCbcEncryptionErrorIvTooLong#0
+
+
+
+                  in
+                    let
+                      $n9 =
                         app
                           Case.failsWith
-                          "import"
-                app
-                  Task.andThen
-                  \public ->
+                          "encrypt"
+                    in
+                      app
+                        $n9
+                        $n8
+              in
+                let
+                  $n24 =
                     app
-                      Crypto.encryptWithRsaOaep
-                      record
-                        .label =
-                          Maybe.Nothing#1
-                      public
-                      Case.message
+                      Task.andThen
+                      \cipher ->
+                        let
+                          $n21 =
+                            let
+                              $n14 =
+                                let
+                                  $n10 =
+                                    record
+                                      .iv =
+                                        Case.sixteen
+                                in
+                                  case
+                                    $n10
+                                  of
+                                    { iv = $n11 } ->
+                                      case
+                                        key
+                                      of
+                                        (Crypto.Key#0 { key = $n12 }) ->
+                                          let
+                                            $m1 =
+                                              let
+                                                $n13 =
+                                                  app
+                                                    Bytes.length
+                                                    $n11
+                                              in
+                                                prim i32_eq
+                                                  $n13
+                                                  16i32
+                                          in
+                                            case
+                                              $m1
+                                            of
+                                              Basics.True#0 ->
+                                                app
+                                                  Crypto.hostDecryptWithAesCbc
+                                                  $n11
+                                                  $n12
+                                                  cipher
+                                              Basics.False#1 ->
+                                                app
+                                                  Task.fail
+                                                  Crypto.AesCtrDecryptionErrorIvTooLong#0
+
+
+
+                            in
+                              let
+                                $n15 =
+                                  app
+                                    Case.failsWith
+                                    "decrypt"
+                              in
+                                app
+                                  $n15
+                                  $n14
+                        in
+                          let
+                            $n22 =
+                              app
+                                Task.map
+                                \plain ->
+                                  let
+                                    $n19 =
+                                      app
+                                        Case.hex
+                                        cipher
+                                  in
+                                    let
+                                      $n20 =
+                                        let
+                                          $n18 =
+                                            let
+                                              $n16 =
+                                                let
+                                                  $m2 =
+                                                    prim str_utf8_valid
+                                                      plain
+                                                in
+                                                  case
+                                                    $m2
+                                                  of
+                                                    Basics.True#0 ->
+                                                      Maybe.Just#0
+                                                        prim str_from_utf8
+                                                          plain
+                                                    Basics.False#1 ->
+                                                      Maybe.Nothing#1
+
+                                            in
+                                              let
+                                                $n17 =
+                                                  app
+                                                    Maybe.withDefault
+                                                    "not UTF-8"
+                                              in
+                                                app
+                                                  $n17
+                                                  $n16
+                                        in
+                                          prim str_append
+                                            ", back: "
+                                            $n18
+                                    in
+                                      prim str_append
+                                        $n19
+                                        $n20
+                          in
+                            app
+                              $n22
+                              $n21
+                in
+                  app
+                    $n24
+                    $n23
+      in
+        app
+          $n26
+          $n25
+
+aesCbcGarbage : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+aesCbcGarbage =
+  \context ->
+    let
+      $n12 =
+        let
+          $n1 =
+            let
+              $n0 =
+                Case.sixteen
+            in
               app
-                Task.andThen
-                \cipher ->
-                  app
-                    Basics.apR
-                    app
-                      Crypto.decryptWithRsaOaep
-                      record
-                        .label =
-                          Maybe.Nothing#1
-                      access .privateKey
-                        pair
-                      cipher
-                    app
-                      Case.failsWith
-                      "decrypt"
+                Crypto.hostImportAesKey
+                "raw"
+                $n0
+                "AES-CBC"
+                Basics.True#0
+                array
+                  "encrypt"
+                  "decrypt"
+        in
+          let
+            $n2 =
+              app
+                Case.failsWith
+                "import"
+          in
             app
-              Task.map
-              \plain ->
-                app
-                  String.$i$Appendable$String$append
-                  "encrypts for the private key, back: "
+              $n2
+              $n1
+    in
+      let
+        $n13 =
+          app
+            Task.andThen
+            \key ->
+              let
+                $n10 =
+                  let
+                    $n8 =
+                      let
+                        $n3 =
+                          record
+                            .iv =
+                              Case.sixteen
+                      in
+                        let
+                          $n4 =
+                            Case.sixteen
+                        in
+                          case
+                            $n3
+                          of
+                            { iv = $n5 } ->
+                              case
+                                key
+                              of
+                                (Crypto.Key#0 { key = $n6 }) ->
+                                  let
+                                    $m0 =
+                                      let
+                                        $n7 =
+                                          app
+                                            Bytes.length
+                                            $n5
+                                      in
+                                        prim i32_eq
+                                          $n7
+                                          16i32
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        app
+                                          Crypto.hostDecryptWithAesCbc
+                                          $n5
+                                          $n6
+                                          $n4
+                                      Basics.False#1 ->
+                                        app
+                                          Task.fail
+                                          Crypto.AesCtrDecryptionErrorIvTooLong#0
+
+
+
+                  in
+                    let
+                      $n9 =
+                        app
+                          Task.map
+                          \$0 ->
+                            "decrypted"
+                    in
+                      app
+                        $n9
+                        $n8
+              in
+                let
+                  $n11 =
+                    app
+                      Task.onError
+                      \e ->
+                        app
+                          Task.succeed
+                          case
+                            e
+                          of
+                            Crypto.AesCbcDecryptionError#1 ->
+                              "AesCbcDecryptionError"
+                            Crypto.AesCtrDecryptionErrorIvTooLong#0 ->
+                              "AesCtrDecryptionErrorIvTooLong"
+
+                in
                   app
-                    Case.text
-                    plain
+                    $n11
+                    $n10
+      in
+        app
+          $n13
+          $n12
+
+aesCtr : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+aesCtr =
+  \context ->
+    let
+      $n16 =
+        let
+          $n1 =
+            let
+              $n0 =
+                Case.sixteen
+            in
+              app
+                Crypto.hostImportAesKey
+                "raw"
+                $n0
+                "AES-CTR"
+                Basics.True#0
+                array
+                  "encrypt"
+                  "decrypt"
+        in
+          let
+            $n2 =
+              app
+                Case.failsWith
+                "import"
+          in
+            app
+              $n2
+              $n1
+    in
+      let
+        $n17 =
+          app
+            Task.andThen
+            \key ->
+              let
+                $n14 =
+                  let
+                    $n3 =
+                      app
+                        Crypto.encryptWithAesCtr
+                        record
+                          .counter =
+                            Case.sixteen
+                          .length =
+                            64i32
+                        key
+                        Case.message
+                  in
+                    let
+                      $n4 =
+                        app
+                          Case.failsWith
+                          "encrypt"
+                    in
+                      app
+                        $n4
+                        $n3
+              in
+                let
+                  $n15 =
+                    app
+                      Task.andThen
+                      \cipher ->
+                        let
+                          $n12 =
+                            let
+                              $n5 =
+                                app
+                                  Crypto.decryptWithAesCtr
+                                  record
+                                    .counter =
+                                      Case.sixteen
+                                    .length =
+                                      64i32
+                                  key
+                                  cipher
+                            in
+                              let
+                                $n6 =
+                                  app
+                                    Case.failsWith
+                                    "decrypt"
+                              in
+                                app
+                                  $n6
+                                  $n5
+                        in
+                          let
+                            $n13 =
+                              app
+                                Task.map
+                                \plain ->
+                                  let
+                                    $n10 =
+                                      app
+                                        Case.hex
+                                        cipher
+                                  in
+                                    let
+                                      $n11 =
+                                        let
+                                          $n9 =
+                                            let
+                                              $n7 =
+                                                let
+                                                  $m0 =
+                                                    prim str_utf8_valid
+                                                      plain
+                                                in
+                                                  case
+                                                    $m0
+                                                  of
+                                                    Basics.True#0 ->
+                                                      Maybe.Just#0
+                                                        prim str_from_utf8
+                                                          plain
+                                                    Basics.False#1 ->
+                                                      Maybe.Nothing#1
+
+                                            in
+                                              let
+                                                $n8 =
+                                                  app
+                                                    Maybe.withDefault
+                                                    "not UTF-8"
+                                              in
+                                                app
+                                                  $n8
+                                                  $n7
+                                        in
+                                          prim str_append
+                                            ", back: "
+                                            $n9
+                                    in
+                                      prim str_append
+                                        $n10
+                                        $n11
+                          in
+                            app
+                              $n13
+                              $n12
+                in
+                  app
+                    $n15
+                    $n14
+      in
+        app
+          $n17
+          $n16
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    let
+      $n0 =
+        let
+          $m0 =
+            prim str_utf8_valid
+              bytes
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim str_from_utf8
+                  bytes
+            Basics.False#1 ->
+              Maybe.Nothing#1
+
+    in
+      let
+        $n1 =
+          app
+            Maybe.withDefault
+            "not UTF-8"
+      in
+        app
+          $n1
+          $n0
 
 twelve : Bytes.Bytes
 twelve =
@@ -827,522 +1906,1157 @@ aesGcm =
               Maybe.Just#0
                 Crypto.AesGcmTagLength112#2
       in
-        app
-          Basics.apR
-          app
-            Basics.apR
-            app
-              Crypto.importAesGcmKeyFromRaw
-              context
-              Crypto.CanBeExtracted#0
-              Case.sixteen
-            app
-              Case.failsWith
-              "import"
-          app
-            Task.andThen
-            \key ->
-              app
-                Basics.apR
-                app
-                  Basics.apR
+        let
+          $n31 =
+            let
+              $n1 =
+                let
+                  $n0 =
+                    Case.sixteen
+                in
                   app
-                    Crypto.encryptWithAesGcm
-                    params
-                    key
-                    Case.message
+                    Crypto.hostImportAesKey
+                    "raw"
+                    $n0
+                    "AES-GCM"
+                    Basics.True#0
+                    array
+                      "encrypt"
+                      "decrypt"
+            in
+              let
+                $n2 =
                   app
                     Case.failsWith
-                    "encrypt"
+                    "import"
+              in
                 app
-                  Task.andThen
-                  \cipher ->
-                    app
-                      Basics.apR
-                      app
-                        Basics.apR
-                        app
-                          Crypto.decryptWithAesGcm
-                          params
-                          key
-                          cipher
-                        app
-                          Case.failsWith
-                          "decrypt"
-                      app
-                        Task.andThen
-                        \plain ->
+                  $n2
+                  $n1
+        in
+          let
+            $n32 =
+              app
+                Task.andThen
+                \key ->
+                  let
+                    $n29 =
+                      let
+                        $n3 =
                           app
-                            Basics.apR
+                            Crypto.encryptWithAesGcm
+                            params
+                            key
+                            Case.message
+                      in
+                        let
+                          $n4 =
                             app
-                              Basics.apR
-                              app
-                                Basics.apR
-                                app
-                                  Crypto.decryptWithAesGcm
-                                  defaults
-                                  key
-                                  cipher
-                                app
-                                  Task.map
-                                  \$0 ->
-                                    "decrypts"
-                              app
-                                Task.onError
-                                \$0 ->
-                                  app
-                                    Task.succeed
-                                    "fails"
-                            app
-                              Task.andThen
-                              \withoutAd ->
-                                app
-                                  Basics.apR
-                                  app
-                                    Basics.apR
+                              Case.failsWith
+                              "encrypt"
+                        in
+                          app
+                            $n4
+                            $n3
+                  in
+                    let
+                      $n30 =
+                        app
+                          Task.andThen
+                          \cipher ->
+                            let
+                              $n27 =
+                                let
+                                  $n5 =
                                     app
-                                      Crypto.encryptWithAesGcm
-                                      defaults
+                                      Crypto.decryptWithAesGcm
+                                      params
                                       key
-                                      Case.message
-                                    app
-                                      Case.failsWith
-                                      "encrypt with the defaults"
-                                  app
-                                    Task.map
-                                    \defaultCipher ->
+                                      cipher
+                                in
+                                  let
+                                    $n6 =
                                       app
-                                        String.$i$Appendable$String$append
-                                        app
-                                          Case.hex
-                                          cipher
-                                        app
-                                          String.$i$Appendable$String$append
-                                          ", back: "
-                                          app
-                                            String.$i$Appendable$String$append
-                                            app
-                                              Case.text
-                                              plain
-                                            app
-                                              String.$i$Appendable$String$append
-                                              ", without the additional data it "
-                                              app
-                                                String.$i$Appendable$String$append
-                                                withoutAd
-                                                app
-                                                  String.$i$Appendable$String$append
-                                                  ", with the defaults: "
+                                        Case.failsWith
+                                        "decrypt"
+                                  in
+                                    app
+                                      $n6
+                                      $n5
+                            in
+                              let
+                                $n28 =
+                                  app
+                                    Task.andThen
+                                    \plain ->
+                                      let
+                                        $n25 =
+                                          let
+                                            $n9 =
+                                              let
+                                                $n7 =
                                                   app
-                                                    Case.hex
-                                                    defaultCipher
+                                                    Crypto.decryptWithAesGcm
+                                                    defaults
+                                                    key
+                                                    cipher
+                                              in
+                                                let
+                                                  $n8 =
+                                                    app
+                                                      Task.map
+                                                      \$0 ->
+                                                        "decrypts"
+                                                in
+                                                  app
+                                                    $n8
+                                                    $n7
+                                          in
+                                            let
+                                              $n10 =
+                                                app
+                                                  Task.onError
+                                                  \$0 ->
+                                                    app
+                                                      Task.succeed
+                                                      "fails"
+                                            in
+                                              app
+                                                $n10
+                                                $n9
+                                      in
+                                        let
+                                          $n26 =
+                                            app
+                                              Task.andThen
+                                              \withoutAd ->
+                                                let
+                                                  $n23 =
+                                                    let
+                                                      $n11 =
+                                                        app
+                                                          Crypto.encryptWithAesGcm
+                                                          defaults
+                                                          key
+                                                          Case.message
+                                                    in
+                                                      let
+                                                        $n12 =
+                                                          app
+                                                            Case.failsWith
+                                                            "encrypt with the defaults"
+                                                      in
+                                                        app
+                                                          $n12
+                                                          $n11
+                                                in
+                                                  let
+                                                    $n24 =
+                                                      app
+                                                        Task.map
+                                                        \defaultCipher ->
+                                                          let
+                                                            $n21 =
+                                                              app
+                                                                Case.hex
+                                                                cipher
+                                                          in
+                                                            let
+                                                              $n22 =
+                                                                let
+                                                                  $n20 =
+                                                                    let
+                                                                      $n18 =
+                                                                        let
+                                                                          $n13 =
+                                                                            let
+                                                                              $m0 =
+                                                                                prim str_utf8_valid
+                                                                                  plain
+                                                                            in
+                                                                              case
+                                                                                $m0
+                                                                              of
+                                                                                Basics.True#0 ->
+                                                                                  Maybe.Just#0
+                                                                                    prim str_from_utf8
+                                                                                      plain
+                                                                                Basics.False#1 ->
+                                                                                  Maybe.Nothing#1
+
+                                                                        in
+                                                                          let
+                                                                            $n14 =
+                                                                              app
+                                                                                Maybe.withDefault
+                                                                                "not UTF-8"
+                                                                          in
+                                                                            app
+                                                                              $n14
+                                                                              $n13
+                                                                    in
+                                                                      let
+                                                                        $n19 =
+                                                                          let
+                                                                            $n17 =
+                                                                              let
+                                                                                $n16 =
+                                                                                  let
+                                                                                    $n15 =
+                                                                                      app
+                                                                                        Case.hex
+                                                                                        defaultCipher
+                                                                                  in
+                                                                                    prim str_append
+                                                                                      ", with the defaults: "
+                                                                                      $n15
+                                                                              in
+                                                                                prim str_append
+                                                                                  withoutAd
+                                                                                  $n16
+                                                                          in
+                                                                            prim str_append
+                                                                              ", without the additional data it "
+                                                                              $n17
+                                                                      in
+                                                                        prim str_append
+                                                                          $n18
+                                                                          $n19
+                                                                in
+                                                                  prim str_append
+                                                                    ", back: "
+                                                                    $n20
+                                                            in
+                                                              prim str_append
+                                                                $n21
+                                                                $n22
+                                                  in
+                                                    app
+                                                      $n24
+                                                      $n23
+                                        in
+                                          app
+                                            $n26
+                                            $n25
+                              in
+                                app
+                                  $n28
+                                  $n27
+                    in
+                      app
+                        $n30
+                        $n29
+          in
+            app
+              $n32
+              $n31
 
 unextractableAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 unextractableAes =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
+    let
+      $n7 =
+        let
+          $n5 =
+            let
+              $n3 =
+                let
+                  $n0 =
+                    record
+                      .extractable =
+                        Crypto.CannotBeExtracted#1
+                      .length =
+                        Crypto.AesLength128#0
+                in
+                  case
+                    $n0
+                  of
+                    { extractable = $n1, length = $n2 } ->
+                      app
+                        Crypto.hostGenerateAesKey
+                        "AES-GCM"
+                        case
+                          $n2
+                        of
+                          Crypto.AesLength128#0 ->
+                            128i32
+                          Crypto.AesLength192#1 ->
+                            192i32
+                          Crypto.AesLength256#2 ->
+                            256i32
+
+                        case
+                          $n1
+                        of
+                          Crypto.CanBeExtracted#0 ->
+                            Basics.True#0
+                          Crypto.CannotBeExtracted#1 ->
+                            Basics.False#1
+
+                        array
+                          "encrypt"
+                          "decrypt"
+
+            in
+              let
+                $n4 =
+                  app
+                    Task.andThen
+                    Crypto.exportAesGcmKeyAsRaw
+              in
+                app
+                  $n4
+                  $n3
+        in
+          let
+            $n6 =
+              app
+                Task.map
+                \$0 ->
+                  "exported"
+          in
+            app
+              $n6
+              $n5
+    in
+      let
+        $n8 =
+          app
+            Task.onError
+            \$0 ->
+              app
+                Task.succeed
+                "KeyNotExportable"
+      in
         app
-          Basics.apR
-          app
-            Crypto.generateAesGcmKey
-            context
-            record
-              .extractable =
-                Crypto.CannotBeExtracted#1
-              .length =
-                Crypto.AesLength128#0
-          app
-            Task.andThen
-            Crypto.exportAesGcmKeyAsRaw
-        app
-          Task.map
-          \$0 ->
-            "exported"
-      app
-        Task.onError
-        \$0 ->
-          app
-            Task.succeed
-            "KeyNotExportable"
+          $n8
+          $n7
 
 uuidShape : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 uuidShape =
   \context ->
-    app
-      Basics.apR
-      app
-        Crypto.randomUuidV4
-        context
-      app
-        Task.map
-        \uuid ->
+    let
+      $n14 =
+        app
+          Crypto.randomUuidV4
+          context
+    in
+      let
+        $n15 =
           app
-            String.$i$Appendable$String$append
-            app
-              String.join
-              "-"
-              app
-                Array.map
-                \part ->
+            Task.map
+            \uuid ->
+              let
+                $n12 =
                   app
-                    String.fromInt
-                    app
-                      Array.length
-                      app
-                        String.toArray
-                        part
-                app
-                  String.split
-                  "-"
-                  uuid
-            app
-              String.$i$Appendable$String$append
-              ", version "
-              app
-                String.slice
-                14i32
-                15i32
-                uuid
+                    String.join
+                    "-"
+                    let
+                      $n7 =
+                        \part ->
+                          let
+                            $n5 =
+                              let
+                                $n4 =
+                                  let
+                                    $n2 =
+                                      let
+                                        $n0 =
+                                          Array.Builder.pushLast
+                                      in
+                                        let
+                                          $n1 =
+                                            prim tr_new
+                                              0i32
+                                        in
+                                          prim str_foldl
+                                            part
+                                            $n1
+                                            $n0
+                                  in
+                                    let
+                                      $n3 =
+                                        Array.Builder.toArray
+                                    in
+                                      app
+                                        $n3
+                                        $n2
+                              in
+                                prim arr_length
+                                  $n4
+                          in
+                            let
+                              $m0 =
+                                prim i32_lt
+                                  $n5
+                                  0i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n6 =
+                                      app
+                                        String.intDigits
+                                        $n5
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n6
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n5
+
+                    in
+                      let
+                        $n8 =
+                          app
+                            String.split
+                            "-"
+                            uuid
+                      in
+                        let
+                          $n9 =
+                            prim arr_length
+                              $n8
+                        in
+                          let
+                            $n10 =
+                              app
+                                Array.mapHelp
+                                $n7
+                                $n8
+                                0i32
+                                $n9
+                                prim tr_new
+                                  $n9
+                          in
+                            prim tr_to_array
+                              $n10
+              in
+                let
+                  $n13 =
+                    let
+                      $n11 =
+                        app
+                          String.slice
+                          14i32
+                          15i32
+                          uuid
+                    in
+                      prim str_append
+                        ", version "
+                        $n11
+                in
+                  prim str_append
+                    $n12
+                    $n13
+      in
+        app
+          $n15
+          $n14
 
 verified : (Task.Internal.Task {  } Bytes.Bytes -> Task.Internal.Task String.String String.String)
 verified =
   \task ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        task
-        app
-          Task.map
-          \$0 ->
-            "verifies"
-      app
-        Task.onError
-        \$0 ->
+    let
+      $n1 =
+        let
+          $n0 =
+            app
+              Task.map
+              \$0 ->
+                "verifies"
+        in
           app
-            Task.succeed
-            "does not verify"
+            $n0
+            task
+    in
+      let
+        $n2 =
+          app
+            Task.onError
+            \$0 ->
+              app
+                Task.succeed
+                "does not verify"
+      in
+        app
+          $n2
+          $n1
 
 ecdsa : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 ecdsa =
   \context ->
-    app
-      Basics.apR
-      app
-        Crypto.generateEcdsaKeyPair
-        context
-        record
-          .extractable =
-            Crypto.CanBeExtracted#0
-          .namedCurve =
-            Crypto.P384#1
-      app
-        Task.andThen
-        \pair ->
+    let
+      $n27 =
+        let
+          $n0 =
+            record
+              .extractable =
+                Crypto.CanBeExtracted#0
+              .namedCurve =
+                Crypto.P384#1
+        in
+          case
+            $n0
+          of
+            { extractable = $n1, namedCurve = $n2 } ->
+              app
+                Crypto.hostGenerateEcKey
+                "ECDSA"
+                case
+                  $n2
+                of
+                  Crypto.P256#0 ->
+                    "P-256"
+                  Crypto.P384#1 ->
+                    "P-384"
+                  Crypto.P521#2 ->
+                    "P-521"
+
+                case
+                  $n1
+                of
+                  Crypto.CanBeExtracted#0 ->
+                    Basics.True#0
+                  Crypto.CannotBeExtracted#1 ->
+                    Basics.False#1
+
+                array
+                  "sign"
+                  "verify"
+
+    in
+      let
+        $n28 =
           app
-            Basics.apR
-            app
-              Crypto.signWithEcdsa
-              Crypto.Sha384#1
-              access .privateKey
-                pair
-              Case.message
-            app
-              Task.andThen
-              \signature ->
-                app
-                  Basics.apR
+            Task.andThen
+            \pair ->
+              let
+                $n25 =
                   app
-                    Basics.apR
+                    Crypto.signWithEcdsa
+                    Crypto.Sha384#1
+                    access .privateKey
+                      pair
+                    Case.message
+              in
+                let
+                  $n26 =
                     app
-                      Crypto.exportEcdsaPublicKeyAsRaw
-                      access .publicKey
-                        pair
-                    app
-                      Case.failsWith
-                      "export"
-                  app
-                    Task.andThen
-                    \raw ->
-                      app
-                        Basics.apR
-                        app
-                          Basics.apR
-                          app
-                            Basics.apR
-                            app
-                              Crypto.importEcdsaPublicKeyFromRaw
-                              context
-                              Crypto.P384#1
-                              raw
-                            app
-                              Case.failsWith
-                              "import"
-                          app
-                            Task.andThen
-                            \public ->
-                              app
-                                Case.verified
-                                app
-                                  Crypto.verifyWithEcdsa
-                                  Crypto.Sha384#1
-                                  public
-                                  signature
-                                  Case.message
-                        app
-                          Task.map
-                          \v ->
-                            app
-                              String.$i$Appendable$String$append
-                              "a "
-                              app
-                                String.$i$Appendable$String$append
-                                app
-                                  Case.length
-                                  signature
-                                app
-                                  String.$i$Appendable$String$append
-                                  "-byte signature, a "
+                      Task.andThen
+                      \signature ->
+                        let
+                          $n23 =
+                            let
+                              $n5 =
+                                let
+                                  $n3 =
+                                    access .publicKey
+                                      pair
+                                in
+                                  case
+                                    $n3
+                                  of
+                                    (Crypto.PublicKey#0 $n4) ->
+                                      app
+                                        Crypto.exportPublicKeyAsRaw
+                                        $n4
+
+                            in
+                              let
+                                $n6 =
                                   app
-                                    String.$i$Appendable$String$append
-                                    app
-                                      Case.length
-                                      raw
-                                    app
-                                      String.$i$Appendable$String$append
-                                      "-byte raw public key, imported it "
-                                      v
+                                    Case.failsWith
+                                    "export"
+                              in
+                                app
+                                  $n6
+                                  $n5
+                        in
+                          let
+                            $n24 =
+                              app
+                                Task.andThen
+                                \raw ->
+                                  let
+                                    $n21 =
+                                      let
+                                        $n9 =
+                                          let
+                                            $n7 =
+                                              app
+                                                Crypto.importEcdsaPublicKeyFromRaw
+                                                context
+                                                Crypto.P384#1
+                                                raw
+                                          in
+                                            let
+                                              $n8 =
+                                                app
+                                                  Case.failsWith
+                                                  "import"
+                                            in
+                                              app
+                                                $n8
+                                                $n7
+                                      in
+                                        let
+                                          $n10 =
+                                            app
+                                              Task.andThen
+                                              \public ->
+                                                app
+                                                  Case.verified
+                                                  app
+                                                    Crypto.verifyWithEcdsa
+                                                    Crypto.Sha384#1
+                                                    public
+                                                    signature
+                                                    Case.message
+                                        in
+                                          app
+                                            $n10
+                                            $n9
+                                  in
+                                    let
+                                      $n22 =
+                                        app
+                                          Task.map
+                                          \v ->
+                                            let
+                                              $n20 =
+                                                let
+                                                  $n18 =
+                                                    let
+                                                      $n11 =
+                                                        app
+                                                          Bytes.length
+                                                          signature
+                                                    in
+                                                      let
+                                                        $m0 =
+                                                          prim i32_lt
+                                                            $n11
+                                                            0i32
+                                                      in
+                                                        case
+                                                          $m0
+                                                        of
+                                                          Basics.True#0 ->
+                                                            let
+                                                              $n12 =
+                                                                app
+                                                                  String.intDigits
+                                                                  $n11
+                                                            in
+                                                              prim str_append
+                                                                "-"
+                                                                $n12
+                                                          Basics.False#1 ->
+                                                            app
+                                                              String.intDigits
+                                                              prim i32_neg
+                                                                $n11
+
+                                                in
+                                                  let
+                                                    $n19 =
+                                                      let
+                                                        $n17 =
+                                                          let
+                                                            $n15 =
+                                                              let
+                                                                $n13 =
+                                                                  app
+                                                                    Bytes.length
+                                                                    raw
+                                                              in
+                                                                let
+                                                                  $m1 =
+                                                                    prim i32_lt
+                                                                      $n13
+                                                                      0i32
+                                                                in
+                                                                  case
+                                                                    $m1
+                                                                  of
+                                                                    Basics.True#0 ->
+                                                                      let
+                                                                        $n14 =
+                                                                          app
+                                                                            String.intDigits
+                                                                            $n13
+                                                                      in
+                                                                        prim str_append
+                                                                          "-"
+                                                                          $n14
+                                                                    Basics.False#1 ->
+                                                                      app
+                                                                        String.intDigits
+                                                                        prim i32_neg
+                                                                          $n13
+
+                                                          in
+                                                            let
+                                                              $n16 =
+                                                                prim str_append
+                                                                  "-byte raw public key, imported it "
+                                                                  v
+                                                            in
+                                                              prim str_append
+                                                                $n15
+                                                                $n16
+                                                      in
+                                                        prim str_append
+                                                          "-byte signature, a "
+                                                          $n17
+                                                  in
+                                                    prim str_append
+                                                      $n18
+                                                      $n19
+                                            in
+                                              prim str_append
+                                                "a "
+                                                $n20
+                                    in
+                                      app
+                                        $n22
+                                        $n21
+                          in
+                            app
+                              $n24
+                              $n23
+                in
+                  app
+                    $n26
+                    $n25
+      in
+        app
+          $n28
+          $n27
 
 hmac : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 hmac =
   \context ->
-    app
-      Basics.apR
-      app
-        Case.hmacKey
-        context
-      app
-        Task.andThen
-        \key ->
+    let
+      $n12 =
+        let
+          $n0 =
+            app
+              Crypto.importHmacKeyFromRaw
+              context
+              Crypto.CanBeExtracted#0
+              Crypto.Sha256#0
+              Maybe.Nothing#1
+              app
+                Bytes.fromString
+                "key"
+        in
+          let
+            $n1 =
+              app
+                Case.failsWith
+                "import"
+          in
+            app
+              $n1
+              $n0
+    in
+      let
+        $n13 =
           app
-            Basics.apR
-            app
-              Crypto.signWithHmac
-              key
-              Case.message
-            app
-              Task.andThen
-              \signature ->
-                app
-                  Basics.apR
+            Task.andThen
+            \key ->
+              let
+                $n10 =
                   app
-                    Case.verified
+                    Crypto.signWithHmac
+                    key
+                    Case.message
+              in
+                let
+                  $n11 =
                     app
-                      Crypto.verifyWithHmac
-                      key
-                      signature
-                      Case.message
-                  app
-                    Task.andThen
-                    \same ->
-                      app
-                        Basics.apR
-                        app
-                          Case.verified
-                          app
-                            Crypto.verifyWithHmac
-                            key
-                            signature
+                      Task.andThen
+                      \signature ->
+                        let
+                          $n8 =
                             app
-                              Bytes.fromString
-                              "other"
-                        app
-                          Task.map
-                          \other ->
-                            app
-                              String.$i$Appendable$String$append
+                              Case.verified
                               app
-                                Case.hex
+                                Crypto.verifyWithHmac
+                                key
                                 signature
+                                Case.message
+                        in
+                          let
+                            $n9 =
                               app
-                                String.$i$Appendable$String$append
-                                ", "
-                                app
-                                  String.$i$Appendable$String$append
-                                  same
-                                  app
-                                    String.$i$Appendable$String$append
-                                    ", another message "
-                                    other
+                                Task.andThen
+                                \same ->
+                                  let
+                                    $n6 =
+                                      app
+                                        Case.verified
+                                        app
+                                          Crypto.verifyWithHmac
+                                          key
+                                          signature
+                                          app
+                                            Bytes.fromString
+                                            "other"
+                                  in
+                                    let
+                                      $n7 =
+                                        app
+                                          Task.map
+                                          \other ->
+                                            let
+                                              $n4 =
+                                                app
+                                                  Case.hex
+                                                  signature
+                                            in
+                                              let
+                                                $n5 =
+                                                  let
+                                                    $n3 =
+                                                      let
+                                                        $n2 =
+                                                          prim str_append
+                                                            ", another message "
+                                                            other
+                                                      in
+                                                        prim str_append
+                                                          same
+                                                          $n2
+                                                  in
+                                                    prim str_append
+                                                      ", "
+                                                      $n3
+                                              in
+                                                prim str_append
+                                                  $n4
+                                                  $n5
+                                    in
+                                      app
+                                        $n7
+                                        $n6
+                          in
+                            app
+                              $n9
+                              $n8
+                in
+                  app
+                    $n11
+                    $n10
+      in
+        app
+          $n13
+          $n12
 
 rsaPkcs1 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaPkcs1 =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.generateRsaSsaPkcs1V1_5KeyPair
-          context
-          Case.rsaParams
-        app
-          Case.failsWith
-          "generate"
-      app
-        Task.andThen
-        \pair ->
+    let
+      $n5 =
+        let
+          $n1 =
+            let
+              $n0 =
+                Case.rsaParams
+            in
+              app
+                Crypto.generateRsaKeyHelper
+                "RSASSA-PKCS1-v1_5"
+                array
+                  "sign"
+                  "verify"
+                $n0
+        in
+          let
+            $n2 =
+              app
+                Case.failsWith
+                "generate"
+          in
+            app
+              $n2
+              $n1
+    in
+      let
+        $n6 =
           app
-            Basics.apR
-            app
-              Crypto.signWithRsaSsaPkcs1V1_5
-              access .privateKey
-                pair
-              Case.message
-            app
-              Task.andThen
-              \signature ->
-                app
-                  Case.verified
+            Task.andThen
+            \pair ->
+              let
+                $n3 =
                   app
-                    Crypto.verifyWithRsaSsaPkcs1V1_5
-                    access .publicKey
+                    Crypto.signWithRsaSsaPkcs1V1_5
+                    access .privateKey
                       pair
-                    signature
-                    app
-                      Bytes.fromString
-                      "other"
-
-rsaPss : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
-rsaPss =
-  \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.generateRsaPssKeyPair
-          context
-          update
-            Case.rsaParams
-            .extractable =
-              Crypto.CannotBeExtracted#1
-        app
-          Case.failsWith
-          "generate"
-      app
-        Task.andThen
-        \pair ->
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  Crypto.signWithRsaPss
-                  record
-                    .salt =
-                      33i32
-                  access .privateKey
-                    pair
-                  Case.message
-                app
-                  Task.map
-                  \$0 ->
-                    "signed"
-              app
-                Task.onError
-                \e ->
-                  app
-                    Task.succeed
-                    case
-                      e
-                    of
-                      Crypto.RsaPssSigningErrorInvalidSalt#0 ->
-                        "RsaPssSigningErrorInvalidSalt"
-                      Crypto.RsaPssSigningError#1 ->
-                        "RsaPssSigningError"
-
-            app
-              Task.andThen
-              \badSalt ->
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Basics.apR
-                      app
-                        Crypto.signWithRsaPss
-                        record
-                          .salt =
-                            32i32
-                        access .privateKey
-                          pair
-                        Case.message
-                      app
-                        Case.failsWith
-                        "sign"
+                    Case.message
+              in
+                let
+                  $n4 =
                     app
                       Task.andThen
                       \signature ->
                         app
                           Case.verified
                           app
-                            Crypto.verifyWithRsaPss
-                            record
-                              .salt =
-                                32i32
+                            Crypto.verifyWithRsaSsaPkcs1V1_5
                             access .publicKey
                               pair
                             signature
-                            Case.message
-                  app
-                    Task.andThen
-                    \v ->
-                      app
-                        Basics.apR
-                        app
-                          Basics.apR
-                          app
-                            Basics.apR
                             app
-                              Crypto.exportRsaPssPrivateKeyAsPkcs8
-                              access .privateKey
-                                pair
+                              Bytes.fromString
+                              "other"
+                in
+                  app
+                    $n4
+                    $n3
+      in
+        app
+          $n6
+          $n5
+
+rsaPss : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+rsaPss =
+  \context ->
+    let
+      $n27 =
+        let
+          $n1 =
+            let
+              $n0 =
+                update
+                  Case.rsaParams
+                  .extractable =
+                    Crypto.CannotBeExtracted#1
+            in
+              app
+                Crypto.generateRsaKeyHelper
+                "RSA-PSS"
+                array
+                  "sign"
+                  "verify"
+                $n0
+        in
+          let
+            $n2 =
+              app
+                Case.failsWith
+                "generate"
+          in
+            app
+              $n2
+              $n1
+    in
+      let
+        $n28 =
+          app
+            Task.andThen
+            \pair ->
+              let
+                $n25 =
+                  let
+                    $n5 =
+                      let
+                        $n3 =
+                          app
+                            Crypto.signWithRsaPss
+                            record
+                              .salt =
+                                33i32
+                            access .privateKey
+                              pair
+                            Case.message
+                      in
+                        let
+                          $n4 =
                             app
                               Task.map
                               \$0 ->
-                                "exported"
+                                "signed"
+                        in
                           app
-                            Task.onError
-                            \$0 ->
-                              app
-                                Task.succeed
-                                "KeyNotExportable"
+                            $n4
+                            $n3
+                  in
+                    let
+                      $n6 =
                         app
-                          Task.map
-                          \exported ->
+                          Task.onError
+                          \e ->
                             app
-                              String.$i$Appendable$String$append
-                              "salt 33: "
-                              app
-                                String.$i$Appendable$String$append
-                                badSalt
-                                app
-                                  String.$i$Appendable$String$append
-                                  ", salt 32 "
-                                  app
-                                    String.$i$Appendable$String$append
-                                    v
+                              Task.succeed
+                              case
+                                e
+                              of
+                                Crypto.RsaPssSigningErrorInvalidSalt#0 ->
+                                  "RsaPssSigningErrorInvalidSalt"
+                                Crypto.RsaPssSigningError#1 ->
+                                  "RsaPssSigningError"
+
+                    in
+                      app
+                        $n6
+                        $n5
+              in
+                let
+                  $n26 =
+                    app
+                      Task.andThen
+                      \badSalt ->
+                        let
+                          $n23 =
+                            let
+                              $n9 =
+                                let
+                                  $n7 =
                                     app
-                                      String.$i$Appendable$String$append
-                                      ", the private key exported: "
-                                      exported
+                                      Crypto.signWithRsaPss
+                                      record
+                                        .salt =
+                                          32i32
+                                      access .privateKey
+                                        pair
+                                      Case.message
+                                in
+                                  let
+                                    $n8 =
+                                      app
+                                        Case.failsWith
+                                        "sign"
+                                  in
+                                    app
+                                      $n8
+                                      $n7
+                            in
+                              let
+                                $n10 =
+                                  app
+                                    Task.andThen
+                                    \signature ->
+                                      app
+                                        Case.verified
+                                        app
+                                          Crypto.verifyWithRsaPss
+                                          record
+                                            .salt =
+                                              32i32
+                                          access .publicKey
+                                            pair
+                                          signature
+                                          Case.message
+                              in
+                                app
+                                  $n10
+                                  $n9
+                        in
+                          let
+                            $n24 =
+                              app
+                                Task.andThen
+                                \v ->
+                                  let
+                                    $n21 =
+                                      let
+                                        $n15 =
+                                          let
+                                            $n13 =
+                                              let
+                                                $n11 =
+                                                  access .privateKey
+                                                    pair
+                                              in
+                                                case
+                                                  $n11
+                                                of
+                                                  (Crypto.PrivateKey#0 $n12) ->
+                                                    app
+                                                      Crypto.exportKeyAsPkcs8
+                                                      $n12
+
+                                          in
+                                            let
+                                              $n14 =
+                                                app
+                                                  Task.map
+                                                  \$0 ->
+                                                    "exported"
+                                            in
+                                              app
+                                                $n14
+                                                $n13
+                                      in
+                                        let
+                                          $n16 =
+                                            app
+                                              Task.onError
+                                              \$0 ->
+                                                app
+                                                  Task.succeed
+                                                  "KeyNotExportable"
+                                        in
+                                          app
+                                            $n16
+                                            $n15
+                                  in
+                                    let
+                                      $n22 =
+                                        app
+                                          Task.map
+                                          \exported ->
+                                            let
+                                              $n20 =
+                                                let
+                                                  $n19 =
+                                                    let
+                                                      $n18 =
+                                                        let
+                                                          $n17 =
+                                                            prim str_append
+                                                              ", the private key exported: "
+                                                              exported
+                                                        in
+                                                          prim str_append
+                                                            v
+                                                            $n17
+                                                    in
+                                                      prim str_append
+                                                        ", salt 32 "
+                                                        $n18
+                                                in
+                                                  prim str_append
+                                                    badSalt
+                                                    $n19
+                                            in
+                                              prim str_append
+                                                "salt 33: "
+                                                $n20
+                                    in
+                                      app
+                                        $n22
+                                        $n21
+                          in
+                            app
+                              $n24
+                              $n23
+                in
+                  app
+                    $n26
+                    $n25
+      in
+        app
+          $n28
+          $n27
 
 rows : (Crypto.SecureContext -> Array.Array (Task.Internal.Task Basics.Never String.String))
 rows =
@@ -1363,31 +3077,45 @@ rows =
       app
         Case.row
         "SHA-256 of abc"
-        app
-          Basics.apR
-          app
-            Crypto.digest
-            context
-            Crypto.Sha256#0
+        let
+          $n0 =
             app
-              Bytes.fromString
-              "abc"
-          app
-            Task.map
-            Case.hex
+              Crypto.digest
+              context
+              Crypto.Sha256#0
+              app
+                Bytes.fromString
+                "abc"
+        in
+          let
+            $n1 =
+              app
+                Task.map
+                Case.hex
+          in
+            app
+              $n1
+              $n0
       app
         Case.row
         "SHA-512 of nothing, its length"
-        app
-          Basics.apR
-          app
-            Crypto.digest
-            context
-            Crypto.Sha512#2
-            Bytes.empty
-          app
-            Task.map
-            Case.length
+        let
+          $n2 =
+            app
+              Crypto.digest
+              context
+              Crypto.Sha512#2
+              Bytes.empty
+        in
+          let
+            $n3 =
+              app
+                Task.map
+                Case.length
+          in
+            app
+              $n3
+              $n2
       app
         Case.row
         "HMAC-SHA-256"
@@ -1482,50 +3210,88 @@ rows =
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Basics.apR
-          Crypto.getSecureContext
+    let
+      $n8 =
+        let
+          $n2 =
+            let
+              $n0 =
+                Crypto.getSecureContext
+            in
+              let
+                $n1 =
+                  app
+                    Task.andThen
+                    \context ->
+                      app
+                        Task.succeed
+                        app
+                          Case.rows
+                          context
+              in
+                app
+                  $n1
+                  $n0
+        in
+          let
+            $n3 =
+              app
+                Task.onError
+                \$0 ->
+                  app
+                    Task.succeed
+                    array
+                      app
+                        Task.succeed
+                        "no secure context"
+          in
+            app
+              $n3
+              $n2
+    in
+      let
+        $n9 =
           app
             Task.andThen
-            \context ->
-              app
-                Task.succeed
-                app
-                  Case.rows
-                  context
-        app
-          Task.onError
-          \$0 ->
-            app
-              Task.succeed
-              array
-                app
-                  Task.succeed
-                  "no secure context"
-      app
-        Task.andThen
-        \tasks ->
-          app
-            Array.foldl
-            \task, acc ->
-              app
-                Basics.apR
-                acc
-                app
-                  Task.andThen
-                  \$0 ->
-                    app
-                      Basics.apR
-                      task
+            \tasks ->
+              let
+                $n6 =
+                  \task, acc ->
+                    let
+                      $n5 =
+                        app
+                          Task.andThen
+                          \$0 ->
+                            let
+                              $n4 =
+                                app
+                                  Task.andThen
+                                  write
+                            in
+                              app
+                                $n4
+                                task
+                    in
                       app
-                        Task.andThen
-                        write
-            app
-              Task.succeed
-              record
-            tasks
+                        $n5
+                        acc
+              in
+                let
+                  $n7 =
+                    app
+                      Task.succeed
+                      record
+                in
+                  app
+                    Array.foldlHelp
+                    $n6
+                    $n7
+                    tasks
+                    0i32
+                    prim arr_length
+                      tasks
+      in
+        app
+          $n9
+          $n8
 

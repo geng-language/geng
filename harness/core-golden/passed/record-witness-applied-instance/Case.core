@@ -5,6 +5,170 @@ module Case
 
 -- files
   0 Case
+  1 Helper
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Maybe"
+      .value =
+        let
+          $n0 =
+            Maybe.Just#0
+              1i32
+        in
+          app
+            Helper.shownAfter$s2
+            3i32
+            record
+              .first =
+                $n0
+              .second =
+                2i32
+    record
+      .name =
+        "Array"
+      .value =
+        let
+          $n1 =
+            array
+              1i32
+              2i32
+        in
+          app
+            Helper.shownAfter$s0
+            3i32
+            record
+              .first =
+                $n1
+              .second =
+                "x"
+    record
+      .name =
+        "Maybe of Array"
+      .value =
+        let
+          $n2 =
+            Maybe.Just#0
+              array
+                char#97
+        in
+          let
+            $n3 =
+              Maybe.Just#0
+                "b"
+          in
+            app
+              Helper.shownAfter$s1
+              3i32
+              record
+                .first =
+                  $n2
+                .second =
+                  $n3
+    record
+      .name =
+        "nested"
+      .value =
+        let
+          $n4 =
+            Maybe.Just#0
+              1i32
+        in
+          let
+            $n5 =
+              record
+                .first =
+                  $n4
+                .second =
+                  2i32
+          in
+            app
+              Helper.shownAfter$s3
+              3i32
+              record
+                .first =
+                  $n5
+                .second =
+                  2i32
+    record
+      .name =
+        "Eq, Maybe"
+      .value =
+        let
+          $n8 =
+            let
+              $n6 =
+                Maybe.Just#0
+                  1i32
+            in
+              let
+                $n7 =
+                  Maybe.Just#0
+                    1i32
+              in
+                app
+                  Helper.sameAfter$s1
+                  3i32
+                  record
+                    .first =
+                      $n6
+                    .second =
+                      2i32
+                  record
+                    .first =
+                      $n7
+                    .second =
+                      2i32
+        in
+          case
+            $n8
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Eq, Array"
+      .value =
+        let
+          $n11 =
+            let
+              $n9 =
+                array
+                  1i32
+            in
+              let
+                $n10 =
+                  array
+                    2i32
+              in
+                app
+                  Helper.sameAfter$s0
+                  3i32
+                  record
+                    .first =
+                      $n9
+                    .second =
+                      "x"
+                  record
+                    .first =
+                      $n10
+                    .second =
+                      "x"
+        in
+          case
+            $n11
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
 
 show : (Basics.Bool -> String.String)
 show =
@@ -17,75 +181,4 @@ show =
       Basics.False#1 ->
         "False"
 
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    record
-      .name =
-        "Maybe"
-      .value =
-        app
-          Helper.paired$s2
-          Maybe.Just#0
-            1i32
-          2i32
-    record
-      .name =
-        "Array"
-      .value =
-        app
-          Helper.paired$s0
-          array
-            1i32
-            2i32
-          "x"
-    record
-      .name =
-        "Maybe of Array"
-      .value =
-        app
-          Helper.paired$s1
-          Maybe.Just#0
-            array
-              char#97
-          Maybe.Just#0
-            "b"
-    record
-      .name =
-        "nested"
-      .value =
-        app
-          Helper.pairedTwice$s0
-          Maybe.Just#0
-            1i32
-          2i32
-    record
-      .name =
-        "Eq, Maybe"
-      .value =
-        app
-          Case.show
-          app
-            Helper.samePaired$s1
-            Maybe.Just#0
-              1i32
-            2i32
-            Maybe.Just#0
-              1i32
-            2i32
-    record
-      .name =
-        "Eq, Array"
-      .value =
-        app
-          Case.show
-          app
-            Helper.samePaired$s0
-            array
-              1i32
-            "x"
-            array
-              2i32
-            "x"
 

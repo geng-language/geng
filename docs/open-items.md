@@ -5780,6 +5780,10 @@ work first, since the rest stands on an application that owns its processes.
       inliner across modules, primitives emitted inline, local calls for a
       module's own functions, and the 32-bit wrap only where needed. To
       survey and build under D440, measured against `bench/languages`.
+      *Step 1 built 2026-09-23 as D442 (`m2-beam-toptier.md` §TT11): the Core
+      inliner and inline primitives; `fib` 7.16× → 1.45× Erlang, `map_sum`
+      4.46× → 3.72×; `word_count` and `server_calls` unmoved. Next is §TT12, join points
+      as functions of their module and local calls.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

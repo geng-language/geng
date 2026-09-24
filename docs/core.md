@@ -513,6 +513,14 @@ program asks for, and it writes new bindings into the module that declared the
 generic one. It runs before the other two, so a copy is a definition they see
 like any other.
 
+*Written, 2026-09-23 — `m2-beam-toptier.md` §TT11, D442.* Inlining is the fourth
+pass, `GENG_CORE_PASSES=inline`, and the second whole-program one: it runs
+after specialization, whose copies are the monomorphic chains it collapses, and
+before decision trees and tail calls, which then see cases of primitives where
+there were calls. It inlines small non-recursive bindings across modules and
+folds the cases that leaves known. An inlined node's span keeps its own module,
+so a module's file table can now hold more than itself (C5).
+
 M1b's specialization is entangled with the elaborator, which is Haskell, so
 writing it in Geng first would mean bootstrapping a Geng-hosted pass program
 during M1a — the riskiest milestone — in the pre-M1b language.

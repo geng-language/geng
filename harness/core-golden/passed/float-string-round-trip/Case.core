@@ -5,18 +5,19 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 Maybe
+  3 String
 
 infinity : Basics.Float
 infinity =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     1.0f64
     0.0f64
 
 nan : Basics.Float
 nan =
-  app
-    Basics.$i$Fractional$Float$fdiv
+  prim f64_div
     0.0f64
     0.0f64
 
@@ -24,70 +25,138 @@ roundTrip : (Basics.Float -> String.String)
 roundTrip =
   \x ->
     let
-      $m3 =
-        app
-          String.toFloat
-          app
-            String.fromFloat
-            x
+      $m5 =
+        let
+          $n0 =
+            app
+              String.fromFloat
+              x
+        in
+          let
+            $m1 =
+              prim str_eq
+                $n0
+                "NaN"
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                Maybe.Just#0
+                  prim f64_div
+                    0.0f64
+                    0.0f64
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    app
+                      String.isDecimal
+                      $n0
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim f64_from_decimal
+                          $n0
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
+
     in
       case
-        $m3
+        $m5
       of
         (Maybe.Just#0 _) ->
           case
-            $m3
+            $m5
           of
             (Maybe.Just#0 y) ->
               let
-                $m2 =
-                  app
-                    Basics.$i$Fractional$Float$isNaN
+                $m4 =
+                  prim f64_isnan
                     x
               in
                 case
-                  $m2
+                  $m4
                 of
                   Basics.True#0 ->
                     let
-                      $m0 =
-                        app
-                          Basics.$i$Fractional$Float$isNaN
+                      $m2 =
+                        prim f64_isnan
                           y
                     in
                       case
-                        $m0
+                        $m2
                       of
                         Basics.True#0 ->
                           "NaN back"
                         Basics.False#1 ->
-                          app
-                            String.$i$Appendable$String$append
-                            "not NaN: "
-                            app
-                              String.fromFloat
-                              y
+                          let
+                            $n1 =
+                              app
+                                String.fromFloat
+                                y
+                          in
+                            prim str_append
+                              "not NaN: "
+                              $n1
 
                   Basics.False#1 ->
                     let
-                      $m1 =
-                        app
-                          Basics.$i$Eq$Float$eq
-                          y
-                          x
+                      $m3 =
+                        let
+                          $n2 =
+                            prim f64_eq
+                              y
+                              x
+                        in
+                          let
+                            $n5 =
+                              let
+                                $n3 =
+                                  prim f64_isnan
+                                    y
+                              in
+                                let
+                                  $n4 =
+                                    prim f64_isnan
+                                      x
+                                in
+                                  case
+                                    $n3
+                                  of
+                                    Basics.True#0 ->
+                                      $n4
+                                    Basics.False#1 ->
+                                      Basics.False#1
+
+                          in
+                            case
+                              $n2
+                            of
+                              Basics.True#0 ->
+                                Basics.True#0
+                              Basics.False#1 ->
+                                $n5
+
                     in
                       case
-                        $m1
+                        $m3
                       of
                         Basics.True#0 ->
                           "same"
                         Basics.False#1 ->
-                          app
-                            String.$i$Appendable$String$append
-                            "different: "
-                            app
-                              String.fromFloat
-                              y
+                          let
+                            $n6 =
+                              app
+                                String.fromFloat
+                                y
+                          in
+                            prim str_append
+                              "different: "
+                              $n6
 
 
 
@@ -102,29 +171,90 @@ results =
       .name =
         "toFloat "NaN""
       .value =
-        app
-          Maybe.withDefault
-          "Nothing"
-          app
-            Maybe.map
-            \f ->
+        let
+          $n3 =
+            let
+              $n0 =
+                \f ->
+                  let
+                    $m0 =
+                      prim f64_isnan
+                        f
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        "Just NaN"
+                      Basics.False#1 ->
+                        "Just a number"
+
+            in
               let
-                $m0 =
-                  app
-                    Basics.$i$Fractional$Float$isNaN
-                    f
+                $n1 =
+                  let
+                    $m2 =
+                      prim str_eq
+                        "NaN"
+                        "NaN"
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim f64_div
+                            0.0f64
+                            0.0f64
+                      Basics.False#1 ->
+                        let
+                          $m1 =
+                            app
+                              String.isDecimal
+                              "NaN"
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              Maybe.Just#0
+                                prim f64_from_decimal
+                                  "NaN"
+                            Basics.False#1 ->
+                              Maybe.Nothing#1
+
+
               in
                 case
-                  $m0
+                  $n1
                 of
-                  Basics.True#0 ->
-                    "Just NaN"
-                  Basics.False#1 ->
-                    "Just a number"
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n1
+                    of
+                      (Maybe.Just#0 $n2) ->
+                        Maybe.Just#0
+                          app
+                            $n0
+                            $n2
 
-            app
-              String.toFloat
-              "NaN"
+                  Maybe.Nothing#1 ->
+                    Maybe.Nothing#1
+
+        in
+          case
+            $n3
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n3
+              of
+                (Maybe.Just#0 $n4) ->
+                  $n4
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "round trip nan"
@@ -145,9 +275,12 @@ results =
       .value =
         app
           Case.roundTrip
-          app
-            Basics.$i$Num$Float$negate
-            Case.infinity
+          let
+            $n5 =
+              Case.infinity
+          in
+            prim f64_neg
+              $n5
     record
       .name =
         "round trip 1.5"
@@ -173,35 +306,158 @@ results =
       .name =
         "toFloat "nan""
       .value =
-        app
-          Maybe.withDefault
-          "Nothing"
-          app
-            Maybe.map
-            String.fromFloat
-            app
-              String.toFloat
-              "nan"
+        let
+          $n9 =
+            let
+              $n6 =
+                String.fromFloat
+            in
+              let
+                $n7 =
+                  let
+                    $m4 =
+                      prim str_eq
+                        "nan"
+                        "NaN"
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim f64_div
+                            0.0f64
+                            0.0f64
+                      Basics.False#1 ->
+                        let
+                          $m3 =
+                            app
+                              String.isDecimal
+                              "nan"
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              Maybe.Just#0
+                                prim f64_from_decimal
+                                  "nan"
+                            Basics.False#1 ->
+                              Maybe.Nothing#1
+
+
+              in
+                case
+                  $n7
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n7
+                    of
+                      (Maybe.Just#0 $n8) ->
+                        Maybe.Just#0
+                          app
+                            $n6
+                            $n8
+
+                  Maybe.Nothing#1 ->
+                    Maybe.Nothing#1
+
+        in
+          case
+            $n9
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n9
+              of
+                (Maybe.Just#0 $n10) ->
+                  $n10
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "toFloat "cats""
       .value =
-        app
-          Maybe.withDefault
-          "Nothing"
-          app
-            Maybe.map
-            String.fromFloat
-            app
-              String.toFloat
-              "cats"
+        let
+          $n14 =
+            let
+              $n11 =
+                String.fromFloat
+            in
+              let
+                $n12 =
+                  let
+                    $m6 =
+                      prim str_eq
+                        "cats"
+                        "NaN"
+                  in
+                    case
+                      $m6
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim f64_div
+                            0.0f64
+                            0.0f64
+                      Basics.False#1 ->
+                        let
+                          $m5 =
+                            app
+                              String.isDecimal
+                              "cats"
+                        in
+                          case
+                            $m5
+                          of
+                            Basics.True#0 ->
+                              Maybe.Just#0
+                                prim f64_from_decimal
+                                  "cats"
+                            Basics.False#1 ->
+                              Maybe.Nothing#1
+
+
+              in
+                case
+                  $n12
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n12
+                    of
+                      (Maybe.Just#0 $n13) ->
+                        Maybe.Just#0
+                          app
+                            $n11
+                            $n13
+
+                  Maybe.Nothing#1 ->
+                    Maybe.Nothing#1
+
+        in
+          case
+            $n14
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n14
+              of
+                (Maybe.Just#0 $n15) ->
+                  $n15
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
     record
       .name =
         "fromFloat -0.0"
       .value =
         app
           String.fromFloat
-          app
-            Basics.$i$Num$Float$negate
+          prim f64_neg
             0.0f64
 

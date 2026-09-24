@@ -5,6 +5,17 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Encode
+  5 Bytes.Transient
+  6 Dict
+  7 Inspect
+  8 Protobuf.Decode
+  9 Result
+  10 String
+  11 UInt8
 
 accepted : (Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> String.String)
 accepted =
@@ -19,37 +30,66 @@ accepted =
           result
         of
           (Result.Err#1 error) ->
-            app
-              String.$i$Appendable$String$append
-              "refused "
-              app
-                access .inspect
-                  record
-                    .inspect =
-                      \$el ->
-                        app
-                          Inspect.record
-                          array
-                            record
-                              .name =
-                                "offset"
-                              .value =
-                                app
-                                  Inspect.$i$Inspect$Int$inspect
-                                  access .offset
-                                    $el
-                            record
-                              .name =
-                                "rule"
-                              .value =
-                                app
-                                  Protobuf.Rule.$i$Inspect$Rule$inspect
-                                  access .rule
-                                    $el
-                    .inspectAnnotation =
-                      \$el ->
-                        Inspect.none
-                error
+            let
+              $n2 =
+                app
+                  access .inspect
+                    record
+                      .inspect =
+                        \$el ->
+                          app
+                            Inspect.record
+                            array
+                              record
+                                .name =
+                                  "offset"
+                                .value =
+                                  let
+                                    $n0 =
+                                      access .offset
+                                        $el
+                                  in
+                                    let
+                                      $m0 =
+                                        prim i32_lt
+                                          $n0
+                                          0i32
+                                    in
+                                      case
+                                        $m0
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n1 =
+                                              app
+                                                String.intDigits
+                                                $n0
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n1
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n0
+
+                              record
+                                .name =
+                                  "rule"
+                                .value =
+                                  app
+                                    Protobuf.Rule.$i$Inspect$Rule$inspect
+                                    access .rule
+                                      $el
+                      .inspectAnnotation =
+                        \$el ->
+                          Maybe.Nothing#1
+                  error
+            in
+              prim str_append
+                "refused "
+                $n2
 
 
 
@@ -73,19 +113,76 @@ edit =
 fromInts : (Array.Array Basics.Int -> Bytes.Bytes)
 fromInts =
   \ints ->
-    app
-      Bytes.Encode.encode
-      app
-        Bytes.Encode.sequence
-        app
-          Array.map
-          \n ->
-            app
-              Bytes.Encode.unsignedInt8
-              app
-                UInt8.fromIntWrap
-                n
-          ints
+    let
+      $n5 =
+        let
+          $n4 =
+            let
+              $n1 =
+                \n ->
+                  let
+                    $n0 =
+                      prim i32_to_u8
+                        n
+                  in
+                    Bytes.Encode.U8#3
+                      prim u8_to_i32
+                        $n0
+            in
+              let
+                $n2 =
+                  prim arr_length
+                    ints
+              in
+                let
+                  $n3 =
+                    app
+                      Array.mapHelp
+                      $n1
+                      ints
+                      0i32
+                      $n2
+                      prim tr_new
+                        $n2
+                in
+                  prim tr_to_array
+                    $n3
+        in
+          Bytes.Encode.Seq#8
+            record
+              .items =
+                $n4
+              .width =
+                app
+                  Bytes.Encode.getLengths
+                  0i32
+                  $n4
+    in
+      let
+        $n9 =
+          app
+            Bytes.Encode.write
+            $n5
+            let
+              $n8 =
+                case
+                  $n5
+                of
+                  (Bytes.Encode.Seq#8 _) ->
+                    case
+                      $n5
+                    of
+                      (Bytes.Encode.Seq#8 { width = $n6 }) ->
+                        $n6
+
+
+            in
+              prim bt_new
+                $n8
+            0i32
+      in
+        prim bt_to_bytes
+          $n9
 
 canonical : (Array.Array Basics.Int -> String.String)
 canonical =
@@ -103,22 +200,95 @@ canonical =
 decode : (Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } Demo.Shape)
 decode =
   \ints ->
-    app
-      Protobuf.Decode.decode
-      Demo.decodeShape
-      app
-        Case.fromInts
-        ints
+    let
+      $n0 =
+        Demo.decodeShape
+    in
+      let
+        $n1 =
+          app
+            Case.fromInts
+            ints
+      in
+        let
+          $n2 =
+            app
+              Bytes.Decode.decodeWithReason
+              app
+                Protobuf.Decode.whole
+                $n0
+                Protobuf.Decode.Conforming#0
+                $n1
+              $n1
+        in
+          let
+            $n3 =
+              app
+                Result.mapError
+                Protobuf.Wire.error
+          in
+            app
+              $n3
+              $n2
 
 field : ((Demo.Shape -> a), Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
 field =
   \get, ints ->
-    app
-      Result.map
-      get
-      app
-        Case.decode
-        ints
+    let
+      $n4 =
+        let
+          $n0 =
+            Demo.decodeShape
+        in
+          let
+            $n1 =
+              app
+                Case.fromInts
+                ints
+          in
+            let
+              $n2 =
+                app
+                  Bytes.Decode.decodeWithReason
+                  app
+                    Protobuf.Decode.whole
+                    $n0
+                    Protobuf.Decode.Conforming#0
+                    $n1
+                  $n1
+            in
+              let
+                $n3 =
+                  app
+                    Result.mapError
+                    Protobuf.Wire.error
+              in
+                app
+                  $n3
+                  $n2
+    in
+      case
+        $n4
+      of
+        (Result.Ok#0 _) ->
+          case
+            $n4
+          of
+            (Result.Ok#0 $n5) ->
+              Result.Ok#0
+                app
+                  get
+                  $n5
+
+        (Result.Err#1 _) ->
+          case
+            $n4
+          of
+            (Result.Err#1 $n6) ->
+              Result.Err#1
+                $n6
+
+
 
 holds : forall a. (Basics.Eq a) => (a, Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> Basics.Bool)
 holds =
@@ -165,89 +335,192 @@ holds$s0 =
 named : (String.String -> Demo.Shape)
 named =
   \name ->
-    app
-      Case.edit
-      \s ->
-        update
-          s
-          .name =
-            name
+    let
+      $n0 =
+        \s ->
+          update
+            s
+            .name =
+              name
+    in
+      let
+        $m0 =
+          Demo.defaultShape
+      in
+        case
+          $m0
+        of
+          (Demo.Shape#0 $n1) ->
+            Demo.Shape#0
+              app
+                $n0
+                $n1
+
 
 family : Demo.Shape
 family =
-  app
-    Case.edit
-    \s ->
-      update
-        s
-        .body =
-          Maybe.Just#0
-            Demo.Shape_Child#0
+  let
+    $n0 =
+      \s ->
+        update
+          s
+          .body =
+            Maybe.Just#0
+              Demo.Shape_Child#0
+                app
+                  Case.named
+                  "c"
+          .children =
+            array
               app
                 Case.named
-                "c"
-        .children =
-          array
+                "d"
+  in
+    let
+      $m0 =
+        Demo.defaultShape
+    in
+      case
+        $m0
+      of
+        (Demo.Shape#0 $n1) ->
+          Demo.Shape#0
             app
-              Case.named
-              "d"
+              $n0
+              $n1
+
 
 rewrite : (Array.Array Basics.Int -> String.String)
 rewrite =
   \ints ->
     app
       Inspect.$i$Inspect$Result$inspect$s0
-      app
-        Result.map
-        app
-          Protobuf.Encode.encode
-          Demo.encodeShape
-        app
-          Case.decode
-          ints
+      let
+        $n4 =
+          app
+            Protobuf.Encode.encode
+            Demo.encodeShape
+      in
+        let
+          $n5 =
+            let
+              $n0 =
+                Demo.decodeShape
+            in
+              let
+                $n1 =
+                  app
+                    Case.fromInts
+                    ints
+              in
+                let
+                  $n2 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n0
+                        Protobuf.Decode.Conforming#0
+                        $n1
+                      $n1
+                in
+                  let
+                    $n3 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n3
+                      $n2
+        in
+          case
+            $n5
+          of
+            (Result.Ok#0 _) ->
+              case
+                $n5
+              of
+                (Result.Ok#0 $n6) ->
+                  Result.Ok#0
+                    app
+                      $n4
+                      $n6
+
+            (Result.Err#1 _) ->
+              case
+                $n5
+              of
+                (Result.Err#1 $n7) ->
+                  Result.Err#1
+                    $n7
+
+
 
 sample : Demo.Shape
 sample =
-  app
-    Case.edit
-    \s ->
-      update
-        s
-        .body =
-          Maybe.Just#0
-            Demo.Shape_Label#1
-              "b"
-        .color =
-          Demo.ColorRed#1
-        .data =
-          app
-            Case.fromInts
+  let
+    $n0 =
+      \s ->
+        update
+          s
+          .body =
+            Maybe.Just#0
+              Demo.Shape_Label#1
+                "b"
+          .color =
+            Demo.ColorRed#1
+          .data =
+            app
+              Case.fromInts
+              array
+                9i32
+          .name =
+            "a"
+          .origin =
+            Maybe.Just#0
+              Demo.Shape_Point#0
+                record
+                  .unknown_fields =
+                    array
+                  .x =
+                    -1i32
+                  .y =
+                    1i32
+          .sizes =
             array
-              9i32
-        .name =
-          "a"
-        .origin =
-          Maybe.Just#0
-            Demo.Shape_Point#0
+              1i32
+              300i32
+          .tags =
+            Dict.RBNode_gren_builtin#0
               record
-                .unknown_fields =
-                  array
-                .x =
-                  -1i32
-                .y =
-                  1i32
-        .sizes =
-          array
-            1i32
-            300i32
-        .tags =
-          app
-            Dict.singleton$s0
-            "k"
-            2i32
-        .weight =
-          Maybe.Just#0
-            0i32
+                .color =
+                  Dict.Black#1
+                .key =
+                  "k"
+                .left =
+                  Dict.RBEmpty_gren_builtin#1
+                .right =
+                  Dict.RBEmpty_gren_builtin#1
+                .value =
+                  2i32
+          .weight =
+            Maybe.Just#0
+              0i32
+  in
+    let
+      $m0 =
+        Demo.defaultShape
+    in
+      case
+        $m0
+      of
+        (Demo.Shape#0 $n1) ->
+          Demo.Shape#0
+            app
+              $n0
+              $n1
+
 
 sampleBytes : Array.Array Basics.Int
 sampleBytes =
@@ -312,14 +585,74 @@ results =
       .name =
         "decode no bytes"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.holds$s0
-            Demo.defaultShape
-            app
-              Case.decode
-              array
+        let
+          $n8 =
+            let
+              $n5 =
+                Demo.defaultShape
+            in
+              let
+                $n6 =
+                  let
+                    $n0 =
+                      array
+                  in
+                    let
+                      $n1 =
+                        Demo.decodeShape
+                    in
+                      let
+                        $n2 =
+                          app
+                            Case.fromInts
+                            $n0
+                      in
+                        let
+                          $n3 =
+                            app
+                              Bytes.Decode.decodeWithReason
+                              app
+                                Protobuf.Decode.whole
+                                $n1
+                                Protobuf.Decode.Conforming#0
+                                $n2
+                              $n2
+                        in
+                          let
+                            $n4 =
+                              app
+                                Result.mapError
+                                Protobuf.Wire.error
+                          in
+                            app
+                              $n4
+                              $n3
+              in
+                case
+                  $n6
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $n6
+                    of
+                      (Result.Ok#0 $n7) ->
+                        app
+                          Demo.$i$Eq$Shape$eq
+                          $n7
+                          $n5
+
+                  (Result.Err#1 _) ->
+                    Basics.False#1
+
+        in
+          case
+            $n8
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "encode the sample"
@@ -334,30 +667,119 @@ results =
       .name =
         "decode the sample's bytes"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.holds$s0
-            Case.sample
-            app
-              Case.decode
-              Case.sampleBytes
+        let
+          $n17 =
+            let
+              $n14 =
+                Case.sample
+            in
+              let
+                $n15 =
+                  let
+                    $n9 =
+                      Case.sampleBytes
+                  in
+                    let
+                      $n10 =
+                        Demo.decodeShape
+                    in
+                      let
+                        $n11 =
+                          app
+                            Case.fromInts
+                            $n9
+                      in
+                        let
+                          $n12 =
+                            app
+                              Bytes.Decode.decodeWithReason
+                              app
+                                Protobuf.Decode.whole
+                                $n10
+                                Protobuf.Decode.Conforming#0
+                                $n11
+                              $n11
+                        in
+                          let
+                            $n13 =
+                              app
+                                Result.mapError
+                                Protobuf.Wire.error
+                          in
+                            app
+                              $n13
+                              $n12
+              in
+                case
+                  $n15
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $n15
+                    of
+                      (Result.Ok#0 $n16) ->
+                        app
+                          Demo.$i$Eq$Shape$eq
+                          $n16
+                          $n14
+
+                  (Result.Err#1 _) ->
+                    Basics.False#1
+
+        in
+          case
+            $n17
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "canonical, the sample's bytes"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.holds$s0
-            Case.sample
-            app
-              Protobuf.Decode.canonical
-              Demo.decodeShape
-              Demo.encodeShape
-              app
-                Case.fromInts
-                Case.sampleBytes
+        let
+          $n21 =
+            let
+              $n18 =
+                Case.sample
+            in
+              let
+                $n19 =
+                  app
+                    Protobuf.Decode.canonical
+                    Demo.decodeShape
+                    Demo.encodeShape
+                    app
+                      Case.fromInts
+                      Case.sampleBytes
+              in
+                case
+                  $n19
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $n19
+                    of
+                      (Result.Ok#0 $n20) ->
+                        app
+                          Demo.$i$Eq$Shape$eq
+                          $n20
+                          $n18
+
+                  (Result.Err#1 _) ->
+                    Basics.False#1
+
+        in
+          case
+            $n21
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "encode a child in the oneof and one in the repeated field"
@@ -372,24 +794,84 @@ results =
       .name =
         "decode them"
       .value =
-        app
-          Inspect.$i$Inspect$Bool$inspect
-          app
-            Case.holds$s0
-            Case.family
-            app
-              Case.decode
-              array
-                50i32
-                3i32
-                10i32
-                1i32
-                99i32
-                98i32
-                3i32
-                10i32
-                1i32
-                100i32
+        let
+          $n30 =
+            let
+              $n27 =
+                Case.family
+            in
+              let
+                $n28 =
+                  let
+                    $n22 =
+                      array
+                        50i32
+                        3i32
+                        10i32
+                        1i32
+                        99i32
+                        98i32
+                        3i32
+                        10i32
+                        1i32
+                        100i32
+                  in
+                    let
+                      $n23 =
+                        Demo.decodeShape
+                    in
+                      let
+                        $n24 =
+                          app
+                            Case.fromInts
+                            $n22
+                      in
+                        let
+                          $n25 =
+                            app
+                              Bytes.Decode.decodeWithReason
+                              app
+                                Protobuf.Decode.whole
+                                $n23
+                                Protobuf.Decode.Conforming#0
+                                $n24
+                              $n24
+                        in
+                          let
+                            $n26 =
+                              app
+                                Result.mapError
+                                Protobuf.Wire.error
+                          in
+                            app
+                              $n26
+                              $n25
+              in
+                case
+                  $n28
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $n28
+                    of
+                      (Result.Ok#0 $n29) ->
+                        app
+                          Demo.$i$Eq$Shape$eq
+                          $n29
+                          $n27
+
+                  (Result.Err#1 _) ->
+                    Basics.False#1
+
+        in
+          case
+            $n30
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
     record
       .name =
         "unknown varint, fixed32 and bytes"
@@ -770,22 +1252,51 @@ results =
           app
             Protobuf.Encode.encode
             Demo.encodeShape
-            app
-              Case.edit
-              \s ->
-                update
-                  s
-                  .tags =
-                    app
-                      Basics.apR
+            let
+              $n33 =
+                \s ->
+                  update
+                    s
+                    .tags =
+                      let
+                        $n31 =
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                "b"
+                              .left =
+                                Dict.RBEmpty_gren_builtin#1
+                              .right =
+                                Dict.RBEmpty_gren_builtin#1
+                              .value =
+                                0i32
+                      in
+                        let
+                          $n32 =
+                            app
+                              Dict.set$s1
+                              "a"
+                              1i32
+                        in
+                          app
+                            $n32
+                            $n31
+            in
+              let
+                $m0 =
+                  Demo.defaultShape
+              in
+                case
+                  $m0
+                of
+                  (Demo.Shape#0 $n34) ->
+                    Demo.Shape#0
                       app
-                        Dict.singleton$s0
-                        "b"
-                        0i32
-                      app
-                        Dict.set$s1
-                        "a"
-                        1i32
+                        $n33
+                        $n34
+
     record
       .name =
         "a ratio of -0.0 is written"
@@ -795,511 +1306,1187 @@ results =
           app
             Protobuf.Encode.encode
             Demo.encodeShape
-            app
-              Case.edit
-              \s ->
-                update
-                  s
-                  .ratio =
-                    app
-                      Basics.$i$Num$Float$negate
-                      0.0f64
+            let
+              $n35 =
+                \s ->
+                  update
+                    s
+                    .ratio =
+                      prim f64_neg
+                        0.0f64
+            in
+              let
+                $m1 =
+                  Demo.defaultShape
+              in
+                case
+                  $m1
+                of
+                  (Demo.Shape#0 $n36) ->
+                    Demo.Shape#0
+                      app
+                        $n35
+                        $n36
+
     record
       .name =
         "a submessage cut short"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              42i32
-              4i32
-              8i32
-              1i32
+          let
+            $n37 =
+              array
+                42i32
+                4i32
+                8i32
+                1i32
+          in
+            let
+              $n38 =
+                Demo.decodeShape
+            in
+              let
+                $n39 =
+                  app
+                    Case.fromInts
+                    $n37
+              in
+                let
+                  $n40 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n38
+                        Protobuf.Decode.Conforming#0
+                        $n39
+                      $n39
+                in
+                  let
+                    $n41 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n41
+                      $n40
     record
       .name =
         "an end-group with no start"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              196i32
-              12i32
+          let
+            $n42 =
+              array
+                196i32
+                12i32
+          in
+            let
+              $n43 =
+                Demo.decodeShape
+            in
+              let
+                $n44 =
+                  app
+                    Case.fromInts
+                    $n42
+              in
+                let
+                  $n45 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n43
+                        Protobuf.Decode.Conforming#0
+                        $n44
+                      $n44
+                in
+                  let
+                    $n46 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n46
+                      $n45
     record
       .name =
         "an end-group for another field"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              195i32
-              12i32
-              204i32
-              12i32
+          let
+            $n47 =
+              array
+                195i32
+                12i32
+                204i32
+                12i32
+          in
+            let
+              $n48 =
+                Demo.decodeShape
+            in
+              let
+                $n49 =
+                  app
+                    Case.fromInts
+                    $n47
+              in
+                let
+                  $n50 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n48
+                        Protobuf.Decode.Conforming#0
+                        $n49
+                      $n49
+                in
+                  let
+                    $n51 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n51
+                      $n50
     record
       .name =
         "field number 0"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              2i32
-              0i32
+          let
+            $n52 =
+              array
+                2i32
+                0i32
+          in
+            let
+              $n53 =
+                Demo.decodeShape
+            in
+              let
+                $n54 =
+                  app
+                    Case.fromInts
+                    $n52
+              in
+                let
+                  $n55 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n53
+                        Protobuf.Decode.Conforming#0
+                        $n54
+                      $n54
+                in
+                  let
+                    $n56 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n56
+                      $n55
     record
       .name =
         "wire type 6"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              14i32
+          let
+            $n57 =
+              array
+                14i32
+          in
+            let
+              $n58 =
+                Demo.decodeShape
+            in
+              let
+                $n59 =
+                  app
+                    Case.fromInts
+                    $n57
+              in
+                let
+                  $n60 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n58
+                        Protobuf.Decode.Conforming#0
+                        $n59
+                      $n59
+                in
+                  let
+                    $n61 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n61
+                      $n60
     record
       .name =
         "wire type 7"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              15i32
+          let
+            $n62 =
+              array
+                15i32
+          in
+            let
+              $n63 =
+                Demo.decodeShape
+            in
+              let
+                $n64 =
+                  app
+                    Case.fromInts
+                    $n62
+              in
+                let
+                  $n65 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n63
+                        Protobuf.Decode.Conforming#0
+                        $n64
+                      $n64
+                in
+                  let
+                    $n66 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n66
+                      $n65
     record
       .name =
         "a length past the end"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              10i32
-              5i32
-              97i32
+          let
+            $n67 =
+              array
+                10i32
+                5i32
+                97i32
+          in
+            let
+              $n68 =
+                Demo.decodeShape
+            in
+              let
+                $n69 =
+                  app
+                    Case.fromInts
+                    $n67
+              in
+                let
+                  $n70 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n68
+                        Protobuf.Decode.Conforming#0
+                        $n69
+                      $n69
+                in
+                  let
+                    $n71 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n71
+                      $n70
     record
       .name =
         "a string that is not UTF-8"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              10i32
-              1i32
-              255i32
+          let
+            $n72 =
+              array
+                10i32
+                1i32
+                255i32
+          in
+            let
+              $n73 =
+                Demo.decodeShape
+            in
+              let
+                $n74 =
+                  app
+                    Case.fromInts
+                    $n72
+              in
+                let
+                  $n75 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n73
+                        Protobuf.Decode.Conforming#0
+                        $n74
+                      $n74
+                in
+                  let
+                    $n76 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n76
+                      $n75
     record
       .name =
         "a length of 2^64 - 1"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              10i32
-              255i32
-              255i32
-              255i32
-              255i32
-              255i32
-              255i32
-              255i32
-              255i32
-              255i32
-              1i32
+          let
+            $n77 =
+              array
+                10i32
+                255i32
+                255i32
+                255i32
+                255i32
+                255i32
+                255i32
+                255i32
+                255i32
+                255i32
+                1i32
+          in
+            let
+              $n78 =
+                Demo.decodeShape
+            in
+              let
+                $n79 =
+                  app
+                    Case.fromInts
+                    $n77
+              in
+                let
+                  $n80 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n78
+                        Protobuf.Decode.Conforming#0
+                        $n79
+                      $n79
+                in
+                  let
+                    $n81 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n81
+                      $n80
     record
       .name =
         "a field number past 2^29 - 1"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              128i32
-              128i32
-              128i32
-              128i32
-              16i32
-              1i32
+          let
+            $n82 =
+              array
+                128i32
+                128i32
+                128i32
+                128i32
+                16i32
+                1i32
+          in
+            let
+              $n83 =
+                Demo.decodeShape
+            in
+              let
+                $n84 =
+                  app
+                    Case.fromInts
+                    $n82
+              in
+                let
+                  $n85 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n83
+                        Protobuf.Decode.Conforming#0
+                        $n84
+                      $n84
+                in
+                  let
+                    $n86 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n86
+                      $n85
     record
       .name =
         "a submessage's field past its length"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              42i32
-              2i32
-              8i32
-              129i32
-              1i32
+          let
+            $n87 =
+              array
+                42i32
+                2i32
+                8i32
+                129i32
+                1i32
+          in
+            let
+              $n88 =
+                Demo.decodeShape
+            in
+              let
+                $n89 =
+                  app
+                    Case.fromInts
+                    $n87
+              in
+                let
+                  $n90 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n88
+                        Protobuf.Decode.Conforming#0
+                        $n89
+                      $n89
+                in
+                  let
+                    $n91 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n91
+                      $n90
     record
       .name =
         "decode, out of order"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
+          let
+            $n92 =
+              array
+                16i32
+                1i32
+                10i32
+                1i32
+                97i32
+          in
+            let
+              $n93 =
+                Demo.decodeShape
+            in
+              let
+                $n94 =
+                  app
+                    Case.fromInts
+                    $n92
+              in
+                let
+                  $n95 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n93
+                        Protobuf.Decode.Conforming#0
+                        $n94
+                      $n94
+                in
+                  let
+                    $n96 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n96
+                      $n95
+    record
+      .name =
+        "canonical, out of order"
+      .value =
+        let
+          $n97 =
             array
               16i32
               1i32
               10i32
               1i32
               97i32
-    record
-      .name =
-        "canonical, out of order"
-      .value =
-        app
-          Case.canonical
-          array
-            16i32
-            1i32
-            10i32
-            1i32
-            97i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n97
     record
       .name =
         "canonical, a string twice"
       .value =
-        app
-          Case.canonical
-          array
-            10i32
-            1i32
-            97i32
-            10i32
-            1i32
-            98i32
+        let
+          $n98 =
+            array
+              10i32
+              1i32
+              97i32
+              10i32
+              1i32
+              98i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n98
     record
       .name =
         "canonical, a message twice"
       .value =
-        app
-          Case.canonical
-          array
-            42i32
-            0i32
-            42i32
-            0i32
+        let
+          $n99 =
+            array
+              42i32
+              0i32
+              42i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n99
     record
       .name =
         "canonical, a packed field twice"
       .value =
-        app
-          Case.canonical
-          array
-            26i32
-            1i32
-            1i32
-            26i32
-            1i32
-            2i32
+        let
+          $n100 =
+            array
+              26i32
+              1i32
+              1i32
+              26i32
+              1i32
+              2i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n100
     record
       .name =
         "canonical, a oneof member twice"
       .value =
-        app
-          Case.canonical
-          array
-            58i32
-            1i32
-            98i32
-            58i32
-            1i32
-            99i32
+        let
+          $n101 =
+            array
+              58i32
+              1i32
+              98i32
+              58i32
+              1i32
+              99i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n101
     record
       .name =
         "canonical, a default written"
       .value =
-        app
-          Case.canonical
-          array
-            16i32
-            0i32
+        let
+          $n102 =
+            array
+              16i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n102
     record
       .name =
         "canonical, an empty string written"
       .value =
-        app
-          Case.canonical
-          array
-            10i32
-            0i32
+        let
+          $n103 =
+            array
+              10i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n103
     record
       .name =
         "canonical, a default written after another field"
       .value =
-        app
-          Case.canonical
-          array
-            10i32
-            1i32
-            97i32
-            16i32
-            0i32
+        let
+          $n104 =
+            array
+              10i32
+              1i32
+              97i32
+              16i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n104
     record
       .name =
         "canonical, an optional 0 written"
       .value =
-        app
-          Case.canonical
-          array
-            32i32
-            0i32
+        let
+          $n105 =
+            array
+              32i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n105
     record
       .name =
         "canonical, a ratio of -0.0"
       .value =
-        app
-          Case.canonical
-          array
-            105i32
-            0i32
-            0i32
-            0i32
-            0i32
-            0i32
-            0i32
-            0i32
-            128i32
+        let
+          $n106 =
+            array
+              105i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              128i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n106
     record
       .name =
         "canonical, a ratio of 0.0 written"
       .value =
-        app
-          Case.canonical
-          array
-            105i32
-            0i32
-            0i32
-            0i32
-            0i32
-            0i32
-            0i32
-            0i32
-            0i32
+        let
+          $n107 =
+            array
+              105i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n107
     record
       .name =
         "decode, a varint in two bytes"
       .value =
         app
           Case.accepted
-          app
-            Case.decode
-            array
-              16i32
-              129i32
-              0i32
+          let
+            $n108 =
+              array
+                16i32
+                129i32
+                0i32
+          in
+            let
+              $n109 =
+                Demo.decodeShape
+            in
+              let
+                $n110 =
+                  app
+                    Case.fromInts
+                    $n108
+              in
+                let
+                  $n111 =
+                    app
+                      Bytes.Decode.decodeWithReason
+                      app
+                        Protobuf.Decode.whole
+                        $n109
+                        Protobuf.Decode.Conforming#0
+                        $n110
+                      $n110
+                in
+                  let
+                    $n112 =
+                      app
+                        Result.mapError
+                        Protobuf.Wire.error
+                  in
+                    app
+                      $n112
+                      $n111
     record
       .name =
         "canonical, a varint in two bytes"
       .value =
-        app
-          Case.canonical
-          array
-            16i32
-            129i32
-            0i32
+        let
+          $n113 =
+            array
+              16i32
+              129i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n113
     record
       .name =
         "canonical, a varint in two bytes inside a submessage"
       .value =
-        app
-          Case.canonical
-          array
-            42i32
-            3i32
-            8i32
-            129i32
-            0i32
+        let
+          $n114 =
+            array
+              42i32
+              3i32
+              8i32
+              129i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n114
     record
       .name =
         "canonical, a length in two bytes"
       .value =
-        app
-          Case.canonical
-          array
-            10i32
-            129i32
-            0i32
-            97i32
+        let
+          $n115 =
+            array
+              10i32
+              129i32
+              0i32
+              97i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n115
     record
       .name =
         "canonical, an enum whose high bits are not its sign"
       .value =
-        app
-          Case.canonical
-          array
-            16i32
-            129i32
-            128i32
-            128i32
-            128i32
-            16i32
+        let
+          $n116 =
+            array
+              16i32
+              129i32
+              128i32
+              128i32
+              128i32
+              16i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n116
     record
       .name =
         "canonical, a repeated number not packed"
       .value =
-        app
-          Case.canonical
-          array
-            24i32
-            1i32
+        let
+          $n117 =
+            array
+              24i32
+              1i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n117
     record
       .name =
         "canonical, an empty packed field"
       .value =
-        app
-          Case.canonical
-          array
-            26i32
-            0i32
+        let
+          $n118 =
+            array
+              26i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n118
     record
       .name =
         "canonical, an unknown field"
       .value =
-        app
-          Case.canonical
-          array
-            160i32
-            6i32
-            5i32
+        let
+          $n119 =
+            array
+              160i32
+              6i32
+              5i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n119
     record
       .name =
         "canonical, an enum number the schema does not name"
       .value =
-        app
-          Case.canonical
-          array
-            16i32
-            7i32
+        let
+          $n120 =
+            array
+              16i32
+              7i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n120
     record
       .name =
         "canonical, two members of one oneof"
       .value =
-        app
-          Case.canonical
-          array
-            58i32
-            1i32
-            98i32
-            50i32
-            0i32
+        let
+          $n121 =
+            array
+              58i32
+              1i32
+              98i32
+              50i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n121
     record
       .name =
         "canonical, a map in key order"
       .value =
-        app
-          Case.canonical
-          array
-            66i32
-            5i32
-            10i32
-            1i32
-            97i32
-            16i32
-            1i32
-            66i32
-            5i32
-            10i32
-            1i32
-            98i32
-            16i32
-            0i32
+        let
+          $n122 =
+            array
+              66i32
+              5i32
+              10i32
+              1i32
+              97i32
+              16i32
+              1i32
+              66i32
+              5i32
+              10i32
+              1i32
+              98i32
+              16i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n122
     record
       .name =
         "canonical, a map out of key order"
       .value =
-        app
-          Case.canonical
-          array
-            66i32
-            5i32
-            10i32
-            1i32
-            98i32
-            16i32
-            0i32
-            66i32
-            5i32
-            10i32
-            1i32
-            97i32
-            16i32
-            1i32
+        let
+          $n123 =
+            array
+              66i32
+              5i32
+              10i32
+              1i32
+              98i32
+              16i32
+              0i32
+              66i32
+              5i32
+              10i32
+              1i32
+              97i32
+              16i32
+              1i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n123
     record
       .name =
         "canonical, a map key twice"
       .value =
-        app
-          Case.canonical
-          array
-            66i32
-            5i32
-            10i32
-            1i32
-            107i32
-            16i32
-            2i32
-            66i32
-            5i32
-            10i32
-            1i32
-            107i32
-            16i32
-            3i32
+        let
+          $n124 =
+            array
+              66i32
+              5i32
+              10i32
+              1i32
+              107i32
+              16i32
+              2i32
+              66i32
+              5i32
+              10i32
+              1i32
+              107i32
+              16i32
+              3i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n124
     record
       .name =
         "canonical, a map entry with no value"
       .value =
-        app
-          Case.canonical
-          array
-            66i32
-            3i32
-            10i32
-            1i32
-            107i32
+        let
+          $n125 =
+            array
+              66i32
+              3i32
+              10i32
+              1i32
+              107i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n125
     record
       .name =
         "canonical, a map entry, value before key"
       .value =
-        app
-          Case.canonical
-          array
-            66i32
-            5i32
-            16i32
-            2i32
-            10i32
-            1i32
-            107i32
+        let
+          $n126 =
+            array
+              66i32
+              5i32
+              16i32
+              2i32
+              10i32
+              1i32
+              107i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n126
     record
       .name =
         "canonical, a map value holding its default"
       .value =
-        app
-          Case.canonical
-          array
-            66i32
-            5i32
-            10i32
-            1i32
-            107i32
-            16i32
-            0i32
+        let
+          $n127 =
+            array
+              66i32
+              5i32
+              10i32
+              1i32
+              107i32
+              16i32
+              0i32
+        in
+          app
+            Case.accepted
+            app
+              Protobuf.Decode.canonical
+              Demo.decodeShape
+              Demo.encodeShape
+              app
+                Case.fromInts
+                $n127
 

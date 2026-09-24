@@ -5,6 +5,14 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Char
+  5 Int64
+  6 Math
+  7 String
+  8 UInt64
 
 acosInputs : Array.Array String.String
 acosInputs =
@@ -244,55 +252,210 @@ hexDigit =
   \c ->
     let
       n =
-        app
-          Char.toCode
+        prim char_to_i32
           c
     in
       let
-        $m0 =
-          app
-            Basics.le$s1
-            n
-            57i32
+        $m4 =
+          let
+            $m1 =
+              prim i32_lt
+                n
+                57i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    prim i32_lt
+                      57i32
+                      n
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      Basics.True#0
+
+
       in
         case
-          $m0
+          $m4
         of
           Basics.True#0 ->
-            app
-              UInt64.fromInt
-              app
-                Basics.$i$Num$Int$sub
-                n
-                48i32
+            let
+              $n0 =
+                prim i32_sub
+                  n
+                  48i32
+            in
+              let
+                $m2 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    0u64
+                  Basics.False#1 ->
+                    let
+                      $n1 =
+                        prim i32_to_i64
+                          $n0
+                    in
+                      prim i64_as_u64
+                        $n1
+
           Basics.False#1 ->
-            app
-              UInt64.fromInt
-              app
-                Basics.$i$Num$Int$sub
-                n
-                87i32
+            let
+              $n2 =
+                prim i32_sub
+                  n
+                  87i32
+            in
+              let
+                $m3 =
+                  prim i32_lt
+                    $n2
+                    0i32
+              in
+                case
+                  $m3
+                of
+                  Basics.True#0 ->
+                    0u64
+                  Basics.False#1 ->
+                    let
+                      $n3 =
+                        prim i32_to_i64
+                          $n2
+                    in
+                      prim i64_as_u64
+                        $n3
+
 
 
 fromHex : (String.String -> Basics.Float)
 fromHex =
   \text ->
-    app
-      Math.fromBits
-      app
-        String.foldl
-        \c, acc ->
-          app
-            Basics.$i$Num$UInt64$add
+    let
+      $n3 =
+        let
+          $n2 =
+            \c, acc ->
+              let
+                $n0 =
+                  prim u64_mul
+                    acc
+                    16u64
+              in
+                let
+                  $n1 =
+                    app
+                      Case.hexDigit
+                      c
+                in
+                  prim u64_add
+                    $n0
+                    $n1
+        in
+          prim str_foldl
+            text
+            0u64
+            $n2
+    in
+      prim f64_from_bits
+        $n3
+
+binary : (String.String, (Basics.Float, Basics.Float -> Basics.Float), Array.Array String.String -> Array.Array { name : String.String, value : String.String })
+binary =
+  \label, f, inputs ->
+    let
+      $n2 =
+        \pair ->
+          let
+            x =
+              app
+                String.slice
+                0i32
+                16i32
+                pair
+          in
+            let
+              y =
+                app
+                  String.slice
+                  17i32
+                  33i32
+                  pair
+            in
+              record
+                .name =
+                  let
+                    $n0 =
+                      prim str_append
+                        " "
+                        pair
+                  in
+                    prim str_append
+                      label
+                      $n0
+                .value =
+                  let
+                    $n1 =
+                      app
+                        f
+                        app
+                          Case.fromHex
+                          x
+                        app
+                          Case.fromHex
+                          y
+                  in
+                    let
+                      $m0 =
+                        prim f64_isnan
+                          $n1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          "nan"
+                        Basics.False#1 ->
+                          app
+                            String.fromUInt64
+                            prim f64_bits
+                              $n1
+
+    in
+      let
+        $n3 =
+          prim arr_length
+            inputs
+      in
+        let
+          $n4 =
             app
-              Basics.$i$Num$UInt64$mul
-              acc
-              16u64
-            app
-              Case.hexDigit
-              c
-        0u64
-        text
+              Array.mapHelp
+              $n2
+              inputs
+              0i32
+              $n3
+              prim tr_new
+                $n3
+        in
+          prim tr_to_array
+            $n4
 
 logBase10Inputs : Array.Array String.String
 logBase10Inputs =
@@ -462,8 +625,7 @@ shown =
   \r ->
     let
       $m0 =
-        app
-          Basics.$i$Fractional$Float$isNaN
+        prim f64_isnan
           r
     in
       case
@@ -474,54 +636,9 @@ shown =
         Basics.False#1 ->
           app
             String.fromUInt64
-            app
-              Math.toBits
+            prim f64_bits
               r
 
-
-binary : (String.String, (Basics.Float, Basics.Float -> Basics.Float), Array.Array String.String -> Array.Array { name : String.String, value : String.String })
-binary =
-  \label, f, inputs ->
-    app
-      Array.map
-      \pair ->
-        let
-          x =
-            app
-              String.slice
-              0i32
-              16i32
-              pair
-        in
-          let
-            y =
-              app
-                String.slice
-                17i32
-                33i32
-                pair
-          in
-            record
-              .name =
-                app
-                  String.$i$Appendable$String$append
-                  label
-                  app
-                    String.$i$Appendable$String$append
-                    " "
-                    pair
-              .value =
-                app
-                  Case.shown
-                  app
-                    f
-                    app
-                      Case.fromHex
-                      x
-                    app
-                      Case.fromHex
-                      y
-      inputs
 
 sinInputs : Array.Array String.String
 sinInputs =
@@ -619,85 +736,136 @@ tanInputs =
 unary : (String.String, (Basics.Float -> Basics.Float), Array.Array String.String -> Array.Array { name : String.String, value : String.String })
 unary =
   \label, f, inputs ->
-    app
-      Array.map
-      \h ->
-        record
-          .name =
+    let
+      $n2 =
+        \h ->
+          record
+            .name =
+              let
+                $n0 =
+                  prim str_append
+                    " "
+                    h
+              in
+                prim str_append
+                  label
+                  $n0
+            .value =
+              let
+                $n1 =
+                  app
+                    f
+                    app
+                      Case.fromHex
+                      h
+              in
+                let
+                  $m0 =
+                    prim f64_isnan
+                      $n1
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "nan"
+                    Basics.False#1 ->
+                      app
+                        String.fromUInt64
+                        prim f64_bits
+                          $n1
+
+    in
+      let
+        $n3 =
+          prim arr_length
+            inputs
+      in
+        let
+          $n4 =
             app
-              String.$i$Appendable$String$append
-              label
-              app
-                String.$i$Appendable$String$append
-                " "
-                h
-          .value =
-            app
-              Case.shown
-              app
-                f
-                app
-                  Case.fromHex
-                  h
-      inputs
+              Array.mapHelp
+              $n2
+              inputs
+              0i32
+              $n3
+              prim tr_new
+                $n3
+        in
+          prim tr_to_array
+            $n4
 
 results : Array.Array { name : String.String, value : String.String }
 results =
-  app
-    Array.flatten
-    array
-      app
-        Case.unary
-        "sin"
-        Math.sin
-        Case.sinInputs
-      app
-        Case.unary
-        "cos"
-        Math.cos
-        Case.cosInputs
-      app
-        Case.unary
-        "tan"
-        Math.tan
-        Case.tanInputs
-      app
-        Case.unary
-        "asin"
-        Math.asin
-        Case.asinInputs
-      app
-        Case.unary
-        "acos"
-        Math.acos
-        Case.acosInputs
-      app
-        Case.unary
-        "atan"
-        Math.atan
-        Case.atanInputs
-      app
-        Case.binary
-        "atan2"
-        Math.atan2
-        Case.atan2Inputs
-      app
-        Case.unary
-        "logBase 2"
+  let
+    $n0 =
+      array
         app
-          Math.logBase
-          2.0f64
-        Case.logBase2Inputs
-      app
-        Case.unary
-        "logBase 10"
+          Case.unary
+          "sin"
+          Math.sin
+          Case.sinInputs
         app
-          Math.logBase
-          10.0f64
-        Case.logBase10Inputs
-      app
-        Case.binary
-        "^"
-        Basics.$i$Num$Float$pow
-        Case.powInputs
+          Case.unary
+          "cos"
+          Math.cos
+          Case.cosInputs
+        app
+          Case.unary
+          "tan"
+          Math.tan
+          Case.tanInputs
+        app
+          Case.unary
+          "asin"
+          Math.asin
+          Case.asinInputs
+        app
+          Case.unary
+          "acos"
+          Math.acos
+          Case.acosInputs
+        app
+          Case.unary
+          "atan"
+          Math.atan
+          Case.atanInputs
+        app
+          Case.binary
+          "atan2"
+          Math.atan2
+          Case.atan2Inputs
+        app
+          Case.unary
+          "logBase 2"
+          app
+            Math.logBase
+            2.0f64
+          Case.logBase2Inputs
+        app
+          Case.unary
+          "logBase 10"
+          app
+            Math.logBase
+            10.0f64
+          Case.logBase10Inputs
+        app
+          Case.binary
+          "^"
+          Basics.$i$Num$Float$pow
+          Case.powInputs
+  in
+    let
+      $n1 =
+        app
+          Array.flattenHelp
+          $n0
+          0i32
+          prim arr_length
+            $n0
+          prim tr_new
+            0i32
+    in
+      prim tr_to_array
+        $n1
 

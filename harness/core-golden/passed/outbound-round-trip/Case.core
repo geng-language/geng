@@ -5,6 +5,11 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+  4 Set
+  5 String
 
 data Case.Holding
   | 0 Case.Counts (Dict.Dict String.String Basics.Int)
@@ -91,8 +96,7 @@ $i$Eq$Holding$eq =
                   $1
                 of
                   (Case.Plain#2 $r0) ->
-                    app
-                      Basics.$i$Eq$Int$eq
+                    prim i32_eq
                       $l0
                       $r0
 
@@ -119,52 +123,176 @@ $i$Inspect$Holding$inspect =
           $0
         of
           (Case.Counts#0 $c0) ->
-            app
-              Inspect.ctor
-              "Counts"
-              array
-                app
-                  Inspect.arg
+            let
+              $n0 =
+                array
                   app
-                    Dict.$i$Inspect$Dict$inspect$s1
-                    $c0
+                    Inspect.arg
+                    app
+                      Dict.$i$Inspect$Dict$inspect$s1
+                      $c0
+            in
+              let
+                $m0 =
+                  let
+                    $n1 =
+                      prim arr_length
+                        $n0
+                  in
+                    prim i32_eq
+                      $n1
+                      0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    "Counts"
+                  Basics.False#1 ->
+                    let
+                      $n3 =
+                        let
+                          $n2 =
+                            app
+                              String.join
+                              " "
+                              $n0
+                        in
+                          prim str_append
+                            " "
+                            $n2
+                    in
+                      prim str_append
+                        "Counts"
+                        $n3
+
 
       (Case.Names#1 _) ->
         case
           $0
         of
           (Case.Names#1 $c0) ->
-            app
-              Inspect.ctor
-              "Names"
-              array
-                app
-                  Inspect.arg
+            let
+              $n4 =
+                array
                   app
-                    Set.$i$Inspect$Set$inspect$s0
-                    $c0
+                    Inspect.arg
+                    app
+                      Set.$i$Inspect$Set$inspect$s0
+                      $c0
+            in
+              let
+                $m1 =
+                  let
+                    $n5 =
+                      prim arr_length
+                        $n4
+                  in
+                    prim i32_eq
+                      $n5
+                      0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    "Names"
+                  Basics.False#1 ->
+                    let
+                      $n7 =
+                        let
+                          $n6 =
+                            app
+                              String.join
+                              " "
+                              $n4
+                        in
+                          prim str_append
+                            " "
+                            $n6
+                    in
+                      prim str_append
+                        "Names"
+                        $n7
+
 
       (Case.Plain#2 _) ->
         case
           $0
         of
           (Case.Plain#2 $c0) ->
-            app
-              Inspect.ctor
-              "Plain"
-              array
-                app
-                  Inspect.arg
+            let
+              $n9 =
+                array
                   app
-                    Inspect.$i$Inspect$Int$inspect
-                    $c0
+                    Inspect.arg
+                    let
+                      $m2 =
+                        prim i32_lt
+                          $c0
+                          0i32
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n8 =
+                              app
+                                String.intDigits
+                                $c0
+                          in
+                            prim str_append
+                              "-"
+                              $n8
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $c0
+
+            in
+              let
+                $m3 =
+                  let
+                    $n10 =
+                      prim arr_length
+                        $n9
+                  in
+                    prim i32_eq
+                      $n10
+                      0i32
+              in
+                case
+                  $m3
+                of
+                  Basics.True#0 ->
+                    "Plain"
+                  Basics.False#1 ->
+                    let
+                      $n12 =
+                        let
+                          $n11 =
+                            app
+                              String.join
+                              " "
+                              $n9
+                        in
+                          prim str_append
+                            " "
+                            $n11
+                    in
+                      prim str_append
+                        "Plain"
+                        $n12
+
 
 
 
 $i$Inspect$Holding$inspectAnnotation : (Inspect.Proxy Case.Holding -> Maybe.Maybe String.String)
 $i$Inspect$Holding$inspectAnnotation =
   \$0 ->
-    Inspect.none
+    Maybe.Nothing#1
 
 $i$Inspect$Holding : { inspect : (Case.Holding -> String.String), inspectAnnotation : (Inspect.Proxy Case.Holding -> Maybe.Maybe String.String) }
 $i$Inspect$Holding =
@@ -317,23 +445,66 @@ results =
   in
     let
       names =
-        app
-          Set.fromArray$s0
-          array
-            "z"
-            "y"
+        let
+          $n0 =
+            array
+              "z"
+              "y"
+        in
+          let
+            $n1 =
+              Set.set$s0
+          in
+            let
+              $n2 =
+                Set.empty
+            in
+              app
+                Array.foldlHelp
+                $n1
+                $n2
+                $n0
+                0i32
+                prim arr_length
+                  $n0
     in
       array
         record
           .name =
             "Int"
           .value =
-            app
-              Inspect.$i$Inspect$Int$inspect
-              app
-                Case.roundTrip$s1
-                "Case.int"
-                7i32
+            let
+              $n3 =
+                app
+                  Case.roundTrip$s1
+                  "Case.int"
+                  7i32
+            in
+              let
+                $m0 =
+                  prim i32_lt
+                    $n3
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n4 =
+                        app
+                          String.intDigits
+                          $n3
+                    in
+                      prim str_append
+                        "-"
+                        $n4
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n3
+
         record
           .name =
             "Dict"
@@ -417,7 +588,7 @@ results =
                                   $el
                   .inspectAnnotation =
                     \$el ->
-                      Inspect.none
+                      Maybe.Nothing#1
               app
                 Case.roundTrip$s5
                 "Case.record"
@@ -437,5 +608,5 @@ results =
                 "Case.array"
                 array
                   counts
-                  Dict.empty
+                  Dict.RBEmpty_gren_builtin#1
 

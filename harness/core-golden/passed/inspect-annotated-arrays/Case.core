@@ -5,6 +5,12 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Dict
+  4 Inspect
+  5 Set
+  6 String
 
 data Case.Field
   | 0 Case.Varint Basics.UInt64
@@ -45,8 +51,7 @@ $i$Eq$Field$eq =
                   $1
                 of
                   (Case.Varint#0 $r0) ->
-                    app
-                      Basics.$i$Eq$UInt64$eq
+                    prim u64_eq
                       $l0
                       $r0
 
@@ -69,23 +74,79 @@ $i$Eq$Field$eq =
                   (Case.Named#1 $r0) ->
                     let
                       $m0 =
-                        app
-                          Basics.$i$Eq$UInt8$eq
-                          access .tag
-                            $l0
-                          access .tag
-                            $r0
+                        let
+                          $n0 =
+                            access .tag
+                              $l0
+                        in
+                          let
+                            $n1 =
+                              access .tag
+                                $r0
+                          in
+                            let
+                              $n2 =
+                                prim u8_to_i32
+                                  $n0
+                            in
+                              let
+                                $n3 =
+                                  prim u8_to_i32
+                                    $n1
+                              in
+                                prim i32_eq
+                                  $n2
+                                  $n3
                     in
                       case
                         $m0
                       of
                         Basics.True#0 ->
-                          app
-                            Basics.$i$Eq$Float32$eq
-                            access .weight
-                              $l0
-                            access .weight
-                              $r0
+                          let
+                            $n4 =
+                              access .weight
+                                $l0
+                          in
+                            let
+                              $n5 =
+                                access .weight
+                                  $r0
+                            in
+                              let
+                                $n6 =
+                                  prim f32_eq
+                                    $n4
+                                    $n5
+                              in
+                                let
+                                  $n9 =
+                                    let
+                                      $n7 =
+                                        prim f32_isnan
+                                          $n4
+                                    in
+                                      let
+                                        $n8 =
+                                          prim f32_isnan
+                                            $n5
+                                      in
+                                        case
+                                          $n7
+                                        of
+                                          Basics.True#0 ->
+                                            $n8
+                                          Basics.False#1 ->
+                                            Basics.False#1
+
+                                in
+                                  case
+                                    $n6
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.True#0
+                                    Basics.False#1 ->
+                                      $n9
+
                         Basics.False#1 ->
                           Basics.False#1
 
@@ -113,53 +174,145 @@ $i$Inspect$Field$inspect =
           $0
         of
           (Case.Varint#0 $c0) ->
-            app
-              Inspect.ctor
-              "Varint"
-              array
-                app
-                  Inspect.arg
+            let
+              $n4 =
+                array
                   app
-                    Inspect.$i$Inspect$UInt64$inspect
-                    $c0
+                    Inspect.arg
+                    let
+                      $n0 =
+                        app
+                          String.fromUInt64
+                          $c0
+                    in
+                      let
+                        $n3 =
+                          let
+                            $n2 =
+                              let
+                                $n1 =
+                                  prim str_append
+                                    "UInt64"
+                                    ")"
+                              in
+                                prim str_append
+                                  " : "
+                                  $n1
+                          in
+                            prim str_append
+                              $n0
+                              $n2
+                      in
+                        prim str_append
+                          "("
+                          $n3
+            in
+              let
+                $m0 =
+                  let
+                    $n5 =
+                      prim arr_length
+                        $n4
+                  in
+                    prim i32_eq
+                      $n5
+                      0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    "Varint"
+                  Basics.False#1 ->
+                    let
+                      $n7 =
+                        let
+                          $n6 =
+                            app
+                              String.join
+                              " "
+                              $n4
+                        in
+                          prim str_append
+                            " "
+                            $n6
+                    in
+                      prim str_append
+                        "Varint"
+                        $n7
+
 
       (Case.Named#1 _) ->
         case
           $0
         of
           (Case.Named#1 $c0) ->
-            app
-              Inspect.ctor
-              "Named"
-              array
-                app
-                  Inspect.arg
+            let
+              $n8 =
+                array
                   app
-                    Inspect.record
-                    array
-                      record
-                        .name =
-                          "tag"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$UInt8$inspect
-                            access .tag
-                              $c0
-                      record
-                        .name =
-                          "weight"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Float32$inspect
-                            access .weight
-                              $c0
+                    Inspect.arg
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "tag"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$UInt8$inspect
+                              access .tag
+                                $c0
+                        record
+                          .name =
+                            "weight"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$Float32$inspect
+                              access .weight
+                                $c0
+            in
+              let
+                $m1 =
+                  let
+                    $n9 =
+                      prim arr_length
+                        $n8
+                  in
+                    prim i32_eq
+                      $n9
+                      0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    "Named"
+                  Basics.False#1 ->
+                    let
+                      $n11 =
+                        let
+                          $n10 =
+                            app
+                              String.join
+                              " "
+                              $n8
+                        in
+                          prim str_append
+                            " "
+                            $n10
+                    in
+                      prim str_append
+                        "Named"
+                        $n11
+
 
 
 
 $i$Inspect$Field$inspectAnnotation : (Inspect.Proxy Case.Field -> Maybe.Maybe String.String)
 $i$Inspect$Field$inspectAnnotation =
   \$0 ->
-    Inspect.none
+    Maybe.Nothing#1
 
 $i$Inspect$Field : { inspect : (Case.Field -> String.String), inspectAnnotation : (Inspect.Proxy Case.Field -> Maybe.Maybe String.String) }
 $i$Inspect$Field =
@@ -188,10 +341,33 @@ $i$Ord$Field$compare =
                   $1
                 of
                   (Case.Varint#0 $r0) ->
-                    app
-                      Basics.$i$Ord$UInt64$compare
-                      $l0
-                      $r0
+                    let
+                      $m1 =
+                        prim u64_lt
+                          $l0
+                          $r0
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m0 =
+                              prim u64_lt
+                                $r0
+                                $l0
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.GT#2
+                              Basics.False#1 ->
+                                Basics.EQ#1
+
+
 
               _ ->
                 Basics.LT#0
@@ -211,27 +387,145 @@ $i$Ord$Field$compare =
                 of
                   (Case.Named#1 $r0) ->
                     let
-                      $m0 =
-                        app
-                          Basics.$i$Ord$UInt8$compare
-                          access .tag
-                            $l0
-                          access .tag
-                            $r0
+                      $m9 =
+                        let
+                          $n0 =
+                            access .tag
+                              $l0
+                        in
+                          let
+                            $n1 =
+                              access .tag
+                                $r0
+                          in
+                            let
+                              $m3 =
+                                let
+                                  $n2 =
+                                    prim u8_to_i32
+                                      $n0
+                                in
+                                  let
+                                    $n3 =
+                                      prim u8_to_i32
+                                        $n1
+                                  in
+                                    prim i32_lt
+                                      $n2
+                                      $n3
+                            in
+                              case
+                                $m3
+                              of
+                                Basics.True#0 ->
+                                  Basics.LT#0
+                                Basics.False#1 ->
+                                  let
+                                    $m2 =
+                                      let
+                                        $n4 =
+                                          prim u8_to_i32
+                                            $n1
+                                      in
+                                        let
+                                          $n5 =
+                                            prim u8_to_i32
+                                              $n0
+                                        in
+                                          prim i32_lt
+                                            $n4
+                                            $n5
+                                  in
+                                    case
+                                      $m2
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.GT#2
+                                      Basics.False#1 ->
+                                        Basics.EQ#1
+
+
                     in
                       case
-                        $m0
+                        $m9
                       of
                         Basics.EQ#1 ->
-                          app
-                            Basics.$i$Ord$Float32$compare
-                            access .weight
-                              $l0
-                            access .weight
-                              $r0
+                          let
+                            $n6 =
+                              access .weight
+                                $l0
+                          in
+                            let
+                              $n7 =
+                                access .weight
+                                  $r0
+                            in
+                              let
+                                $m8 =
+                                  prim f32_isnan
+                                    $n6
+                              in
+                                case
+                                  $m8
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $m4 =
+                                        prim f32_isnan
+                                          $n7
+                                    in
+                                      case
+                                        $m4
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.EQ#1
+                                        Basics.False#1 ->
+                                          Basics.GT#2
+
+                                  Basics.False#1 ->
+                                    let
+                                      $m7 =
+                                        prim f32_isnan
+                                          $n7
+                                    in
+                                      case
+                                        $m7
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.LT#0
+                                        Basics.False#1 ->
+                                          let
+                                            $m6 =
+                                              prim f32_lt
+                                                $n6
+                                                $n7
+                                          in
+                                            case
+                                              $m6
+                                            of
+                                              Basics.True#0 ->
+                                                Basics.LT#0
+                                              Basics.False#1 ->
+                                                let
+                                                  $m5 =
+                                                    prim f32_lt
+                                                      $n7
+                                                      $n6
+                                                in
+                                                  case
+                                                    $m5
+                                                  of
+                                                    Basics.True#0 ->
+                                                      Basics.GT#2
+                                                    Basics.False#1 ->
+                                                      Basics.EQ#1
+
+
+
+
                         _ ->
                           case
-                            $m0
+                            $m9
                           of
                             $o ->
                               $o
@@ -392,13 +686,39 @@ results =
                         .name =
                           "count"
                         .value =
-                          app
-                            Inspect.$i$Inspect$Int$inspect
-                            access .count
-                              $el
+                          let
+                            $n0 =
+                              access .count
+                                $el
+                          in
+                            let
+                              $m0 =
+                                prim i32_lt
+                                  $n0
+                                  0i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n1 =
+                                      app
+                                        String.intDigits
+                                        $n0
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n1
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n0
+
               .inspectAnnotation =
                 \$el ->
-                  Inspect.none
+                  Maybe.Nothing#1
           record
             .bytes =
               array
@@ -427,22 +747,47 @@ results =
       .value =
         app
           Set.$i$Inspect$Set$inspect$s0
-          app
-            Set.fromArray$s0
-            array
-              3i32
-              1i32
-              2i32
+          let
+            $n2 =
+              array
+                3i32
+                1i32
+                2i32
+          in
+            let
+              $n3 =
+                Set.set$s0
+            in
+              let
+                $n4 =
+                  Set.empty
+              in
+                app
+                  Array.foldlHelp
+                  $n3
+                  $n4
+                  $n2
+                  0i32
+                  prim arr_length
+                    $n2
     record
       .name =
         "a Dict"
       .value =
         app
           Dict.$i$Inspect$Dict$inspect$s2
-          app
-            Dict.singleton$s0
-            1u32
-            2i64
+          Dict.RBNode_gren_builtin#0
+            record
+              .color =
+                Dict.Black#1
+              .key =
+                1u32
+              .left =
+                Dict.RBEmpty_gren_builtin#1
+              .right =
+                Dict.RBEmpty_gren_builtin#1
+              .value =
+                2i64
     record
       .name =
         "non-finite Float32"
@@ -450,22 +795,21 @@ results =
         app
           Inspect.$i$Inspect$Array$inspect$s7
           array
-            app
-              Basics.$i$Fractional$Float32$fdiv
+            prim f32_div
               0.0f32
               0.0f32
-            app
-              Basics.$i$Fractional$Float32$fdiv
+            prim f32_div
               1.0f32
               0.0f32
-            app
-              Basics.$i$Fractional$Float32$fdiv
-              app
-                Basics.$i$Num$Float32$negate
-                1.0f32
-              0.0f32
-            app
-              Basics.$i$Num$Float32$negate
+            let
+              $n5 =
+                prim f32_neg
+                  1.0f32
+            in
+              prim f32_div
+                $n5
+                0.0f32
+            prim f32_neg
               0.0f32
             1.5f32
 

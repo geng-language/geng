@@ -616,3 +616,126 @@ scheduler is not blocked) and `geng_rt:run`'s setup in the server. Each is its
 own question for the survey: how much of `Dict`'s cost the inline comparison
 removes, and whether a call can wait in the scheduler's own mailbox instead of
 a process of its own.
+
+---
+
+## TT11 · Speed, step 1: a Core inliner and inline primitives — built 2026-09-23
+
+**D442 · Small functions are inlined across modules in Core, and the BEAM
+writes Int arithmetic and comparison in place.** §TT10.2's fixes 1 and 2,
+taken together because either one alone leaves most of the chain.
+
+### TT11.1 · The inliner, `Core.Pass.Inline`
+
+A fourth Core → Core pass, the second whole-program one, run after
+`Core.Pass.Specialize` and before the per-module `Case` and `TailCall`
+(`GENG_CORE_PASSES` names it `inline`; it is in the default list). What it
+inlines is a top-level binding whose value is a lambda, whose optimized body is
+at most 24 nodes, that is in no recursive group of the whole program, and whose
+body is plain data and control: no lambda, `let rec`, join, witness or type
+node, task primitive, or reference to an extern. The last three keep it out of
+every place a backend reads a call by name (a boundary row, D222's extern with
+a Geng body, a callback). Candidates are optimized first, so a chain collapses
+from the bottom: `ltInt` is its primitive, `compare` at `Int` is two
+comparisons and three constructors, `lt$s2` is then one comparison.
+
+After a call is inlined, and anywhere else they apply, it folds: a case of a
+known constructor or literal takes its branch; a case of a case whose leaves
+are all known moves into the leaves (a branch copied into more than one leaf
+must be at most 8 nodes); a case whose branches are one nullary constructor, of
+a scrutinee with no effect, is that constructor; a case answering each
+constructor with itself is its scrutinee; a comparison, negation or
+integer arithmetic of literals is its answer; a top-level binding that is a
+literal or a nullary constructor is that value; a `let` of a literal or a
+nullary constructor is substituted and dropped; and a case of a variable a
+`let` bound to a constructor — through `let`s to it — takes that
+constructor's branch, or, where the branch binds a field it cannot copy, drops
+every branch of another constructor. The first three are what turns
+`case compare a b of LT -> True; _ -> False` into `a < b`; the rest are
+§TT11.3's dead clauses.
+
+What it keeps: an argument that is not a variable, literal or nullary
+constructor is `let`-bound where the call was, so evaluation order is the
+source's; the only thing dropped is a scrutinee with no effect (a variable, a
+literal, or an `eq`/`lt` primitive of such). Every binder of an inlined copy is
+renamed `$nK`. An inlined node's span keeps naming the module it was written
+in, and the module it lands in gains that entry in its file table — the first
+time a table has had more than its own module, which C5 was written for.
+
+`fib`'s Core, which was three calls and a match on `Order` for `n < 2` and a
+call through `$i$Num$Int$add` → `addInt` for `+`, is now
+`case prim i32_lt n 2 of …` and `prim i32_add`. `Dict.setHelp`'s specialized
+copies compare keys with the primitive directly.
+
+### TT11.2 · Primitives in place, `Geng.Beam.Prim`
+
+`add`, `sub`, `mul`, `eq` and `lt` at the four integer widths, and `str_eq`,
+are written as `geng_prim.erl`'s body for them with the macros spelled out —
+`i32_add(A, B)` is `(((A) + (B)) + 16#80000000) band 16#FFFFFFFF) -
+16#80000000` — so there is still one meaning; each argument appears once. The
+prototype's rule that nothing is inlined (§BM19.4) stands for everything else:
+dividing, shifting, converting, strings.
+
+### TT11.3 · What the inliner found elsewhere
+
+- **The JavaScript backend chose its runtime helpers by which wrapper bindings
+  were reachable** — "every primitive is a binding's whole body in `core`" —
+  and an inlined wrapper is linked away, so `_Float_highWord` and
+  `_ArrayPrim_trNew` went missing (`core`'s, `test`'s and `compiler-common`'s
+  suites, `node`'s file-system integration tests). `Generate.CoreJS` now reads
+  the primitives off every linked expression.
+- **`-` before a negative literal printed `--42`**, a decrement, once
+  `negate` of a literal could be inlined. `Generate.JavaScript.Builder`
+  parenthesizes a signed number under a prefix minus.
+- **`dialyzer` and `erlc` reported inlined dead branches**: `clamp 0
+  2147483647 0` inside `Dict.keys` left `case 0 < 0 of true -> …`, whose
+  `true` cannot match, and the cascade said `keys/1` has no local return;
+  `Encode.unsignedInt8 250` let-bound `{u8, 250}` and then cased on it over
+  every width, which `erlc` warns about and `geng run` prints; `Ryu`'s guards
+  on `mantissaBits`, which is 52. The folds of §TT11.1 after the first are
+  there to remove these branches rather than teach the checks to ignore them.
+  What is left is what only `dialyzer`'s own inference can see: `String.fromInt
+  i` inlined where `i` is an `indexedMap` index, whose `i < 0` branch is dead
+  there (`interop/platform`, `platform-c-locale`), and three more copies of the
+  `Dict` clause `server-collections` already recorded, now inlined in more
+  places. Those are recorded in the cases' `dialyzer` lists.
+  `accept/prim-coverage`'s dead clauses under `dialyzer` went from 30 to 10
+  (`beam.py`'s `DEAD_CLAUSES`).
+- **`accept/prim-coverage` stopped reaching `i64_mul`, `i64_sub` and three
+  `u32` primitives**, because its operands were literals and the compiler now
+  computes them. The case exists to run each primitive on each backend, so its
+  operands go through `opaque`, a recursive identity the inliner never looks
+  into; its expected output is unchanged.
+- `interop/callback-roots`: `Helper.describe` is inlined into `Front`, so
+  nothing reaches `Helper` and it is not emitted; the case's claim — a module
+  OTP does not call is not rooted — holds more strongly, and its expected
+  output says `not_emitted`.
+- The link goldens shrink: `accept/annotated-literals` links 72 bindings
+  where it linked 249.
+
+### TT11.4 · Measured
+
+`bench/languages/run.sh`, the same VM and method as §TT10:
+
+| workload | §TT10 | D442 |
+|---|---|---|
+| `fib 27` | 7.16× | **1.45×** |
+| `map_sum 200000` | 4.46× | 3.72× |
+| `word_count` | 7.34× | 6.39× |
+| `server_calls 100000` | 4.48× | 4.63× |
+
+`server_calls` does not use what changed, and it and `word_count` moved by a
+few percent either way between runs of the same build during the session (a
+first run of the inliner alone read 6.19× and 4.39×); `fib` and `map_sum` are
+the two that moved.
+
+`fib` is past §TT10.3's hand-edited 1.7×, because the inliner also removed
+`sub`'s chain inside the recursive calls' arguments. What is left there is D2's
+wrap and the qualified self call.
+
+`eprof` over `map_sum` says where the Dict workloads' time is now:
+`setHelp$s0` 37%, `balance` 15%, and **two `fun`s built inside `balance`, 30%
+between them**. They are join points: the emitter writes a join as a named
+`fun` bound where the join is (§BM28), so `balance` builds two closures on
+every call whether it jumps to them or not, and every `TailCall` loop is a
+`fun` built on entry and called each turn. That is the next step (§TT12).

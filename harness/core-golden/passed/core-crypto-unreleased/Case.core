@@ -5,37 +5,522 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Bytes.Decode
+  4 Bytes.Encode
+  5 Crypto
+  6 String
+  7 UInt8
 
 ed25519Short : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 ed25519Short =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.importEd25519PublicKeyFromRaw
-          context
+    let
+      $n2 =
+        let
+          $n0 =
+            app
+              Crypto.importEd25519PublicKeyFromRaw
+              context
+              app
+                Bytes.fromString
+                "short"
+        in
+          let
+            $n1 =
+              app
+                Task.map
+                \$0 ->
+                  "imports"
+          in
+            app
+              $n1
+              $n0
+    in
+      let
+        $n3 =
           app
-            Bytes.fromString
-            "short"
-        app
-          Task.map
-          \$0 ->
-            "imports"
-      app
-        Task.onError
-        \e ->
-          app
-            Task.succeed
-            case
-              e
-            of
-              Crypto.ImportEd25519KeyError#0 ->
-                "ImportEd25519KeyError"
-              Crypto.ImportEd25519KeyNotSupported#1 ->
-                "ImportEd25519KeyNotSupported"
+            Task.onError
+            \e ->
+              app
+                Task.succeed
+                case
+                  e
+                of
+                  Crypto.ImportEd25519KeyError#0 ->
+                    "ImportEd25519KeyError"
+                  Crypto.ImportEd25519KeyNotSupported#1 ->
+                    "ImportEd25519KeyNotSupported"
 
+      in
+        app
+          $n3
+          $n2
+
+fromHex : (Basics.Int, String.String -> Bytes.Bytes)
+fromHex =
+  \count, digits ->
+    let
+      $n20 =
+        let
+          $n18 =
+            let
+              $n16 =
+                app
+                  Array.range
+                  0i32
+                  prim i32_sub
+                    count
+                    1i32
+            in
+              let
+                $n17 =
+                  app
+                    Array.map
+                    \i ->
+                      let
+                        $n15 =
+                          let
+                            $n14 =
+                              let
+                                $n12 =
+                                  let
+                                    $n5 =
+                                      let
+                                        $n1 =
+                                          app
+                                            String.slice
+                                            prim i32_mul
+                                              2i32
+                                              i
+                                            let
+                                              $n0 =
+                                                prim i32_mul
+                                                  2i32
+                                                  i
+                                            in
+                                              prim i32_add
+                                                $n0
+                                                1i32
+                                            digits
+                                      in
+                                        let
+                                          $n3 =
+                                            let
+                                              $n2 =
+                                                prim str_find
+                                                  "0123456789abcdef"
+                                                  $n1
+                                                  0i32
+                                            in
+                                              let
+                                                $m0 =
+                                                  prim i32_lt
+                                                    $n2
+                                                    0i32
+                                              in
+                                                case
+                                                  $m0
+                                                of
+                                                  Basics.True#0 ->
+                                                    Maybe.Nothing#1
+                                                  Basics.False#1 ->
+                                                    Maybe.Just#0
+                                                      prim str_offset_to_index
+                                                        "0123456789abcdef"
+                                                        $n2
+
+                                        in
+                                          let
+                                            $n4 =
+                                              app
+                                                Maybe.withDefault
+                                                0i32
+                                          in
+                                            app
+                                              $n4
+                                              $n3
+                                  in
+                                    prim i32_mul
+                                      $n5
+                                      16i32
+                              in
+                                let
+                                  $n13 =
+                                    let
+                                      $n8 =
+                                        app
+                                          String.slice
+                                          let
+                                            $n6 =
+                                              prim i32_mul
+                                                2i32
+                                                i
+                                          in
+                                            prim i32_add
+                                              $n6
+                                              1i32
+                                          let
+                                            $n7 =
+                                              prim i32_mul
+                                                2i32
+                                                i
+                                          in
+                                            prim i32_add
+                                              $n7
+                                              2i32
+                                          digits
+                                    in
+                                      let
+                                        $n10 =
+                                          let
+                                            $n9 =
+                                              prim str_find
+                                                "0123456789abcdef"
+                                                $n8
+                                                0i32
+                                          in
+                                            let
+                                              $m1 =
+                                                prim i32_lt
+                                                  $n9
+                                                  0i32
+                                            in
+                                              case
+                                                $m1
+                                              of
+                                                Basics.True#0 ->
+                                                  Maybe.Nothing#1
+                                                Basics.False#1 ->
+                                                  Maybe.Just#0
+                                                    prim str_offset_to_index
+                                                      "0123456789abcdef"
+                                                      $n9
+
+                                      in
+                                        let
+                                          $n11 =
+                                            app
+                                              Maybe.withDefault
+                                              0i32
+                                        in
+                                          app
+                                            $n11
+                                            $n10
+                                in
+                                  prim i32_add
+                                    $n12
+                                    $n13
+                          in
+                            prim i32_to_u8
+                              $n14
+                      in
+                        Bytes.Encode.U8#3
+                          prim u8_to_i32
+                            $n15
+              in
+                app
+                  $n17
+                  $n16
+        in
+          let
+            $n19 =
+              Bytes.Encode.sequence
+          in
+            app
+              $n19
+              $n18
+    in
+      let
+        $n21 =
+          Bytes.Encode.encode
+      in
+        app
+          $n21
+          $n20
+
+hex : (Bytes.Bytes -> String.String)
+hex =
+  \bytes ->
+    let
+      $n11 =
+        app
+          Bytes.Decode.decode
+          let
+            $n9 =
+              record
+                .acc =
+                  ""
+                .left =
+                  app
+                    Bytes.length
+                    bytes
+          in
+            let
+              $n10 =
+                \$0 ->
+                  case
+                    $0
+                  of
+                    { acc = acc, left = left } ->
+                      let
+                        $m0 =
+                          prim i32_eq
+                            left
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            app
+                              Bytes.Decode.succeed
+                              Bytes.Decode.Done#1
+                                acc
+                          Basics.False#1 ->
+                            let
+                              $n7 =
+                                app
+                                  Bytes.Decode.map
+                                  UInt8.toInt
+                                  Bytes.Decode.unsignedInt8
+                            in
+                              let
+                                $n8 =
+                                  app
+                                    Bytes.Decode.map
+                                    \n ->
+                                      Bytes.Decode.Loop#0
+                                        record
+                                          .acc =
+                                            let
+                                              $n6 =
+                                                let
+                                                  $n4 =
+                                                    let
+                                                      $n0 =
+                                                        prim i32_div
+                                                          n
+                                                          16i32
+                                                    in
+                                                      app
+                                                        String.slice
+                                                        $n0
+                                                        prim i32_add
+                                                          $n0
+                                                          1i32
+                                                        "0123456789abcdef"
+                                                in
+                                                  let
+                                                    $n5 =
+                                                      let
+                                                        $n3 =
+                                                          let
+                                                            $n2 =
+                                                              let
+                                                                $n1 =
+                                                                  prim i32_div
+                                                                    n
+                                                                    16i32
+                                                              in
+                                                                prim i32_mul
+                                                                  $n1
+                                                                  16i32
+                                                          in
+                                                            prim i32_sub
+                                                              n
+                                                              $n2
+                                                      in
+                                                        app
+                                                          String.slice
+                                                          $n3
+                                                          prim i32_add
+                                                            $n3
+                                                            1i32
+                                                          "0123456789abcdef"
+                                                  in
+                                                    prim str_append
+                                                      $n4
+                                                      $n5
+                                            in
+                                              prim str_append
+                                                acc
+                                                $n6
+                                          .left =
+                                            prim i32_sub
+                                              left
+                                              1i32
+                              in
+                                app
+                                  $n8
+                                  $n7
+
+
+            in
+              Bytes.Decode.Decoder#0
+                app
+                  Bytes.Decode.loopHelp
+                  $n9
+                  $n10
+          bytes
+    in
+      let
+        $n12 =
+          app
+            Maybe.withDefault
+            "?"
+      in
+        app
+          $n12
+          $n11
+
+ed25519 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+ed25519 =
+  \context ->
+    let
+      $n16 =
+        let
+          $n2 =
+            let
+              $n0 =
+                app
+                  Crypto.importEd25519PrivateKeyFromPkcs8
+                  context
+                  Crypto.CanBeExtracted#0
+                  app
+                    Case.fromHex
+                    48i32
+                    prim str_append
+                      "302e020100300506032b657004220420"
+                      "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+            in
+              let
+                $n1 =
+                  app
+                    Task.mapError
+                    \$0 ->
+                      "import the private key"
+              in
+                app
+                  $n1
+                  $n0
+        in
+          let
+            $n3 =
+              app
+                Task.andThen
+                \key ->
+                  app
+                    Crypto.signWithEd25519
+                    key
+                    Bytes.empty
+          in
+            app
+              $n3
+              $n2
+    in
+      let
+        $n17 =
+          app
+            Task.andThen
+            \signature ->
+              let
+                $n14 =
+                  let
+                    $n10 =
+                      let
+                        $n4 =
+                          app
+                            Crypto.importEd25519PublicKeyFromRaw
+                            context
+                            app
+                              Case.fromHex
+                              32i32
+                              "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+                      in
+                        let
+                          $n5 =
+                            app
+                              Task.mapError
+                              \$0 ->
+                                "import the public key"
+                        in
+                          app
+                            $n5
+                            $n4
+                  in
+                    let
+                      $n11 =
+                        app
+                          Task.andThen
+                          \public ->
+                            let
+                              $n8 =
+                                let
+                                  $n6 =
+                                    app
+                                      Crypto.verifyWithEd25519
+                                      public
+                                      signature
+                                      Bytes.empty
+                                in
+                                  let
+                                    $n7 =
+                                      app
+                                        Task.map
+                                        \$0 ->
+                                          "verifies"
+                                  in
+                                    app
+                                      $n7
+                                      $n6
+                            in
+                              let
+                                $n9 =
+                                  app
+                                    Task.onError
+                                    \$0 ->
+                                      app
+                                        Task.succeed
+                                        "does not verify"
+                              in
+                                app
+                                  $n9
+                                  $n8
+                    in
+                      app
+                        $n11
+                        $n10
+              in
+                let
+                  $n15 =
+                    app
+                      Task.map
+                      \verified ->
+                        let
+                          $n12 =
+                            app
+                              Case.hex
+                              signature
+                        in
+                          let
+                            $n13 =
+                              prim str_append
+                                ", "
+                                verified
+                          in
+                            prim str_append
+                              $n12
+                              $n13
+                in
+                  app
+                    $n15
+                    $n14
+      in
+        app
+          $n17
+          $n16
 
 hexDigit : (Basics.Int -> String.String)
 hexDigit =
@@ -43,260 +528,50 @@ hexDigit =
     app
       String.slice
       n
-      app
-        Basics.$i$Num$Int$add
+      prim i32_add
         n
         1i32
       "0123456789abcdef"
 
-hex : (Bytes.Bytes -> String.String)
-hex =
-  \bytes ->
-    app
-      Basics.apR
-      app
-        Bytes.Decode.decode
-        app
-          Bytes.Decode.loop
-          record
-            .acc =
-              ""
-            .left =
-              app
-                Bytes.length
-                bytes
-          \$0 ->
-            case
-              $0
-            of
-              { acc = acc, left = left } ->
-                let
-                  $m0 =
-                    app
-                      Basics.$i$Eq$Int$eq
-                      left
-                      0i32
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      app
-                        Bytes.Decode.succeed
-                        Bytes.Decode.Done#1
-                          acc
-                    Basics.False#1 ->
-                      app
-                        Basics.apR
-                        app
-                          Bytes.Decode.map
-                          UInt8.toInt
-                          Bytes.Decode.unsignedInt8
-                        app
-                          Bytes.Decode.map
-                          \n ->
-                            Bytes.Decode.Loop#0
-                              record
-                                .acc =
-                                  app
-                                    String.$i$Appendable$String$append
-                                    acc
-                                    app
-                                      String.$i$Appendable$String$append
-                                      app
-                                        Case.hexDigit
-                                        app
-                                          Basics.$i$Integral$Int$idiv
-                                          n
-                                          16i32
-                                      app
-                                        Case.hexDigit
-                                        app
-                                          Basics.$i$Num$Int$sub
-                                          n
-                                          app
-                                            Basics.$i$Num$Int$mul
-                                            app
-                                              Basics.$i$Integral$Int$idiv
-                                              n
-                                              16i32
-                                            16i32
-                                .left =
-                                  app
-                                    Basics.$i$Num$Int$sub
-                                    left
-                                    1i32
-
-
-        bytes
-      app
-        Maybe.withDefault
-        "?"
-
 hexValue : (String.String -> Basics.Int)
 hexValue =
   \digit ->
-    app
-      Basics.apR
-      app
-        String.firstIndexOf
-        digit
-        "0123456789abcdef"
-      app
-        Maybe.withDefault
-        0i32
+    let
+      $n1 =
+        let
+          $n0 =
+            prim str_find
+              "0123456789abcdef"
+              digit
+              0i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Maybe.Nothing#1
+              Basics.False#1 ->
+                Maybe.Just#0
+                  prim str_offset_to_index
+                    "0123456789abcdef"
+                    $n0
 
-fromHex : (Basics.Int, String.String -> Bytes.Bytes)
-fromHex =
-  \count, digits ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Basics.apR
+    in
+      let
+        $n2 =
           app
-            Array.range
+            Maybe.withDefault
             0i32
-            app
-              Basics.$i$Num$Int$sub
-              count
-              1i32
-          app
-            Array.map
-            \i ->
-              app
-                Bytes.Encode.unsignedInt8
-                app
-                  UInt8.fromIntWrap
-                  app
-                    Basics.$i$Num$Int$add
-                    app
-                      Basics.$i$Num$Int$mul
-                      app
-                        Case.hexValue
-                        app
-                          String.slice
-                          app
-                            Basics.$i$Num$Int$mul
-                            2i32
-                            i
-                          app
-                            Basics.$i$Num$Int$add
-                            app
-                              Basics.$i$Num$Int$mul
-                              2i32
-                              i
-                            1i32
-                          digits
-                      16i32
-                    app
-                      Case.hexValue
-                      app
-                        String.slice
-                        app
-                          Basics.$i$Num$Int$add
-                          app
-                            Basics.$i$Num$Int$mul
-                            2i32
-                            i
-                          1i32
-                        app
-                          Basics.$i$Num$Int$add
-                          app
-                            Basics.$i$Num$Int$mul
-                            2i32
-                            i
-                          2i32
-                        digits
-        Bytes.Encode.sequence
-      Bytes.Encode.encode
-
-ed25519 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
-ed25519 =
-  \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
+      in
         app
-          Basics.apR
-          app
-            Crypto.importEd25519PrivateKeyFromPkcs8
-            context
-            Crypto.CanBeExtracted#0
-            app
-              Case.fromHex
-              48i32
-              app
-                String.$i$Appendable$String$append
-                "302e020100300506032b657004220420"
-                "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
-          app
-            Task.mapError
-            \$0 ->
-              "import the private key"
-        app
-          Task.andThen
-          \key ->
-            app
-              Crypto.signWithEd25519
-              key
-              Bytes.empty
-      app
-        Task.andThen
-        \signature ->
-          app
-            Basics.apR
-            app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  Crypto.importEd25519PublicKeyFromRaw
-                  context
-                  app
-                    Case.fromHex
-                    32i32
-                    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
-                app
-                  Task.mapError
-                  \$0 ->
-                    "import the public key"
-              app
-                Task.andThen
-                \public ->
-                  app
-                    Basics.apR
-                    app
-                      Basics.apR
-                      app
-                        Crypto.verifyWithEd25519
-                        public
-                        signature
-                        Bytes.empty
-                      app
-                        Task.map
-                        \$0 ->
-                          "verifies"
-                    app
-                      Task.onError
-                      \$0 ->
-                        app
-                          Task.succeed
-                          "does not verify"
-            app
-              Task.map
-              \verified ->
-                app
-                  String.$i$Appendable$String$append
-                  app
-                    Case.hex
-                    signature
-                  app
-                    String.$i$Appendable$String$append
-                    ", "
-                    verified
+          $n2
+          $n1
 
 pbkdf2Error : (Crypto.Pbkdf2DeriveBitsError -> String.String)
 pbkdf2Error =
@@ -317,188 +592,312 @@ pbkdf2Error =
 pbkdf2 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 pbkdf2 =
   \context ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Crypto.importPbkdf2KeyFromRaw
-          context
-          app
-            Bytes.fromString
-            "password"
-        app
-          Task.mapError
-          \$0 ->
-            "import"
-      app
-        Task.andThen
-        \key ->
-          app
-            Basics.apR
-            app
-              Basics.apR
+    let
+      $n16 =
+        let
+          $n1 =
+            let
+              $n0 =
+                app
+                  Bytes.fromString
+                  "password"
+            in
               app
-                Crypto.deriveBitsWithPbkdf2
-                record
-                  .hash =
-                    Crypto.Sha256#0
-                  .iterations =
-                    600000i32
-                  .salt =
-                    app
-                      Bytes.fromString
-                      "0123456789abcdef"
-                Maybe.Just#0
-                  128i32
-                key
+                Crypto.hostImportPbkdf2Key
+                $n0
+                array
+                  "deriveBits"
+        in
+          let
+            $n2 =
               app
                 Task.mapError
-                Case.pbkdf2Error
+                \$0 ->
+                  "import"
+          in
             app
-              Task.andThen
-              \bits ->
-                app
-                  Basics.apR
-                  app
-                    Basics.apR
-                    app
-                      Basics.apR
+              $n2
+              $n1
+    in
+      let
+        $n17 =
+          app
+            Task.andThen
+            \key ->
+              let
+                $n14 =
+                  let
+                    $n3 =
                       app
                         Crypto.deriveBitsWithPbkdf2
                         record
                           .hash =
                             Crypto.Sha256#0
                           .iterations =
-                            1000i32
+                            600000i32
                           .salt =
                             app
                               Bytes.fromString
                               "0123456789abcdef"
-                        Maybe.Nothing#1
+                        Maybe.Just#0
+                          128i32
                         key
+                  in
+                    let
+                      $n4 =
+                        app
+                          Task.mapError
+                          Case.pbkdf2Error
+                    in
                       app
-                        Task.map
-                        \$0 ->
-                          "derived"
+                        $n4
+                        $n3
+              in
+                let
+                  $n15 =
                     app
-                      Task.onError
-                      \e ->
-                        app
-                          Task.succeed
-                          app
-                            Case.pbkdf2Error
-                            e
+                      Task.andThen
+                      \bits ->
+                        let
+                          $n12 =
+                            let
+                              $n7 =
+                                let
+                                  $n5 =
+                                    app
+                                      Crypto.deriveBitsWithPbkdf2
+                                      record
+                                        .hash =
+                                          Crypto.Sha256#0
+                                        .iterations =
+                                          1000i32
+                                        .salt =
+                                          app
+                                            Bytes.fromString
+                                            "0123456789abcdef"
+                                      Maybe.Nothing#1
+                                      key
+                                in
+                                  let
+                                    $n6 =
+                                      app
+                                        Task.map
+                                        \$0 ->
+                                          "derived"
+                                  in
+                                    app
+                                      $n6
+                                      $n5
+                            in
+                              let
+                                $n8 =
+                                  app
+                                    Task.onError
+                                    \e ->
+                                      app
+                                        Task.succeed
+                                        case
+                                          e
+                                        of
+                                          Crypto.Pbkdf2DeriveBitsErrorSaltTooShort#0 ->
+                                            "Pbkdf2DeriveBitsErrorSaltTooShort"
+                                          Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid#1 ->
+                                            "Pbkdf2DeriveBitsErrorIterationsInvalid"
+                                          Crypto.Pbkdf2DeriveBitsErrorInvalidLength#2 ->
+                                            "Pbkdf2DeriveBitsErrorInvalidLength"
+                                          Crypto.Pbkdf2DeriveBitsError#3 ->
+                                            "Pbkdf2DeriveBitsError"
+
+                              in
+                                app
+                                  $n8
+                                  $n7
+                        in
+                          let
+                            $n13 =
+                              app
+                                Task.map
+                                \few ->
+                                  let
+                                    $n11 =
+                                      let
+                                        $n9 =
+                                          app
+                                            Case.hex
+                                            bits
+                                      in
+                                        let
+                                          $n10 =
+                                            prim str_append
+                                              ", 1000 iterations: "
+                                              few
+                                        in
+                                          prim str_append
+                                            $n9
+                                            $n10
+                                  in
+                                    prim str_append
+                                      "600000 iterations: "
+                                      $n11
+                          in
+                            app
+                              $n13
+                              $n12
+                in
                   app
-                    Task.map
-                    \few ->
-                      app
-                        String.$i$Appendable$String$append
-                        "600000 iterations: "
-                        app
-                          String.$i$Appendable$String$append
-                          app
-                            Case.hex
-                            bits
-                          app
-                            String.$i$Appendable$String$append
-                            ", 1000 iterations: "
-                            few
+                    $n15
+                    $n14
+      in
+        app
+          $n17
+          $n16
 
 row : (String.String, Task.Internal.Task String.String String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, task ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        task
-        app
-          Task.map
-          \answer ->
+    let
+      $n3 =
+        let
+          $n1 =
             app
-              String.$i$Appendable$String$append
-              name
-              app
-                String.$i$Appendable$String$append
-                ": "
-                answer
-      app
-        Task.onError
-        \err ->
+              Task.map
+              \answer ->
+                let
+                  $n0 =
+                    prim str_append
+                      ": "
+                      answer
+                in
+                  prim str_append
+                    name
+                    $n0
+        in
           app
-            Task.succeed
-            app
-              String.$i$Appendable$String$append
-              name
+            $n1
+            task
+    in
+      let
+        $n4 =
+          app
+            Task.onError
+            \err ->
               app
-                String.$i$Appendable$String$append
-                ": fails, "
-                err
+                Task.succeed
+                let
+                  $n2 =
+                    prim str_append
+                      ": fails, "
+                      err
+                in
+                  prim str_append
+                    name
+                    $n2
+      in
+        app
+          $n4
+          $n3
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        app
-          Basics.apR
-          Crypto.getSecureContext
+    let
+      $n8 =
+        let
+          $n2 =
+            let
+              $n0 =
+                Crypto.getSecureContext
+            in
+              let
+                $n1 =
+                  app
+                    Task.andThen
+                    \context ->
+                      app
+                        Task.succeed
+                        array
+                          app
+                            Case.row
+                            "Ed25519, RFC 8032 test 1"
+                            app
+                              Case.ed25519
+                              context
+                          app
+                            Case.row
+                            "Ed25519, a short public key"
+                            app
+                              Case.ed25519Short
+                              context
+                          app
+                            Case.row
+                            "PBKDF2-SHA-256"
+                            app
+                              Case.pbkdf2
+                              context
+              in
+                app
+                  $n1
+                  $n0
+        in
+          let
+            $n3 =
+              app
+                Task.onError
+                \$0 ->
+                  app
+                    Task.succeed
+                    array
+                      app
+                        Task.succeed
+                        "no secure context"
+          in
+            app
+              $n3
+              $n2
+    in
+      let
+        $n9 =
           app
             Task.andThen
-            \context ->
-              app
-                Task.succeed
-                array
-                  app
-                    Case.row
-                    "Ed25519, RFC 8032 test 1"
-                    app
-                      Case.ed25519
-                      context
-                  app
-                    Case.row
-                    "Ed25519, a short public key"
-                    app
-                      Case.ed25519Short
-                      context
-                  app
-                    Case.row
-                    "PBKDF2-SHA-256"
-                    app
-                      Case.pbkdf2
-                      context
-        app
-          Task.onError
-          \$0 ->
-            app
-              Task.succeed
-              array
-                app
-                  Task.succeed
-                  "no secure context"
-      app
-        Task.andThen
-        \tasks ->
-          app
-            Array.foldl
-            \task, acc ->
-              app
-                Basics.apR
-                acc
-                app
-                  Task.andThen
-                  \$0 ->
-                    app
-                      Basics.apR
-                      task
+            \tasks ->
+              let
+                $n6 =
+                  \task, acc ->
+                    let
+                      $n5 =
+                        app
+                          Task.andThen
+                          \$0 ->
+                            let
+                              $n4 =
+                                app
+                                  Task.andThen
+                                  write
+                            in
+                              app
+                                $n4
+                                task
+                    in
                       app
-                        Task.andThen
-                        write
-            app
-              Task.succeed
-              record
-            tasks
+                        $n5
+                        acc
+              in
+                let
+                  $n7 =
+                    app
+                      Task.succeed
+                      record
+                in
+                  app
+                    Array.foldlHelp
+                    $n6
+                    $n7
+                    tasks
+                    0i32
+                    prim arr_length
+                      tasks
+      in
+        app
+          $n9
+          $n8
 

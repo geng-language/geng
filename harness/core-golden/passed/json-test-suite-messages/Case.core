@@ -5,6 +5,10 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 Char
+  4 String
 
 extra : Array.Array { name : String.String, text : String.String }
 extra =
@@ -54,16 +58,14 @@ hex =
           app
             String.slice
             d
-            app
-              Basics.$i$Num$Int$add
+            prim i32_add
               d
               1i32
             "0123456789ABCDEF"
     in
       let
         $m0 =
-          app
-            Basics.lt$s2
+          prim i32_lt
             n
             16i32
       in
@@ -75,172 +77,194 @@ hex =
               digit
               n
           Basics.False#1 ->
-            app
-              String.$i$Appendable$String$append
-              app
-                Case.hex
+            let
+              $n2 =
                 app
-                  Basics.$i$Integral$Int$idiv
-                  n
-                  16i32
-              app
-                digit
-                app
-                  Basics.$i$Num$Int$sub
-                  n
-                  app
-                    Basics.$i$Num$Int$mul
-                    app
-                      Basics.$i$Integral$Int$idiv
-                      n
-                      16i32
+                  Case.hex
+                  prim i32_div
+                    n
                     16i32
+            in
+              let
+                $n3 =
+                  app
+                    digit
+                    let
+                      $n1 =
+                        let
+                          $n0 =
+                            prim i32_div
+                              n
+                              16i32
+                        in
+                          prim i32_mul
+                            $n0
+                            16i32
+                    in
+                      prim i32_sub
+                        n
+                        $n1
+              in
+                prim str_append
+                  $n2
+                  $n3
 
 
 flat : (String.String -> String.String)
 flat =
   \s ->
-    app
-      String.foldl
-      \c, acc ->
-        let
-          code =
-            app
-              Char.toCode
-              c
-        in
+    let
+      $n5 =
+        \c, acc ->
           let
-            $m7 =
-              app
-                Basics.$i$Eq$Int$eq
-                code
-                10i32
+            code =
+              prim char_to_i32
+                c
           in
-            case
-              $m7
-            of
-              Basics.True#0 ->
-                app
-                  String.$i$Appendable$String$append
-                  acc
-                  "\n"
-              Basics.False#1 ->
-                let
-                  $m6 =
-                    let
-                      $m5 =
-                        app
-                          Basics.lt$s2
-                          code
-                          32i32
-                    in
-                      case
-                        $m5
-                      of
-                        Basics.True#0 ->
-                          Basics.True#0
-                        Basics.False#1 ->
-                          let
-                            $m4 =
-                              app
-                                Basics.$i$Eq$Int$eq
-                                code
-                                127i32
-                          in
-                            case
-                              $m4
-                            of
-                              Basics.True#0 ->
-                                Basics.True#0
-                              Basics.False#1 ->
-                                let
-                                  $m3 =
-                                    app
-                                      Basics.$i$Eq$Int$eq
-                                      code
-                                      133i32
-                                in
-                                  case
-                                    $m3
-                                  of
-                                    Basics.True#0 ->
-                                      Basics.True#0
-                                    Basics.False#1 ->
-                                      let
-                                        $m2 =
-                                          app
-                                            Basics.$i$Eq$Int$eq
-                                            code
-                                            160i32
-                                      in
-                                        case
-                                          $m2
-                                        of
-                                          Basics.True#0 ->
-                                            Basics.True#0
-                                          Basics.False#1 ->
-                                            let
-                                              $m1 =
-                                                app
-                                                  Basics.$i$Eq$Int$eq
-                                                  code
-                                                  8232i32
-                                            in
-                                              case
-                                                $m1
-                                              of
-                                                Basics.True#0 ->
-                                                  Basics.True#0
-                                                Basics.False#1 ->
-                                                  let
-                                                    $m0 =
-                                                      app
-                                                        Basics.$i$Eq$Int$eq
-                                                        code
-                                                        8233i32
-                                                  in
-                                                    case
-                                                      $m0
-                                                    of
-                                                      Basics.True#0 ->
-                                                        Basics.True#0
-                                                      Basics.False#1 ->
-                                                        app
-                                                          Basics.$i$Eq$Int$eq
+            let
+              $m7 =
+                prim i32_eq
+                  code
+                  10i32
+            in
+              case
+                $m7
+              of
+                Basics.True#0 ->
+                  prim str_append
+                    acc
+                    "\n"
+                Basics.False#1 ->
+                  let
+                    $m6 =
+                      let
+                        $m5 =
+                          prim i32_lt
+                            code
+                            32i32
+                      in
+                        case
+                          $m5
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            let
+                              $m4 =
+                                prim i32_eq
+                                  code
+                                  127i32
+                            in
+                              case
+                                $m4
+                              of
+                                Basics.True#0 ->
+                                  Basics.True#0
+                                Basics.False#1 ->
+                                  let
+                                    $m3 =
+                                      prim i32_eq
+                                        code
+                                        133i32
+                                  in
+                                    case
+                                      $m3
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.True#0
+                                      Basics.False#1 ->
+                                        let
+                                          $m2 =
+                                            prim i32_eq
+                                              code
+                                              160i32
+                                        in
+                                          case
+                                            $m2
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.True#0
+                                            Basics.False#1 ->
+                                              let
+                                                $m1 =
+                                                  prim i32_eq
+                                                    code
+                                                    8232i32
+                                              in
+                                                case
+                                                  $m1
+                                                of
+                                                  Basics.True#0 ->
+                                                    Basics.True#0
+                                                  Basics.False#1 ->
+                                                    let
+                                                      $m0 =
+                                                        prim i32_eq
                                                           code
-                                                          65279i32
+                                                          8233i32
+                                                    in
+                                                      case
+                                                        $m0
+                                                      of
+                                                        Basics.True#0 ->
+                                                          Basics.True#0
+                                                        Basics.False#1 ->
+                                                          prim i32_eq
+                                                            code
+                                                            65279i32
 
 
 
 
 
 
-                in
-                  case
-                    $m6
-                  of
-                    Basics.True#0 ->
-                      app
-                        String.$i$Appendable$String$append
-                        acc
-                        app
-                          String.$i$Appendable$String$append
-                          "\u{"
-                          app
-                            String.$i$Appendable$String$append
-                            app
-                              Case.hex
-                              code
-                            "}"
-                    Basics.False#1 ->
-                      app
-                        String.pushLast
-                        c
-                        acc
+                  in
+                    case
+                      $m6
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n2 =
+                            let
+                              $n1 =
+                                let
+                                  $n0 =
+                                    app
+                                      Case.hex
+                                      code
+                                in
+                                  prim str_append
+                                    $n0
+                                    "}"
+                            in
+                              prim str_append
+                                "\u{"
+                                $n1
+                        in
+                          prim str_append
+                            acc
+                            $n2
+                      Basics.False#1 ->
+                        let
+                          $n4 =
+                            let
+                              $n3 =
+                                array
+                                  c
+                            in
+                              prim str_from_codepoints
+                                $n3
+                        in
+                          prim str_append
+                            acc
+                            $n4
 
 
-      ""
-      s
+    in
+      prim str_foldl
+        s
+        ""
+        $n5
 
 message : (String.String -> Maybe.Maybe String.String)
 message =
@@ -278,14 +302,17 @@ message =
               of
                 (Result.Err#1 e) ->
                   Maybe.Just#0
-                    app
-                      String.$i$Appendable$String$append
-                      "another error: "
-                      app
-                        Case.flat
+                    let
+                      $n0 =
                         app
-                          Json.Decode.errorToString
-                          e
+                          Case.flat
+                          app
+                            Json.Decode.errorToString
+                            e
+                    in
+                      prim str_append
+                        "another error: "
+                        $n0
 
 
 
@@ -295,23 +322,85 @@ results =
   app
     Array.mapAndKeepJust
     \c ->
-      app
-        Basics.apR
-        app
-          Case.message
-          access .text
-            c
-        app
-          Maybe.map
-          \m ->
-            record
-              .name =
-                access .name
-                  c
-              .value =
-                m
-    app
-      Array.$i$Appendable$Array$append
-      Suite.cases
-      Case.extra
+      let
+        $n4 =
+          let
+            $n0 =
+              access .text
+                c
+          in
+            let
+              $m0 =
+                app
+                  Json.Decode.decodeString
+                  Json.Decode.value
+                  $n0
+            in
+              case
+                $m0
+              of
+                (Result.Ok#0 _) ->
+                  Maybe.Nothing#1
+                (Result.Err#1 $m1) ->
+                  case
+                    $m1
+                  of
+                    (Json.Decode.Failure#3 _) ->
+                      case
+                        $m0
+                      of
+                        (Result.Err#1 (Json.Decode.Failure#3 $n1)) ->
+                          Maybe.Just#0
+                            app
+                              Case.flat
+                              access .message
+                                $n1
+
+                    _ ->
+                      case
+                        $m0
+                      of
+                        (Result.Err#1 $n2) ->
+                          Maybe.Just#0
+                            let
+                              $n3 =
+                                app
+                                  Case.flat
+                                  app
+                                    Json.Decode.errorToString
+                                    $n2
+                            in
+                              prim str_append
+                                "another error: "
+                                $n3
+
+
+
+      in
+        let
+          $n5 =
+            app
+              Maybe.map
+              \m ->
+                record
+                  .name =
+                    access .name
+                      c
+                  .value =
+                    m
+        in
+          app
+            $n5
+            $n4
+    let
+      $n6 =
+        Suite.cases
+    in
+      let
+        $n7 =
+          Case.extra
+      in
+        prim arr_append
+          $n6
+          $n7
 

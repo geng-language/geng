@@ -5,6 +5,10 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 String
 
 maybe : (Maybe.Maybe Basics.Int -> String.String)
 maybe =
@@ -17,9 +21,31 @@ maybe =
           m
         of
           (Maybe.Just#0 value) ->
-            app
-              String.fromInt
-              value
+            let
+              $m0 =
+                prim i32_lt
+                  value
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        value
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      value
+
 
       Maybe.Nothing#1 ->
         "-"
@@ -28,26 +54,82 @@ maybe =
 show : (Array.Array Basics.Int -> String.String)
 show =
   \array ->
-    app
-      String.$i$Appendable$String$append
-      app
-        String.fromInt
-        app
-          Array.length
-          array
-      app
-        String.$i$Appendable$String$append
-        " ["
-        app
-          String.$i$Appendable$String$append
-          app
-            String.join
-            ","
-            app
-              Array.map
-              String.fromInt
+    let
+      $n7 =
+        let
+          $n0 =
+            prim arr_length
               array
-          "]"
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    in
+      let
+        $n8 =
+          let
+            $n6 =
+              let
+                $n5 =
+                  app
+                    String.join
+                    ","
+                    let
+                      $n2 =
+                        String.fromInt
+                    in
+                      let
+                        $n3 =
+                          prim arr_length
+                            array
+                      in
+                        let
+                          $n4 =
+                            app
+                              Array.mapHelp
+                              $n2
+                              array
+                              0i32
+                              $n3
+                              prim tr_new
+                                $n3
+                        in
+                          prim tr_to_array
+                            $n4
+              in
+                prim str_append
+                  $n5
+                  "]"
+          in
+            prim str_append
+              " ["
+              $n6
+      in
+        prim str_append
+          $n7
+          $n8
 
 three : Array.Array Basics.Int
 three =
@@ -63,92 +145,434 @@ results =
       .name =
         "get -5"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            -5i32
-            Case.three
+        let
+          $n0 =
+            app
+              Array.get
+              -5i32
+              Case.three
+        in
+          case
+            $n0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n0
+              of
+                (Maybe.Just#0 $n1) ->
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n1
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n2 =
+                            app
+                              String.intDigits
+                              $n1
+                        in
+                          prim str_append
+                            "-"
+                            $n2
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n1
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get -4"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            -4i32
-            Case.three
+        let
+          $n3 =
+            app
+              Array.get
+              -4i32
+              Case.three
+        in
+          case
+            $n3
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n3
+              of
+                (Maybe.Just#0 $n4) ->
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n4
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n5 =
+                            app
+                              String.intDigits
+                              $n4
+                        in
+                          prim str_append
+                            "-"
+                            $n5
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n4
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get -3"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            -3i32
-            Case.three
+        let
+          $n6 =
+            app
+              Array.get
+              -3i32
+              Case.three
+        in
+          case
+            $n6
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n6
+              of
+                (Maybe.Just#0 $n7) ->
+                  let
+                    $m2 =
+                      prim i32_lt
+                        $n7
+                        0i32
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n8 =
+                            app
+                              String.intDigits
+                              $n7
+                        in
+                          prim str_append
+                            "-"
+                            $n8
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n7
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get -1"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            -1i32
-            Case.three
+        let
+          $n9 =
+            app
+              Array.get
+              -1i32
+              Case.three
+        in
+          case
+            $n9
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n9
+              of
+                (Maybe.Just#0 $n10) ->
+                  let
+                    $m3 =
+                      prim i32_lt
+                        $n10
+                        0i32
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n11 =
+                            app
+                              String.intDigits
+                              $n10
+                        in
+                          prim str_append
+                            "-"
+                            $n11
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n10
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get 0"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            0i32
-            Case.three
+        let
+          $n12 =
+            app
+              Array.get
+              0i32
+              Case.three
+        in
+          case
+            $n12
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n12
+              of
+                (Maybe.Just#0 $n13) ->
+                  let
+                    $m4 =
+                      prim i32_lt
+                        $n13
+                        0i32
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n14 =
+                            app
+                              String.intDigits
+                              $n13
+                        in
+                          prim str_append
+                            "-"
+                            $n14
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n13
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get 1"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            1i32
-            Case.three
+        let
+          $n15 =
+            app
+              Array.get
+              1i32
+              Case.three
+        in
+          case
+            $n15
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n15
+              of
+                (Maybe.Just#0 $n16) ->
+                  let
+                    $m5 =
+                      prim i32_lt
+                        $n16
+                        0i32
+                  in
+                    case
+                      $m5
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n17 =
+                            app
+                              String.intDigits
+                              $n16
+                        in
+                          prim str_append
+                            "-"
+                            $n17
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n16
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get 2"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            2i32
-            Case.three
+        let
+          $n18 =
+            app
+              Array.get
+              2i32
+              Case.three
+        in
+          case
+            $n18
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n18
+              of
+                (Maybe.Just#0 $n19) ->
+                  let
+                    $m6 =
+                      prim i32_lt
+                        $n19
+                        0i32
+                  in
+                    case
+                      $m6
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n20 =
+                            app
+                              String.intDigits
+                              $n19
+                        in
+                          prim str_append
+                            "-"
+                            $n20
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n19
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get 3"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            3i32
-            Case.three
+        let
+          $n21 =
+            app
+              Array.get
+              3i32
+              Case.three
+        in
+          case
+            $n21
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n21
+              of
+                (Maybe.Just#0 $n22) ->
+                  let
+                    $m7 =
+                      prim i32_lt
+                        $n22
+                        0i32
+                  in
+                    case
+                      $m7
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n23 =
+                            app
+                              String.intDigits
+                              $n22
+                        in
+                          prim str_append
+                            "-"
+                            $n23
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n22
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "get 4"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            4i32
-            Case.three
+        let
+          $n24 =
+            app
+              Array.get
+              4i32
+              Case.three
+        in
+          case
+            $n24
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n24
+              of
+                (Maybe.Just#0 $n25) ->
+                  let
+                    $m8 =
+                      prim i32_lt
+                        $n25
+                        0i32
+                  in
+                    case
+                      $m8
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n26 =
+                            app
+                              String.intDigits
+                              $n25
+                        in
+                          prim str_append
+                            "-"
+                            $n26
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n25
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "set -5"
@@ -254,135 +678,387 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.update
-            -5i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n27 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n28 =
+                Case.three
+            in
+              let
+                $m9 =
+                  app
+                    Array.get
+                    -5i32
+                    $n28
+              in
+                case
+                  $m9
+                of
+                  Maybe.Nothing#1 ->
+                    $n28
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m9
+                    of
+                      (Maybe.Just#0 $n29) ->
+                        app
+                          Array.set
+                          -5i32
+                          app
+                            $n27
+                            $n29
+                          $n28
+
+
     record
       .name =
         "update -4"
       .value =
         app
           Case.show
-          app
-            Array.update
-            -4i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n30 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n31 =
+                Case.three
+            in
+              let
+                $m10 =
+                  app
+                    Array.get
+                    -4i32
+                    $n31
+              in
+                case
+                  $m10
+                of
+                  Maybe.Nothing#1 ->
+                    $n31
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m10
+                    of
+                      (Maybe.Just#0 $n32) ->
+                        app
+                          Array.set
+                          -4i32
+                          app
+                            $n30
+                            $n32
+                          $n31
+
+
     record
       .name =
         "update -3"
       .value =
         app
           Case.show
-          app
-            Array.update
-            -3i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n33 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n34 =
+                Case.three
+            in
+              let
+                $m11 =
+                  app
+                    Array.get
+                    -3i32
+                    $n34
+              in
+                case
+                  $m11
+                of
+                  Maybe.Nothing#1 ->
+                    $n34
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m11
+                    of
+                      (Maybe.Just#0 $n35) ->
+                        app
+                          Array.set
+                          -3i32
+                          app
+                            $n33
+                            $n35
+                          $n34
+
+
     record
       .name =
         "update -1"
       .value =
         app
           Case.show
-          app
-            Array.update
-            -1i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n36 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n37 =
+                Case.three
+            in
+              let
+                $m12 =
+                  app
+                    Array.get
+                    -1i32
+                    $n37
+              in
+                case
+                  $m12
+                of
+                  Maybe.Nothing#1 ->
+                    $n37
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m12
+                    of
+                      (Maybe.Just#0 $n38) ->
+                        app
+                          Array.set
+                          -1i32
+                          app
+                            $n36
+                            $n38
+                          $n37
+
+
     record
       .name =
         "update 0"
       .value =
         app
           Case.show
-          app
-            Array.update
-            0i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n39 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n40 =
+                Case.three
+            in
+              let
+                $m13 =
+                  app
+                    Array.get
+                    0i32
+                    $n40
+              in
+                case
+                  $m13
+                of
+                  Maybe.Nothing#1 ->
+                    $n40
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m13
+                    of
+                      (Maybe.Just#0 $n41) ->
+                        app
+                          Array.set
+                          0i32
+                          app
+                            $n39
+                            $n41
+                          $n40
+
+
     record
       .name =
         "update 1"
       .value =
         app
           Case.show
-          app
-            Array.update
-            1i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n42 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n43 =
+                Case.three
+            in
+              let
+                $m14 =
+                  app
+                    Array.get
+                    1i32
+                    $n43
+              in
+                case
+                  $m14
+                of
+                  Maybe.Nothing#1 ->
+                    $n43
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m14
+                    of
+                      (Maybe.Just#0 $n44) ->
+                        app
+                          Array.set
+                          1i32
+                          app
+                            $n42
+                            $n44
+                          $n43
+
+
     record
       .name =
         "update 2"
       .value =
         app
           Case.show
-          app
-            Array.update
-            2i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n45 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n46 =
+                Case.three
+            in
+              let
+                $m15 =
+                  app
+                    Array.get
+                    2i32
+                    $n46
+              in
+                case
+                  $m15
+                of
+                  Maybe.Nothing#1 ->
+                    $n46
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m15
+                    of
+                      (Maybe.Just#0 $n47) ->
+                        app
+                          Array.set
+                          2i32
+                          app
+                            $n45
+                            $n47
+                          $n46
+
+
     record
       .name =
         "update 3"
       .value =
         app
           Case.show
-          app
-            Array.update
-            3i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n48 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n49 =
+                Case.three
+            in
+              let
+                $m16 =
+                  app
+                    Array.get
+                    3i32
+                    $n49
+              in
+                case
+                  $m16
+                of
+                  Maybe.Nothing#1 ->
+                    $n49
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m16
+                    of
+                      (Maybe.Just#0 $n50) ->
+                        app
+                          Array.set
+                          3i32
+                          app
+                            $n48
+                            $n50
+                          $n49
+
+
     record
       .name =
         "update 4"
       .value =
         app
           Case.show
-          app
-            Array.update
-            4i32
-            \x ->
-              app
-                Basics.$i$Num$Int$add
-                x
-                1i32
-            Case.three
+          let
+            $n51 =
+              \x ->
+                prim i32_add
+                  x
+                  1i32
+          in
+            let
+              $n52 =
+                Case.three
+            in
+              let
+                $m17 =
+                  app
+                    Array.get
+                    4i32
+                    $n52
+              in
+                case
+                  $m17
+                of
+                  Maybe.Nothing#1 ->
+                    $n52
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m17
+                    of
+                      (Maybe.Just#0 $n53) ->
+                        app
+                          Array.set
+                          4i32
+                          app
+                            $n51
+                            $n53
+                          $n52
+
+
     record
       .name =
         "insert -5"
@@ -488,90 +1164,135 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.remove
-            -5i32
-            Case.three
+          let
+            $n54 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              -5i32
+              1i32
+              $n54
     record
       .name =
         "remove -4"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            -4i32
-            Case.three
+          let
+            $n55 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              -4i32
+              1i32
+              $n55
     record
       .name =
         "remove -3"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            -3i32
-            Case.three
+          let
+            $n56 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              -3i32
+              1i32
+              $n56
     record
       .name =
         "remove -1"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            -1i32
-            Case.three
+          let
+            $n57 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              -1i32
+              1i32
+              $n57
     record
       .name =
         "remove 0"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            0i32
-            Case.three
+          let
+            $n58 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              0i32
+              1i32
+              $n58
     record
       .name =
         "remove 1"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            1i32
-            Case.three
+          let
+            $n59 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              1i32
+              1i32
+              $n59
     record
       .name =
         "remove 2"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            2i32
-            Case.three
+          let
+            $n60 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              2i32
+              1i32
+              $n60
     record
       .name =
         "remove 3"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            3i32
-            Case.three
+          let
+            $n61 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              3i32
+              1i32
+              $n61
     record
       .name =
         "remove 4"
       .value =
         app
           Case.show
-          app
-            Array.remove
-            4i32
-            Case.three
+          let
+            $n62 =
+              Case.three
+          in
+            app
+              Array.removeMany
+              4i32
+              1i32
+              $n62
     record
       .name =
         "removeMany -5 -1"
@@ -3134,474 +3855,975 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            -5i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n63 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n64 =
+                Case.three
+            in
+              app
+                Array.splice
+                -5i32
+                prim arr_length
+                  $n63
+                $n63
+                $n64
     record
       .name =
         "insertMany -5 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            -5i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n65 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n66 =
+                Case.three
+            in
+              app
+                Array.splice
+                -5i32
+                0i32
+                $n65
+                $n66
     record
       .name =
         "setMany -4 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            -4i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n67 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n68 =
+                Case.three
+            in
+              app
+                Array.splice
+                -4i32
+                prim arr_length
+                  $n67
+                $n67
+                $n68
     record
       .name =
         "insertMany -4 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            -4i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n69 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n70 =
+                Case.three
+            in
+              app
+                Array.splice
+                -4i32
+                0i32
+                $n69
+                $n70
     record
       .name =
         "setMany -3 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            -3i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n71 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n72 =
+                Case.three
+            in
+              app
+                Array.splice
+                -3i32
+                prim arr_length
+                  $n71
+                $n71
+                $n72
     record
       .name =
         "insertMany -3 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            -3i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n73 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n74 =
+                Case.three
+            in
+              app
+                Array.splice
+                -3i32
+                0i32
+                $n73
+                $n74
     record
       .name =
         "setMany -1 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            -1i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n75 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n76 =
+                Case.three
+            in
+              app
+                Array.splice
+                -1i32
+                prim arr_length
+                  $n75
+                $n75
+                $n76
     record
       .name =
         "insertMany -1 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            -1i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n77 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n78 =
+                Case.three
+            in
+              app
+                Array.splice
+                -1i32
+                0i32
+                $n77
+                $n78
     record
       .name =
         "setMany 0 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            0i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n79 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n80 =
+                Case.three
+            in
+              app
+                Array.splice
+                0i32
+                prim arr_length
+                  $n79
+                $n79
+                $n80
     record
       .name =
         "insertMany 0 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            0i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n81 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n82 =
+                Case.three
+            in
+              app
+                Array.splice
+                0i32
+                0i32
+                $n81
+                $n82
     record
       .name =
         "setMany 1 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            1i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n83 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n84 =
+                Case.three
+            in
+              app
+                Array.splice
+                1i32
+                prim arr_length
+                  $n83
+                $n83
+                $n84
     record
       .name =
         "insertMany 1 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            1i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n85 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n86 =
+                Case.three
+            in
+              app
+                Array.splice
+                1i32
+                0i32
+                $n85
+                $n86
     record
       .name =
         "setMany 2 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            2i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n87 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n88 =
+                Case.three
+            in
+              app
+                Array.splice
+                2i32
+                prim arr_length
+                  $n87
+                $n87
+                $n88
     record
       .name =
         "insertMany 2 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            2i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n89 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n90 =
+                Case.three
+            in
+              app
+                Array.splice
+                2i32
+                0i32
+                $n89
+                $n90
     record
       .name =
         "setMany 3 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            3i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n91 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n92 =
+                Case.three
+            in
+              app
+                Array.splice
+                3i32
+                prim arr_length
+                  $n91
+                $n91
+                $n92
     record
       .name =
         "insertMany 3 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            3i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n93 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n94 =
+                Case.three
+            in
+              app
+                Array.splice
+                3i32
+                0i32
+                $n93
+                $n94
     record
       .name =
         "setMany 4 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.setMany
-            4i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n95 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n96 =
+                Case.three
+            in
+              app
+                Array.splice
+                4i32
+                prim arr_length
+                  $n95
+                $n95
+                $n96
     record
       .name =
         "insertMany 4 [7,8]"
       .value =
         app
           Case.show
-          app
-            Array.insertMany
-            4i32
-            array
-              7i32
-              8i32
-            Case.three
+          let
+            $n97 =
+              array
+                7i32
+                8i32
+          in
+            let
+              $n98 =
+                Case.three
+            in
+              app
+                Array.splice
+                4i32
+                0i32
+                $n97
+                $n98
     record
       .name =
         "takeFirst -1"
       .value =
         app
           Case.show
-          app
-            Array.takeFirst
-            -1i32
-            Case.three
+          let
+            $n99 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              -1i32
+              $n99
     record
       .name =
         "takeLast -1"
       .value =
         app
           Case.show
-          app
-            Array.takeLast
-            -1i32
-            Case.three
+          let
+            $n100 =
+              Case.three
+          in
+            let
+              $n101 =
+                prim arr_length
+                  $n100
+            in
+              app
+                Array.slice
+                prim i32_sub
+                  $n101
+                  -1i32
+                $n101
+                $n100
     record
       .name =
         "dropFirst -1"
       .value =
         app
           Case.show
-          app
-            Array.dropFirst
-            -1i32
-            Case.three
+          let
+            $n102 =
+              Case.three
+          in
+            app
+              Array.slice
+              -1i32
+              prim arr_length
+                $n102
+              $n102
     record
       .name =
         "dropLast -1"
       .value =
         app
           Case.show
-          app
-            Array.dropLast
-            -1i32
-            Case.three
+          let
+            $n103 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              let
+                $n104 =
+                  prim arr_length
+                    $n103
+              in
+                prim i32_sub
+                  $n104
+                  -1i32
+              $n103
     record
       .name =
         "takeFirst 0"
       .value =
         app
           Case.show
-          app
-            Array.takeFirst
-            0i32
-            Case.three
+          let
+            $n105 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              0i32
+              $n105
     record
       .name =
         "takeLast 0"
       .value =
         app
           Case.show
-          app
-            Array.takeLast
-            0i32
-            Case.three
+          let
+            $n106 =
+              Case.three
+          in
+            let
+              $n107 =
+                prim arr_length
+                  $n106
+            in
+              app
+                Array.slice
+                prim i32_sub
+                  $n107
+                  0i32
+                $n107
+                $n106
     record
       .name =
         "dropFirst 0"
       .value =
         app
           Case.show
-          app
-            Array.dropFirst
-            0i32
-            Case.three
+          let
+            $n108 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              prim arr_length
+                $n108
+              $n108
     record
       .name =
         "dropLast 0"
       .value =
         app
           Case.show
-          app
-            Array.dropLast
-            0i32
-            Case.three
+          let
+            $n109 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              let
+                $n110 =
+                  prim arr_length
+                    $n109
+              in
+                prim i32_sub
+                  $n110
+                  0i32
+              $n109
     record
       .name =
         "takeFirst 1"
       .value =
         app
           Case.show
-          app
-            Array.takeFirst
-            1i32
-            Case.three
+          let
+            $n111 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              1i32
+              $n111
     record
       .name =
         "takeLast 1"
       .value =
         app
           Case.show
-          app
-            Array.takeLast
-            1i32
-            Case.three
+          let
+            $n112 =
+              Case.three
+          in
+            let
+              $n113 =
+                prim arr_length
+                  $n112
+            in
+              app
+                Array.slice
+                prim i32_sub
+                  $n113
+                  1i32
+                $n113
+                $n112
     record
       .name =
         "dropFirst 1"
       .value =
         app
           Case.show
-          app
-            Array.dropFirst
-            1i32
-            Case.three
+          let
+            $n114 =
+              Case.three
+          in
+            app
+              Array.slice
+              1i32
+              prim arr_length
+                $n114
+              $n114
     record
       .name =
         "dropLast 1"
       .value =
         app
           Case.show
-          app
-            Array.dropLast
-            1i32
-            Case.three
+          let
+            $n115 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              let
+                $n116 =
+                  prim arr_length
+                    $n115
+              in
+                prim i32_sub
+                  $n116
+                  1i32
+              $n115
     record
       .name =
         "takeFirst 2"
       .value =
         app
           Case.show
-          app
-            Array.takeFirst
-            2i32
-            Case.three
+          let
+            $n117 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              2i32
+              $n117
     record
       .name =
         "takeLast 2"
       .value =
         app
           Case.show
-          app
-            Array.takeLast
-            2i32
-            Case.three
+          let
+            $n118 =
+              Case.three
+          in
+            let
+              $n119 =
+                prim arr_length
+                  $n118
+            in
+              app
+                Array.slice
+                prim i32_sub
+                  $n119
+                  2i32
+                $n119
+                $n118
     record
       .name =
         "dropFirst 2"
       .value =
         app
           Case.show
-          app
-            Array.dropFirst
-            2i32
-            Case.three
+          let
+            $n120 =
+              Case.three
+          in
+            app
+              Array.slice
+              2i32
+              prim arr_length
+                $n120
+              $n120
     record
       .name =
         "dropLast 2"
       .value =
         app
           Case.show
-          app
-            Array.dropLast
-            2i32
-            Case.three
+          let
+            $n121 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              let
+                $n122 =
+                  prim arr_length
+                    $n121
+              in
+                prim i32_sub
+                  $n122
+                  2i32
+              $n121
     record
       .name =
         "takeFirst 5"
       .value =
         app
           Case.show
-          app
-            Array.takeFirst
-            5i32
-            Case.three
+          let
+            $n123 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              5i32
+              $n123
     record
       .name =
         "takeLast 5"
       .value =
         app
           Case.show
-          app
-            Array.takeLast
-            5i32
-            Case.three
+          let
+            $n124 =
+              Case.three
+          in
+            let
+              $n125 =
+                prim arr_length
+                  $n124
+            in
+              app
+                Array.slice
+                prim i32_sub
+                  $n125
+                  5i32
+                $n125
+                $n124
     record
       .name =
         "dropFirst 5"
       .value =
         app
           Case.show
-          app
-            Array.dropFirst
-            5i32
-            Case.three
+          let
+            $n126 =
+              Case.three
+          in
+            app
+              Array.slice
+              5i32
+              prim arr_length
+                $n126
+              $n126
     record
       .name =
         "dropLast 5"
       .value =
         app
           Case.show
-          app
-            Array.dropLast
-            5i32
-            Case.three
+          let
+            $n127 =
+              Case.three
+          in
+            app
+              Array.slice
+              0i32
+              let
+                $n128 =
+                  prim arr_length
+                    $n127
+              in
+                prim i32_sub
+                  $n128
+                  5i32
+              $n127
     record
       .name =
         "get 0 of empty"
       .value =
-        app
-          Case.maybe
-          app
-            Array.get
-            0i32
-            array
+        let
+          $n129 =
+            app
+              Array.get
+              0i32
+              array
+        in
+          case
+            $n129
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n129
+              of
+                (Maybe.Just#0 $n130) ->
+                  let
+                    $m18 =
+                      prim i32_lt
+                        $n130
+                        0i32
+                  in
+                    case
+                      $m18
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n131 =
+                            app
+                              String.intDigits
+                              $n130
+                        in
+                          prim str_append
+                            "-"
+                            $n131
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n130
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "first of empty"
       .value =
-        app
-          Case.maybe
-          app
-            Array.first
-            array
+        let
+          $n133 =
+            let
+              $n132 =
+                array
+            in
+              app
+                Array.get
+                0i32
+                $n132
+        in
+          case
+            $n133
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n133
+              of
+                (Maybe.Just#0 $n134) ->
+                  let
+                    $m19 =
+                      prim i32_lt
+                        $n134
+                        0i32
+                  in
+                    case
+                      $m19
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n135 =
+                            app
+                              String.intDigits
+                              $n134
+                        in
+                          prim str_append
+                            "-"
+                            $n135
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n134
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "last of empty"
       .value =
-        app
-          Case.maybe
-          app
-            Array.last
-            array
+        let
+          $n137 =
+            let
+              $n136 =
+                array
+            in
+              app
+                Array.get
+                -1i32
+                $n136
+        in
+          case
+            $n137
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n137
+              of
+                (Maybe.Just#0 $n138) ->
+                  let
+                    $m20 =
+                      prim i32_lt
+                        $n138
+                        0i32
+                  in
+                    case
+                      $m20
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n139 =
+                            app
+                              String.intDigits
+                              $n138
+                        in
+                          prim str_append
+                            "-"
+                            $n139
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n138
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
     record
       .name =
         "popFirst of empty"
       .value =
         let
-          $m0 =
-            app
-              Array.popFirst
-              array
+          $m22 =
+            let
+              $n140 =
+                array
+            in
+              let
+                $m21 =
+                  app
+                    Array.get
+                    0i32
+                    $n140
+              in
+                case
+                  $m21
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $m21
+                    of
+                      (Maybe.Just#0 $n141) ->
+                        Maybe.Just#0
+                          record
+                            .first =
+                              $n141
+                            .rest =
+                              app
+                                Array.slice
+                                1i32
+                                prim arr_length
+                                  $n140
+                                $n140
+
+                  Maybe.Nothing#1 ->
+                    Maybe.Nothing#1
+
         in
           case
-            $m0
+            $m22
           of
             (Maybe.Just#0 _) ->
               "something"
@@ -3613,18 +4835,41 @@ results =
         "findFirst that matches nothing"
       .value =
         let
-          $m1 =
-            app
-              Array.findFirst
-              \x ->
+          $m24 =
+            let
+              $n142 =
+                \x ->
+                  let
+                    $m23 =
+                      prim i32_lt
+                        x
+                        100i32
+                  in
+                    case
+                      $m23
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        prim i32_lt
+                          100i32
+                          x
+
+            in
+              let
+                $n143 =
+                  Case.three
+              in
                 app
-                  Basics.gt$s1
-                  x
-                  100i32
-              Case.three
+                  Array.findFirstHelp
+                  $n142
+                  $n143
+                  0i32
+                  prim arr_length
+                    $n143
         in
           case
-            $m1
+            $m24
           of
             (Maybe.Just#0 _) ->
               "something"
@@ -3636,37 +4881,114 @@ results =
         "findLast that matches the first"
       .value =
         let
-          $m2 =
-            app
-              Array.findLast
-              \x ->
+          $m27 =
+            let
+              $n144 =
+                \x ->
+                  prim i32_lt
+                    x
+                    20i32
+            in
+              let
+                $n145 =
+                  Case.three
+              in
                 app
-                  Basics.lt$s2
-                  x
-                  20i32
-              Case.three
+                  Array.findLastHelp
+                  $n144
+                  $n145
+                  let
+                    $n146 =
+                      prim arr_length
+                        $n145
+                  in
+                    prim i32_add
+                      $n146
+                      -1i32
         in
           case
-            $m2
+            $m27
           of
             (Maybe.Just#0 _) ->
               case
-                $m2
+                $m27
               of
                 (Maybe.Just#0 found) ->
-                  app
-                    String.$i$Appendable$String$append
-                    app
-                      String.fromInt
-                      access .index
-                        found
-                    app
-                      String.$i$Appendable$String$append
-                      ":"
-                      app
-                        String.fromInt
-                        access .value
-                          found
+                  let
+                    $n152 =
+                      let
+                        $n147 =
+                          access .index
+                            found
+                      in
+                        let
+                          $m25 =
+                            prim i32_lt
+                              $n147
+                              0i32
+                        in
+                          case
+                            $m25
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n148 =
+                                  app
+                                    String.intDigits
+                                    $n147
+                              in
+                                prim str_append
+                                  "-"
+                                  $n148
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  $n147
+
+                  in
+                    let
+                      $n153 =
+                        let
+                          $n151 =
+                            let
+                              $n149 =
+                                access .value
+                                  found
+                            in
+                              let
+                                $m26 =
+                                  prim i32_lt
+                                    $n149
+                                    0i32
+                              in
+                                case
+                                  $m26
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n150 =
+                                        app
+                                          String.intDigits
+                                          $n149
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n150
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n149
+
+                        in
+                          prim str_append
+                            ":"
+                            $n151
+                    in
+                      prim str_append
+                        $n152
+                        $n153
 
             Maybe.Nothing#1 ->
               "-"
@@ -3677,14 +4999,28 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.flatten
-            array
+          let
+            $n154 =
               array
-              array
-              array
-                1i32
-              array
+                array
+                array
+                array
+                  1i32
+                array
+          in
+            let
+              $n155 =
+                app
+                  Array.flattenHelp
+                  $n154
+                  0i32
+                  prim arr_length
+                    $n154
+                  prim tr_new
+                    0i32
+            in
+              prim tr_to_array
+                $n155
     record
       .name =
         "intersperse of one"
@@ -3731,13 +5067,15 @@ results =
           app
             Array.map3
             \a, b, c ->
-              app
-                Basics.$i$Num$Int$add
-                app
-                  Basics.$i$Num$Int$add
-                  a
-                  b
-                c
+              let
+                $n156 =
+                  prim i32_add
+                    a
+                    b
+              in
+                prim i32_add
+                  $n156
+                  c
             array
               1i32
               2i32
@@ -3756,24 +5094,38 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.prepend
-            array
-              1i32
-            array
-              2i32
+          let
+            $n157 =
+              array
+                1i32
+          in
+            let
+              $n158 =
+                array
+                  2i32
+            in
+              prim arr_append
+                $n157
+                $n158
     record
       .name =
         "append"
       .value =
         app
           Case.show
-          app
-            Array.append
-            array
-              1i32
-            array
-              2i32
+          let
+            $n159 =
+              array
+                1i32
+          in
+            let
+              $n160 =
+                array
+                  2i32
+            in
+              prim arr_append
+                $n160
+                $n159
     record
       .name =
         "range 3 6"
@@ -3810,11 +5162,23 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.initialize
-            3i32
-            5i32
-            Basics.identity
+          let
+            $n161 =
+              Basics.identity
+          in
+            let
+              $n163 =
+                app
+                  Array.initializeHelp
+                  $n161
+                  5i32
+                  0i32
+                  3i32
+                  prim tr_new
+                    3i32
+            in
+              prim tr_to_array
+                $n163
     record
       .name =
         "repeat 3"
@@ -3831,55 +5195,134 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.map
-            \r ->
-              access .tag
-                r
-            app
-              Array.sortWith
-              \a, b ->
+          let
+            $n170 =
+              \r ->
+                access .tag
+                  r
+          in
+            let
+              $n171 =
                 app
-                  Basics.$i$Ord$Int$compare
-                  access .key
-                    a
-                  access .key
-                    b
-              app
-                Array.indexedMap
-                \i, x ->
-                  record
-                    .key =
-                      app
-                        Basics.$i$Integral$Int$idiv
-                        x
-                        3i32
-                    .tag =
-                      i
-                array
-                  5i32
-                  4i32
-                  3i32
-                  2i32
-                  1i32
-                  0i32
-                  8i32
-                  7i32
-                  6i32
+                  Array.sortWith
+                  \a, b ->
+                    let
+                      $n164 =
+                        access .key
+                          a
+                    in
+                      let
+                        $n165 =
+                          access .key
+                            b
+                      in
+                        let
+                          $m29 =
+                            prim i32_lt
+                              $n164
+                              $n165
+                        in
+                          case
+                            $m29
+                          of
+                            Basics.True#0 ->
+                              Basics.LT#0
+                            Basics.False#1 ->
+                              let
+                                $m28 =
+                                  prim i32_lt
+                                    $n165
+                                    $n164
+                              in
+                                case
+                                  $m28
+                                of
+                                  Basics.True#0 ->
+                                    Basics.GT#2
+                                  Basics.False#1 ->
+                                    Basics.EQ#1
+
+
+                  let
+                    $n166 =
+                      \i, x ->
+                        record
+                          .key =
+                            prim i32_div
+                              x
+                              3i32
+                          .tag =
+                            i
+                  in
+                    let
+                      $n167 =
+                        array
+                          5i32
+                          4i32
+                          3i32
+                          2i32
+                          1i32
+                          0i32
+                          8i32
+                          7i32
+                          6i32
+                    in
+                      let
+                        $n168 =
+                          prim arr_length
+                            $n167
+                      in
+                        let
+                          $n169 =
+                            app
+                              Array.indexedMapHelp
+                              $n166
+                              $n167
+                              0i32
+                              $n168
+                              prim tr_new
+                                $n168
+                        in
+                          prim tr_to_array
+                            $n169
+            in
+              let
+                $n172 =
+                  prim arr_length
+                    $n171
+              in
+                let
+                  $n173 =
+                    app
+                      Array.mapHelp
+                      $n170
+                      $n171
+                      0i32
+                      $n172
+                      prim tr_new
+                        $n172
+                in
+                  prim tr_to_array
+                    $n173
     record
       .name =
         "sort of duplicates"
       .value =
         app
           Case.show
-          app
-            Array.sort$s0
-            array
-              3i32
-              1i32
-              3i32
-              1i32
-              2i32
+          let
+            $n174 =
+              array
+                3i32
+                1i32
+                3i32
+                1i32
+                2i32
+          in
+            app
+              Array.sortWith
+              Basics.$i$Ord$Int$compare
+              $n174
     record
       .name =
         "sortBy a key with ties"
@@ -3889,8 +5332,7 @@ results =
           app
             Array.sortBy$s0
             \x ->
-              app
-                Basics.$i$Integral$Int$idiv
+              prim i32_div
                 x
                 3i32
             array
@@ -3906,29 +5348,39 @@ results =
       .value =
         app
           Case.show
-          app
-            Array.sort$s0
-            array
-              1i32
-              2i32
-              2i32
-              3i32
-              3i32
-              3i32
+          let
+            $n175 =
+              array
+                1i32
+                2i32
+                2i32
+                3i32
+                3i32
+                3i32
+          in
+            app
+              Array.sortWith
+              Basics.$i$Ord$Int$compare
+              $n175
     record
       .name =
         "sort of an ordered array but its last"
       .value =
         app
           Case.show
-          app
-            Array.sort$s0
-            array
-              1i32
-              2i32
-              3i32
-              4i32
-              0i32
+          let
+            $n176 =
+              array
+                1i32
+                2i32
+                3i32
+                4i32
+                0i32
+          in
+            app
+              Array.sortWith
+              Basics.$i$Ord$Int$compare
+              $n176
     record
       .name =
         "sortBy on input already ordered by the key"
@@ -3938,8 +5390,7 @@ results =
           app
             Array.sortBy$s0
             \x ->
-              app
-                Basics.$i$Integral$Int$idiv
+              prim i32_div
                 x
                 3i32
             array
@@ -3958,10 +5409,33 @@ results =
           app
             Array.sortWith
             \a, b ->
-              app
-                Basics.$i$Ord$Int$compare
-                b
-                a
+              let
+                $m31 =
+                  prim i32_lt
+                    b
+                    a
+              in
+                case
+                  $m31
+                of
+                  Basics.True#0 ->
+                    Basics.LT#0
+                  Basics.False#1 ->
+                    let
+                      $m30 =
+                        prim i32_lt
+                          a
+                          b
+                    in
+                      case
+                        $m30
+                      of
+                        Basics.True#0 ->
+                          Basics.GT#2
+                        Basics.False#1 ->
+                          Basics.EQ#1
+
+
             array
               5i32
               4i32

@@ -5,18 +5,18 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 Float32
 
 inf : Basics.Float32
 inf =
-  app
-    Basics.$i$Fractional$Float32$fdiv
+  prim f32_div
     1.0f32
     0.0f32
 
 nan : Basics.Float32
 nan =
-  app
-    Basics.$i$Fractional$Float32$fdiv
+  prim f32_div
     0.0f32
     0.0f32
 
@@ -78,8 +78,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Basics.$i$Num$Float32$negate
+          prim f32_neg
             2.25f32
     record
       .name =
@@ -94,8 +93,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Basics.$i$Num$Float32$negate
+          prim f32_neg
             0.0f32
     record
       .name =
@@ -110,8 +108,7 @@ results =
       .value =
         app
           String.fromFloat
-          app
-            Float32.toFloat
+          prim f32_to_f64
             0.1f32
     record
       .name =
@@ -126,8 +123,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Basics.$i$Num$Float32$add
+          prim f32_add
             0.1f32
             0.2f32
     record
@@ -143,8 +139,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Basics.$i$Fractional$Float32$fdiv
+          prim f32_div
             1.0f32
             3.0f32
     record
@@ -153,8 +148,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Basics.$i$Fractional$Float32$fdiv
+          prim f32_div
             2.0f32
             3.0f32
     record
@@ -163,8 +157,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Float32.fromFloat
+          prim f64_to_f32
             1.6777217e7f64
     record
       .name =
@@ -186,8 +179,7 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Float32.fromBits
+          prim f32_from_bits
             1u32
     record
       .name =
@@ -195,11 +187,13 @@ results =
       .value =
         app
           String.fromFloat
-          app
-            Float32.toFloat
-            app
-              Float32.fromBits
-              1u32
+          let
+            $n0 =
+              prim f32_from_bits
+                1u32
+          in
+            prim f32_to_f64
+              $n0
     record
       .name =
         "nan"
@@ -220,9 +214,12 @@ results =
       .value =
         app
           Inspect.$i$Inspect$Float32$inspect
-          app
-            Basics.$i$Num$Float32$negate
-            Case.inf
+          let
+            $n1 =
+              Case.inf
+          in
+            prim f32_neg
+              $n1
     record
       .name =
         "fromFloat32 a tenth"
@@ -257,16 +254,18 @@ results =
       .value =
         app
           String.fromFloat32
-          app
-            Basics.$i$Num$Float32$negate
-            Case.inf
+          let
+            $n2 =
+              Case.inf
+          in
+            prim f32_neg
+              $n2
     record
       .name =
         "fromFloat32 negative zero"
       .value =
         app
           String.fromFloat32
-          app
-            Basics.$i$Num$Float32$negate
+          prim f32_neg
             0.0f32
 

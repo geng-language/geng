@@ -8,6 +8,8 @@ module Helper
 
 -- files
   0 Helper
+  1 Array
+  2 Basics
 
 double : forall a. (Basics.Num a) => (a -> a)
 double =
@@ -22,16 +24,14 @@ double =
 double$s0 : (Basics.Float -> Basics.Float)
 double$s0 =
   \n ->
-    app
-      Basics.$i$Num$Float$add
+    prim f64_add
       n
       n
 
 double$s1 : (Basics.Int -> Basics.Int)
 double$s1 =
   \n ->
-    app
-      Basics.$i$Num$Int$add
+    prim i32_add
       n
       n
 
@@ -48,16 +48,14 @@ scale =
 scale$s0 : (Basics.Float, Basics.Float -> Basics.Float)
 scale$s0 =
   \factor, n ->
-    app
-      Basics.$i$Num$Float$mul
+    prim f64_mul
       factor
       n
 
 scale$s1 : (Basics.Int, Basics.Int -> Basics.Int)
 scale$s1 =
   \factor, n ->
-    app
-      Basics.$i$Num$Int$mul
+    prim i32_mul
       factor
       n
 
@@ -65,50 +63,77 @@ sum : forall a. (Basics.Num a) => (Array.Array a, a -> a)
 sum =
   \wit $w2 ->
     \items, start ->
-      app
-        Array.foldl
-        \item, acc ->
-          app
-            access .add
-              $w2
-            acc
+      let
+        $n0 =
+          \item, acc ->
             app
-              witapp
-                Helper.double
+              access .add
                 $w2
-              item
-        start
-        items
+              acc
+              app
+                witapp
+                  Helper.double
+                  $w2
+                item
+      in
+        app
+          Array.foldlHelp
+          $n0
+          start
+          items
+          0i32
+          prim arr_length
+            items
 
 sum$s0 : (Array.Array Basics.Float, Basics.Float -> Basics.Float)
 sum$s0 =
   \items, start ->
-    app
-      Array.foldl
-      \item, acc ->
-        app
-          Basics.$i$Num$Float$add
-          acc
-          app
-            Helper.double$s0
-            item
-      start
-      items
+    let
+      $n1 =
+        \item, acc ->
+          let
+            $n0 =
+              prim f64_add
+                item
+                item
+          in
+            prim f64_add
+              acc
+              $n0
+    in
+      app
+        Array.foldlHelp
+        $n1
+        start
+        items
+        0i32
+        prim arr_length
+          items
 
 sum$s1 : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
 sum$s1 =
   \items, start ->
-    app
-      Array.foldl
-      \item, acc ->
-        app
-          Basics.$i$Num$Int$add
-          acc
-          app
-            Helper.double$s1
-            item
-      start
-      items
+    let
+      $n1 =
+        \item, acc ->
+          let
+            $n0 =
+              prim i32_add
+                item
+                item
+          in
+            prim i32_add
+              acc
+              $n0
+    in
+      app
+        Array.foldlHelp
+        $n1
+        start
+        items
+        0i32
+        prim arr_length
+          items
 
 wrap : forall a b. (Basics.Num a, Basics.Num b) => (a, b -> { scaled : b, total : a })
 wrap =
@@ -134,12 +159,11 @@ wrap$s0 =
   \n, m ->
     record
       .scaled =
-        app
-          Helper.scale$s0
+        prim f64_mul
           m
           m
       .total =
-        app
-          Helper.double$s1
+        prim i32_add
+          n
           n
 

@@ -6,23 +6,203 @@ module Case
 
 -- files
   0 Case
+  1 Array
+  2 Basics
+  3 String
+
+bothWays : String.String
+bothWays =
+  let
+    $n2 =
+      app
+        String.intDigits
+        -1i32
+  in
+    let
+      $n3 =
+        let
+          $n1 =
+            app
+              String.fromFloat
+              prim f64_add
+                0.0f64
+                1.5f64
+        in
+          prim str_append
+            "/"
+            $n1
+    in
+      prim str_append
+        $n2
+        $n3
 
 locallyLoose : String.String
 locallyLoose =
-  let
-    n =
+  app
+    String.fromFloat
+    prim f64_add
       1.0f64
-  in
-    app
-      String.fromFloat
-      app
-        Basics.$i$Num$Float$add
-        n
-        0.5f64
+      0.5f64
 
 loose : Basics.Float
 loose =
   0.0f64
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "method at a literal"
+      .value =
+        "True"
+    record
+      .name =
+        "method at a literal, differing"
+      .value =
+        "False"
+    record
+      .name =
+        "under an annotation with a variable"
+      .value =
+        let
+          $n0 =
+            record
+        in
+          "True"
+    record
+      .name =
+        "an annotated constant stays polymorphic"
+      .value =
+        Case.bothWays
+    record
+      .name =
+        "comparable with nowhere to go"
+      .value =
+        "True"
+    record
+      .name =
+        "a literal array nobody keeps"
+      .value =
+        let
+          $n2 =
+            let
+              $n1 =
+                array
+                  1i32
+                  2i32
+                  3i32
+            in
+              prim arr_length
+                $n1
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "a float literal needs no rule"
+      .value =
+        let
+          $n8 =
+            let
+              $n4 =
+                prim f64_eq
+                  1.5f64
+                  1.5f64
+            in
+              let
+                $n7 =
+                  let
+                    $n5 =
+                      prim f64_isnan
+                        1.5f64
+                  in
+                    let
+                      $n6 =
+                        prim f64_isnan
+                          1.5f64
+                    in
+                      case
+                        $n5
+                      of
+                        Basics.True#0 ->
+                          $n6
+                        Basics.False#1 ->
+                          Basics.False#1
+
+              in
+                case
+                  $n4
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    $n7
+
+        in
+          case
+            $n8
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "and neither does a string"
+      .value =
+        let
+          $n9 =
+            prim str_eq
+              "a"
+              "a"
+        in
+          case
+            $n9
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "an unannotated constant takes its use's type"
+      .value =
+        app
+          String.fromFloat
+          prim f64_add
+            0.0f64
+            1.5f64
+    record
+      .name =
+        "an unannotated local binding takes its use's type"
+      .value =
+        Case.locallyLoose
 
 same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
 same =
@@ -37,24 +217,53 @@ same =
 same$s0 : (Basics.Float, Basics.Float -> Basics.Bool)
 same$s0 =
   \x, y ->
-    app
-      Basics.$i$Eq$Float$eq
-      x
-      y
+    let
+      $n0 =
+        prim f64_eq
+          x
+          y
+    in
+      let
+        $n3 =
+          let
+            $n1 =
+              prim f64_isnan
+                x
+          in
+            let
+              $n2 =
+                prim f64_isnan
+                  y
+            in
+              case
+                $n1
+              of
+                Basics.True#0 ->
+                  $n2
+                Basics.False#1 ->
+                  Basics.False#1
+
+      in
+        case
+          $n0
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            $n3
+
 
 same$s1 : (Basics.Int, Basics.Int -> Basics.Bool)
 same$s1 =
   \x, y ->
-    app
-      Basics.$i$Eq$Int$eq
+    prim i32_eq
       x
       y
 
 same$s2 : (String.String, String.String -> Basics.Bool)
 same$s2 =
   \x, y ->
-    app
-      String.$i$Eq$String$eq
+    prim str_eq
       x
       y
 
@@ -73,12 +282,7 @@ show =
 whatever : (a -> String.String)
 whatever =
   \$0 ->
-    app
-      Case.show
-      app
-        Case.same$s1
-        3i32
-        3i32
+    "True"
 
 zero : forall a. (Basics.Num a) => a
 zero =
@@ -95,117 +299,4 @@ zero$s0 =
 zero$s1 : Basics.Int
 zero$s1 =
   0i32
-
-bothWays : String.String
-bothWays =
-  app
-    String.$i$Appendable$String$append
-    app
-      String.fromInt
-      app
-        Basics.$i$Num$Int$add
-        Case.zero$s1
-        1i32
-    app
-      String.$i$Appendable$String$append
-      "/"
-      app
-        String.fromFloat
-        app
-          Basics.$i$Num$Float$add
-          Case.zero$s0
-          1.5f64
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    record
-      .name =
-        "method at a literal"
-      .value =
-        app
-          Case.show
-          app
-            Case.same$s1
-            3i32
-            3i32
-    record
-      .name =
-        "method at a literal, differing"
-      .value =
-        app
-          Case.show
-          app
-            Case.same$s1
-            3i32
-            4i32
-    record
-      .name =
-        "under an annotation with a variable"
-      .value =
-        app
-          Case.whatever
-          record
-    record
-      .name =
-        "an annotated constant stays polymorphic"
-      .value =
-        Case.bothWays
-    record
-      .name =
-        "comparable with nowhere to go"
-      .value =
-        app
-          Case.show
-          app
-            Basics.lt$s2
-            1i32
-            2i32
-    record
-      .name =
-        "a literal array nobody keeps"
-      .value =
-        app
-          String.fromInt
-          app
-            Array.length
-            array
-              1i32
-              2i32
-              3i32
-    record
-      .name =
-        "a float literal needs no rule"
-      .value =
-        app
-          Case.show
-          app
-            Case.same$s0
-            1.5f64
-            1.5f64
-    record
-      .name =
-        "and neither does a string"
-      .value =
-        app
-          Case.show
-          app
-            Case.same$s2
-            "a"
-            "a"
-    record
-      .name =
-        "an unannotated constant takes its use's type"
-      .value =
-        app
-          String.fromFloat
-          app
-            Basics.$i$Num$Float$add
-            Case.loose
-            1.5f64
-    record
-      .name =
-        "an unannotated local binding takes its use's type"
-      .value =
-        Case.locallyLoose
 

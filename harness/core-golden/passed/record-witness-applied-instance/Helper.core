@@ -7,20 +7,24 @@ module Helper
 
 -- files
   0 Helper
+  1 Array
+  2 Basics
+  3 Inspect
+  4 Maybe
+  5 String
 
 sameAfter : forall a. (Basics.Eq a) => (Basics.Int, a, a -> Basics.Bool)
 sameAfter =
   \wit $w1 ->
     \n, x, y ->
       let
-        $m0 =
-          app
-            Basics.le$s1
+        $m1 =
+          prim i32_lt
             n
             0i32
       in
         case
-          $m0
+          $m1
         of
           Basics.True#0 ->
             app
@@ -29,16 +33,32 @@ sameAfter =
               x
               y
           Basics.False#1 ->
-            app
-              witapp
-                Helper.sameAfter
-                $w1
-              app
-                Basics.$i$Num$Int$sub
-                n
-                1i32
-              x
-              y
+            let
+              $m0 =
+                prim i32_lt
+                  0i32
+                  n
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      Helper.sameAfter
+                      $w1
+                    prim i32_sub
+                      n
+                      1i32
+                    x
+                    y
+                Basics.False#1 ->
+                  app
+                    access .eq
+                      $w1
+                    x
+                    y
+
 
 
 sameAfter$s0 : (Basics.Int, { first : Array.Array Basics.Int, second : String.String }, { first : Array.Array Basics.Int, second : String.String } -> Basics.Bool)
@@ -48,14 +68,37 @@ sameAfter$s0 =
       $t0 =
         \n, x, y ->
           let
-            $m1 =
-              app
-                Basics.le$s1
-                n
-                0i32
+            $m4 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
           in
             case
-              $m1
+              $m4
             of
               Basics.True#0 ->
                 app
@@ -64,24 +107,63 @@ sameAfter$s0 =
                       .eq =
                         \$el, $er ->
                           let
-                            $m0 =
-                              app
-                                Array.$i$Eq$Array$eq$s1
-                                access .first
-                                  $el
-                                access .first
-                                  $er
+                            $m3 =
+                              let
+                                $n0 =
+                                  access .first
+                                    $el
+                              in
+                                let
+                                  $n1 =
+                                    access .first
+                                      $er
+                                in
+                                  let
+                                    $m2 =
+                                      let
+                                        $n2 =
+                                          prim arr_length
+                                            $n0
+                                      in
+                                        let
+                                          $n3 =
+                                            prim arr_length
+                                              $n1
+                                        in
+                                          prim i32_eq
+                                            $n2
+                                            $n3
+                                  in
+                                    case
+                                      $m2
+                                    of
+                                      Basics.True#0 ->
+                                        app
+                                          Array.eqFrom$s1
+                                          0i32
+                                          $n0
+                                          $n1
+                                      Basics.False#1 ->
+                                        Basics.False#1
+
                           in
                             case
-                              $m0
+                              $m3
                             of
                               Basics.True#0 ->
-                                app
-                                  String.$i$Eq$String$eq
-                                  access .second
-                                    $el
-                                  access .second
-                                    $er
+                                let
+                                  $n4 =
+                                    access .second
+                                      $el
+                                in
+                                  let
+                                    $n5 =
+                                      access .second
+                                        $er
+                                  in
+                                    prim str_eq
+                                      $n4
+                                      $n5
                               Basics.False#1 ->
                                 Basics.False#1
 
@@ -89,8 +171,7 @@ sameAfter$s0 =
                   y
               Basics.False#1 ->
                 jump $t0
-                  app
-                    Basics.$i$Num$Int$sub
+                  prim i32_sub
                     n
                     1i32
                   x
@@ -109,14 +190,37 @@ sameAfter$s1 =
       $t0 =
         \n, x, y ->
           let
-            $m1 =
-              app
-                Basics.le$s1
-                n
-                0i32
+            $m3 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
           in
             case
-              $m1
+              $m3
             of
               Basics.True#0 ->
                 app
@@ -125,24 +229,69 @@ sameAfter$s1 =
                       .eq =
                         \$el, $er ->
                           let
-                            $m0 =
-                              app
-                                Maybe.$i$Eq$Maybe$eq$s0
-                                access .first
-                                  $el
-                                access .first
-                                  $er
+                            $m2 =
+                              let
+                                $n0 =
+                                  access .first
+                                    $el
+                              in
+                                let
+                                  $n1 =
+                                    access .first
+                                      $er
+                                in
+                                  case
+                                    $n0
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        $n0
+                                      of
+                                        (Maybe.Just#0 $n2) ->
+                                          case
+                                            $n1
+                                          of
+                                            (Maybe.Just#0 _) ->
+                                              case
+                                                $n1
+                                              of
+                                                (Maybe.Just#0 $n3) ->
+                                                  prim i32_eq
+                                                    $n2
+                                                    $n3
+
+                                            _ ->
+                                              Basics.False#1
+
+
+                                    Maybe.Nothing#1 ->
+                                      case
+                                        $n1
+                                      of
+                                        Maybe.Nothing#1 ->
+                                          Basics.True#0
+                                        _ ->
+                                          Basics.False#1
+
+
                           in
                             case
-                              $m0
+                              $m2
                             of
                               Basics.True#0 ->
-                                app
-                                  Basics.$i$Eq$Int$eq
-                                  access .second
-                                    $el
-                                  access .second
-                                    $er
+                                let
+                                  $n4 =
+                                    access .second
+                                      $el
+                                in
+                                  let
+                                    $n5 =
+                                      access .second
+                                        $er
+                                  in
+                                    prim i32_eq
+                                      $n4
+                                      $n5
                               Basics.False#1 ->
                                 Basics.False#1
 
@@ -150,8 +299,7 @@ sameAfter$s1 =
                   y
               Basics.False#1 ->
                 jump $t0
-                  app
-                    Basics.$i$Num$Int$sub
+                  prim i32_sub
                     n
                     1i32
                   x
@@ -248,14 +396,13 @@ shownAfter =
   \wit $w0 ->
     \n, x ->
       let
-        $m0 =
-          app
-            Basics.le$s1
+        $m1 =
+          prim i32_lt
             n
             0i32
       in
         case
-          $m0
+          $m1
         of
           Basics.True#0 ->
             app
@@ -263,15 +410,30 @@ shownAfter =
                 $w0
               x
           Basics.False#1 ->
-            app
-              witapp
-                Helper.shownAfter
-                $w0
-              app
-                Basics.$i$Num$Int$sub
-                n
-                1i32
-              x
+            let
+              $m0 =
+                prim i32_lt
+                  0i32
+                  n
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      Helper.shownAfter
+                      $w0
+                    prim i32_sub
+                      n
+                      1i32
+                    x
+                Basics.False#1 ->
+                  app
+                    access .inspect
+                      $w0
+                    x
+
 
 
 paired : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (a, b -> String.String)
@@ -307,7 +469,7 @@ paired =
                             $el
             .inspectAnnotation =
               \$el ->
-                Inspect.none
+                Maybe.Nothing#1
         3i32
         record
           .first =
@@ -348,7 +510,7 @@ pairedTwice =
                             $el
             .inspectAnnotation =
               \$el ->
-                Inspect.none
+                Maybe.Nothing#1
           $w7
         record
           .first =
@@ -364,14 +526,37 @@ shownAfter$s0 =
       $t0 =
         \n, x ->
           let
-            $m0 =
-              app
-                Basics.le$s1
-                n
-                0i32
+            $m2 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
           in
             case
-              $m0
+              $m2
             of
               Basics.True#0 ->
                 app
@@ -400,12 +585,11 @@ shownAfter$s0 =
                                       $el
                       .inspectAnnotation =
                         \$el ->
-                          Inspect.none
+                          Maybe.Nothing#1
                   x
               Basics.False#1 ->
                 jump $t0
-                  app
-                    Basics.$i$Num$Int$sub
+                  prim i32_sub
                     n
                     1i32
                   x
@@ -434,14 +618,37 @@ shownAfter$s1 =
       $t0 =
         \n, x ->
           let
-            $m0 =
-              app
-                Basics.le$s1
-                n
-                0i32
+            $m2 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
           in
             case
-              $m0
+              $m2
             of
               Basics.True#0 ->
                 app
@@ -470,12 +677,11 @@ shownAfter$s1 =
                                       $el
                       .inspectAnnotation =
                         \$el ->
-                          Inspect.none
+                          Maybe.Nothing#1
                   x
               Basics.False#1 ->
                 jump $t0
-                  app
-                    Basics.$i$Num$Int$sub
+                  prim i32_sub
                     n
                     1i32
                   x
@@ -504,14 +710,37 @@ shownAfter$s2 =
       $t0 =
         \n, x ->
           let
-            $m0 =
-              app
-                Basics.le$s1
-                n
-                0i32
+            $m3 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
           in
             case
-              $m0
+              $m3
             of
               Basics.True#0 ->
                 app
@@ -534,18 +763,43 @@ shownAfter$s2 =
                                 .name =
                                   "second"
                                 .value =
-                                  app
-                                    Inspect.$i$Inspect$Int$inspect
-                                    access .second
-                                      $el
+                                  let
+                                    $n0 =
+                                      access .second
+                                        $el
+                                  in
+                                    let
+                                      $m2 =
+                                        prim i32_lt
+                                          $n0
+                                          0i32
+                                    in
+                                      case
+                                        $m2
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n1 =
+                                              app
+                                                String.intDigits
+                                                $n0
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n1
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n0
+
                       .inspectAnnotation =
                         \$el ->
-                          Inspect.none
+                          Maybe.Nothing#1
                   x
               Basics.False#1 ->
                 jump $t0
-                  app
-                    Basics.$i$Num$Int$sub
+                  prim i32_sub
                     n
                     1i32
                   x
@@ -574,14 +828,37 @@ shownAfter$s3 =
       $t0 =
         \n, x ->
           let
-            $m0 =
-              app
-                Basics.le$s1
-                n
-                0i32
+            $m4 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
           in
             case
-              $m0
+              $m4
             of
               Basics.True#0 ->
                 app
@@ -616,31 +893,82 @@ shownAfter$s3 =
                                                   .name =
                                                     "second"
                                                   .value =
-                                                    app
-                                                      Inspect.$i$Inspect$Int$inspect
-                                                      access .second
-                                                        $el
+                                                    let
+                                                      $n0 =
+                                                        access .second
+                                                          $el
+                                                    in
+                                                      let
+                                                        $m2 =
+                                                          prim i32_lt
+                                                            $n0
+                                                            0i32
+                                                      in
+                                                        case
+                                                          $m2
+                                                        of
+                                                          Basics.True#0 ->
+                                                            let
+                                                              $n1 =
+                                                                app
+                                                                  String.intDigits
+                                                                  $n0
+                                                            in
+                                                              prim str_append
+                                                                "-"
+                                                                $n1
+                                                          Basics.False#1 ->
+                                                            app
+                                                              String.intDigits
+                                                              prim i32_neg
+                                                                $n0
+
                                         .inspectAnnotation =
                                           \$el ->
-                                            Inspect.none
+                                            Maybe.Nothing#1
                                     access .first
                                       $el
                               record
                                 .name =
                                   "second"
                                 .value =
-                                  app
-                                    Inspect.$i$Inspect$Int$inspect
-                                    access .second
-                                      $el
+                                  let
+                                    $n2 =
+                                      access .second
+                                        $el
+                                  in
+                                    let
+                                      $m3 =
+                                        prim i32_lt
+                                          $n2
+                                          0i32
+                                    in
+                                      case
+                                        $m3
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n3 =
+                                              app
+                                                String.intDigits
+                                                $n2
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n3
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n2
+
                       .inspectAnnotation =
                         \$el ->
-                          Inspect.none
+                          Maybe.Nothing#1
                   x
               Basics.False#1 ->
                 jump $t0
-                  app
-                    Basics.$i$Num$Int$sub
+                  prim i32_sub
                     n
                     1i32
                   x
@@ -665,12 +993,20 @@ paired$s3 =
 pairedTwice$s0 : (Maybe.Maybe Basics.Int, Basics.Int -> String.String)
 pairedTwice$s0 =
   \x, y ->
-    app
-      Helper.paired$s3
-      record
-        .first =
-          x
-        .second =
-          y
-      y
+    let
+      $n0 =
+        record
+          .first =
+            x
+          .second =
+            y
+    in
+      app
+        Helper.shownAfter$s3
+        3i32
+        record
+          .first =
+            $n0
+          .second =
+            y
 

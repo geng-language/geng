@@ -5,6 +5,8 @@ module Case
 
 -- files
   0 Case
+  1 Basics
+  2 String
 
 data Case.Point
   | 0 Case.Point { x : Basics.Int, y : Basics.Int }
@@ -37,23 +39,37 @@ $i$Eq$Point$eq =
           (Case.Point#0 $r0) ->
             let
               $m0 =
-                app
-                  Basics.$i$Eq$Int$eq
-                  access .x
-                    $l0
-                  access .x
-                    $r0
+                let
+                  $n0 =
+                    access .x
+                      $l0
+                in
+                  let
+                    $n1 =
+                      access .x
+                        $r0
+                  in
+                    prim i32_eq
+                      $n0
+                      $n1
             in
               case
                 $m0
               of
                 Basics.True#0 ->
-                  app
-                    Basics.$i$Eq$Int$eq
-                    access .y
-                      $l0
-                    access .y
-                      $r0
+                  let
+                    $n2 =
+                      access .y
+                        $l0
+                  in
+                    let
+                      $n3 =
+                        access .y
+                          $r0
+                    in
+                      prim i32_eq
+                        $n2
+                        $n3
                 Basics.False#1 ->
                   Basics.False#1
 
@@ -96,23 +112,37 @@ $i$Eq$Shape$eq =
                   (Case.Line#1 $r0) ->
                     let
                       $m0 =
-                        app
-                          Basics.$i$Eq$Int$eq
-                          access .a
-                            $l0
-                          access .a
-                            $r0
+                        let
+                          $n0 =
+                            access .a
+                              $l0
+                        in
+                          let
+                            $n1 =
+                              access .a
+                                $r0
+                          in
+                            prim i32_eq
+                              $n0
+                              $n1
                     in
                       case
                         $m0
                       of
                         Basics.True#0 ->
-                          app
-                            Basics.$i$Eq$Int$eq
-                            access .b
-                              $l0
-                            access .b
-                              $r0
+                          let
+                            $n2 =
+                              access .b
+                                $l0
+                          in
+                            let
+                              $n3 =
+                                access .b
+                                  $r0
+                            in
+                              prim i32_eq
+                                $n2
+                                $n3
                         Basics.False#1 ->
                           Basics.False#1
 
@@ -136,23 +166,37 @@ $i$Eq$Shape$eq =
                   (Case.Named#2 $r0) ->
                     let
                       $m1 =
-                        app
-                          String.$i$Eq$String$eq
-                          access .name
-                            $l0
-                          access .name
-                            $r0
+                        let
+                          $n4 =
+                            access .name
+                              $l0
+                        in
+                          let
+                            $n5 =
+                              access .name
+                                $r0
+                          in
+                            prim str_eq
+                              $n4
+                              $n5
                     in
                       case
                         $m1
                       of
                         Basics.True#0 ->
-                          app
-                            Basics.$i$Eq$Int$eq
-                            access .size
-                              $l0
-                            access .size
-                              $r0
+                          let
+                            $n6 =
+                              access .size
+                                $l0
+                          in
+                            let
+                              $n7 =
+                                access .size
+                                  $r0
+                            in
+                              prim i32_eq
+                                $n6
+                                $n7
                         Basics.False#1 ->
                           Basics.False#1
 
@@ -169,6 +213,327 @@ $i$Eq$Shape =
     .eq =
       Case.$i$Eq$Shape$eq
 
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Dot vs Dot"
+      .value =
+        let
+          $n0 =
+            app
+              Case.$i$Eq$Shape$eq
+              Case.Dot#0
+              Case.Dot#0
+        in
+          case
+            $n0
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dot vs Line"
+      .value =
+        let
+          $n1 =
+            app
+              Case.$i$Eq$Shape$eq
+              Case.Dot#0
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    2i32
+        in
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Line vs itself"
+      .value =
+        let
+          $n2 =
+            app
+              Case.$i$Eq$Shape$eq
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    2i32
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    2i32
+        in
+          case
+            $n2
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Line differing late"
+      .value =
+        let
+          $n3 =
+            app
+              Case.$i$Eq$Shape$eq
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    2i32
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    3i32
+        in
+          case
+            $n3
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Named vs itself"
+      .value =
+        let
+          $n4 =
+            app
+              Case.$i$Eq$Shape$eq
+              Case.Named#2
+                record
+                  .name =
+                    "a"
+                  .size =
+                    1i32
+              Case.Named#2
+                record
+                  .name =
+                    "a"
+                  .size =
+                    1i32
+        in
+          case
+            $n4
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Named differing early"
+      .value =
+        let
+          $n5 =
+            app
+              Case.$i$Eq$Shape$eq
+              Case.Named#2
+                record
+                  .name =
+                    "a"
+                  .size =
+                    1i32
+              Case.Named#2
+                record
+                  .name =
+                    "b"
+                  .size =
+                    1i32
+        in
+          case
+            $n5
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Point vs itself"
+      .value =
+        let
+          $n14 =
+            let
+              $n6 =
+                Case.Point#0
+                  record
+                    .x =
+                      1i32
+                    .y =
+                      2i32
+            in
+              let
+                $n7 =
+                  Case.Point#0
+                    record
+                      .x =
+                        1i32
+                      .y =
+                        2i32
+              in
+                case
+                  $n6
+                of
+                  (Case.Point#0 $n8) ->
+                    case
+                      $n7
+                    of
+                      (Case.Point#0 $n9) ->
+                        let
+                          $m0 =
+                            let
+                              $n10 =
+                                access .x
+                                  $n8
+                            in
+                              let
+                                $n11 =
+                                  access .x
+                                    $n9
+                              in
+                                prim i32_eq
+                                  $n10
+                                  $n11
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n12 =
+                                  access .y
+                                    $n8
+                              in
+                                let
+                                  $n13 =
+                                    access .y
+                                      $n9
+                                in
+                                  prim i32_eq
+                                    $n12
+                                    $n13
+                            Basics.False#1 ->
+                              Basics.False#1
+
+
+
+        in
+          case
+            $n14
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Point differing"
+      .value =
+        let
+          $n23 =
+            let
+              $n15 =
+                Case.Point#0
+                  record
+                    .x =
+                      1i32
+                    .y =
+                      2i32
+            in
+              let
+                $n16 =
+                  Case.Point#0
+                    record
+                      .x =
+                        1i32
+                      .y =
+                        3i32
+              in
+                case
+                  $n15
+                of
+                  (Case.Point#0 $n17) ->
+                    case
+                      $n16
+                    of
+                      (Case.Point#0 $n18) ->
+                        let
+                          $m1 =
+                            let
+                              $n19 =
+                                access .x
+                                  $n17
+                            in
+                              let
+                                $n20 =
+                                  access .x
+                                    $n18
+                              in
+                                prim i32_eq
+                                  $n19
+                                  $n20
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n21 =
+                                  access .y
+                                    $n17
+                              in
+                                let
+                                  $n22 =
+                                    access .y
+                                      $n18
+                                in
+                                  prim i32_eq
+                                    $n21
+                                    $n22
+                            Basics.False#1 ->
+                              Basics.False#1
+
+
+
+        in
+          case
+            $n23
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+
 show : (Basics.Bool -> String.String)
 show =
   \value ->
@@ -180,153 +545,4 @@ show =
       Basics.False#1 ->
         "False"
 
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    record
-      .name =
-        "Dot vs Dot"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Shape$eq
-            Case.Dot#0
-            Case.Dot#0
-    record
-      .name =
-        "Dot vs Line"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Shape$eq
-            Case.Dot#0
-            Case.Line#1
-              record
-                .a =
-                  1i32
-                .b =
-                  2i32
-    record
-      .name =
-        "Line vs itself"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Shape$eq
-            Case.Line#1
-              record
-                .a =
-                  1i32
-                .b =
-                  2i32
-            Case.Line#1
-              record
-                .a =
-                  1i32
-                .b =
-                  2i32
-    record
-      .name =
-        "Line differing late"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Shape$eq
-            Case.Line#1
-              record
-                .a =
-                  1i32
-                .b =
-                  2i32
-            Case.Line#1
-              record
-                .a =
-                  1i32
-                .b =
-                  3i32
-    record
-      .name =
-        "Named vs itself"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Shape$eq
-            Case.Named#2
-              record
-                .name =
-                  "a"
-                .size =
-                  1i32
-            Case.Named#2
-              record
-                .name =
-                  "a"
-                .size =
-                  1i32
-    record
-      .name =
-        "Named differing early"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Shape$eq
-            Case.Named#2
-              record
-                .name =
-                  "a"
-                .size =
-                  1i32
-            Case.Named#2
-              record
-                .name =
-                  "b"
-                .size =
-                  1i32
-    record
-      .name =
-        "Point vs itself"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Point$eq
-            Case.Point#0
-              record
-                .x =
-                  1i32
-                .y =
-                  2i32
-            Case.Point#0
-              record
-                .x =
-                  1i32
-                .y =
-                  2i32
-    record
-      .name =
-        "Point differing"
-      .value =
-        app
-          Case.show
-          app
-            Case.$i$Eq$Point$eq
-            Case.Point#0
-              record
-                .x =
-                  1i32
-                .y =
-                  2i32
-            Case.Point#0
-              record
-                .x =
-                  1i32
-                .y =
-                  3i32
 

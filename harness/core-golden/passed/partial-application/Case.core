@@ -5,36 +5,50 @@ module Case
 
 -- files
   0 Case
+  1 Basics
 
 applyEach : (Basics.Int -> Basics.Int)
 applyEach =
   \n ->
-    app
-      Basics.apR
-      app
-        Basics.apR
-        array
-          app
-            Helper.add2
-            1i32
-          app
-            Helper.add3
-            1i32
-            2i32
-        app
-          Array.map
-          \f ->
+    let
+      $n2 =
+        let
+          $n0 =
+            array
+              app
+                Helper.add2
+                1i32
+              app
+                Helper.add3
+                1i32
+                2i32
+        in
+          let
+            $n1 =
+              app
+                Array.map
+                \f ->
+                  app
+                    f
+                    n
+          in
             app
-              f
-              n
-      app
-        Array.foldl
-        \a, b ->
+              $n1
+              $n0
+    in
+      let
+        $n3 =
           app
-            Basics.$i$Num$Int$add
-            a
-            b
-        0i32
+            Array.foldl
+            \a, b ->
+              prim i32_add
+                a
+                b
+            0i32
+      in
+        app
+          $n3
+          $n2
 
 held : (Basics.Int -> Basics.Int)
 held =
@@ -61,21 +75,6 @@ record =
         Helper.add2
         100i32
 
-twice : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
-twice =
-  \f, n ->
-    app
-      f
-      app
-        f
-        n
-
-wrap : ({ a : Basics.Int, b : Basics.Int } -> Helper.Pair)
-wrap =
-  \$0 ->
-    Helper.Pair#0
-      $0
-
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
@@ -85,10 +84,7 @@ results =
       .value =
         app
           Case.int
-          app
-            Helper.add2
-            1i32
-            2i32
+          3i32
     record
       .name =
         "arity 2, one then one"
@@ -106,11 +102,7 @@ results =
       .value =
         app
           Case.int
-          app
-            Helper.add3
-            1i32
-            2i32
-            3i32
+          6i32
     record
       .name =
         "arity 3, one then two"
@@ -228,12 +220,17 @@ results =
       .value =
         app
           Case.int
-          app
-            Case.twice
+          let
+            $n1 =
+              app
+                Helper.add2
+                5i32
+          in
             app
-              Helper.add2
-              5i32
-            1i32
+              $n1
+              app
+                $n1
+                1i32
     record
       .name =
         "composed left to right"
@@ -284,13 +281,16 @@ results =
       .value =
         app
           Helper.tag
-          app
-            Case.wrap
-            record
-              .a =
-                1i32
-              .b =
-                2i32
+          let
+            $n2 =
+              record
+                .a =
+                  1i32
+                .b =
+                  2i32
+          in
+            Helper.Pair#0
+              $n2
     record
       .name =
         "returns a function, called in one step"
@@ -321,4 +321,19 @@ results =
           app
             Case.plusOne
             41i32
+
+twice : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+twice =
+  \f, n ->
+    app
+      f
+      app
+        f
+        n
+
+wrap : ({ a : Basics.Int, b : Basics.Int } -> Helper.Pair)
+wrap =
+  \$0 ->
+    Helper.Pair#0
+      $0
 
