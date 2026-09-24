@@ -13,6 +13,7 @@ module Beam.Server exposing
     , spec
     , withCast
     , withInfo
+    , withMinHeapSize
     )
 
 {-| A `gen_server` whose callbacks are Geng (geng-lang `m2-interop.md` D406,
@@ -258,6 +259,7 @@ type Spec state
         , call : String -> Handle -> Call state Handle
         , cast : Maybe (String -> Handle -> Cast state)
         , info : Maybe (String -> Handle -> Cast state)
+        , minHeapSize : Int
         }
 
 
@@ -279,6 +281,7 @@ spec def =
         , call = \place handle -> mapReply outbound (def.handleCall (inbound place handle))
         , cast = Nothing
         , info = Nothing
+        , minHeapSize = 0
         }
 
 
@@ -296,6 +299,18 @@ type. A server without one drops such a message.
 withInfo : Inbound message => (message -> Cast state) -> Spec state -> Spec state
 withInfo handle (Spec s) =
     Spec { s | info = Just (\place term -> handle (inbound place term)) }
+
+
+{-| Start the server's process with a heap of at least this many words, as
+`spawn_opt`'s `min_heap_size` does for an Erlang process; nought or less is
+the BEAM's default. A server that answers many small calls collects less
+often with a larger one, at the memory it takes whether it is busy or not
+(geng-lang `m2-beam-toptier.md` §TT18.1, D448). Nothing else starts a Geng
+process with more than the default.
+-}
+withMinHeapSize : Int -> Spec state -> Spec state
+withMinHeapSize words (Spec s) =
+    Spec { s | minHeapSize = words }
 
 
 mapReply : (a -> b) -> Call state a -> Call state b

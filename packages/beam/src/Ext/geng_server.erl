@@ -22,7 +22,7 @@
 %% D436 · The callbacks come from one of two places (m2-otp-app.md §OA10): a
 %% Geng module Erlang names, whose exposed values are roots and so check what
 %% they are handed (D401), or a `Beam.Server.Spec` a Geng supervisor started,
-%% `{spec, Call, Cast, Info, Init}` (D443), whose functions take a `Handle` and
+%% `{spec, Call, Cast, Info, Init, MinHeapSize}` (D443), whose functions take a `Handle` and
 %% check it through `Inbound` themselves, and whose reply is already outbound.
 %% Everything after the lookup is the same.
 
@@ -39,7 +39,13 @@ start_link(Name, Module, Argument) ->
 
 %% A server a `Beam.Supervisor` tree declares, registered under its id.
 start_spec({local, Id} = Name, Spec) ->
-    gen_server:start_link(Name, ?MODULE, {{spec, Id, Spec}, none}, []).
+    gen_server:start_link(Name, ?MODULE, {{spec, Id, Spec}, none}, heap(Spec)).
+
+%% D448 · the process's heap, when the spec asks for more than the default.
+heap({spec, _Call, _Cast, _Info, _Init, Words}) when Words > 0 ->
+    [{spawn_opt, [{min_heap_size, Words}]}];
+heap(_) ->
+    [].
 
 init({Source, Argument}) ->
     %% Trapping exits is how the parent's exit reaches a running tree as a
@@ -144,8 +150,8 @@ root(Module, Name, Argument) ->
     end.
 
 %% A `Spec` is D443's flat tuple, its record's fields in alphabetical order:
-%% call, cast, info, init.
-exposes({spec, _, {spec, _Call, Cast, Info, _Init}}, Name) ->
+%% call, cast, info, init, minHeapSize.
+exposes({spec, _, {spec, _Call, Cast, Info, _Init, _}}, Name) ->
     case Name of
         handleCast -> Cast =/= nothing;
         handleInfo -> Info =/= nothing
@@ -155,14 +161,14 @@ exposes(Module, Name) ->
 
 %% `init`'s answer: the root called with the argument, or the spec's own,
 %% whose argument its supervisor closed over.
-initial({spec, _, {spec, _Call, _Cast, _Info, Init}}, none) ->
+initial({spec, _, {spec, _Call, _Cast, _Info, Init, _}}, none) ->
     Init;
 initial(Module, Argument) ->
     root(Module, init, Argument).
 
 %% A callback's answer for what Erlang handed in. A spec's function is Geng's,
 %% curried (C3): the place a boundary crash names, then the term.
-callback({spec, Id, {spec, Call, Cast, Info, _Init}}, Name, Given) ->
+callback({spec, Id, {spec, Call, Cast, Info, _Init, _}}, Name, Given) ->
     Place = <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s ", (what(Name))/binary>>,
     F = case Name of
         handleCall -> Call;

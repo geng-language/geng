@@ -6,7 +6,8 @@ module Store exposing
 
 {-| D436: a server declared as a value, `Server.spec`, for a tree to start.
 Its requests are checked through `Inbound` rather than at a root, and its
-state is an `Int` the wrapper holds.
+state is an `Int` the wrapper holds. D448: its process starts with a heap of
+4,185 words.
 -}
 
 import Beam.Server as Server
@@ -26,6 +27,7 @@ spec : Server.Spec Int
 spec =
     Server.spec { init = Server.init (Task.succeed 0), handleCall = handleCall }
         |> Server.withCast handleCast
+        |> Server.withMinHeapSize 4185
 
 
 handleCall : Request -> Server.Call Int Int

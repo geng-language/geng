@@ -19,9 +19,11 @@ main() ->
     ok = gen_server:cast(store, bump),
     io:format("after a cast of bump: get ~0p~n", [gen_server:call(store, get)]),
     First = whereis(store),
+    io:format("store's min_heap_size (D448): ~0p~n", [process_info(First, min_heap_size)]),
     io:format("a bad request: ~s~n", [crash(catch gen_server:call(store, {subtract, 1}))]),
     Second = restarted(store, First),
     io:format("restarted by its supervisor: ~s, get ~0p~n", [atom_to_list(Second =/= none), gen_server:call(store, get)]),
+    io:format("and after the restart: ~0p~n", [process_info(whereis(store), min_heap_size)]),
 
     io:format("addJob j1: ~0p~n", [shape(run('app@Tree':addJob(<<"j1">>)))]),
     io:format("addJob j1 again: ~0p~n", [run('app@Tree':addJob(<<"j1">>))]),

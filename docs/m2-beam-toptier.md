@@ -1758,3 +1758,15 @@ Gilbert took the recommendation the same day:
   a larger heap says so in its own specification, as an Erlang author would
   with `spawn_opt`. The runtime does not give every process it starts a
   larger heap.
+
+D448's option is built: `Beam.Server.withMinHeapSize : Int -> Spec state ->
+Spec state`, in words as `spawn_opt`'s `min_heap_size` is, nought or less
+the default. A `Spec`'s flat tuple gains the field (`{spec, Call, Cast, Info,
+Init, MinHeapSize}`, alphabetical as D443 has it), and
+`geng_server:start_spec` hands `gen_server:start_link` a `spawn_opt` when it
+is positive. `interop/otp-tree`'s `Store` asks for 4,185 words, and the
+driver reads `process_info(Pid, min_heap_size)` before the bad request and
+after the supervisor's restart: 4,185 both times. A module-based server,
+which Erlang starts with `geng_server:start_link(Module, Argument)`, has no
+such option: that function takes no `gen_server` options, and would need a
+form that does for an Erlang supervisor to ask.
