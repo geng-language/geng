@@ -1,54 +1,81 @@
-# `Array.initialize` and `Array.repeat` crash on a negative count
+# `Array.initialize` and `Array.repeat` throw on a negative count
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren-lang/core` 7.4.2 (`src/Gren/Kernel/Array.js`), node 22
+**Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-24-array-initialize-negative
+**Filed:** not yet.
 
-## Summary
+`Array.repeat n x` and `Array.initialize n 0 f` with `n` computed as, say, a
+padding width (`width - String.count s`) throw `RangeError: Invalid array length`
+as soon as `n` goes below zero, and the program stops. Other `Array` functions
+answer `[]` when asked for an impossible size (`slice 2 1`, `dropFirst 5` of a
+three-element array, `range 6 3`), and nothing in `Array`'s docs puts a floor
+under `n`.
 
-`Array.repeat -1 x` and `Array.initialize -1 0 fn` raise
-`RangeError: Invalid array length` and take the program down. Every other
-`Array` function answers an empty array for a size or count that cannot produce
-one — `slice 2 1`, `takeFirst -1`, `dropFirst 5` of a three-element array,
-`range 6 3` — so these two are the exception, and the exception is a crash
-rather than a value.
+## Reproduction
 
-The cause is the first line of the kernel function:
+`gren.json` dependencies: `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3. Save as `src/Main.gren` and run `gren run Main`:
+
+```gren
+module Main exposing (main)
+
+import Node
+import Stream
+import Task
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram <| \env ->
+        Node.endSimpleProgram
+            (Stream.writeLineAsBytes
+                (Debug.toString
+                    { slice = Array.slice 2 1 [ 1, 2, 3 ] -- []
+                    , range = Array.range 6 3 -- []
+                    , repeatZero = Array.repeat 0 1 -- []
+                    , repeatNegative = Array.repeat -1 1 -- expected [], throws RangeError
+                    }
+                )
+                env.stdout
+                |> Task.map (\_ -> {})
+                |> Task.onError (\_ -> Task.succeed {})
+            )
+```
+
+Output (stderr; paths shortened and the stack trace cut after `Array.repeat`):
+
+```
+RangeError: Invalid array length
+    at Function.a3 (.../.gren/app:116:16)
+    at A3 (.../.gren/app:82:23)
+    at $gren_lang$core$Array$repeat$ (.../.gren/app:3176:9)
+```
+
+Nothing is printed on stdout, and node exits with status 0. `Array.initialize -1
+0 identity` throws the same. When the call is evaluated after the program has
+already written to a stream, the exception is swallowed instead and the program
+just stops, silently, also with status 0 (`core#142`).
+
+## Cause
+
+The first line of the kernel function:
 
 ```js
 var _Array_initialize = F3(function (size, offset, func) {
   var result = new Array(size);
-  …
 ```
 
-`new Array(-1)` throws. `Array.gren` documents `initialize` as "an array of `n`
-elements" and puts no floor under `n`; `repeat n val` is `initialize n 0` with
-the count passed through untouched.
+`new Array(-1)` throws. `repeat n val` is `initialize n 0 (\_ -> val)`.
 
-## Reproduction
+## Fix
 
-```gren
-Array.repeat 0 1
---> []
-
-Array.repeat -1 1
---> RangeError: Invalid array length
-```
-
-The same for `Array.initialize -1 0 identity`. A program that evaluates either
-one stops there; depending on where the call sits, the failure can also arrive
-as silence and exit status 0, since an exception raised inside the runtime's
-own dispatch is swallowed (`core#142`).
-
-## The fix
-
-One line, in either place. In the kernel:
+In the kernel:
 
 ```js
 var result = new Array(size < 0 ? 0 : size);
 ```
 
-or in `Array.gren`, where the intent is easier to read and the fix covers every
-backend rather than the JavaScript one:
+or in `Array.gren`, so it holds on any backend:
 
 ```gren
 initialize len offset fn =
@@ -56,16 +83,5 @@ initialize len offset fn =
         []
 
     else
-        …
+        Gren.Kernel.Array.initialize len offset fn
 ```
-
-The second is what this fork does, since its `Array` is Gren source over
-primitives rather than kernel JavaScript, and its `initialize` answers `[]` for
-any count below one.
-
-## Not yet filed
-
-No issue is open on it: `gh issue list --repo gren-lang/core` searched for
-`initialize`, `repeat` and `Invalid array length` finds nothing, and the closed
-`Array` issues are about indexed operations, sorting and the copy-on-write
-methods.

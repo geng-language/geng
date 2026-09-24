@@ -1,44 +1,94 @@
-# A shrinking test passes when the value it got is a substring of the one it expected
+# A shrinking test in `tests/` passes when the value it got is a substring of the one it expected
 
 **Repository:** `gren-lang/test`
 **Found against:** `gren` 0.6.6, `gren-lang/test` 5.0.0, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
-**Reproduction:** in https://github.com/gilramir/gren-bug-reports, `2026-09-17-test-simplify-check-is-substring`; `./run.sh` prints the
-transcript below.
+**Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-17-test-simplify-check-is-substring
 **Filed:** not yet.
 
-## Summary
-
-The suite's shrinking tests check their answer with `String.contains`.
 `tests/src/Helpers.gren`'s `testSimplifyingWith` passes when
 `String.contains given description`, where `given` is the value the fuzzer shrank
-to and `description` is the expected value written as text. A value whose text
-is inside the expected text passes.
-
-One row passes only because of this. `FuzzerTests`' `floatRange` row
-"(0,+) non-zero" expects `1.1102230246251567e-15`, and the fuzzer shrinks to `5`:
-
-| | |
-|---|---|
-| shrunk to | `5` |
-| expected | `1.1102230246251567e-15` |
-| `String.contains given description` | `True` |
-| `given == description` | `False` |
+to and `description` is the expected value as text. So `FuzzerTests`'
+`floatRange` row "(0,+) non-zero", which expects `1.1102230246251567e-15`,
+passes although the fuzzer shrinks to `5`: `"5"` is inside
+`"1.1102230246251567e-15"`.
 
 ## Reproduction
 
-The row built as the helper builds it, with its label, seed `2242652938` and
-1,000 runs:
+The row built as the helper builds it: the same label, seed `2242652938` and
+1,000 runs.
+
+`gren.json`: a node application with `"gren-lang/core": "7.4.2", "gren-lang/node": "6.1.3", "gren-lang/test": "5.0.0"` (indirect `"gren-lang/url": "6.0.0"`).
+
+`src/Main.gren`:
+
+```gren
+module Main exposing (main)
+
+import Expect
+import Fuzz
+import Node
+import Random
+import Stream
+import Task
+import Test
+import Test.Runner
+
+
+expected : String
+expected =
+    Debug.toString 1.1102230246251567e-15
+
+
+row : String
+row =
+    let
+        test =
+            Test.fuzz (Fuzz.floatRange 0 5)
+                ("[(0,+) non-zero] Simplifies towards " ++ expected)
+                (\n -> Expect.equal True (n == 0) |> Expect.onFail expected)
+    in
+    when Test.Runner.fromTest 1000 (Random.initialSeed 2242652938) test is
+        Test.Runner.Plain [ runner ] ->
+            when Array.first (runner.run {}) |> Maybe.andThen Test.Runner.getFailureReason is
+                Just { given = Just given, description } ->
+                    "| " ++ given ++ " | " ++ description
+                        ++ " | " ++ Debug.toString (String.contains given description)
+                        ++ " | " ++ Debug.toString (given == description) ++ " |"
+
+                _ ->
+                    "the test did not fail with a given value"
+
+        _ ->
+            "unexpected runners"
+
+
+main : Node.SimpleProgram {}
+main =
+    Node.defineSimpleProgram <| \env ->
+        [ "| given | description | String.contains given description | given == description |"
+        , "|---|---|---|---|"
+        , row
+        ]
+            |> String.join "\n"
+            |> (\text -> Stream.writeLineAsBytes text env.stdout)
+            |> Task.map (\_ -> {})
+            |> Task.onError (\_ -> Task.succeed {})
+            |> Node.endSimpleProgram
+```
+
+```sh
+gren make Main --output=app && node app
+```
+
+Output:
 
 ```
-$ ./run.sh
-$ gren make Main && node app
-simplified to:       5
-expected:            1.1102230246251567e-15
-String.contains given description = True
-given == description = False
+| given | description | String.contains given description | given == description |
+|---|---|---|---|
+| 5 | 1.1102230246251567e-15 | True | False |
 ```
 
-## The fix
+## Fix
 
 `simplifiesTowardsMany` joins several expected values with `|`, which is
 probably why the check is `contains`. Split and compare exactly:
@@ -50,7 +100,5 @@ probably why the check is `contains`. Split and compare exactly:
 ```
 
 The "(0,+) non-zero" row then fails, and its expected value should be `5`.
-
-The suite does not build on 0.6.6 as released (`test-suite-does-not-build.md`);
-this was found with that report's fixes applied, while porting `gren-lang/test`
-to Geng (`m1b-test.md` §TS6).
+The suite does not build on 0.6.6 as released (see the report on `tests/` not
+building); this was found with that report's changes applied.

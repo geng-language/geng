@@ -2,19 +2,87 @@
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
-**Reproduction:** in https://github.com/gilramir/gren-bug-reports, `2026-09-16-cancelled-task-runs-on`; `./run.sh` prints the
-transcript below.
+**Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-16-cancelled-task-runs-on
 **Filed:** not yet.
 
-## Summary
+A process killed with `Process.kill` while it waits on `FileSystem.readFile`
+carries on with the rest of its task once the read finishes. The same happens to
+a task in `Task.concurrent` whose sibling failed: the `concurrent` has already
+failed and its caller has handled the error, and the cancelled task still runs
+its next step. This holds for any operation without a cancel function, which is
+most of them.
 
-`Process.kill` stops a process by calling the cancel function of the operation
-it is waiting on, if there is one, and setting the process's task to `null`.
-`Task.concurrent` cancels its other tasks the same way when one of them fails.
-Most operations have no cancel function. `FileSystem.readFile` is one of them.
-When such an operation finishes, its callback runs anyway. The callback sets
-the process's task again and puts the process back on the queue, so the
-cancelled process carries on from where it was stopped:
+## Reproduction
+
+`gren.json` dependencies: `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3. Save as `src/Main.gren` and run `gren run Main`:
+
+```gren
+module Main exposing (main)
+
+import FileSystem
+import FileSystem.Path as Path
+import Init
+import Node
+import Process
+import Stream
+import Task
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram <| \env ->
+        Init.await FileSystem.initialize <| \fs ->
+            let
+                say text =
+                    Stream.writeLineAsBytes text env.stdout
+                        |> Task.map (\_ -> {})
+                        |> Task.onError (\_ -> Task.succeed {})
+
+                -- FileSystem.readFile has no cancel function
+                read =
+                    FileSystem.readFile fs (Path.fromPosixString "gren.json")
+                        |> Task.mapError (\_ -> "read failed")
+            in
+            Node.endSimpleProgram
+                (say "1. Process.kill"
+                    |> Task.andThen (\_ -> Process.spawn (read |> Task.andThen (\_ -> say "   the killed process ran on")))
+                    |> Task.andThen Process.kill
+                    |> Task.andThen (\_ -> say "   killed")
+                    |> Task.andThen (\_ -> Process.sleep 500)
+                    |> Task.andThen (\_ -> say "2. Task.concurrent")
+                    |> Task.andThen
+                        (\_ ->
+                            Task.concurrent
+                                [ read |> Task.andThen (\_ -> say "   the cancelled sibling ran on")
+                                , Task.fail "the other task failed"
+                                ]
+                                |> Task.map (\_ -> {})
+                                |> Task.onError (\e -> say ("   concurrent failed: " ++ e))
+                        )
+                    |> Task.andThen (\_ -> Process.sleep 500)
+                    |> Task.andThen (\_ -> say "done")
+                )
+```
+
+Output:
+
+```
+1. Process.kill
+   killed
+   the killed process ran on
+2. Task.concurrent
+   concurrent failed: the other task failed
+   the cancelled sibling ran on
+done
+```
+
+Neither `ran on` line should appear.
+
+## Cause
+
+Cancelling sets the process's `__root` to `null` and calls the binding's cancel
+function, if it has one. `readFile` has none, so its callback still fires, and
+`_Scheduler_step` in `src/Gren/Kernel/Scheduler.js` puts the process back:
 
 ```js
 } else if (rootTag === __1_BINDING) {
@@ -26,35 +94,7 @@ cancelled process carries on from where it was stopped:
 }
 ```
 
-So cancelling a task does not stop it doing whatever comes next. A process that
-was killed while reading a file goes on to act on what it read. A task in a
-`Task.concurrent` whose sibling failed goes on after the `concurrent` has
-already failed and its caller has handled the error.
-
-## Reproduction
-
-The program cancels a task twice while it waits on `FileSystem.readFile`. The
-first time it uses `Process.kill`. The second time it fails the other task in a
-`Task.concurrent`. After each, the cancelled task prints a line. Neither line
-should appear.
-
-```
-$ node app
-1. Process.kill
-   killed
-   the killed process ran on
-2. Task.concurrent
-   concurrent failed: the other task failed
-   the cancelled sibling ran on
-done
-```
-
-| cancelled by | prints after cancellation | expected |
-|---|---|---|
-| `Process.kill` | `the killed process ran on` | nothing |
-| `Task.concurrent`, sibling failed | `the cancelled sibling ran on` | nothing |
-
-## The fix
+## Fix
 
 Ignore a callback for a binding the process is no longer waiting on:
 
@@ -72,4 +112,4 @@ Ignore a callback for a binding the process is no longer waiting on:
 }
 ```
 
-With that patched into the built program, neither line was printed.
+With this patched into the compiled program, neither `ran on` line is printed.

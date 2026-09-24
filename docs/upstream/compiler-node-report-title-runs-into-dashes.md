@@ -2,29 +2,45 @@
 
 **Repository:** `gren-lang/compiler-node`
 **Found against:** `gren` 0.6.6, `gren-lang/compiler-node` 5.0.0, node 22
-**Reproduction:** in https://github.com/gilramir/gren-bug-reports, `2026-09-17-report-title-dashes`; `./run.sh` prints the line below.
+**Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-17-report-title-dashes
 **Filed:** not yet.
 
-## Summary
-
-`Cli.Report.toString` writes a report's header as `-- `, the title, and dashes
-out to column 80. When the report has a path, a space comes before the dashes and
-another before the path. When it has none, the dashes follow the title with no
-space:
+`Cli.Report.toString` puts a space between the title and the dashes when the
+report has a path, and none when it has no path, so every path-less report the
+CLI prints (`INCOMPATIBLE PACKAGE`, `PROBLEM INSTALLING PACKAGE`, `CANNOT FIND
+COMPATIBLE VERSION`, ...) reads `-- TITLE-----`. The compiler's own reports have
+the space.
 
 | | header |
 |---|---|
-| printed | `-- INCOMPATIBLE PACKAGE-------------------------------------…` |
-| expected | `-- INCOMPATIBLE PACKAGE ------------------------------------…` |
-
-Every report the front end makes without a path has it, among them `INCOMPATIBLE
-PACKAGE`, `PROBLEM INSTALLING PACKAGE` and `CANNOT FIND COMPATIBLE VERSION`. The
-compiler's own reports, rendered by the Haskell backend, have the space.
+| printed | `-- INCOMPATIBLE PACKAGE--------------------------------------------------------` |
+| expected | `-- INCOMPATIBLE PACKAGE -------------------------------------------------------` |
 
 ## Reproduction
 
-A `node` application that lists `gren-lang/browser` is refused by the
-dependency check, whose report has no path:
+A node application that lists `gren-lang/browser`:
+
+```json
+{
+ "type": "application",
+ "platform": "node",
+ "source-directories": ["src"],
+ "gren-version": "0.6.6",
+ "dependencies": {"direct": {"gren-lang/core": "7.4.2", "gren-lang/browser": "6.0.0"}, "indirect": {"gren-lang/url": "6.0.0"}}
+}
+```
+
+`src/Main.gren`:
+
+```gren
+module Main exposing (main)
+
+import Node
+
+main = Node.defineSimpleProgram (\_ -> Node.endSimpleProgram (Node.startProgram {}))
+```
+
+Output:
 
 ```
 $ gren make Main --output=/dev/null
@@ -35,10 +51,13 @@ gren-lang/browser targets the browser platform.
 However, the current project targets the node, which is not compatible.
 ```
 
-## The fix
+## Cause
 
-In `src/Cli/Report.gren`, give the path-less branch the space the other has,
-counting it:
+In `src/Cli/Report.gren`, the `Just path` branch of `errorBarEnd` writes
+`" " ++ makeDashes (5 + ...) ++ " " ++ pathStr`, and the `Nothing` branch writes
+`makeDashes (4 + String.unitLength title)` with no space.
+
+## Fix
 
 ```gren
 Nothing ->
