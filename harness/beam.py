@@ -198,8 +198,12 @@ def plt_path() -> Path:
 # cases of known constructors that most of them were (`m2-beam-toptier.md`
 # §TT11.3). 9 since 2026-09-24: §TT18's folds exposed one comparison of two
 # string literals and the case on it, and the inliner now computes that
-# comparison, which takes out both and one more like them.
-DEAD_CLAUSES = 9
+# comparison, which takes out both and one more like them. 11 since D449
+# (m2-beam-toptier.md §TT21): `Task.Context` builds a `Dict String String`, and
+# the catch-all clause specialized `Dict` code leaves after D443's flat node,
+# recorded already in `platform`'s and `server-collections`' cases, is reached
+# twice more, in `Task.Context.toDict` and in `Dict.set` at `String`.
+DEAD_CLAUSES = 11
 
 
 def tool(name: str) -> str:

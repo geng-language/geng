@@ -33,7 +33,7 @@
 %% backend emits a call to one of these for each of them.
 -export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2,
          task_bracket/3, task_concurrent/1, task_race/2, task_map2/3,
-         task_spawn/1, task_kill/1,
+         task_spawn/1, task_kill/1, task_context/0, task_with_context/2,
          source_new/0, source_next/1, source_close/1]).
 
 %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
@@ -81,6 +81,16 @@ task_succeed(V) -> {succeed, V}.
 task_fail(E) -> {fail, E}.
 task_and_then(K, T) -> {and_then, K, T}.
 task_on_error(K, T) -> {on_error, K, T}.
+
+%% D449 · A Geng process's context, an `Array { key : String, value : String }`
+%% the runtime keeps and never reads (m2-beam-toptier.md §TT21): read by
+%% `{context}`, and set for a task by `{with_context, Context, Task}`, whose
+%% frame `{context, Before}` puts the one before back when the task ends either
+%% way. A process the running one makes starts with its context (`new_proc`),
+%% and a tree starts with the empty array, `{}`, which is Geng's empty `Array`
+%% on the BEAM (C7) and not a constructor (D254).
+task_context() -> {context}.
+task_with_context(Context, T) -> {with_context, Context, T}.
 
 %% `bracket acquire release use` is `acquire` followed by a BRACKET over
 %% `use resource`, so a failed acquisition never pushes a frame (§E2 clause 3).
@@ -158,9 +168,11 @@ run(Task, Parent) ->
     %% The queue is there from the first step, so D403's refusal is the same
     %% whether a nested run comes before the tree's first wait or after it.
     put(geng_queue, []),
-    try quick(Task, []) of
+    %% A `Task.parallel` child is handed its parent's context here (`remote`).
+    Context = case erase(geng_ctx) of undefined -> {}; C -> C end,
+    try quick(Task, [], Context) of
         {done, Outcome} -> erase(geng_queue), Outcome;
-        {wait, Rest} -> run_tree(Rest, Parent)
+        {wait, Rest, Stack, Context2} -> run_tree(Rest, Stack, Context2, Parent)
     catch
         Class:Reason:Stack -> forget(), erlang:raise(Class, Reason, Stack)
     end.
@@ -172,23 +184,24 @@ run(Task, Parent) ->
 %% (m2-beam-toptier.md §TT16.2). At anything else the task that is left, the
 %% node with the stack folded back around it, runs as it always did. Nothing
 %% here receives, so an exit from `Parent` waits in the mailbox as it did.
-quick({succeed, V}, [{ok, K} | S]) -> quick(K(V), S);
-quick({succeed, _} = T, [{error, _} | S]) -> quick(T, S);
-quick({succeed, V}, []) -> {done, {ok, V}};
-quick({fail, E}, [{error, K} | S]) -> quick(K(E), S);
-quick({fail, _} = T, [{ok, _} | S]) -> quick(T, S);
-quick({fail, E}, []) -> {done, {error, E}};
-quick({and_then, K, T}, S) -> quick(T, [{ok, K} | S]);
-quick({on_error, K, T}, S) -> quick(T, [{error, K} | S]);
-quick(T, S) -> {wait, lists:foldl(fun refold/2, T, S)}.
+quick({succeed, V}, [{ok, K} | S], C) -> quick(K(V), S, C);
+quick({succeed, _} = T, [{error, _} | S], C) -> quick(T, S, C);
+quick({fail, E}, [{error, K} | S], C) -> quick(K(E), S, C);
+quick({fail, _} = T, [{ok, _} | S], C) -> quick(T, S, C);
+quick(T, [{context, Before} | S], _) when element(1, T) =:= succeed; element(1, T) =:= fail -> quick(T, S, Before);
+quick({succeed, V}, [], _) -> {done, {ok, V}};
+quick({fail, E}, [], _) -> {done, {error, E}};
+quick({and_then, K, T}, S, C) -> quick(T, [{ok, K} | S], C);
+quick({on_error, K, T}, S, C) -> quick(T, [{error, K} | S], C);
+quick({context}, S, C) -> quick({succeed, C}, S, C);
+quick({with_context, C2, T}, S, C) -> quick(T, [{context, C} | S], C2);
+%% The stack is `one/5`'s, frame for frame, so the tree takes it as it is.
+quick(T, S, C) -> {wait, T, S, C}.
 
-refold({ok, K}, T) -> {and_then, K, T};
-refold({error, K}, T) -> {on_error, K, T}.
-
-run_tree(Task, Parent) ->
+run_tree(Task, Stack, Context, Parent) ->
     put(geng_queue, []),
     try
-        one(Task, [], Parent, none)
+        one(Task, Stack, Parent, none, Context)
     after
         forget()
     end.
@@ -212,18 +225,20 @@ run_tree(Task, Parent) ->
 %% messages from elsewhere already name, so `deliver` finds it.
 %% ---------------------------------------------------------------------------
 
-one({succeed, V}, S, P, Done) -> one_unwind(ok, V, S, P, Done);
-one({source_answer, _, V}, S, P, Done) -> one_unwind(ok, [V], S, P, Done);
-one({fail, E}, S, P, Done) -> one_unwind(error, E, S, P, Done);
-one({and_then, K, T}, S, P, Done) -> one(T, [{ok, K} | S], P, Done);
-one({on_error, K, T}, S, P, Done) -> one(T, [{error, K} | S], P, Done);
-one({bracket, Rel, T}, S, P, Done) -> one(T, [{release, Rel} | S], P, Done);
-one({and_then_sys, K, T}, S, P, Done) -> one(T, [{sys, ok, K} | S], P, Done);
-one({on_error_sys, K, T}, S, P, Done) -> one(T, [{sys, error, K} | S], P, Done);
-one({binding, Start}, S, P, Done) ->
+one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
+one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
+one({fail, E}, S, P, Done, C) -> one_unwind(error, E, S, P, Done, C);
+one({and_then, K, T}, S, P, Done, C) -> one(T, [{ok, K} | S], P, Done, C);
+one({on_error, K, T}, S, P, Done, C) -> one(T, [{error, K} | S], P, Done, C);
+one({bracket, Rel, T}, S, P, Done, C) -> one(T, [{release, Rel} | S], P, Done, C);
+one({and_then_sys, K, T}, S, P, Done, C) -> one(T, [{sys, ok, K} | S], P, Done, C);
+one({on_error_sys, K, T}, S, P, Done, C) -> one(T, [{sys, error, K} | S], P, Done, C);
+one({context}, S, P, Done, C) -> one_unwind(ok, C, S, P, Done, C);
+one({with_context, C2, T}, S, P, Done, C) -> one(T, [{context, C} | S], P, Done, C2);
+one({binding, Start}, S, P, Done, C) ->
     Token = make_ref(),
     Self = self(),
-    Cancel = Start(fun(T) ->
+    Answer = fun(T) ->
         case self() of
             Self ->
                 case get({gp, one}) of
@@ -234,27 +249,33 @@ one({binding, Start}, S, P, Done) ->
                 Self ! {geng_answer, one, Token, T}
         end,
         ok
-    end),
+    end,
+    Cancel = case C of
+        {} -> Start(Answer);
+        _ -> started_with(C, Start, Answer)
+    end,
     Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
     case get(geng_queue) of
         [] ->
-            one_wait(Token, Cancels, S, P, Done);
+            one_wait(Token, Cancels, S, P, Done, C);
         _ ->
-            escalate(Token, Cancels, S, Done),
+            escalate(Token, Cancels, S, Done, C),
             sched(P)
     end.
 
-one_unwind(Kind, V, [{Kind, K} | Rest], P, Done) ->
-    one(K(V), Rest, P, Done);
-one_unwind(Kind, V, [{sys, Kind, K} | Rest], P, Done) ->
-    one(K(V), Rest, P, Done);
-one_unwind(Kind, V, [{release, Rel} | Rest], P, Done) ->
-    one({and_then, fun(_) -> outcome(Kind, V) end, Rel()}, Rest, P, Done);
-one_unwind(Kind, V, [_ | Rest], P, Done) ->
-    one_unwind(Kind, V, Rest, P, Done);
-one_unwind(ok, V, [], _, _) ->
+one_unwind(Kind, V, [{Kind, K} | Rest], P, Done, C) ->
+    one(K(V), Rest, P, Done, C);
+one_unwind(Kind, V, [{sys, Kind, K} | Rest], P, Done, C) ->
+    one(K(V), Rest, P, Done, C);
+one_unwind(Kind, V, [{release, Rel} | Rest], P, Done, C) ->
+    one({and_then, fun(_) -> outcome(Kind, V) end, Rel()}, Rest, P, Done, C);
+one_unwind(Kind, V, [{context, Before} | Rest], P, Done, _) ->
+    one_unwind(Kind, V, Rest, P, Done, Before);
+one_unwind(Kind, V, [_ | Rest], P, Done, C) ->
+    one_unwind(Kind, V, Rest, P, Done, C);
+one_unwind(ok, V, [], _, _, _) ->
     {ok, V};
-one_unwind(error, E, [], _, _) ->
+one_unwind(error, E, [], _, _, _) ->
     {error, E}.
 
 %% An answer given in this process, to the one process's wait: kept for
@@ -271,47 +292,47 @@ twice({extern_answer, Label, _}) -> erlang:error({geng_extern_twice, Label});
 twice(_) -> ok.
 
 %% As `sched/1`'s receive, clause for clause, for a tree of one.
-one_wait(Token, Cancel, S, P, Done) ->
+one_wait(Token, Cancel, S, P, Done, C) ->
     case get(geng_one) of
         {Token, T} ->
             put(geng_one, {done, Token}),
-            one(one_answer(T), S, P, Token);
+            one(one_answer(T), S, P, Token, C);
         _ ->
             Owned = owned(),
             Reqs = requests(),
             receive
                 {geng_answer, one, Token, T} ->
                     put(geng_one, {done, Token}),
-                    one(one_answer(T), S, P, Token);
+                    one(one_answer(T), S, P, Token, C);
                 {geng_answer, one, Done, T} ->
                     twice(T),
-                    one_wait(Token, Cancel, S, P, Done);
+                    one_wait(Token, Cancel, S, P, Done, C);
                 {geng_answer, one, _, _} ->
-                    one_wait(Token, Cancel, S, P, Done);
+                    one_wait(Token, Cancel, S, P, Done, C);
                 {[alias | R], _} = Msg when is_map_key(R, Reqs) ->
                     answered(R, Msg),
-                    one_wait(Token, Cancel, S, P, Done);
+                    one_wait(Token, Cancel, S, P, Done, C);
                 {'DOWN', R, process, _, _} = Msg when is_map_key(R, Reqs) ->
                     answered(R, Msg),
-                    one_wait(Token, Cancel, S, P, Done);
+                    one_wait(Token, Cancel, S, P, Done, C);
                 {geng_kill, From, KRef} ->
-                    escalate(Token, Cancel, S, Done),
+                    escalate(Token, Cancel, S, Done, C),
                     killed(P, From, KRef, normal);
                 {'EXIT', P, Why} when P =/= undefined ->
-                    escalate(Token, Cancel, S, Done),
+                    escalate(Token, Cancel, S, Done, C),
                     killed(P, undefined, undefined, Why);
                 {'EXIT', _, normal} ->
-                    one_wait(Token, Cancel, S, P, Done);
+                    one_wait(Token, Cancel, S, P, Done, C);
                 {'EXIT', _, Reason} ->
                     exit(Reason);
                 {system, From, Req} when Owned ->
-                    escalate(Token, Cancel, S, Done),
+                    escalate(Token, Cancel, S, Done, C),
                     sys:handle_system_msg(Req, From, P, ?MODULE, [], {sched, P});
                 _ when Owned ->
-                    one_wait(Token, Cancel, S, P, Done)
+                    one_wait(Token, Cancel, S, P, Done, C)
             after next_deadline(Reqs) ->
                 expire(Reqs),
-                one_wait(Token, Cancel, S, P, Done)
+                one_wait(Token, Cancel, S, P, Done, C)
             end
     end.
 
@@ -323,9 +344,25 @@ one_answer(T) -> T.
 %% The one process, written into the dictionary as the scheduler keeps a Geng
 %% process, waiting on `Token`, with an answer already given in this process
 %% delivered to it; the tree's main process from here on.
-escalate(Token, Cancel, S, Done) ->
+%%
+%% `started_with/3` applies a start function with the running process's
+%% context where `new_proc` finds it, so that a process it makes -- a spawn, a
+%% scope's children, a kill's cleanup -- inherits it (D449). Its callers test
+%% for the empty context first and apply the function themselves, so a
+%% program that uses none pays one comparison a wait and no closure.
+started_with(C, F, X) ->
+    put(geng_ctx, C),
+    try F(X) after erase(geng_ctx) end.
+
+current_context() ->
+    case get(geng_ctx) of
+        undefined -> {};
+        C -> C
+    end.
+
+escalate(Token, Cancel, S, Done, C) ->
     put({gp, one}, #{root => waiting, stack => S, wait => Token, cancel => Cancel,
-                     done => Done, killed => false,
+                     done => Done, killed => false, ctx => C,
                      on_done => fun(R) -> put(geng_result, R) end}),
     put(geng_main, one),
     case erase(geng_one) of
@@ -351,6 +388,7 @@ scheduler_key({gp, _}) -> true;
 scheduler_key({scope, _}) -> true;
 scheduler_key(geng_reqs) -> true;
 scheduler_key(geng_one) -> true;
+scheduler_key(geng_ctx) -> true;
 scheduler_key(_) -> false.
 
 %% D404 · A tree in a process the runtime started for it (`spawn_tree`) owns
@@ -598,6 +636,7 @@ system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 %%   wait    the identity of the wait in progress, or none
 %%   cancel  that wait's cancel function, or none
 %%   done    the identity of the wait it last finished, or none (D447)
+%%   ctx     its context, which a process it makes starts with (D449)
 %% ---------------------------------------------------------------------------
 
 new_proc(Task) -> new_proc(Task, none).
@@ -605,7 +644,8 @@ new_proc(Task) -> new_proc(Task, none).
 new_proc(Task, OnDone) ->
     Gid = make_ref(),
     put({gp, Gid}, #{root => Task, stack => [], wait => none, cancel => none,
-                     done => none, killed => false, on_done => OnDone}),
+                     done => none, killed => false, on_done => OnDone,
+                     ctx => current_context()}),
     enqueue(Gid),
     Gid.
 
@@ -628,6 +668,10 @@ step(Gid, P, {and_then, K, T}, Stack) ->
     step(Gid, P, T, [{ok, K} | Stack]);
 step(Gid, P, {on_error, K, T}, Stack) ->
     step(Gid, P, T, [{error, K} | Stack]);
+step(Gid, P, {context}, Stack) ->
+    step(Gid, P, {succeed, maps:get(ctx, P)}, Stack);
+step(Gid, P, {with_context, C, T}, Stack) ->
+    step(Gid, P#{ctx := C}, T, [{context, maps:get(ctx, P)} | Stack]);
 step(Gid, P, {and_then_sys, K, T}, Stack) ->
     step(Gid, P, T, [{sys, ok, K} | Stack]);
 step(Gid, P, {on_error_sys, K, T}, Stack) ->
@@ -643,13 +687,17 @@ step(Gid, P, {binding, Start}, Stack) ->
     %% Geng process's step -- is delivered here and not sent to it, as
     %% JavaScript's callback enqueues the process (m2-beam-toptier.md §TT16.3).
     %% `deliver` only enqueues, so the process still steps in the next batch.
-    Cancel = Start(fun(T) ->
+    Answer = fun(T) ->
         case self() of
             Self -> deliver(Gid, Token, T);
             _ -> Self ! {geng_answer, Gid, Token, T}
         end,
         ok
-    end),
+    end,
+    Cancel = case P of
+        #{ctx := {}} -> Start(Answer);
+        #{ctx := C} -> started_with(C, Start, Answer)
+    end,
     %% A start function that answered before it returned has nothing to cancel.
     case get({gp, Gid}) of
         #{wait := Token} = P2 -> put({gp, Gid}, P2#{cancel := Cancel});
@@ -669,13 +717,18 @@ unwind(Gid, P, Kind, V, [{Kind, K} | Rest]) ->
     %% A program's continuation is a function from a value to a task, and
     %% cannot reach this process's state, so the state stays in hand.
     step(Gid, P, K(V), Rest);
+unwind(Gid, P, Kind, V, [{context, Before} | Rest]) ->
+    unwind(Gid, P#{ctx := Before}, Kind, V, Rest);
 unwind(Gid, P, Kind, V, [{sys, Kind, K} | Rest]) ->
     %% One of the runtime's own may kill this very process -- a scope child's,
     %% which settles the scope and kills its children, itself among them -- so
     %% the state is written before it runs and read again after (§E18.5, step
     %% 3). Only `child/6` pushes these (m2-beam-toptier.md §TT16.5).
     put({gp, Gid}, P#{root := running, stack := Rest}),
-    Next = K(V),
+    Next = case P of
+        #{ctx := {}} -> K(V);
+        #{ctx := C} -> started_with(C, K, V)
+    end,
     case get({gp, Gid}) of
         #{killed := true} -> erase({gp, Gid});
         undefined -> ok;
@@ -869,10 +922,15 @@ remote(T) ->
     {binding, fun(Answer) ->
         Owner = self(),
         Root = root(),
+        Context = current_context(),
         Pid = spawn_link(fun() ->
             process_flag(trap_exit, true),
             put(geng_owned, true),
             put(geng_root, Root),
+            case Context of
+                {} -> ok;
+                _ -> put(geng_ctx, Context)
+            end,
             Answer({remote_answer, self(),
                     case run(T, Owner) of
                         {ok, V} -> {succeed, V};

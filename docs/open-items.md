@@ -5753,7 +5753,10 @@ work first, since the rest stands on an application that owns its processes.
       `interop/log`, `accept/log-lines`); step 2, `Log.withFields` over a
       per-fiber context in both schedulers, is next.* *The context decided
       2026-09-24 as D449 (`m2-beam-toptier.md` §TT20): string baggage, in
-      `Task.Context`, inherited by spawned processes.*
+      `Task.Context`, inherited by spawned processes.* *Built 2026-09-24
+      (`m2-beam-toptier.md` §TT21, `accept/task-context`, `interop/log`):
+      `task_context` and `task_with_context` in both schedulers, `core`'s
+      `Task.Context`, and `Log.withFields` over it.*
 - [x] **Application configuration**: reading the application environment
       (`sys.config`, `application:get_env`) from Geng, checked at the type the
       program asks for (`Inbound`), so a misconfigured release fails at the

@@ -1,0 +1,428 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      section =
+        \name, task ->
+          app
+            Basics.apR
+            app
+              write
+              app
+                String.$i$Appendable$String$append
+                "-- "
+                name
+            app
+              Task.andThen
+              \$0 ->
+                task
+    in
+      let
+        shown =
+          \context ->
+            case
+              app
+                Dict.isEmpty
+                context
+            of
+              Basics.True#0 ->
+                "{}"
+              Basics.False#1 ->
+                app
+                  Dict.foldl
+                  \key, value, text ->
+                    app
+                      String.$i$Appendable$String$append
+                      text
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          key
+                          app
+                            String.$i$Appendable$String$append
+                            "="
+                            value
+                  ""
+                  context
+
+      in
+        let
+          now =
+            \label ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  Task.Context.current
+                  app
+                    Task.andThen
+                    \context ->
+                      app
+                        write
+                        app
+                          String.$i$Appendable$String$append
+                          label
+                          app
+                            String.$i$Appendable$String$append
+                            ":"
+                            app
+                              shown
+                              context
+                app
+                  Task.onError
+                  Basics.never
+        in
+          let
+            with =
+              \key, value ->
+                app
+                  Task.Context.with
+                  app
+                    witapp
+                      Dict.singleton
+                      String.$i$Ord$String
+                    key
+                    value
+          in
+            let
+              sections =
+                array
+                  app
+                    section
+                    "at first"
+                    app
+                      now
+                      "main"
+                  app
+                    section
+                    "set for a task"
+                    app
+                      Basics.apR
+                      app
+                        with
+                        "request"
+                        "r1"
+                        app
+                          now
+                          "inside"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            now
+                            "after"
+                  app
+                    section
+                    "get"
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            with
+                            "request"
+                            "r2"
+                            app
+                              Task.Context.get
+                              "request"
+                          app
+                            Task.andThen
+                            \found ->
+                              app
+                                write
+                                app
+                                  String.$i$Appendable$String$append
+                                  "request is "
+                                  app
+                                    Maybe.withDefault
+                                    "unset"
+                                    found
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Task.Context.get
+                              "request"
+                      app
+                        Task.andThen
+                        \found ->
+                          app
+                            write
+                            app
+                              String.$i$Appendable$String$append
+                              "and after, "
+                              app
+                                Maybe.withDefault
+                                "unset"
+                                found
+                  app
+                    section
+                    "nested"
+                    app
+                      Basics.apR
+                      app
+                        with
+                        "request"
+                        "outer"
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              with
+                              "user"
+                              "u1"
+                              app
+                                now
+                                "both"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  with
+                                  "request"
+                                  "inner"
+                                  app
+                                    now
+                                    "replaced"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                now
+                                "outer again"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            now
+                            "after"
+                  app
+                    section
+                    "across a wait"
+                    app
+                      Basics.apR
+                      app
+                        with
+                        "request"
+                        "r3"
+                        app
+                          Basics.apR
+                          app
+                            Process.sleep
+                            0.0f64
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                now
+                                "after sleeping"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            now
+                            "after"
+                  app
+                    section
+                    "after a failure"
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          with
+                          "request"
+                          "r4"
+                          app
+                            Task.fail
+                            "boom"
+                        app
+                          Task.onError
+                          \error ->
+                            app
+                              write
+                              app
+                                String.$i$Appendable$String$append
+                                "caught "
+                                error
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            now
+                            "after"
+                  app
+                    section
+                    "concurrent children inherit, and a child's own is its own"
+                    app
+                      Basics.apR
+                      app
+                        with
+                        "request"
+                        "r5"
+                        app
+                          Task.concurrent
+                          array
+                            app
+                              with
+                              "child"
+                              "a"
+                              Task.Context.current
+                            Task.Context.current
+                      app
+                        Task.andThen
+                        \contexts ->
+                          app
+                            write
+                            app
+                              String.join
+                              " |"
+                              app
+                                Array.map
+                                shown
+                                contexts
+                  app
+                    section
+                    "parallel children inherit"
+                    app
+                      Basics.apR
+                      app
+                        with
+                        "request"
+                        "r6"
+                        app
+                          Task.parallel
+                          array
+                            Task.Context.current
+                            Task.Context.current
+                      app
+                        Task.andThen
+                        \contexts ->
+                          app
+                            write
+                            app
+                              String.join
+                              " |"
+                              app
+                                Array.map
+                                shown
+                                contexts
+                  app
+                    section
+                    "a spawned process inherits"
+                    app
+                      Task.bracket
+                      Source.new
+                      Source.close
+                      \gate ->
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              with
+                              "request"
+                              "r7"
+                              app
+                                Process.spawn
+                                app
+                                  Basics.apR
+                                  app
+                                    now
+                                    "spawned"
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        Source.close
+                                        gate
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  Source.next
+                                  gate
+                          app
+                            Task.map
+                            \$0 ->
+                              record
+                  app
+                    section
+                    "a race's loser takes nothing with it"
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          with
+                          "request"
+                          "r8"
+                          app
+                            Task.race
+                            app
+                              with
+                              "loser"
+                              "yes"
+                              app
+                                Basics.apR
+                                app
+                                  Process.sleep
+                                  5000.0f64
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    Task.Context.current
+                            array
+                              app
+                                with
+                                "winner"
+                                "yes"
+                                Task.Context.current
+                        app
+                          Task.andThen
+                          \context ->
+                            app
+                              write
+                              app
+                                String.$i$Appendable$String$append
+                                "won:"
+                                app
+                                  shown
+                                  context
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            now
+                            "after"
+            in
+              app
+                Basics.apR
+                sections
+                app
+                  Array.foldl
+                  \task, acc ->
+                    app
+                      Basics.apR
+                      acc
+                      app
+                        Task.andThen
+                        \$0 ->
+                          task
+                  app
+                    Task.succeed
+                    record
+

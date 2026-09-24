@@ -1,4 +1,4 @@
-module Logs exposing (everyLevel, rejected, verbose)
+module Logs exposing (everyLevel, inRequest, rejected, verbose)
 
 {-| `Log` on the BEAM (D441): each line is a `logger` report in the domain
 `[geng]`, its fields typed terms, kept at OTP's primary level, which
@@ -38,3 +38,12 @@ rejected =
 verbose : Task Never {}
 verbose =
     Log.setLevel Log.Debug
+
+
+{-| D449: a `withFields`'s fields on the lines of the tasks inside it, a
+`concurrent` child's included, as strings; and not on a line after it. -}
+inRequest : Task Never {}
+inRequest =
+    Log.withFields [ Log.string "request" "r1", Log.int "attempt" 2 ]
+        (Task.concurrent [ Log.warning "in a child" ] |> Task.map (\_ -> {}))
+        |> Task.andThen (\_ -> Log.warning "after it")

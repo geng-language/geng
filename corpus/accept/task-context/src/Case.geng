@@ -1,0 +1,106 @@
+module Case exposing (run)
+
+import Array
+import Dict exposing (Dict)
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Task.Context
+
+
+{-| D449: a context is strings by key, set for a task with `Task.Context.with`
+and seen by it and by every task it starts, and by no other. Every line below
+is a value a task answered or wrote, and only one task writes at a time, so no
+line depends on how two tasks interleave.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        shown : Dict String String -> String
+        shown context =
+            if Dict.isEmpty context then
+                "{}"
+
+            else
+                Dict.foldl (\key value text -> text ++ " " ++ key ++ "=" ++ value) "" context
+
+        now : String -> Task x {}
+        now label =
+            Task.Context.current
+                |> Task.andThen (\context -> write (label ++ ":" ++ shown context))
+                |> Task.onError never
+
+        with : String -> String -> Task x a -> Task x a
+        with key value =
+            Task.Context.with (Dict.singleton key value)
+
+        sections =
+            [ section "at first" (now "main")
+            , section "set for a task"
+                (with "request" "r1" (now "inside")
+                    |> Task.andThen (\_ -> now "after")
+                )
+            , section "get"
+                (with "request" "r2" (Task.Context.get "request")
+                    |> Task.andThen (\found -> write ("request is " ++ Maybe.withDefault "unset" found))
+                    |> Task.andThen (\_ -> Task.Context.get "request")
+                    |> Task.andThen (\found -> write ("and after, " ++ Maybe.withDefault "unset" found))
+                )
+            , section "nested"
+                (with "request" "outer"
+                    (with "user" "u1" (now "both")
+                        |> Task.andThen (\_ -> with "request" "inner" (now "replaced"))
+                        |> Task.andThen (\_ -> now "outer again")
+                    )
+                    |> Task.andThen (\_ -> now "after")
+                )
+            , section "across a wait"
+                (with "request" "r3" (Process.sleep 0 |> Task.andThen (\_ -> now "after sleeping"))
+                    |> Task.andThen (\_ -> now "after")
+                )
+            , section "after a failure"
+                (with "request" "r4" (Task.fail "boom")
+                    |> Task.onError (\error -> write ("caught " ++ error))
+                    |> Task.andThen (\_ -> now "after")
+                )
+            , section "concurrent children inherit, and a child's own is its own"
+                (with "request" "r5"
+                    (Task.concurrent
+                        [ with "child" "a" Task.Context.current
+                        , Task.Context.current
+                        ]
+                    )
+                    |> Task.andThen (\contexts -> write (String.join " |" (Array.map shown contexts)))
+                )
+            , section "parallel children inherit"
+                (with "request" "r6" (Task.parallel [ Task.Context.current, Task.Context.current ])
+                    |> Task.andThen (\contexts -> write (String.join " |" (Array.map shown contexts)))
+                )
+            , section "a spawned process inherits"
+                (Task.bracket Source.new
+                    Source.close
+                    (\gate ->
+                        with "request" "r7"
+                            (Process.spawn (now "spawned" |> Task.andThen (\_ -> Source.close gate)))
+                            |> Task.andThen (\_ -> Source.next gate)
+                            |> Task.map (\_ -> {})
+                    )
+                )
+            , section "a race's loser takes nothing with it"
+                (with "request" "r8"
+                    (Task.race
+                        (with "loser" "yes" (Process.sleep 5000 |> Task.andThen (\_ -> Task.Context.current)))
+                        [ with "winner" "yes" Task.Context.current ]
+                    )
+                    |> Task.andThen (\context -> write ("won:" ++ shown context))
+                    |> Task.andThen (\_ -> now "after")
+                )
+            ]
+    in
+    sections
+        |> Array.foldl (\task acc -> acc |> Task.andThen (\_ -> task)) (Task.succeed {})

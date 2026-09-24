@@ -1,7 +1,8 @@
 module Main exposing (main)
 
-{-| `Log` (D441): a line per level and a line with fields, the threshold
-moved with `setLevel`. What reaches standard error is the case's `stderr-js`,
+{-| `Log` (D441): a line per level and a line with fields, the fields of a
+`withFields` on the lines of the tasks inside it and no others (D449), the
+threshold moved with `setLevel`. What reaches standard error is the case's `stderr-js`,
 checked on JavaScript with each line's time taken off; on the BEAM a line is
 `logger`'s (`corpus/interop/log`), and what both targets must agree on is that
 no line is part of the program's output.
@@ -31,6 +32,14 @@ main =
             , Log.bool "retry" False
             , Log.string "why" "no room = full"
             ]
+        , Log.withFields [ Log.string "request" "r1", Log.int "attempt" 2 ]
+            (Task.concurrent
+                [ Log.warning "inside a request"
+                , Log.logWith Log.Warning "a line's own field wins" [ Log.string "request" "mine" ]
+                ]
+                |> Task.map (\_ -> {})
+            )
+        , Log.warning "outside it"
         , Log.setLevel Log.Debug
         , Log.debug "kept after setLevel Debug"
         , Log.setLevel Log.Error

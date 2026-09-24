@@ -651,6 +651,47 @@ extern_rows() ->
                               map(fun(X) -> [b, X] end, task_succeed(a))))
         end).
 
+%% ---- D449 · a Geng process's context (m2-beam-toptier.md §TT21) --------------
+
+%% The runtime keeps a context and never reads it, so these rows use atoms.
+ctx() -> geng_rt:task_context().
+with(C, T) -> geng_rt:task_with_context(C, T).
+both(A, B) -> task_and_then(fun(X) -> map(fun(Y) -> [X, Y] end, B) end, A).
+
+context_rows() ->
+    row("a tree starts with the empty context",
+        {ok, {}},
+        fun() -> run(ctx()) end),
+    row("a task sees the context it runs under, and the one before is back after it",
+        {ok, [c1, {}]},
+        fun() -> run(both(with(c1, ctx()), ctx())) end),
+    row("the context before is back after a failure",
+        {ok, {}},
+        fun() -> run(then(task_on_error(fun(_) -> task_succeed(x) end, with(c1, task_fail(boom))), ctx())) end),
+    row("the context holds across a wait",
+        {ok, [[c1, c1], {}]},
+        fun() -> run(both(with(c1, both(ctx(), then(sleep(1), ctx()))), ctx())) end),
+    row("an inner context replaces the outer one for its task only",
+        {ok, [[c2, c1], {}]},
+        fun() -> run(both(with(c1, both(with(c2, ctx()), ctx())), ctx())) end),
+    row("a spawned process starts with its spawner's context",
+        {ok, c1},
+        fun() ->
+            Self = self(),
+            Report = task_and_then(fun(C) -> log_task(fun(L) -> Self ! {log, L} end, C) end, ctx()),
+            run(with(c1, then(geng_rt:task_spawn(Report), sleep(5)))),
+            receive {log, C} -> {ok, C} after 1000 -> none end
+        end),
+    row("a scope's children inherit, and one child's context is not its sibling's",
+        {ok, [[c2, c1], c1]},
+        fun() ->
+            run(with(c1, both(task_concurrent([with(c2, then(sleep(1), ctx())), then(sleep(1), ctx())]),
+                              ctx())))
+        end),
+    row("a Task.parallel child inherits in a process of its own",
+        {ok, [c1, c1]},
+        fun() -> run(with(c1, geng_rt:parallel([ctx(), then(sleep(1), ctx())]))) end).
+
 %% ---- §E18.7 · `main`, and how a program ends ----------------------------------
 
 main_rows() ->
@@ -1005,6 +1046,7 @@ main() ->
     parallel_rows(),
     process_rows(),
     extern_rows(),
+    context_rows(),
     main_rows(),
     exit_rows(),
     otp_rows(),

@@ -600,6 +600,8 @@ class GengHaskell(GrenJsTarget):
                 "task-race",
                 # D373's `Task.parallel`, which only the fork's `core` has.
                 "task-parallel",
+                # D449's `Task.Context`, likewise.
+                "task-context",
                 "classes",
                 "inspect",
                 "sized-numeric-types",

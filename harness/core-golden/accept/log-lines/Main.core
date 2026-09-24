@@ -66,6 +66,41 @@ main =
               "why"
               "no room = full"
         app
+          Log.withFields
+          array
+            app
+              Log.string
+              "request"
+              "r1"
+            app
+              Log.int
+              "attempt"
+              2i32
+          app
+            Basics.apR
+            app
+              Task.concurrent
+              array
+                app
+                  Log.warning
+                  "inside a request"
+                app
+                  Log.logWith
+                  Log.Warning#4
+                  "a line's own field wins"
+                  array
+                    app
+                      Log.string
+                      "request"
+                      "mine"
+            app
+              Task.map
+              \$0 ->
+                record
+        app
+          Log.warning
+          "outside it"
+        app
           Log.setLevel
           Log.Debug#7
         app

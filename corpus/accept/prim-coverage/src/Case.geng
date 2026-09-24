@@ -43,6 +43,7 @@ import Process
 import Source
 import String
 import Task exposing (Task)
+import Task.Context
 import UInt32
 import UInt64
 import UInt16
@@ -342,6 +343,8 @@ tasks write =
         |> Task.andThen (\cs -> write (row "Task.concurrent" (inspect cs)))
         |> Task.andThen (\_ -> Task.parallel [ Task.succeed 'c', Task.succeed 'd' ])
         |> Task.andThen (\cs -> write (row "Task.parallel" (inspect cs)))
+        |> Task.andThen (\_ -> Task.Context.with (Dict.singleton "k" "v") (Task.Context.get "k"))
+        |> Task.andThen (\v -> write (row "Task.Context" (inspect v)))
         |> Task.andThen (\_ -> Task.race (Task.succeed "first") [ Process.sleep 5000 |> Task.map (\_ -> "second") ])
         |> Task.andThen (\r -> write (row "Task.race" r))
         |> Task.andThen (\_ -> Task.fail "no" |> Task.onError (\e -> Task.succeed ("recovered " ++ e)))

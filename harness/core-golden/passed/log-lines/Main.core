@@ -14,7 +14,7 @@ main task
 main : Task.Internal.Task Basics.Never {  }
 main =
   let
-    $n0 =
+    $n2 =
       app
         Task.sequence
         array
@@ -83,6 +83,52 @@ main =
                     Log.Text#0
                       "no room = full"
           app
+            Log.withFields
+            array
+              Log.Field#0
+                record
+                  .key =
+                    "request"
+                  .value =
+                    Log.Text#0
+                      "r1"
+              Log.Field#0
+                record
+                  .key =
+                    "attempt"
+                  .value =
+                    Log.Whole#1
+                      2i32
+            let
+              $n0 =
+                app
+                  Task.concurrent
+                  array
+                    app
+                      Log.warning
+                      "inside a request"
+                    app
+                      Log.logWith
+                      Log.Warning#4
+                      "a line's own field wins"
+                      array
+                        Log.Field#0
+                          record
+                            .key =
+                              "request"
+                            .value =
+                              Log.Text#0
+                                "mine"
+            in
+              app
+                Task.map
+                \$0 ->
+                  record
+                $n0
+          app
+            Log.warning
+            "outside it"
+          app
             Log.setLevel
             Log.Debug#7
           app
@@ -105,5 +151,5 @@ main =
           Console.write
           "done
 "
-      $n0
+      $n2
 

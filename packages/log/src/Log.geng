@@ -16,6 +16,7 @@ module Log exposing
     , setLevel
     , string
     , warning
+    , withFields
     )
 
 {-| Diagnostics about a program, for whoever runs it (geng-lang
@@ -55,7 +56,7 @@ one a failing handler cannot take.
 
 ## Fields
 
-@docs Field, string, int, float, bool
+@docs Field, string, int, float, bool, withFields
 
 ## The level
 
@@ -63,9 +64,11 @@ one a failing handler cannot take.
 
 -}
 
+import Dict exposing (Dict)
 import Extern exposing (Handle)
 import Outbound exposing (Outbound)
 import Task exposing (Task)
+import Task.Context
 
 
 {-| How severe a line is, most severe first. These are OTP's eight, which are
@@ -88,7 +91,9 @@ log level message =
     logWith level message []
 
 
-{-| A line at a level, with fields. -}
+{-| A line at a level, with fields, and with the fields of every
+[`withFields`](#withFields) the running task is inside of after them.
+-}
 logWith : Level -> String -> Array Field -> Task x {}
 logWith level message fields =
     let
@@ -99,11 +104,75 @@ logWith level message fields =
         |> Task.andThen
             (\kept ->
                 if kept then
-                    logExtern name message (outbound fields) (Array.map rendered fields)
+                    Task.Context.current
+                        |> Task.andThen
+                            (\context ->
+                                let
+                                    all =
+                                        fields ++ fromContext fields context
+                                in
+                                logExtern name message (outbound all) (Array.map rendered all)
+                            )
 
                 else
                     Task.succeed {}
             )
+
+
+{-| Run a task with these fields on every line it logs, and on every line of
+every task it starts — a `Task.concurrent` child, a `Process.spawn` — and on no
+line of any other task. A line's own field of the same key wins.
+
+    Log.withFields [ Log.string "request" request.id ] (handle request)
+
+The fields travel as the task's context (`Task.Context`, D449), which is
+strings, so a field set here reaches a line as a string even when it was an
+`Int`.
+-}
+withFields : Array Field -> Task x a -> Task x a
+withFields fields =
+    Task.Context.with
+        (Array.foldl (\(Field field) dict -> Dict.set field.key (plain field.value) dict) Dict.empty fields)
+
+
+{-| The context's keys as fields, those the line names itself left out. -}
+fromContext : Array Field -> Dict String String -> Array Field
+fromContext own context =
+    let
+        named key =
+            Array.any (\(Field field) -> field.key == key) own
+    in
+    Dict.foldl
+        (\key value acc ->
+            if named key then
+                acc
+
+            else
+                Array.pushLast (string key value) acc
+        )
+        []
+        context
+
+
+{-| A value as the context holds it: its text, unquoted. -}
+plain : Value -> String
+plain value =
+    when value is
+        Text text ->
+            text
+
+        Whole n ->
+            String.fromInt n
+
+        Real x ->
+            String.fromFloat x
+
+        Truth b ->
+            if b then
+                "true"
+
+            else
+                "false"
 
 
 {-| `log Emergency` -}

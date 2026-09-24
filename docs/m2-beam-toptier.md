@@ -1921,3 +1921,80 @@ Gilbert took every leaning as it stood:
 
 The order of building is the order here: D449 first, since `Log.withFields`
 waits on it.
+
+---
+
+## TT21 · A task's context — built
+
+D449 as built, in both schedulers and in `core`:
+
+**Two primitives, appended** (codes 183 and 184, so `Core.Prim.allPrims` is 185
+and `Geng.Core.Prim`, `Geng.Beam.Prim`, `wire.py`'s one-past-the-end code and
+`core.md` C13 move with it):
+
+```gren
+task_context : Task x (Array { key : String, value : String })
+task_with_context : Array { key : String, value : String }, Task x a -> Task x a
+```
+
+The primitive layer names no `Dict`, so the context crosses it as an array of
+entries, and the runtime keeps it without reading it: the empty array is
+`[]` on JavaScript and `{}` on the BEAM, which is Geng's empty `Array` there
+(C7), not a constructor (D254). `task_context` takes no argument, as
+`source_new` does and for D252's reason; `PrimSpec` says so for both.
+
+**`core`'s `Task.Context`** is Geng over them:
+
+```gren
+current : Task x (Dict String String)
+get : String -> Task x (Maybe String)
+with : Dict String String -> Task x a -> Task x a   -- adds to it, an inner key winning
+```
+
+**The schedulers.** Every Geng process has a context, the empty one for a
+tree's first. A `with` node sets it for its task and pushes a frame that puts
+the one before back when the task ends, by succeeding or by failing, as a
+bracket's release frame is reached on both; a cancelled process ends, so there
+is nothing to put back. A process starts with the context of the process that
+made it: on JavaScript `_TaskPrim_rawSpawn` reads the process being stepped
+(`_TaskPrim_current`, which `_TaskPrim_step` sets); on the BEAM `new_proc`
+reads `geng_ctx`, which is written around a start function, and around a
+scope child's own continuations, only when the context is not empty. A `Task.parallel` child is
+handed its parent's context as it is handed its root (D430). `one/5`, `quick/3`
+and the scheduler's process map carry it, and escalation (§TT19) moves it with
+the process.
+
+**`Log.withFields`** puts its fields in the context as strings, and a kept
+line reads the context and adds its entries after the line's own fields, a
+line's own key winning. On the BEAM they are report keys, atoms, as a line's
+fields are.
+
+**What holds it:**
+
+- `geng_rt_rules`, eight rows (66): the empty context first; a task's context
+  and the one before back after it, after a failure and across a wait; an
+  inner one replacing the outer for its task only; a spawned process, a
+  scope's children and a `Task.parallel` child inheriting it, and one child's
+  not reaching its sibling.
+- `corpus/accept/task-context`, on all seven Geng targets: the same, through
+  `Task.Context`, and a race's loser taking nothing with it.
+- `accept/prim-coverage` reaches both primitives (`Task.Context = Just "v"`),
+  so `beam.py`'s prim-table comparison pins 170 names.
+- `accept/log-lines`: a `withFields`'s fields on a `concurrent` child's line,
+  a line's own field winning, and none on a line after it, checked word for
+  word on JavaScript's standard error; `interop/log`: the same lines as
+  `logger` receives them, the context's fields as binaries in the report.
+
+**What a program that uses no context pays**, `call_loops`' client (collection
+off, one scheduler): 523–537 ns a call and 120 words, against 508 ns and 128
+words at `db298e7` — the context argument `one/5` carries and a test for the
+empty one at each wait. The first version wrapped every start function in a
+closure to set the context and was 537–557 ns; the test is now inline and the
+closure is made only when there is a context to set.
+
+One thing moved that none of it wrote: `Task.Context` builds a `Dict String
+String`, and the catch-all clause `dialyzer` reports in specialized `Dict`
+code since D443's flat node — recorded already in `interop/platform`,
+`platform-c-locale` and `server-collections` — is reached in `interop/log`
+three times and in `prim-coverage` twice more, so those are recorded too
+(`beam.py`'s `DEAD_CLAUSES` 9 → 11).

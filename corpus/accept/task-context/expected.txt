@@ -1,0 +1,28 @@
+-- at first
+main:{}
+-- set for a task
+inside: request=r1
+after:{}
+-- get
+request is r2
+and after, unset
+-- nested
+both: request=outer user=u1
+replaced: request=inner
+outer again: request=outer
+after:{}
+-- across a wait
+after sleeping: request=r3
+after:{}
+-- after a failure
+caught boom
+after:{}
+-- concurrent children inherit, and a child's own is its own
+ child=a request=r5 | request=r5
+-- parallel children inherit
+ request=r6 | request=r6
+-- a spawned process inherits
+spawned: request=r7
+-- a race's loser takes nothing with it
+won: request=r8 winner=yes
+after:{}

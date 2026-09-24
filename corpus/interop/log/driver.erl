@@ -15,6 +15,8 @@ main() ->
     io:format("with fields: ~0p ~0p, domain ~0p~n", [Level, lists:sort(maps:to_list(Report)), maps:get(domain, Meta)]),
     {Format, Args} = (maps:get(report_cb, Meta))(Report),
     io:format("as text: ~ts~n", [io_lib:format(Format, Args)]),
+    run('app@Logs':inRequest()),
+    io:format("in a request: ~0p~n", [[lists:sort(maps:to_list(R)) || {_, R, _} <- events()]]),
     run('app@Logs':verbose()),
     io:format("after setLevel Debug, the primary level: ~0p~n", [maps:get(level, logger:get_primary_config())]),
     run('app@Logs':everyLevel()),
