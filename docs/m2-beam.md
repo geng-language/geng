@@ -700,7 +700,9 @@ change that.
 **D367 · The BEAM backend promises a stable term shape to `beam`-only
 packages** (§BM5.2, `warts.md` B7). A record is a map keyed by its field names
 as atoms. A constructor is a tuple headed by its name as an atom, or the bare
-atom for a nullary one. The shape is the same in every build. A declaration
+atom for a nullary one. *Amended by D443 (`m2-beam-toptier.md` §TT15.5): a
+constructor whose one field is a closed record is one flat tuple, the atom and
+the record's fields in alphabetical order.* The shape is the same in every build. A declaration
 with a `js` row keeps D192's builder shape. F3's custom-type row applies to
 the `erlang` row.
 
@@ -946,7 +948,7 @@ standing sections say the rest. Gathered, with what Geng changes:
 | | decided by | on the BEAM |
 |---|---|---|
 | record | R2 | a map keyed by the field's name as an atom, `#{name => …}`; update is `R#{age := V}` because the key provably exists |
-| constructor | R2, D367 | a tuple headed by the name as an atom, `{just, X}`; the bare atom for a nullary one |
+| constructor | R2, D367, D443 | a tuple headed by the name as an atom, `{just, X}`; the bare atom for a nullary one; one flat tuple, `{named, By, Label}`, when its one field is a closed record (D443) |
 | `Array` | C7, `core.md` | a flat Erlang tuple: `element/2` O(1), `setelement/3` O(n), which is the cost model `core.md` publishes |
 | `Int`, `UInt32`, `Int64`, `UInt64` | R2.1, D2, D30 | an integer masked to the width after every operation |
 | `Float` | A1 | `float() \| nan \| infinity \| neg_infinity`, every primitive guarding with `is_float/1` and classifying `badarith` |

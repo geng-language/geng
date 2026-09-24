@@ -9,7 +9,7 @@ main() ->
     Keeper = erlang:spawn(fun keeper/0),
     ok = await(store),
 
-    io:format("put = ~0kp~n", [gen_server:call(store, {put, #{key => <<"c">>, value => 3}})]),
+    io:format("put = ~0kp~n", [gen_server:call(store, {put, <<"c">>, 3})]),
     io:format("all = ~0kp~n", [gen_server:call(store, all)]),
     {theKeys, Keys} = gen_server:call(store, keys),
     io:format("keys = ~0kp~n", [Keys]),

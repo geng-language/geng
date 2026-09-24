@@ -8,7 +8,7 @@ main() ->
     S1 = L:update({add, 2}, S0),
     show("init", S0),
     show("update add", S1),
-    show("update named", L:update({named, #{label => <<"x">>, by => 5}}, S1)),
+    show("update named", L:update({named, 5, <<"x">>}, S1)),
     show("update reset", L:update(reset, S1)),
     show("update curried", ((L:update())({add, 1}))(S0)),
     show("describe just", L:describe({just, 4})),

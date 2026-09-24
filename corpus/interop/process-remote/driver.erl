@@ -23,7 +23,7 @@ main() ->
          end
      end || {Echo1, Note} <- [{Echo, {plain, <<"over the link">>}},
                               {erpc:call(Node, erlang, spawn, [fun() -> receive M -> Self ! {echoed, node(), M} end end]),
-                               {record, #{text => <<"x">>, count => 3}}}]],
+                               {record, 3, <<"x">>}}]],
 
     %% Three processes on the peer, ended one at a time once each is watched.
     [T0, T1, T2] = Ts = [waiter(Node) || _ <- lists:seq(1, 3)],

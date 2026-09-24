@@ -32,10 +32,10 @@ ints {1, a binary} = crash at Boundary.ints, argument 1: <<"x">> is not Int
 maybe {just, 2^32} = {just,0}
 maybe undefined = crash at Boundary.maybe, argument 1: undefined is not Maybe, which is {just, _} or nothing
 msg {add, 1} = {add,1}
-msg {subtract, 1} = crash at Boundary.msg, argument 1: {subtract,1} is not Msg, which is {add, _} or reset or {named, _}
+msg {subtract, 1} = crash at Boundary.msg, argument 1: {subtract,1} is not Msg, which is {add, _} or reset or {named, _, _}
 msg {add, 1.5} = crash at Boundary.msg, argument 1: 1.5 is not Int
-msg {add, 1, 2} = crash at Boundary.msg, argument 1: {add,1,2} is not Msg, which is {add, _} or reset or {named, _}
-msg named without by = crash at Boundary.msg, argument 1: #{label => <<"l">>} is not a record with the fields by, label
+msg {add, 1, 2} = crash at Boundary.msg, argument 1: {add,1,2} is not Msg, which is {add, _} or reset or {named, _, _}
+msg named without by = crash at Boundary.msg, argument 1: {named,<<"l">>} is not Msg, which is {add, _} or reset or {named, _, _}
 point with an extra field = #{x => 1,y => 2}
 update {add, 2^40} = #{count => 0,log => {}}
 update a log that is a list = crash at Boundary.update, argument 2: [] is not Array, which is a tuple

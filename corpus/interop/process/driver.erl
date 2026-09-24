@@ -17,7 +17,7 @@ main() ->
          receive Got -> io:format("tell ~0kp: received ~0kp~n", [Note, Got])
          after 1000 -> io:format("tell ~0kp: nothing arrived~n", [Note])
          end
-     end || Note <- [bare, {plain, <<"hi">>}, {record, #{text => <<"x">>, count => 3}}]],
+     end || Note <- [bare, {plain, <<"hi">>}, {record, 3, <<"x">>}]],
 
     %% A pid from Erlang is `{pid, P}`: a bare one is refused at the boundary,
     %% and the handle inside is believed, so a wrapped atom fails at the send.
@@ -87,9 +87,9 @@ relay(Me) ->
     {ok, Relay} = geng_server:start_link({local, relay}, 'app@Relay', #{}),
     {me, {pid, Self}} = gen_server:call(relay, whoAmI),
     io:format("relay whoAmI is the server: ~s~n", [Self =:= Relay]),
-    done = gen_server:call(relay, {forward, #{to => Me, text => <<"via relay">>}}),
+    done = gen_server:call(relay, {forward, <<"via relay">>, Me}),
     receive Forwarded -> io:format("relay forward: received ~0kp~n", [Forwarded]) after 1000 -> io:format("relay forward: nothing~n") end,
-    {ok, #{}} = geng_rt:run('app@Watch':tell({pid, Relay}, {record, #{text => <<"from geng">>, count => 2}})),
+    {ok, #{}} = geng_rt:run('app@Watch':tell({pid, Relay}, {record, 2, <<"from geng">>})),
     relay ! bare,
     io:format("relay seen: ~0kp~n", [gen_server:call(relay, seen)]),
 

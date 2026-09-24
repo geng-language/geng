@@ -6,7 +6,9 @@
 main() ->
     C = 'app@Checked',
     Point = #{x => 1, y => 2},
-    Tree = {node, #{left => leaf, value => 1, right => {node, #{left => leaf, value => 2, right => leaf}}}},
+    %% A constructor around a record is one flat tuple, the fields in
+    %% alphabetical order (D443): Node is {node, Left, Right, Value}.
+    Tree = {node, leaf, {node, leaf, leaf, 2}, 1},
     [show(Name, Call) || {Name, Call} <- [
         {"int 7", fun() -> (C:int())(7) end},
         {"int 2^40", fun() -> (C:int())(1 bsl 40) end},
@@ -25,15 +27,15 @@ main() ->
         {"point missing y", fun() -> (C:point())(#{x => 1}) end},
         {"point y a float", fun() -> (C:point())(#{x => 1, y => 2.0}) end},
         {"shape circle", fun() -> (C:shape())({circle, 1.0}) end},
-        {"shape square", fun() -> (C:shape())({square, #{side => 2.0, label => <<"s">>}}) end},
+        {"shape square", fun() -> (C:shape())({square, <<"s">>, 2.0}) end},
         {"shape dot", fun() -> (C:shape())(dot) end},
         {"shape triangle", fun() -> (C:shape())({triangle, 3}) end},
-        {"shape square, side an int", fun() -> (C:shape())({square, #{side => 2, label => <<"s">>}}) end},
+        {"shape square, side an int", fun() -> (C:shape())({square, <<"s">>, 2}) end},
         {"shapes", fun() -> (C:shapes())({dot, {circle, 2.0}}) end},
         {"shapes, a list", fun() -> (C:shapes())([dot]) end},
         {"shapes, one bad", fun() -> (C:shapes())({dot, {circle, 2}}) end},
         {"tree", fun() -> (C:tree())(Tree) end},
-        {"tree, a leaf deep down wrong", fun() -> (C:tree())({node, #{left => leaf, value => 1, right => {node, #{left => leaf, value => <<"2">>, right => leaf}}}}) end},
+        {"tree, a leaf deep down wrong", fun() -> (C:tree())({node, leaf, {node, leaf, leaf, <<"2">>}, 1}) end},
         {"adder", fun() -> C:adder(fun(X) -> X + 1 end) end},
         {"adder answering a float", fun() -> C:adder(fun(X) -> X + 0.5 end) end},
         {"adder, not a function", fun() -> C:adder(1) end},

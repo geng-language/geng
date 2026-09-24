@@ -38,7 +38,7 @@ main() ->
         {"order Maybe Int", fun() -> C:orderMaybe(counted([nothing, {just, 3}, {just, -1}])) end},
         {"order Array Int", fun() -> C:orderArray(counted([{1, 2}, {}, {1}, {2}, {1, 2, 3}])) end},
         {"order record", fun() -> C:orderRecord(counted([#{a => 2, b => <<"x">>}, #{a => 1, b => <<"z">>}, #{a => 1, b => <<"a">>}])) end},
-        {"order custom", fun() -> C:orderCustom(counted([spades, {hearts, 2}, clubs, {diamonds, #{high => true}}, {hearts, 1}, {diamonds, #{high => false}}])) end},
+        {"order custom", fun() -> C:orderCustom(counted([spades, {hearts, 2}, clubs, {diamonds, true}, {hearts, 1}, {diamonds, false}])) end},
         {"order nested", fun() -> C:orderNested(counted([nothing, {just, {$b}}, {just, {}}, {just, {$a, $b}}])) end},
         {"passedToErlang 4", fun() -> C:passedToErlang(4) end},
         {"throughCallback 5", fun() -> C:throughCallback(5) end}

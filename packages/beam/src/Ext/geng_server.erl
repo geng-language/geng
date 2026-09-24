@@ -22,7 +22,7 @@
 %% D436 · The callbacks come from one of two places (m2-otp-app.md §OA10): a
 %% Geng module Erlang names, whose exposed values are roots and so check what
 %% they are handed (D401), or a `Beam.Server.Spec` a Geng supervisor started,
-%% `{spec, #{init, call, cast, info}}`, whose functions take a `Handle` and
+%% `{spec, Call, Cast, Info, Init}` (D443), whose functions take a `Handle` and
 %% check it through `Inbound` themselves, and whose reply is already outbound.
 %% Everything after the lookup is the same.
 
@@ -143,7 +143,9 @@ root(Module, Name, Argument) ->
         false -> (Module:Name())(Argument)
     end.
 
-exposes({spec, _, {spec, #{cast := Cast, info := Info}}}, Name) ->
+%% A `Spec` is D443's flat tuple, its record's fields in alphabetical order:
+%% call, cast, info, init.
+exposes({spec, _, {spec, _Call, Cast, Info, _Init}}, Name) ->
     case Name of
         handleCast -> Cast =/= nothing;
         handleInfo -> Info =/= nothing
@@ -153,19 +155,19 @@ exposes(Module, Name) ->
 
 %% `init`'s answer: the root called with the argument, or the spec's own,
 %% whose argument its supervisor closed over.
-initial({spec, _, {spec, #{init := Init}}}, none) ->
+initial({spec, _, {spec, _Call, _Cast, _Info, Init}}, none) ->
     Init;
 initial(Module, Argument) ->
     root(Module, init, Argument).
 
 %% A callback's answer for what Erlang handed in. A spec's function is Geng's,
 %% curried (C3): the place a boundary crash names, then the term.
-callback({spec, Id, {spec, Callbacks}}, Name, Given) ->
+callback({spec, Id, {spec, Call, Cast, Info, _Init}}, Name, Given) ->
     Place = <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s ", (what(Name))/binary>>,
     F = case Name of
-        handleCall -> maps:get(call, Callbacks);
-        handleCast -> just(maps:get(cast, Callbacks));
-        handleInfo -> just(maps:get(info, Callbacks))
+        handleCall -> Call;
+        handleCast -> just(Cast);
+        handleInfo -> just(Info)
     end,
     (F(Place))(Given);
 callback(Module, Name, Given) ->

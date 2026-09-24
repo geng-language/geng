@@ -44,7 +44,7 @@ main() ->
         {"msg {subtract, 1}", fun() -> B:msg({subtract, 1}) end},
         {"msg {add, 1.5}", fun() -> B:msg({add, 1.5}) end},
         {"msg {add, 1, 2}", fun() -> B:msg({add, 1, 2}) end},
-        {"msg named without by", fun() -> B:msg({named, #{label => <<"l">>}}) end},
+        {"msg named without by", fun() -> B:msg({named, <<"l">>}) end},
         {"point with an extra field", fun() -> B:point(#{x => 1, y => 2, z => 3}) end},
         {"update {add, 2^40}", fun() -> B:update({add, 1 bsl 40}, S) end},
         {"update a log that is a list", fun() -> B:update(reset, S#{log => []}) end},

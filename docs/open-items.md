@@ -5807,7 +5807,11 @@ work first, since the rest stands on an application that owns its processes.
       `Dict` stays ordered, D445 the scheduler waits on the reply. D445,
       D446 (`String.split`'s `erlang` row) and the one-descent `update` are
       built: `word_count` 8.1× → 3.7–3.9× (ahead of Gleam), `server_calls`
-      4.7× → 3.0–3.3×. D443 is next.*
+      4.7× → 3.0–3.3×. D443 is next.* *D443 built the same day (§TT15.5):
+      `map_sum` 0.76–0.78× Erlang, ahead of Erlang and Gleam; `word_count`
+      2.9–3.0×, ahead of Gleam. Left against Gleam (§TT15.6): `fib` 1.35×
+      (D2's wrap) and `server_calls` 2.2× (the Task machinery around a call,
+      to measure part by part next).*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

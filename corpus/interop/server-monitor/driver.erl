@@ -16,7 +16,7 @@ main() ->
     %% the worker's side of one pair, and the watch is the server's own.
     N = 500,
     Workers = [worker(I) || I <- lists:seq(1, N)],
-    [call({watch, #{label => label(I), pid => {pid, W}}}) || {I, W} <- lists:zip(lists:seq(1, N), Workers)],
+    [call({watch, label(I), {pid, W}}) || {I, W} <- lists:zip(lists:seq(1, N), Workers)],
     [W ! go || W <- Workers],
     Seen = seen(2 * N, []),
     InOrder = length([I || I <- lists:seq(1, N),
@@ -32,7 +32,7 @@ main() ->
     Killed = ender(fun() -> receive never -> ok end end),
     Dead = spawn(fun() -> ok end),
     wait_dead(Dead),
-    [call({watch, #{label => L, pid => {pid, P}}}) || {L, P} <- [{<<"normal">>, Normal}, {<<"shutdown">>, Shut},
+    [call({watch, L, {pid, P}}) || {L, P} <- [{<<"normal">>, Normal}, {<<"shutdown">>, Shut},
                                               {<<"other">>, Other}, {<<"killed">>, Killed},
                                               {<<"dead">>, Dead}]],
     [P ! go || P <- [Normal, Shut, Other]],
@@ -41,7 +41,7 @@ main() ->
 
     %% A watch stopped before its process ends sends nothing.
     Before = ender(fun() -> receive never -> ok end end),
-    call({watch, #{label => <<"before">>, pid => {pid, Before}}}),
+    call({watch, <<"before">>, {pid, Before}}),
     call({unwatch, <<"before">>}),
     exit(Before, kill),
     wait_dead(Before),
@@ -50,9 +50,9 @@ main() ->
     %% A watch stopped after its process ended, while the 'DOWN' waits in the
     %% server's mailbox behind the callback that stops it, sends nothing too.
     After = ender(fun() -> receive never -> ok end end),
-    call({watch, #{label => <<"after">>, pid => {pid, After}}}),
+    call({watch, <<"after">>, {pid, After}}),
     Self = self(),
-    spawn(fun() -> Self ! {unwatched, call({unwatchAfter, #{label => <<"after">>, ms => 100}})} end),
+    spawn(fun() -> Self ! {unwatched, call({unwatchAfter, <<"after">>, 100})} end),
     timer:sleep(20),
     exit(After, kill),
     wait_dead(After),
@@ -62,7 +62,7 @@ main() ->
     %% Stopping the server's watch from a Task.parallel child, a process of
     %% its own, is a crash naming what happened.
     Child = ender(fun() -> receive never -> ok end end),
-    call({watch, #{label => <<"child">>, pid => {pid, Child}}}),
+    call({watch, <<"child">>, {pid, Child}}),
     Crash = (catch gen_server:call(keeper, {unwatchInChild, <<"child">>})),
     Exit = receive {'EXIT', Keeper, Why} -> Why after 2000 -> still_running end,
     io:format("stopped from a parallel child: the call ~0kp, the server ~0kp~n",
@@ -78,7 +78,7 @@ label(I) -> <<"w", (integer_to_binary(I))/binary>>.
 worker(I) ->
     spawn(fun() ->
         receive go -> ok end,
-        keeper ! {result, #{label => label(I), n => I}},
+        keeper ! {result, label(I), I},
         exit(done)
     end).
 

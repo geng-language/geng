@@ -1,0 +1,136 @@
+module Geng.Beam.Flat exposing
+    ( Table
+    , fieldsOf
+    , program
+    , table
+    )
+
+{-| D443 (geng-lang `m2-beam-toptier.md` §TT14.6, §TT15): a constructor whose
+one field is a closed record is one flat tuple on the BEAM, `{Tag, F1, …, Fn}`,
+the fields in the order Core keeps them, which is alphabetical.
+
+Gren's constructors take at most one argument, so a type with several fields
+puts them in a record, and §BM17.3's representations made that a tuple around
+a map: `Dict`'s node was `{rBNode_gren_builtin, #{color => …, key => …, …}}`,
+17 words where a flat tuple is 7, and 2.2 times slower to build and match
+(§TT14.2).
+
+**How the rest of the backend sees it.** [`program`](#program) rewrites every
+such constructor's declaration from one record field to that record's fields,
+so the `-type`s, the inbound checks, the comparators and the outbound walks,
+which all read constructors off the declarations, see an ordinary constructor
+of several fields and need nothing of their own. What the declarations cannot
+say is how a record *value* becomes those fields and back, and that is
+`Geng.Beam.Emit`'s, at a constructor expression and a constructor pattern; it
+asks [`fieldsOf`](#fieldsOf).
+
+A record is built as a map only where a program takes it as a whole value: a
+pattern that binds the constructor's record to a name, or a constructor
+applied to a record it did not write out.
+
+The runtime's own types are left alone: their declarations do not describe
+their values (`Geng.Beam.Inbound`'s "believed" types).
+
+@docs Table, table, fieldsOf, program
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Beam.Inbound as Inbound
+import Geng.Beam.Link as Link
+import Geng.Core as Core
+
+
+{-| The flat constructors, by their key, each with its record's field names in
+the tuple's order.
+-}
+type alias Table =
+    Dict Link.Key (Array String)
+
+
+{-| The flat constructors among these declarations, which are the program's
+before [`program`](#program) rewrites them.
+-}
+table : Array Core.DataDecl -> Table
+table decls =
+    Array.foldl
+        (\decl acc ->
+            if Inbound.believed decl.name then
+                acc
+
+            else
+                Array.foldl
+                    (\ctor inner ->
+                        when recordOf ctor is
+                            Just fields ->
+                                Dict.set (Link.key ctor.name) (Array.map .field fields) inner
+
+                            Nothing ->
+                                inner
+                    )
+                    acc
+                    decl.ctors
+        )
+        Dict.empty
+        decls
+
+
+{-| A constructor's field names when it is a flat one. -}
+fieldsOf : Table -> Core.QualName -> Maybe (Array String)
+fieldsOf flat name =
+    Dict.get (Link.key name) flat
+
+
+{-| The program with every flat constructor declared with its record's fields
+as its own.
+-}
+program : Link.Program -> Link.Program
+program p =
+    let
+        flat =
+            table p.declared
+
+        rewrite decl =
+            { decl | ctors = Array.map (rewriteCtor flat) decl.ctors }
+    in
+    { p
+        | data = Array.map rewrite p.data
+        , declared = Array.map rewrite p.declared
+    }
+
+
+rewriteCtor : Table -> Core.Ctor -> Core.Ctor
+rewriteCtor flat ctor =
+    when fieldsOf flat ctor.name is
+        Just _ ->
+            when recordOf ctor is
+                Just fields ->
+                    { ctor | fields = Array.map .type_ fields }
+
+                Nothing ->
+                    ctor
+
+        Nothing ->
+            ctor
+
+
+{-| The record a constructor holds, when its one field is a closed record with
+at least one field.
+-}
+recordOf : Core.Ctor -> Maybe (Array Core.FieldType)
+recordOf ctor =
+    when ctor.fields is
+        [ Core.TRecord r ] ->
+            when r.row is
+                Nothing ->
+                    if Array.length r.fields == 0 then
+                        Nothing
+
+                    else
+                        Just r.fields
+
+                Just _ ->
+                    Nothing
+
+        _ ->
+            Nothing

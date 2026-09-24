@@ -30,7 +30,8 @@ set_level(Level, Succeed, _Fail) ->
     Succeed(#{}),
     none.
 
-field({field, #{key := Key, value := Value}}) ->
+%% A `Field` is D443's flat tuple: key, then value.
+field({field, Key, Value}) ->
     {erlang:binary_to_atom(Key, utf8), value(Value)}.
 
 value({text, Text}) -> Text;

@@ -247,9 +247,17 @@ special-cased**:
 | Geng | Erlang |
 |---|---|
 | a constructor with fields | a tuple headed by its atom: `BigCircle 1.0` is `{bigCircle, 1.0}` |
+| a constructor whose one field is a closed record (D443) | **one flat tuple**, the atom and then the record's fields in alphabetical order: `Named { label = "x", by = 5 }` is `{named, 5, <<"x">>}` |
 | a nullary constructor | the bare atom: `UnitSquare` is `unitSquare` |
 | the atom itself | the constructor's name with **its first letter lowered**, and nothing else changed, so `HTTPError` is `hTTPError` |
 | a record | a map keyed by its fields' own names as atoms: `{ by = 1 }` is `#{by => 1}` |
+
+*Amended by D443, 2026-09-24 (`m2-beam-toptier.md` §TT15.5).* The flat
+tuple is the one exception to the rows above composing: a record inside a
+constructor is not a map there. Gren's constructors take one field, so every
+type with several fields is a constructor around a record, and as a tuple
+around a map `Dict`'s node took 17 words and 2.2 times as long as a flat one.
+The order is Core's, alphabetical, since Core does not keep the declared one.
 
 **The lowering is `A`–`Z` to `a`–`z` and nothing else** (`Erl.ctorAtom`, which
 writes the map out rather than calling a general case conversion, so that it is

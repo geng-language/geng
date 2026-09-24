@@ -15,14 +15,14 @@ point with an extra field = #{x => 1,y => 2}
 point missing y = a boundary crash at Checked.point: #{x => 1} is not a record with the fields x, y
 point y a float = a boundary crash at Checked.point: 2.0 is not Int
 shape circle = {circle,1.0}
-shape square = {square,#{label => <<"s">>,side => 2.0}}
+shape square = {square,<<"s">>,2.0}
 shape dot = dot
-shape triangle = a boundary crash at Checked.shape: {triangle,3} is not Shape, which is {circle, _} or {square, _} or dot
+shape triangle = a boundary crash at Checked.shape: {triangle,3} is not Shape, which is {circle, _} or {square, _, _} or dot
 shape square, side an int = a boundary crash at Checked.shape: 2 is not Float, which is a float or nan, infinity or neg_infinity
 shapes = {dot,{circle,2.0}}
 shapes, a list = a boundary crash at Checked.shapes: [dot] is not Array, which is a tuple
 shapes, one bad = a boundary crash at Checked.shapes: 2 is not Float, which is a float or nan, infinity or neg_infinity
-tree = {node,#{left => leaf,right => {node,#{left => leaf,right => leaf,value => 2}},value => 1}}
+tree = {node,leaf,{node,leaf,leaf,2},1}
 tree, a leaf deep down wrong = a boundary crash at Checked.tree: <<"2">> is not Int
 adder = 42
 adder answering a float = a boundary crash at Checked.adder: 41.5 is not Int

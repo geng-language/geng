@@ -30,7 +30,9 @@ init({tree, Id, Tree}) ->
     %% D440 · what observer and `sys` call a nested tree: its id.
     proc_lib:set_label({geng_supervisor, Id}),
     init({tree, Tree});
-init({tree, {supervisor, #{strategy := Strategy, intensity := Intensity, period := Period, children := Children}}}) ->
+%% A `Supervisor` and a `Child` are D443's flat tuples, their records' fields
+%% in alphabetical order.
+init({tree, {supervisor, Children, Intensity, Period, Strategy}}) ->
     {ok, {#{strategy => strategy(Strategy), intensity => Intensity, period => Period},
           [child(C) || C <- erlang:tuple_to_list(Children)]}};
 init({dynamic, Name}) ->
@@ -46,7 +48,7 @@ restart(transient) -> transient;
 restart(temporary) -> temporary.
 
 %% An id is a name: an atom, and a server's registered name.
-child({child, #{id := Id, start := Start, restart := Restart, shutdown := Shutdown}}) ->
+child({child, Id, Restart, Shutdown, Start}) ->
     Name = erlang:binary_to_atom(Id, utf8),
     Common = #{id => Name, restart => restart(Restart)},
     case Start of

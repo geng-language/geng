@@ -1244,3 +1244,70 @@ A gate row moved with this checkpoint that none of it touched:
 slept a fixed 100 ms for three 5 ms ticks and saw two under the ten gates'
 load. It now waits for the ticker process to end, up to five seconds, which
 is what the row holds and what load cannot move.
+
+### TT15.5 · Flat constructors (D443)
+
+`packages/beam-backend/src/Geng/Beam/Flat.geng` finds every constructor whose
+one field is a closed record with at least one field, in a type the runtime
+does not replace, and rewrites its declaration in the linked program from one
+record field to that record's fields. Everything that reads constructors off
+the declarations — the `-type`s, `Inbound`'s checks and outbound walks, D425's
+comparators — then sees an ordinary constructor of several fields, and changed
+not at all. `Geng.Beam.Emit` is where a record value meets the tuple:
+
+- **A constructor expression** whose argument is a record written out in place
+  is its fields, put in the tuple's order; any other argument is matched apart
+  once, `begin #{f1 := V1, …} = Record, {Tag, V1, …} end`.
+- **A constructor pattern** puts a record pattern's fields in their places and
+  `_` for a field it does not name. A pattern that binds the record as a whole
+  — a variable, or an alias around a record pattern — gives every field a
+  variable and builds the map back from them after the match, since an Erlang
+  pattern cannot build one.
+
+The order is alphabetical because Core keeps a record's fields that way and
+not in declared order; `Dict`'s node is `{rBNode_gren_builtin, Color, Key,
+Left, Right, Value}`.
+
+What else moved with it:
+
+- The four Erlang files that read such a value by its old shape:
+  `geng_in`'s `Dict` conversion both ways, `geng_server`'s `Spec`,
+  `geng_supervisor`'s `Supervisor` and `Child`, and `geng_log`'s `Field`.
+- D367's promise (`ffi.md` F3, `m2-beam.md` D367 and §BM17.3's table,
+  `Beam.Process`'s and `Outbound`'s documentation), which said a record inside
+  a constructor was a map and that nothing was special-cased. This is the one
+  special case.
+- The interop cases that hand such a value across from Erlang, whose drivers
+  and expected output now write it flat: `inbound` (`Square`, `Node`),
+  `inbound-collections` (`Diamonds`, and a reply that shows a raw `Dict`),
+  `library-roots` and `normalize` (`Named`, `HTTPError`), `process` and
+  `process-remote` (`Record`, `Forward`), `server-collections` (`Put`),
+  `server-monitor` (`Watch`, `UnwatchAfter`, `Result`), and
+  `boundary-believed`'s extern, which builds Geng's own tree to show it
+  refused. `normalize`'s "msg named without by" was a record missing a field
+  and is now a tuple one short, refused as not a `Msg`.
+- The dead clause dialyzer reports in `Dict`'s specialized code, recorded in
+  `platform`, `platform-c-locale` and `server-collections`, names the flat
+  node's type.
+
+`bench/languages/run.sh`, two runs, times Erlang's:
+
+| workload | §TT15.4 | D443 | Gleam |
+|---|---|---|---|
+| `fib 27` | 1.49–1.54× | 1.52–1.53× | 1.12–1.13× |
+| `map_sum 200000` | 1.24–1.30× | **0.76–0.78×** | 0.83–0.84× |
+| `word_count` | 3.67–3.92× | **2.85–3.04×** | 4.49–4.97× |
+| `server_calls 100000` | 2.99–3.31× | 2.87–2.99× | 1.26–1.30× |
+
+`map_sum` is faster than Erlang's own map now, as `dict_micro.erl` had the flat
+tree (§TT14.2), and ahead of Gleam. `word_count` is ahead of Gleam and 2.9×
+Erlang: the tree against a hash trie on `String` keys, which D444 keeps.
+
+### TT15.6 · Where Geng stands against Gleam, and what is left
+
+Ahead of Gleam on `map_sum` and `word_count`; behind on `fib` (1.35×, D2's
+32-bit wrap) and `server_calls` (2.2×: the client scheduler's 0.9 µs and the
+server's 0.7 µs per call, §TT14.4). Neither of the two left is a decision
+already taken: the wrap is D2's, and the call's remaining cost is the Task
+machinery around a call on both sides, which is the next thing to measure
+part by part rather than a representation to change.

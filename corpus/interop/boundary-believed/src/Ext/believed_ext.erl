@@ -10,14 +10,14 @@ any_term(Which) -> term(Which).
 
 reply(Which, Succeed, _Fail) -> Succeed(term(Which)), none.
 
-%% A `Dict` is Geng's own red-black tree (D367): a node is
-%% `{rBNode_gren_builtin, #{color, key, value, left, right}}`.
+%% A `Dict` is Geng's own red-black tree (D367): a node is D443's flat tuple,
+%% `{rBNode_gren_builtin, Color, Key, Left, Right, Value}`.
 dict(<<"a map">>) -> #{<<"a">> => 1, <<"b">> => 2};
 dict(<<"in order">>) -> node(black, <<"b">>, 2, node(red, <<"a">>, 1, empty(), empty()), empty());
 %% `c` sits left of `b`, where no insertion puts it.
 dict(<<"out of order">>) -> node(black, <<"b">>, 2, node(red, <<"c">>, 3, empty(), empty()), empty()).
 
 node(Color, K, V, L, R) ->
-    {rBNode_gren_builtin, #{color => Color, key => K, value => V, left => L, right => R}}.
+    {rBNode_gren_builtin, Color, K, L, R, V}.
 
 empty() -> rBEmpty_gren_builtin.

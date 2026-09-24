@@ -195,7 +195,9 @@ dict_out(Tree, Key, Value) ->
 
 dict_out(rBEmpty_gren_builtin, _, _, Map) ->
     Map;
-dict_out({rBNode_gren_builtin, #{key := K, value := V, left := L, right := R}}, Key, Value, Map) ->
+%% A node is D443's flat tuple, its record's fields in alphabetical order:
+%% color, key, left, right, value.
+dict_out({rBNode_gren_builtin, _Color, K, L, R, V}, Key, Value, Map) ->
     dict_out(R, Key, Value, dict_out(L, Key, Value, Map#{Key(K) => Value(V)})).
 
 %% A `Set` going out is a map from each member to `[]`, which is what
@@ -260,7 +262,7 @@ subtree(Entries, N, Depth, Level) ->
                 true -> red;
                 false -> black
             end,
-    {{rBNode_gren_builtin, #{color => Color, key => K, value => V, left => Before, right => After}}, Tail}.
+    {{rBNode_gren_builtin, Color, K, Before, After, V}, Tail}.
 
 %% `classes.md` §2.2's order for the key types whose `Ord` instance `core`
 %% writes and Erlang's own order matches: an integer, a `String` (a binary,

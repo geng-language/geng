@@ -48,6 +48,7 @@ so that the two backends make the same program out of the same Core.
 import Dict exposing (Dict)
 import Float32
 import Geng.Beam.Erl as Erl
+import Geng.Beam.Flat as Flat
 import Geng.Beam.Inbound as Inbound
 import Geng.Beam.Link as Link
 import Geng.Beam.Prim as Prim
@@ -85,10 +86,18 @@ type alias Output =
 
 
 emit : Link.Program -> Output
-emit program =
+emit linked =
     let
-        ctx =
+        -- D443: every flat constructor is declared with its record's fields
+        -- from here on, and the table says which they were.
+        program =
+            Flat.program linked
+
+        base =
             context program
+
+        ctx =
+            { base | flat = Flat.table linked.declared }
 
         -- A module that declares a reached type and defines nothing reached
         -- still gets a file, holding only its `-type`s: another module's
@@ -315,6 +324,7 @@ type alias Ctx =
     , checked : Set Link.Key
     , checks : Dict String Inbound.Check
     , outs : Dict String Inbound.Conversion
+    , flat : Flat.Table
     }
 
 
@@ -391,6 +401,7 @@ context program =
             |> Set.fromArray
     , checks = Dict.empty
     , outs = Dict.empty
+    , flat = Dict.empty
     }
 
 
@@ -1414,6 +1425,7 @@ definition ctx home at bind =
                             |> Array.foldl (\pair acc -> Dict.set pair.key pair.value acc) Dict.empty
                     , joins = Dict.empty
                     , path = ""
+                    , flat = ctx.flat
                     }
             in
             expr ctx env l.body
@@ -1435,7 +1447,7 @@ definition ctx home at bind =
                     )
 
         _ ->
-            expr ctx emptyEnv bind.value
+            expr ctx (emptyEnv ctx) bind.value
                 |> Result.map
                     (\body ->
                         if constant bind.value then
@@ -1512,9 +1524,9 @@ constant e =
             False
 
 
-emptyEnv : Env
-emptyEnv =
-    { vars = Dict.empty, joins = Dict.empty, path = "" }
+emptyEnv : Ctx -> Env
+emptyEnv ctx =
+    { vars = Dict.empty, joins = Dict.empty, path = "", flat = ctx.flat }
 
 
 {-| `f/0`: the curried chain that ends in a direct call to `f/n`. An arity of
@@ -1840,6 +1852,9 @@ type alias Env =
     { vars : Dict String String
     , joins : Dict String String
     , path : String
+    -- D443's flat constructors, which a pattern needs and is not handed the
+    -- context for.
+    , flat : Flat.Table
     }
 
 
@@ -1903,15 +1918,12 @@ expr ctx env e =
             caseOf ctx env c.scrutinee c.alts c.fallback
 
         Core.ECtor c ->
-            collect (Array.indexedMap (\i arg -> expr ctx (down ("t" ++ String.fromInt i) env) arg) c.args)
-                |> Result.map
-                    (\args ->
-                        if Array.length args == 0 then
-                            Erl.ctorAtom c.name.name
+            when Flat.fieldsOf ctx.flat c.name is
+                Just names ->
+                    flatCtor ctx env c.name names c.args
 
-                        else
-                            "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom c.name.name) args) ++ "}"
-                    )
+                Nothing ->
+                    plainCtor ctx env c.name c.args
 
         Core.ERecord r ->
             collect (Array.indexedMap (\i f -> Result.map (\v -> Erl.atom f.field ++ " => " ++ v) (expr ctx (down ("r" ++ String.fromInt i) env) f.value)) r.fields)
@@ -1964,6 +1976,64 @@ expr ctx env e =
 
                 Core.Unreachable ->
                     Ok "erlang:error({geng_crash, unreachable})"
+
+
+{-| A constructor as §BM17.3 writes it: its name as an atom when it has no
+fields, and a tuple headed by that atom when it has.
+-}
+plainCtor : Ctx -> Env -> Core.QualName -> Array Core.Expr -> Result String String
+plainCtor ctx env name args =
+    collect (Array.indexedMap (\i arg -> expr ctx (down ("t" ++ String.fromInt i) env) arg) args)
+        |> Result.map
+            (\items ->
+                if Array.length items == 0 then
+                    Erl.ctorAtom name.name
+
+                else
+                    "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom name.name) items) ++ "}"
+            )
+
+
+{-| A flat constructor (D443): `{Tag, F1, …, Fn}`. A record written out in
+place is its fields, put in the tuple's order; any other record is matched
+apart first, once, into a variable per field.
+-}
+flatCtor : Ctx -> Env -> Core.QualName -> Array String -> Array Core.Expr -> Result String String
+flatCtor ctx env name names args =
+    let
+        tuple items =
+            "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom name.name) items) ++ "}"
+    in
+    when args is
+        [ arg ] ->
+            when arg.node is
+                Core.ERecord r ->
+                    names
+                        |> Array.indexedMap
+                            (\i field ->
+                                when Array.findFirst (\f -> f.field == field) r.fields is
+                                    Just found ->
+                                        expr ctx (down ("t" ++ String.fromInt i) env) found.value.value
+
+                                    Nothing ->
+                                        Err ("a record for `" ++ name.name ++ "` without its field `" ++ field ++ "`")
+                            )
+                        |> collect
+                        |> Result.map tuple
+
+                _ ->
+                    let
+                        vars =
+                            Array.indexedMap (\i field -> Erl.var (env.path ++ "tf" ++ String.fromInt i) field) names
+
+                        match =
+                            "#{" ++ String.join ", " (Array.map2 (\field v -> Erl.atom field ++ " := " ++ v) names vars) ++ "}"
+                    in
+                    expr ctx (down "t0" env) arg
+                        |> Result.map (\record -> "begin " ++ match ++ " = " ++ record ++ ", " ++ tuple vars ++ " end")
+
+        _ ->
+            Err ("the constructor `" ++ name.name ++ "` with " ++ String.fromInt (Array.length args) ++ " arguments, where its declaration has one record")
 
 
 {-| A function *value*: the curried chain of `fun/1`s C3 says one is. -}
@@ -2512,19 +2582,24 @@ pattern env path p =
                 |> Result.map (\text -> { text = text, guards = [], binds = [], env = env })
 
         Core.PCtor c ->
-            subPatterns env path "s" c.args
-                |> Result.map
-                    (\sub ->
-                        { sub
-                            | text =
-                                if Array.length c.args == 0 then
-                                    Erl.ctorAtom c.name.name
+            when Flat.fieldsOf env.flat c.name is
+                Just names ->
+                    flatPattern env path c.name names c.args
 
-                                else
-                                    "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom c.name.name) sub.texts) ++ "}"
-                        }
-                            |> asPat
-                    )
+                Nothing ->
+                    subPatterns env path "s" c.args
+                        |> Result.map
+                            (\sub ->
+                                { sub
+                                    | text =
+                                        if Array.length c.args == 0 then
+                                            Erl.ctorAtom c.name.name
+
+                                        else
+                                            "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom c.name.name) sub.texts) ++ "}"
+                                }
+                                    |> asPat
+                            )
 
         Core.PRecord r ->
             -- A map pattern matches a map with at least these keys, which is
@@ -2567,6 +2642,132 @@ type alias Subs =
     , binds : Array String
     , env : Env
     }
+
+
+{-| A flat constructor's pattern (D443): `{Tag, P1, …, Pn}`. A record pattern's
+fields go to their places and a field it does not name is `_`. A pattern that
+binds the record as a whole — a variable, or an alias around a record pattern —
+gives every field a variable, and the record is built back as a map from them
+after the match, since a pattern cannot build one.
+-}
+flatPattern : Env -> String -> Core.QualName -> Array String -> Array Core.Pattern -> Result String Pat
+flatPattern env path name names args =
+    let
+        peeled =
+            when args is
+                [ Core.PVar binder ] ->
+                    Ok { whole = Just binder, fields = [] }
+
+                [ Core.PWild ] ->
+                    Ok { whole = Nothing, fields = [] }
+
+                [ Core.PRecord r ] ->
+                    Ok { whole = Nothing, fields = r.fields }
+
+                [ Core.PAs a ] ->
+                    when a.pattern is
+                        Core.PRecord r ->
+                            Ok { whole = Just a.binder, fields = r.fields }
+
+                        Core.PWild ->
+                            Ok { whole = Just a.binder, fields = [] }
+
+                        _ ->
+                            Err ("a pattern for `" ++ name.name ++ "` that is not a record")
+
+                _ ->
+                    Err ("a pattern for `" ++ name.name ++ "` that is not one record")
+    in
+    peeled
+        |> Result.andThen
+            (\{ whole, fields } ->
+                let
+                    whole_ =
+                        when whole is
+                            Just _ ->
+                                True
+
+                            Nothing ->
+                                False
+
+                    vars =
+                        Array.indexedMap (\i field -> Erl.var (path ++ "w" ++ String.fromInt i) field) names
+                in
+                Array.indexedFoldl
+                    (\i field acc ->
+                        Result.andThen
+                            (\state ->
+                                let
+                                    own =
+                                        Array.get i vars |> Maybe.withDefault "_"
+                                in
+                                when Array.findFirst (\f -> f.field == field) fields is
+                                    Just found ->
+                                        pattern state.env (path ++ "s" ++ String.fromInt i) found.value.pattern
+                                            |> Result.map
+                                                (\inner ->
+                                                    { state
+                                                        | env = inner.env
+                                                        , texts =
+                                                            Array.pushLast
+                                                                (if whole_ then
+                                                                    own ++ " = " ++ inner.text
+
+                                                                 else
+                                                                    inner.text
+                                                                )
+                                                                state.texts
+                                                        , guards = state.guards ++ inner.guards
+                                                        , binds = state.binds ++ inner.binds
+                                                    }
+                                                )
+
+                                    Nothing ->
+                                        Ok
+                                            { state
+                                                | texts =
+                                                    Array.pushLast
+                                                        (if whole_ then
+                                                            own
+
+                                                         else
+                                                            "_"
+                                                        )
+                                                        state.texts
+                                            }
+                            )
+                            acc
+                    )
+                    (Ok { text = "", texts = [], guards = [], binds = [], env = env })
+                    names
+                    |> Result.map
+                        (\state ->
+                            let
+                                text =
+                                    "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom name.name) state.texts) ++ "}"
+                            in
+                            when whole is
+                                Just binder ->
+                                    let
+                                        after =
+                                            state.env
+
+                                        bound =
+                                            Erl.var path binder.name
+
+                                        record =
+                                            "#{" ++ String.join ", " (Array.map2 (\field v -> Erl.atom field ++ " => " ++ v) names vars) ++ "}"
+                                    in
+                                    { text = text
+                                    , guards = state.guards
+                                    , binds = Array.pushLast (bound ++ " = " ++ record) state.binds
+                                    , env = { after | vars = Dict.set binder.name bound after.vars }
+                                    }
+
+                                Nothing ->
+                                    asPat { state | text = text }
+                        )
+            )
 
 
 asPat : Subs -> Pat
