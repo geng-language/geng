@@ -738,4 +738,50 @@ wrap and the qualified self call.
 between them**. They are join points: the emitter writes a join as a named
 `fun` bound where the join is (§BM28), so `balance` builds two closures on
 every call whether it jumps to them or not, and every `TailCall` loop is a
-`fun` built on entry and called each turn. That is the next step (§TT12).
+`fun` built on entry and called each turn. §TT12 measured what removing them
+is worth, and it is nothing: `eprof` traces every call, and a traced `fun` call
+costs far more than an untraced one.
+
+---
+
+## TT12 · Joins as functions, and local calls — measured 2026-09-23, not built
+
+**Neither pays, so neither is built.** §TT11.4's `eprof` profile put 30% of
+`map_sum` in the two closures `Dict.balance` builds for its join points, and
+§TT10.3's hand edit put local calls at 5% of `fib`. Both were built and
+measured before either went further:
+
+- **Joins lifted to functions of their module**: a pass over the linked
+  program before emission (`Geng.Beam.Lift`, drafted and discarded) made each
+  join a binding `<definition>$j<N>` whose parameters are the locals its body
+  uses and then its own, and each jump a tail call to it with them; a join
+  that would take nothing, or that jumps to a join that stays a `fun`, stayed
+  one. `balance` became three functions and no closures.
+- **Local calls**: a call to a function of the module being written emitted
+  as `f(…)` rather than `mod:f(…)`.
+
+`bench/languages/run.sh`, three runs each of the same build with and without,
+in the same session (times Erlang's):
+
+| | `fib 27` | `map_sum` |
+|---|---|---|
+| D442 alone | 1.49–1.52× | 3.72–3.84× |
+| + joins lifted and local calls | 1.48–1.62× | 3.91–4.07× |
+| + local calls only | 1.56–1.61× | 3.77–3.90× |
+
+Lifting is a little slower on `map_sum`, not faster: a lifted join is called
+with every local it uses as an argument (eight, for one of `balance`'s), where
+the closure had captured them once, and the BEAM's closures are cheap when
+nothing traces them. Local calls are inside the run-to-run noise, which is
+about 5% on these two workloads. §TT10.3's hand edit had measured the
+recursion alone in a function whose other calls were all remote; with
+D442's inlining there is little left for it to save.
+
+**What this says about the method**: `eprof`'s attribution is not a
+measurement of what a change will buy, because tracing a call costs more than
+most calls do. The next profile of `map_sum` and `word_count` should sample
+instead — `perf` against the JIT's symbol maps (`+JPperf true`) — before a
+fix is chosen. What is known without one: a `Dict` node is a record, which is
+an Erlang map inside a tuple, where Erlang's own `gb_trees` and Gleam's
+`dict` use a tuple or a hash map; and `word_count`'s keys are strings compared
+through `str_cmp`.
