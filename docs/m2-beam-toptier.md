@@ -836,9 +836,10 @@ spends 88% in `fill`, which is `maps:put`; Geng's spends 85% inside
 
 ### TT13.2 · The steps
 
-1. **Sample every workload** in Erlang, Gleam and Geng (Elixir where it
-   differs from Erlang), with `perf` as well once it is allowed, and keep the
-   tables.
+1. **Sample every workload in all four languages**, with `perf` as well once
+   it is allowed, and keep the tables. Elixir is not Erlang with other syntax
+   here: its `map_sum` runs in 0.63× Erlang's time, and why is itself a
+   question for the reading in step 2.
 2. **Read the hot functions' generated Erlang side by side**: what each
    allocates, what each compares and how, what each call goes through.
 3. **Name each cause only once it is measured on its own**: an Erlang
@@ -853,10 +854,20 @@ spends 88% in `fill`, which is `maps:put`; Geng's spends 85% inside
 - **`Dict` is an ordered balanced tree compared through `Ord`**, where
   Gleam's `dict` and Elixir's `Map` are Erlang maps: a hash-array-mapped trie,
   unordered, updated by one BIF. A Geng insert is about 17 key comparisons, a
-  rebalance and a new path of nodes; theirs is one hash. Geng's `Dict` keeps
-  Gren's contract, iteration in key order and `Ord` keys, and that contract
-  is what a hash map does not give. That makes it the candidate most likely
-  to be a design decision.
+  rebalance and a new path of nodes; theirs is one hash. **Where the order
+  comes from**: it is written in `Dict`'s API, inherited unchanged from stock
+  Gren (and Elm) — `foldl` "from lowest key to highest", `keys` "sorted from
+  lowest to highest", `first`/`last` the lowest and highest, _O(log n)_
+  operations — with Gren's `comparable` keys made `Ord k`
+  (`portable-core.md`). No Geng decision chose it; several have since leaned
+  on it: `Eq (Dict k v)` compares the in-order traversal, so insertion order
+  cannot change equality (`classes.md` §2.5); `Inspect` renders keys in order;
+  D331's same-output-on-every-backend holds for any program that folds a
+  `Dict`, which a hash map's iteration order — the host's, different on
+  JavaScript and the BEAM and free to change between OTP releases — would not
+  give; and D425 builds an incoming `Dict` under a comparator made from the key
+  type. So the representation is an inherited, never-reviewed decision, and
+  the candidate most likely to go to Gilbert.
 - **A record is an Erlang map, and a constructor holding a record is a tuple
   around one** (`{rBNode_gren_builtin, #{color => …, key => …, …}}`), so every
   tree node built allocates a five-key map, and every match reads keys out of
