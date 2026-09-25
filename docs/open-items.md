@@ -5802,6 +5802,13 @@ work first, since the rest stands on an application that owns its processes.
       is a Geng value of v1's representation, so v2 needs a typed way to read
       it (`Inbound` at v1's type, or a declared migration). A survey first,
       held against `upgrades.md`'s finding that data outlives code.
+      *Surveyed 2026-09-25 (`m2-beam-toptier.md` §TT25, `bench/upgrade`):
+      OTP's `load_module` upgrade takes a Geng application down at its first
+      restart after the purge (a spec's local funs, a soft purge blind to
+      funs, the supervisor's retained specs, D412's kept values); a
+      specialization's counter name can mean another type in the next build;
+      D401's check reads v1's state declared again in v2 except its `Dict`.
+      Six questions for Gilbert in §TT25.7.*
 - [x] **ETS**: a typed table — keys and values checked in and out as
       `Inbound`/`Outbound` do — with the access and ownership modes
       `big-experiment`'s hot data used (public, read-concurrent, owned by a

@@ -1,0 +1,44 @@
+--- Store.geng
++++ Store.geng
+@@ -15,7 +15,9 @@
+ 
+ 
+ type alias Row =
+-    { count : Int }
++    { count : Int
++    , total : Int
++    }
+ 
+ 
+ type Request
+@@ -28,6 +30,7 @@
+ 
+ type alias State =
+     { count : Int
++    , total : Int
+     , names : Dict String Int
+     , scale : Int -> Int
+     , rows : Table String Row
+@@ -47,7 +50,7 @@
+ init : Task Never (Server.Next State)
+ init =
+     Table.newNamed "rows" { access = Table.Protected, readConcurrency = True, writeConcurrency = False }
+-        |> Task.map (\rows -> Server.Continue { count = 0, names = Dict.empty, scale = \n -> n + step, rows = rows })
++        |> Task.map (\rows -> Server.Continue { count = 0, total = 0, names = Dict.empty, scale = \n -> n + step, rows = rows })
+         |> Task.onError (\_ -> Task.succeed Server.Stop)
+ 
+ 
+@@ -57,11 +60,11 @@
+         (\state ->
+             when request is
+                 Add name ->
+-                    Table.set name { count = state.count + 1 } state.rows
++                    Table.set name { count = state.count + 1, total = state.total + 1 } state.rows
+                         |> Task.map
+                             (\_ ->
+                                 { reply = state.count + 1
+-                                , state = { state | count = state.count + 1, names = Dict.set name state.count state.names }
++                                , state = { state | count = state.count + 1, total = state.total + 1, names = Dict.set name state.count state.names }
+                                 }
+                             )
+ 

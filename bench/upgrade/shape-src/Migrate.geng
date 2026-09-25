@@ -1,0 +1,21 @@
+module Migrate exposing (fromV1)
+
+{-| §TT6: v1's state, declared again in v2 as a type of its own, and a root
+that takes it, so that D401's check is what reads v1's value. v1's `scale`, a
+function, cannot be declared: no check can hold a function.
+-}
+
+import Beam.Table exposing (Table)
+import Dict exposing (Dict)
+
+
+type alias V1 =
+    { count : Int
+    , names : Dict String Int
+    , rows : Table String { count : Int }
+    }
+
+
+fromV1 : V1 -> Int
+fromV1 v1 =
+    v1.count + Dict.count v1.names

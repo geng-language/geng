@@ -1,0 +1,15 @@
+module Tree exposing (supervisor)
+
+{-| §TT6's application tree: the server and the worker an upgrade meets. -}
+
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Store
+import Ticker
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.server "store" Store.spec
+        , Supervisor.worker "ticker" Ticker.task
+        ]

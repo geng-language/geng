@@ -472,6 +472,8 @@ representation — through `Inbound` at a declared v1 type, or a migration the
 program writes over a `Handle`? And what of `upgrades.md`'s finding that data
 outlives code in mailboxes and tables too. Nothing is proposed before that.
 
+*Surveyed 2026-09-25 in §TT25, with questions for Gilbert in §TT25.7.*
+
 ## TT7 · Testing on the BEAM — to survey first
 
 The ported test suites run on node only (`harness/suites.py`), so nothing
@@ -2400,3 +2402,256 @@ answer's tuples; on the server, the records `Beam.Server`'s API builds
 and `geng_rt:run`'s. Each of those is a node or a closure a program's task
 is made of, and taking more of them off is the Task representation itself,
 which nothing measured here asks to change.
+
+---
+
+## TT25 · State migration across an upgrade — surveyed 2026-09-25
+
+§TT6's survey. `bench/upgrade` builds an application, `keep`, at 0.1.0, and
+four 0.2.0s of it, each a whole build (`build.sh`); `probe.erl` starts 0.1.0
+in a node, drives it, and upgrades it to one of them with the steps a relup's
+low-level script takes (load the changed modules, suspend, `code_change`,
+resume, purge), by hand and one at a time, printing what the application does
+after each. `run.sh` runs all nine probes into `results.txt`. No relup was
+built: the steps are `release_handler_1`'s, not `release_handler` itself.
+
+The application is a tree of two children:
+
+- **`store`**, a `Beam.Server` from a spec, whose state is
+  `{ count : Int, names : Dict String Int, scale : Int -> Int, rows : Table String Row }`:
+  a number, a collection, a function made at `init`, and a named table of
+  `Row = { count : Int }` it writes on each `Add`. `Get` answers
+  `count + step`, `Apply n` answers `scale n`, `Look k` reads the table.
+- **`ticker`**, a `Beam.Worker` whose task never ends: it writes a counter
+  into a public table and sleeps 20 ms, recurring through a top-level `loop`.
+
+| 0.2.0 | what changed |
+|---|---|
+| `logic` | `step` is 1000: logic only |
+| `shape` | `Row` and the state gain a `total`; and a module `Migrate` (below) |
+| `worker` | the ticker counts by two |
+| `renumber` | the ticker reads its table before it writes it: a `Table.get` at a second type |
+
+### TT25.1 · What an upgrade reloads
+
+A build's `.beam` files differ from the last build's in every module, 37 of
+37 here, because `compile_info` records the source's absolute path and each
+variant is built in a directory of its own. Their code (`beam_lib:md5/1`,
+which `geng_build` is already made of, §TT9) differs in few:
+
+| 0.2.0 | modules whose code changed |
+|---|---|
+| `logic` | `app@Store` |
+| `shape` | `app@Store`, `Beam.Table`, and `app@Migrate`, new |
+| `worker` | `app@Ticker` |
+| `renumber` | `app@Ticker`, `Beam.Table`, **and `app@Store`, whose source did not change** |
+
+`Beam.Table` changes with `Row` because a specialization is compiled into the
+module that defines the function (`'get$s0'`, `'set$s1'`), and `app@Store`
+changes in `renumber` because a specialization's name is a counter over the
+build: the ticker's new `Table.get` at `Int` took `get$s0`, and `Store`'s
+`get` at `Row` became `get$s1`. So what an upgrade reloads is small, and a
+relup that loads only it is possible, but which modules those are is decided
+by the whole program, not by the source that changed.
+
+### TT25.2 · Loading the new code without a restart takes the application down
+
+OTP's upgrade for a change of logic is `load_module` of each changed module,
+with the process state left alone, and it is what `rebar3`'s and relx's
+appup generators write. Here it is, on `logic`:
+
+| step | `store` | `ticker` |
+|---|---|---|
+| after the load, old code still there | `Get` answers 3: **v1's code** (`step` 0), state kept | ticks |
+| `code:soft_purge(app@Store)` | answers `true`: purged | — |
+| the next `Get` | **`badfun`**: the server crashes | — |
+| its supervisor restarts it | `badfun` again, in `init` | — |
+| | the tree's intensity (1 in 5 s) is spent, the tree stops, and `geng_app`'s (0) with it: **the application is not running** | gone with it |
+
+Four things combine:
+
+1. **A server from a spec never runs the new code.** `Server.spec` holds
+   `handleCall` as `fun handleCall/1`, a local fun, which is bound to the
+   version of `app@Store` that made it, wrapped in `Beam.Server`'s own
+   closures, and `geng_server` keeps that in its process dictionary. A
+   server a module names holds `fun Module:handleCall/1`, an external fun,
+   and follows the new version, as §OA5 found.
+2. **A soft purge does not see funs.** Since ERTS 9.0 `check_process_code`
+   counts only direct references to old code, and a fun into it is "used
+   after a purge … an exception" (`erlang:check_process_code/3`'s own
+   documentation). OTP's `soft_purge` protects a process that is *running*
+   old code, and every Geng server between callbacks runs `gen_server`'s.
+3. **A supervisor keeps the tree it was started with.** `geng_supervisor`'s
+   child specifications carry the spec, v1's funs, so the restart that
+   follows the first `badfun` is a `badfun` in `init`, and so is every one
+   after it.
+4. **A kept value keeps v1's term** (D412): after the load
+   `app@Store:spec()` answers exactly the term `persistent_term` held, and its
+   call function is `badfun` after the purge; erased, it is computed by v2's
+   code and works (`memo`). `geng_app:stop` erases them only because
+   `restart_application` stops the application (§OA9).
+
+So a change of one constant, upgraded the way OTP upgrades logic, stops the
+application at its first restart after the purge. D438's
+`restart_application` is the only upgrade that works today, and `geng
+release` writes only that.
+
+### TT25.3 · What else meets the new code
+
+**A worker moves to it by itself.** On `worker`, the ticker counts by two
+from the first step after the load and lives through the purge. Every call to
+a top-level function is emitted qualified (`app@Ticker:loop(...)`, §TT12 left
+local calls unbuilt), so the continuation that v1 made is used once, calls
+v2's `loop`, and every closure after it is v2's: Erlang's rule for a loop
+that makes a fully qualified call. What v2's `loop` is handed, though, is
+v1's values, unchecked.
+
+**Old code calls new code by name, and a name can mean another type.** While
+v1's store is still running (§TT25.2's first row), its `Look` calls
+`Beam.Table:'get$s0'`, which is now v2's:
+
+| 0.2.0 | v1's `Look "a"`, after the load |
+|---|---|
+| `shape` | `{geng_boundary, <<"Beam.Table.get's value">>, #{count => 1}, <<"a record with the fields count, total">>}` |
+| `renumber` | `{geng_boundary, <<"Beam.Table.get's value">>, #{count => 1}, <<"Int">>}` |
+
+Both crash loudly because `Table.get` checks what it reads (D451). In
+`renumber` the source of `Store` and its row type did not change at all:
+v1's code reached v2's `get` at `Int` because the counter gave that name to
+another instance. A specialization with no check in it, `Dict`'s `setHelp$s0`
+at another key type, would run on the wrong type without saying so; that is
+not measured.
+
+**The table outlives the code, and says so.** A row v1 wrote is
+`#{count => 1}`, D367's shape, and v2's read of it at the new `Row` is the
+same crash, whoever runs it (`migrate shape` below). A message in a mailbox is
+in the same shape and is checked at the receiver's type the same way; that
+was not probed.
+
+**Where the upgrade finds the processes.** `release_handler_1:get_supervised_procs/0`
+lists the store as `[geng_server]`, the ticker as `[geng_worker]` and the
+tree as `[geng_supervisor]`: every Geng server in a node is one module to OTP,
+so `{update, geng_server, {advanced, Extra}}` suspends and changes all of them
+at once. And **`geng_server` has no `code_change/3`**, which `gen_server`
+calls without asking whether it is exported (OTP 27's `gen_statem` does the
+same with `code_change/4`, read from its source and not probed, and
+`geng_statem` has none): `sys:change_code` answers
+`{error, {'EXIT', {undef, …}}}`, which inside a relup is past the point of no
+return, where `release_handler` restarts the node on the old release
+(`upgrades.md` §3).
+
+### TT25.4 · A code change done by hand
+
+What a `geng_server:code_change` would have to do, done inside the suspended
+server with `sys:replace_state` after the load: erase the changed modules'
+kept values, take the spec again from v2's code, find the call function again
+into the process dictionary, and give the state a `total` for `shape`.
+
+| | `logic` | `shape` |
+|---|---|---|
+| after the change, old code still there | `Get` 1003, `Add` 4: **v2's code on v1's state**, the table's rows read | `Get` 3, and `Look "a"` the boundary crash above: v1's rows at v2's `Row` |
+| after the purge | `Get` 1004; **`Apply 5` is `badfun`**, and the restarts take the application down as in §TT25.2 | the application already down |
+
+So the server can live through the upgrade with its state, as far as its own
+code is concerned; what stops it is v1's values: the function in the state,
+the rows in the table, and, through the supervisor's retained specification,
+the spec.
+
+### TT25.5 · How v2 reads v1's state
+
+The state of a server is Geng's own representation, never walked (D407).
+`shape`'s `Migrate` declares v1's state again in v2, less its function, and
+exposes a root that takes it, so D401's check is what reads v1's term:
+
+```gren
+type alias V1 =
+    { count : Int
+    , names : Dict String Int
+    , rows : Table String { count : Int }
+    }
+
+fromV1 : V1 -> Int
+```
+
+| handed to `app@Migrate:fromV1/1` | answer |
+|---|---|
+| v1's state, as the server holds it | `{geng_boundary, <<"Migrate.fromV1, argument 1">>, {rBNode_gren_builtin, black, <<"b">>, …}, <<"Dict, which is a map">>}` |
+| the same, its `Dict` made the map an `Outbound` walk makes | `6` |
+
+Inside Geng a record is already D367's map, a constructor its tuple (D443's
+flat one included) and a table `{table, Ref}`, so the check reads all of them
+as they are, and it keeps only the fields it declares: v1's `scale` was in the
+map and is not in what the root received. The one thing that differs is the
+collection: inside Geng a `Dict` is `core`'s red-black tree of
+`rBNode_gren_builtin` tuples, and D367's `Dict` is an Erlang map. And a
+function cannot be declared at all, since no check can hold one.
+
+### TT25.6 · What a state-keeping upgrade would be
+
+From the above, an upgrade that keeps a server's state is five pieces, and
+only the fourth is the compiler's:
+
+1. **The appup**, written by `geng release` from the two builds it already
+   has side by side (D438): `load_module` for each module whose code changed,
+   `add_module` and `delete_module`, the kept values of changed modules
+   erased, `{update, geng_server, {advanced, _}}` and `geng_statem`'s, and
+   `{update, geng_supervisor, supervisor}`.
+2. **The runtime finds every retained value again from v2's roots**: a
+   server's spec from the application's tree by the ids on the path to it, a
+   supervisor's children the same way, and the process dictionary's call
+   function. A value that no root reaches, a dynamic supervisor's children,
+   cannot be found again.
+3. **What is kept is decided per server, at release time.** Both builds are
+   in hand, so `geng release` can compare each server's state type, by id,
+   between them: the same type, with no function in it, is kept as it is;
+   a changed one is migrated if the spec declares how, and otherwise that one
+   server is restarted on v2's spec after the load, instead of the whole
+   application.
+4. **A migration reads v1's state at a declared v1 type**, as §TT25.5 did,
+   with a check that reads a `Dict` or a `Set` as Geng's own tree and builds it
+   again with v2's `Ord` (a key type's order can have changed), and refuses a
+   declared type with a function in it. It is a `Task` in the server's own
+   process, so it can rewrite the tables the server owns, whose rows a check at
+   the old row type reads as they are.
+5. **Specializations named by their type, not by a counter**, so that the
+   same name is the same instance in both builds and a module whose source did
+   not change does not change (`renumber`), and an old closure that calls an
+   instance v2 no longer has gets `undef` instead of another type's code. This
+   helps a `restart_application` upgrade too, whose window is short but not
+   empty, and every distributed node pair D371 already asks to run one build.
+
+**What it would not do:** a worker's loop is handed v1's values unchecked
+(§TT25.3), a message sent at v1's type arrives at v2's and is a crash naming
+it, and a dynamic supervisor's children have no root to be found from. Each
+of these is what Erlang has too, except that Geng's checks make the second
+loud.
+
+### TT25.7 · For Gilbert
+
+1. **Keep state across an upgrade at all**, or record `restart_application`
+   (D438) as the answer to D440's item, as most Erlang and Elixir teams
+   choose (`upgrades.md` §6)? *Leaning: build it, in §TT25.6's shape.* The
+   measurement says most of it is the runtime finding values again, which a
+   restart does for free and a state-keeping upgrade has to do by hand, and
+   one compiler piece.
+2. **Per server, at release time**: the same state type kept, a changed one
+   migrated if declared and restarted if not? *Leaning yes.* The alternative,
+   deciding at runtime by walking each state for funs of reloaded modules,
+   finds the functions but not a record that grew a field.
+3. **The migration's form**: `Server.withMigration : (old -> Task Never state) -> Spec state -> Spec state`,
+   `old` checked as §TT25.5 does with collections read as Geng's trees and
+   functions refused at compile time, and the same for `Beam.StateMachine`'s
+   data? *Leaning yes.*
+4. **Workers and dynamic children**: a worker whose code changed restarted
+   by the upgrade, and a dynamic supervisor's children kept only when nothing
+   of theirs is in reloaded code, else stopped, and that written down?
+   *Leaning yes*, since neither has a root to be found again from.
+5. **Specializations named by type** (§TT25.6's fifth), whatever the answer
+   to the first? *Leaning yes, first*: it is the fork's specializer alone, and
+   it changes what every upgrade and every pair of nodes risks.
+6. **Until then**, a relup that `load_module`s a Geng application takes it
+   down (§TT25.2). *Leaning*: give `geng_server` and `geng_statem` a
+   `code_change` that answers an error saying so, so that an OTP-generated
+   `update` fails and the node comes back on the old release, and say it in
+   `Beam.Server`'s documentation beside "who starts it decides how it is
+   upgraded". A bare `load_module` calls nothing and is not caught by it.

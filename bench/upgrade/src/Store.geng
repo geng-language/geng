@@ -1,0 +1,88 @@
+module Store exposing
+    ( Request(..)
+    , Row
+    , spec
+    )
+
+{-| §TT6's server: a count, a `Dict`, a function and a table in its state, so
+that an upgrade can be watched meeting each.
+-}
+
+import Beam.Server as Server
+import Beam.Table as Table exposing (Table)
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type alias Row =
+    { count : Int }
+
+
+type Request
+    = Add String
+    | Get
+    | Size
+    | Apply Int
+    | Look String
+
+
+type alias State =
+    { count : Int
+    , names : Dict String Int
+    , scale : Int -> Int
+    , rows : Table String Row
+    }
+
+
+step : Int
+step =
+    0
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.initOrStop init, handleCall = handleCall }
+
+
+init : Task Never (Server.Next State)
+init =
+    Table.newNamed "rows" { access = Table.Protected, readConcurrency = True, writeConcurrency = False }
+        |> Task.map (\rows -> Server.Continue { count = 0, names = Dict.empty, scale = \n -> n + step, rows = rows })
+        |> Task.onError (\_ -> Task.succeed Server.Stop)
+
+
+handleCall : Request -> Server.Call State Int
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Add name ->
+                    Table.set name { count = state.count + 1 } state.rows
+                        |> Task.map
+                            (\_ ->
+                                { reply = state.count + 1
+                                , state = { state | count = state.count + 1, names = Dict.set name state.count state.names }
+                                }
+                            )
+
+                Get ->
+                    Task.succeed { reply = state.count + step, state = state }
+
+                Size ->
+                    Task.succeed { reply = Dict.count state.names, state = state }
+
+                Apply n ->
+                    Task.succeed { reply = state.scale n, state = state }
+
+                Look name ->
+                    Table.get name state.rows
+                        |> Task.map
+                            (\found ->
+                                when found is
+                                    Just row ->
+                                        { reply = row.count, state = state }
+
+                                    Nothing ->
+                                        { reply = -1, state = state }
+                            )
+        )

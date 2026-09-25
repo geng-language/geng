@@ -1,0 +1,23 @@
+module Ticker exposing (task)
+
+{-| §TT6's worker: a loop that never ends, counting into a public table, so
+that an upgrade can be watched meeting a process that is always in its code.
+-}
+
+import Beam.Table as Table exposing (Table)
+import Process
+import Task exposing (Task)
+
+
+task : Task Never {}
+task =
+    Table.newNamed "ticks" { access = Table.Public, readConcurrency = False, writeConcurrency = False }
+        |> Task.andThen (loop 0)
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+loop : Int -> Table String Int -> Task x {}
+loop n table =
+    Table.set "ticks" n table
+        |> Task.andThen (\_ -> Process.sleep 20)
+        |> Task.andThen (\_ -> loop (n + 1) table)
