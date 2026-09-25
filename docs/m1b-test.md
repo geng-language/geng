@@ -394,7 +394,7 @@ instances, since `Tick` holds a `Posix`.
 
 ### TS6.6 · Findings
 
-- **Two stock defects in `gren-lang/test`**, both written up and not filed:
+- **Two stock defects in `gren-lang/test`**, both written up; the first is filed as `test#2`:
   - `test-int52-low-half-signed.md`: `int52FromTuple` applies the signed
     `keepBits 32` after `signedToUnsigned`, so `Fuzz.float` turns the choice
     `(0, 0xFFFFFFFF)` into `-1`.

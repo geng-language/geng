@@ -59,8 +59,8 @@ corpus entry changes colour on its own.
 | `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15) |
 | `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | [core#165](https://github.com/gren-lang/core/issues/165) |
 | `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | [core#166](https://github.com/gren-lang/core/issues/166) |
-| `test-suite-does-not-build.md` | `gren-lang/test` | — | not yet filed |
-| `test-int52-low-half-signed.md` | `gren-lang/test` | — | not yet filed |
+| `test-suite-does-not-build.md` | `gren-lang/test` | — | [test#3](https://github.com/gren-lang/test/issues/3) |
+| `test-int52-low-half-signed.md` | `gren-lang/test` | — | [test#2](https://github.com/gren-lang/test/issues/2) |
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | not yet filed |
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 

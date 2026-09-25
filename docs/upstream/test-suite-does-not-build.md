@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/test`
 **Found against:** `gren` 0.6.6, `gren-lang/test` 5.0.0, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, `gren-lang/test-runner-node` 7.0.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-17-test-suite-does-not-build
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[test#3](https://github.com/gren-lang/test/issues/3).
 
 `tests/` was last changed on 2024-06-22 and still targets Gren 0.4, so the
 suite that checks the fuzzer and its shrinking cannot be run on the current

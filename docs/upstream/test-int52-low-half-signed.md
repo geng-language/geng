@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/test`
 **Found against:** `gren` 0.6.6, `gren-lang/test` 5.0.0, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-17-test-int52-low-half-signed
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[test#2](https://github.com/gren-lang/test/issues/2).
 
 `Fuzz.Float.wellShrinkingFloat` builds every whole number `Fuzz.float` makes
 with `MicroBitwiseExtra.int52FromTuple`, and that reads a low half with its top
