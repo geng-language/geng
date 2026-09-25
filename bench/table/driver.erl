@@ -1,6 +1,6 @@
 %% m2-beam-toptier.md §TT23's timings: each root of `app/src/Bench.geng` run
 %% over a table this process made, in a fresh process, best of five rounds, in
-%% ns per read; `erlang` is the same loop of `ets:lookup/2` written in Erlang,
+%% ns per read (`MIN_HEAP` below); `erlang` is the same loop of `ets:lookup/2` written in Erlang,
 %% and `nothing` Bench's loop with no read in it, what a task step costs.
 -module(driver).
 -export([main/0]).
@@ -45,13 +45,20 @@ row({Name, Run, N}) ->
     Best = lists:min([once(Run) || _ <- lists:seq(1, 5)]),
     io:format("~-24s ~8.1f ns~n", [Name, Best * 1000 / N]).
 
+%% MIN_HEAP=Words runs each round in a process that starts with that heap, so
+%% that no collection is in the time (m2-beam-toptier.md §TT16.1).
 once(Run) ->
     Self = self(),
-    {Pid, Ref} = spawn_monitor(fun() ->
+    Opts = case os:getenv("MIN_HEAP") of
+        false -> [];
+        "" -> [];
+        H -> [{min_heap_size, list_to_integer(H)}]
+    end,
+    {Pid, Ref} = spawn_opt(fun() ->
         T0 = erlang:monotonic_time(microsecond),
         Run(),
         Self ! {self(), erlang:monotonic_time(microsecond) - T0}
-    end),
+    end, [monitor | Opts]),
     receive
         {Pid, Us} -> receive {'DOWN', Ref, _, _, _} -> Us end;
         {'DOWN', Ref, _, _, Reason} -> erlang:error(Reason)

@@ -1,0 +1,70 @@
+--- a/geng_rt.erl	2026-09-24 22:13:20.429764694 -0500
++++ b/geng_rt.erl	2026-09-24 22:13:38.757371931 -0500
+@@ -118,7 +118,9 @@
+ %% The flag it replaced, an `atomics` array per call because D387 lets either be
+ %% called from any process, was 118 ns of a call's 1 µs (m2-beam-toptier.md
+ %% §TT16.3).
+-extern(Label, Start) ->
++extern(Label, Start) -> {extern, Label, Start}.
++
++extern_binding(Label, Start) ->
+     {binding, fun(Answer) ->
+         Cancel = Start(fun(V) -> Answer({extern_answer, Label, {succeed, V}}) end,
+                        fun(E) -> Answer({extern_answer, Label, {fail, E}}) end),
+@@ -235,6 +237,23 @@
+ one({on_error_sys, K, T}, S, P, Done, C) -> one(T, [{sys, error, K} | S], P, Done, C);
+ one({context}, S, P, Done, C) -> one_unwind(ok, C, S, P, Done, C);
+ one({with_context, C2, T}, S, P, Done, C) -> one(T, [{context, C} | S], P, Done, C2);
++one({extern, Label, Start}, S, P, Done, C) ->
++    Token = make_ref(),
++    Self = self(),
++    Succeed = fun(V) -> extern_answer(Self, Token, Label, {succeed, V}) end,
++    Fail = fun(E) -> extern_answer(Self, Token, Label, {fail, E}) end,
++    Cancel = case C of
++        {} -> Start(Succeed, Fail);
++        _ -> started_with(C, fun(_) -> Start(Succeed, Fail) end, none)
++    end,
++    Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
++    case get(geng_queue) of
++        [] ->
++            one_wait(Token, Cancels, S, P, Done, C);
++        _ ->
++            escalate(Token, Cancels, S, Done, C),
++            sched(P)
++    end;
+ one({binding, Start}, S, P, Done, C) ->
+     Token = make_ref(),
+     Self = self(),
+@@ -281,6 +300,23 @@
+ %% An answer given in this process, to the one process's wait: kept for
+ %% `one_wait` to take, unless the wait has had one already, which for an
+ %% extern is D447's report and for anything else is dropped.
++extern_answer(Self, Token, Label, T) ->
++    case self() of
++        Self ->
++            case get({gp, one}) of
++                undefined ->
++                    case get(geng_one) of
++                        {Token, _} -> erlang:error({geng_extern_twice, Label});
++                        {done, Token} -> erlang:error({geng_extern_twice, Label});
++                        _ -> put(geng_one, {Token, T})
++                    end;
++                _ -> deliver(one, Token, {extern_answer, Label, T})
++            end;
++        _ ->
++            Self ! {geng_answer, one, Token, {extern_answer, Label, T}}
++    end,
++    ok.
++
+ answered_here(Token, T) ->
+     case get(geng_one) of
+         {Token, _} -> twice(T);
+@@ -678,6 +714,8 @@
+     step(Gid, P, T, [{sys, error, K} | Stack]);
+ step(Gid, P, {bracket, Rel, T}, Stack) ->
+     step(Gid, P, T, [{release, Rel} | Stack]);
++step(Gid, P, {extern, Label, Start}, Stack) ->
++    step(Gid, P, extern_binding(Label, Start), Stack);
+ step(Gid, P, {binding, Start}, Stack) ->
+     Token = make_ref(),
+     put({gp, Gid}, P#{root := waiting, stack := Stack, wait := Token, cancel := none}),

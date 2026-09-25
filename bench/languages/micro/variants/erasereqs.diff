@@ -1,0 +1,32 @@
+--- a/geng_rt.erl	2026-09-24 22:13:20.429764694 -0500
++++ b/geng_rt.erl	2026-09-24 22:16:36.224801010 -0500
+@@ -528,6 +528,11 @@
+     put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
+     fun() -> drop_request(R), ok end.
+ 
++%% No requests is no entry, which `requests/0` reads as the empty map: an
++%% `erase` stores nothing, where a `put` stores a new tuple.
++set_requests(Reqs) when map_size(Reqs) =:= 0 -> erase(geng_reqs);
++set_requests(Reqs) -> put(geng_reqs, Reqs).
++
+ requests() ->
+     case get(geng_reqs) of
+         undefined -> #{};
+@@ -538,7 +543,7 @@
+ %% receive has already matched them by their reference.
+ answered(R, Msg) ->
+     {{_, OnAnswer}, Reqs} = maps:take(R, requests()),
+-    put(geng_reqs, Reqs),
++    set_requests(Reqs),
+     case Msg of
+         {'DOWN', R, process, Server, Reason} ->
+             OnAnswer({error, {Reason, Server}});
+@@ -565,7 +570,7 @@
+ %% deactivates the alias, so a reply the server sends later is dropped by the
+ %% runtime; one already here is taken out of the mailbox.
+ drop_request(R) ->
+-    put(geng_reqs, maps:remove(R, requests())),
++    set_requests(maps:remove(R, requests())),
+     erlang:demonitor(R, [flush]),
+     receive
+         {[alias | R], _} -> ok

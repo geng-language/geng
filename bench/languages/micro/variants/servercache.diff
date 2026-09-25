@@ -1,0 +1,45 @@
+--- a/ext/geng_server.erl	2026-09-24 22:20:02.516776431 -0500
++++ b/ext/geng_server.erl	2026-09-24 22:20:16.348502117 -0500
+@@ -58,15 +58,37 @@
+     Parent = parent(),
+     {init, Task} = initial(Source, Argument),
+     case geng_rt:run(Task, Parent) of
+-        {ok, {continue, State}} -> {ok, #{module => Source, parent => Parent, state => State}};
++        {ok, {continue, State}} ->
++            put(geng_server_call, {call_of(Source), out_of(Source)}),
++            {ok, #{module => Source, parent => Parent, state => State}};
+         {ok, stop} -> ignore
+     end.
+ 
+-handle_call(Request, _From, #{module := Module, parent := Parent, state := State} = S) ->
+-    {call, F} = callback(Module, handleCall, Request),
++handle_call(Request, _From, #{parent := Parent, state := State} = S) ->
++    {Call, Out} = get(geng_server_call),
++    {call, F} = Call(Request),
+     case geng_rt:run(F(State), Parent) of
+-        {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, out(Module, Reply), S#{state := State2}};
+-        {ok, #{reply := Reply, next := stop}} -> {stop, normal, out(Module, Reply), S}
++        {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, Out(Reply), S#{state := State2}};
++        {ok, #{reply := Reply, next := stop}} -> {stop, normal, Out(Reply), S}
++    end.
++
++%% What `handle_call` calls, found once, at `init`: the callback, and the walk
++%% that takes its reply out, each a `function_exported/3` that a call would
++%% otherwise make again.
++call_of({spec, _, _} = Spec) ->
++    fun(Request) -> callback(Spec, handleCall, Request) end;
++call_of(Module) ->
++    case erlang:function_exported(Module, handleCall, 1) of
++        true -> fun Module:handleCall/1;
++        false -> Module:handleCall()
++    end.
++
++out_of({spec, _, _}) ->
++    fun(Reply) -> Reply end;
++out_of(Module) ->
++    case erlang:function_exported(Module, 'handleCall$reply', 1) of
++        true -> fun Module:'handleCall$reply'/1;
++        false -> fun(Reply) -> Reply end
+     end.
+ 
+ %% The reply leaves Geng, so a `Dict' or a `Set' in it goes out as an Erlang

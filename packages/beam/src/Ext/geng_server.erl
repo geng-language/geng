@@ -58,28 +58,52 @@ init({Source, Argument}) ->
     Parent = parent(),
     {init, Task} = initial(Source, Argument),
     case geng_rt:run(Task, Parent) of
-        {ok, {continue, State}} -> {ok, #{module => Source, parent => Parent, state => State}};
+        {ok, {continue, State}} ->
+            put(geng_server_call, {call_of(Source), out_of(Source)}),
+            {ok, #{module => Source, parent => Parent, state => State}};
         {ok, stop} -> ignore
     end.
 
-handle_call(Request, _From, #{module := Module, parent := Parent, state := State} = S) ->
-    {call, F} = callback(Module, handleCall, Request),
+handle_call(Request, _From, #{parent := Parent, state := State} = S) ->
+    {Call, Out} = get(geng_server_call),
+    {call, F} = Call(Request),
     case geng_rt:run(F(State), Parent) of
-        {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, out(Module, Reply), S#{state := State2}};
-        {ok, #{reply := Reply, next := stop}} -> {stop, normal, out(Module, Reply), S}
+        {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, Out(Reply), S#{state := State2}};
+        {ok, #{reply := Reply, next := stop}} -> {stop, normal, Out(Reply), S}
+    end.
+
+%% What `handle_call` calls, found once, at `init`, and kept in the process
+%% dictionary, which a read of allocates nothing, rather than in the state map,
+%% which `handle_call` copies on every call (m2-beam-toptier.md §TT24): the
+%% callback, and what takes its reply out. Found on every call, they were two
+%% `function_exported/3`s and, for a spec's server, the place a boundary crash
+%% names, built again; a module's server took 133 ns a call, and 88 without
+%% them.
+%%
+%% A module's callback is kept as an external fun, so a new version of the
+%% module is the one called. A root that is `handleCall/0` answers a Geng
+%% function, a fun of the module's current version, so that one is asked for
+%% on each call, as it was.
+call_of({spec, Id, {spec, Call, _Cast, _Info, _Init, _}}) ->
+    Call(place(Id, handleCall));
+call_of(Module) ->
+    case erlang:function_exported(Module, handleCall, 1) of
+        true -> fun Module:handleCall/1;
+        false -> fun(Request) -> (Module:handleCall())(Request) end
     end.
 
 %% The reply leaves Geng, so a `Dict' or a `Set' in it goes out as an Erlang
 %% map, as one does everywhere else a value crosses (D425, D427). The backend
 %% emits the walk as `handleCall$reply'/1 beside the root when the reply's type
 %% holds a collection, and emits nothing when it does not, which is the reply
-%% of every server that does not carry one.
-out({spec, _, _}, Reply) ->
-    Reply;
-out(Module, Reply) ->
+%% of every server that does not carry one. A spec's reply is outbound before
+%% it leaves `Beam.Server.spec`.
+out_of({spec, _, _}) ->
+    fun(Reply) -> Reply end;
+out_of(Module) ->
     case erlang:function_exported(Module, 'handleCall$reply', 1) of
-        true -> Module:'handleCall$reply'(Reply);
-        false -> Reply
+        true -> fun Module:'handleCall$reply'/1;
+        false -> fun(Reply) -> Reply end
     end.
 
 handle_cast(Request, S) ->
@@ -166,12 +190,12 @@ initial({spec, _, {spec, _Call, _Cast, _Info, Init, _}}, none) ->
 initial(Module, Argument) ->
     root(Module, init, Argument).
 
-%% A callback's answer for what Erlang handed in. A spec's function is Geng's,
+%% A cast's or a message's callback's answer for what Erlang handed in (a
+%% call's is found once, by `call_of/1`). A spec's function is Geng's,
 %% curried (C3): the place a boundary crash names, then the term.
-callback({spec, Id, {spec, Call, Cast, Info, _Init, _}}, Name, Given) ->
-    Place = <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s ", (what(Name))/binary>>,
+callback({spec, Id, {spec, _Call, Cast, Info, _Init, _}}, Name, Given) ->
+    Place = place(Id, Name),
     F = case Name of
-        handleCall -> Call;
         handleCast -> just(Cast);
         handleInfo -> just(Info)
     end,
@@ -180,6 +204,9 @@ callback(Module, Name, Given) ->
     root(Module, Name, Given).
 
 just({just, F}) -> F.
+
+place(Id, Name) ->
+    <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s ", (what(Name))/binary>>.
 
 label({spec, Id, _}) -> Id;
 label(Module) -> Module.

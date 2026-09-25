@@ -5890,6 +5890,16 @@ work first, since the rest stands on an application that owns its processes.
       20, and none of it is the check; it is the task an extern call builds
       (the `Succeed` and `Fail` closures, the binding, the `Task.map` over
       the answer), which every `erlang` row pays.*
+      *Allocation off the call path, 2026-09-24 (§TT24): an extern is a node
+      whose `Succeed` and `Fail` a tree of one makes itself, the answer slot
+      is kept rather than rewritten, the request map erased when it empties,
+      and `geng_server` finds its callback once. A client call 120 → 102
+      words, a server call 129–133 → 93–95 ns; with the default heap Geng →
+      Geng 1.72–1.75 → 1.42–1.49 µs, and `server_calls` 1.90× → 1.62–1.75×
+      Erlang (Gleam 1.27×). `Task.map` as a node was priced at six words and
+      not built: it needs a primitive of its own. What is left is the Task
+      representation's own nodes and closures, which nothing measured asks
+      to change.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

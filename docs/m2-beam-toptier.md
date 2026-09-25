@@ -2245,6 +2245,14 @@ whose check is the identity, so the difference is the check. Three runs:
 - **For a scalar and a record the check costs nothing measurable.** The
   checked `Int` read was the faster in all three runs; the believed one's
   check is `fun(V) -> V end`, so that is the build's layout, not a cost.
+  The loop's numbers move by as much as 100 ns a read with where the heap
+  settles: on the build after §TT24 the checked `Host` read was 300–329 ns
+  and the believed one 190–202, the other way from the table above. So the
+  checks are also timed alone (`bench/table/checkcost.erl`, a million
+  calls, best of five, over an empty loop of 9 ns): the `Host` check the
+  backend emits is 12 ns, `geng_in:string` 8 ns for five bytes and 34 for a
+  hundred, since it asks `unicode:characters_to_binary` whether the binary
+  is UTF-8, and `geng_in:int` nothing measurable.
 - **What a read costs is the extern, not the check**: about 200 ns over a
   loop step, against ETS's 20. That is the task an extern call builds — the
   `Succeed` and `Fail` closures, `geng_rt:extern`'s binding, the `Task.map`
@@ -2263,3 +2271,132 @@ whose check is the identity, so the difference is the check. Three runs:
 check is free where the value is small, and where it is not, the cost is the
 `Dict`'s, which a believed read of a `Dict` could not skip either, since Geng's
 `Dict` is a tree and the row holds a map.
+
+---
+
+## TT24 · Allocation off the call path
+
+§TT19 left a client call at 508 ns and 128 words, and D449 at 523–537 ns
+and 120, against Erlang's 192 ns and 8 words; a server call is 133 ns and
+58 words against Erlang's 8 and 6. D448 said the way down was the words, since where
+the default heap settles decides how often a caller collects (§TT18.1), and
+§TT23.1 found the same cost under every `erlang` row: a `Table.get` was about
+200 ns over a task step. This section prices what is left on the path, one
+patch at a time as §TT16.3 did, and builds what pays.
+
+### TT24.1 · Measured
+
+On the build at `ffb1c76`, `call_loops` with collection held off
+(`MIN_HEAP=100000`, `+S 1`, median of nine), the client is 513–545 ns in
+five runs and 120 words, the server 129–133 ns and 58. Each patch is in
+`bench/languages/micro/variants/`, against that build:
+
+| patch | what it does | client words | server |
+|---|---|---|---|
+| `externnode` | an extern is a node, `{extern, Label, Start}`; a tree of one makes its `Succeed` and `Fail` itself, with no answer function, no function around the start function and no `extern_answer` wrapper on an answer given in its own process | 111 | — |
+| `keepslot` | an answer taken from the slot stays there instead of `{done, Token}`, which answers a second answer as `done` did, since no later wait has the same token: one `put` a wait fewer | 114 | — |
+| `erasereqs` | the request map is erased when its last request goes, rather than an empty map put back | 117 | — |
+| `mapnode` | `Task.map` a node of its own, `{map, F, T}`, applied as the stack unwinds, instead of an `and_then` around a closure and a `succeed` | 114 | 55 words |
+| `servercache` | `geng_server` finds its call callback and its reply walk once, at `init`, and keeps them in the process dictionary, instead of two `function_exported/3`s a call | — | 88–90 ns |
+| all five | | 96 | 87–89 ns, 55 words |
+
+Two things tried did not pay and are not kept:
+
+- **Folding `(fun(W) -> fun(V) -> … end end)(Place)`**, the witness a
+  reply's check is emitted as, into one closure: no word and no nanosecond,
+  since `erlc` already folds a fun applied where it is made.
+- **Keeping the soonest deadline** in the dictionary instead of finding it
+  with `lists:min` on each wait: 123 words, three more, since every `put`
+  of a new value stores a new tuple.
+
+`servercache` first kept the two in the state map, 64 words, since
+`handle_call` copies that map on every call; the process dictionary costs
+nothing to read.
+
+With collection held off the client's time barely moves, 490–524 ns with
+all five in three runs against 513–545: the words are what is taken. What they buy shows
+with the default heap, the benchmark's setting (`server_micro`, 100,000
+calls, three runs each, µs per call):
+
+| | Erlang → Geng server | Geng → Erlang | Geng → Geng |
+|---|---|---|---|
+| as built | 1.16–1.18 | 1.45–1.49 | 1.72–1.75 |
+| all five | 1.11–1.14 | 1.30–1.44 | 1.56–1.66 |
+
+Erlang's own call was 0.80–0.82 µs.
+
+### TT24.2 · Built
+
+`externnode`, `keepslot` and `erasereqs` in
+`packages/beam-backend/runtime/geng_rt.erl`, and `servercache` in
+`packages/beam/src/Ext/geng_server.erl`:
+
+- **An extern is `{extern, Label, Start}`.** `one/5` makes the `Succeed` and
+  `Fail`, each closed over the process, the token and the label, and an
+  answer in this process goes to the slot, or is D447's report, or after
+  escalation is delivered with its label as before. The scheduler (`step/4`)
+  turns the node into the binding `extern/2` used to be, so a tree of
+  several processes runs externs exactly as it did.
+- **The slot keeps a taken answer** until the next answer given in the
+  process or the tree's end, so it holds that value a little longer than it
+  did; an answer that came as a message still leaves `{done, Token}`.
+- **`geng_reqs` is erased when it empties.**
+- **`geng_server` keeps its call callback and reply walk in
+  `geng_server_call`.** A module's `handleCall/1` is kept as an external
+  fun, so a new version of the module is the one called; a root that is
+  only `handleCall/0` answers a fun of the module's current version, so that
+  one is still asked for on each call. A spec's server keeps `Call(Place)`,
+  so the place a boundary crash names is built once, not on every call.
+  Casts and messages go the way they went; nothing here measured them.
+  The gate caught one thing the patch had left: `callback/3`'s
+  `handleCall` branch, dead once a call no longer goes through it, which
+  `dialyzer` reported in every interop case until it was taken out.
+
+**`mapnode` is not built.** `Task.map` is Geng code in `core`, and the only
+ways to make it a node the runtime knows are a primitive of its own — the
+whole of §TT21's checklist, both backends, the wire format — or an `erlang`
+row in `core` that builds the runtime's node, which F1 rules out: an extern
+never names the runtime (`geng_core_ext_rules.erl`). Six words of a call's
+hundred is not worth either; it is priced here for when a profile asks.
+
+`geng_rt_rules` has four rows more (70): an extern's failure, and an answer
+from another process, in a tree of one; an extern answered again in its own
+process after its wait ended, which the kept slot reports; and a request
+that is answered leaves no entry behind it.
+
+Measured on the build (`call_loops`, collection held off, two runs):
+
+| | before (`ffb1c76`) | built |
+|---|---|---|
+| client, ns per call | 513–545 | 499–524 |
+| client, words per call | 120 | 102 |
+| server, ns per call | 129–133 | 93–95 |
+| server, words per call | 58 | 58–62 |
+
+and with the default heap (`server_micro`, three runs, µs per call):
+
+| | before | built |
+|---|---|---|
+| Erlang → Geng server | 1.16–1.18 | 1.07–1.15 |
+| Geng → Erlang | 1.45–1.49 | 1.21–1.28 |
+| Geng → Geng | 1.72–1.75 | 1.42–1.49 |
+
+The words the VM reports are its own and every process's, so a count moves
+by three or four between runs of one build; the server's 58–62 is that.
+`Table.get` of an `Int` (§TT23.1's loop, default heap, three runs) went from
+234–253 ns to 193–212, and a `set` from 220–225 to 176–179, which is
+`externnode`.
+
+`bench/languages/run.sh`, two runs: `server_calls` 1.62–1.75× Erlang,
+against 1.90× at §TT19 (Gleam 1.27×, Elixir 0.99×); `fib` 1.52–1.58×,
+`map_sum` 0.75–0.78× and `word_count` 2.94–2.95×, where they were.
+
+**What is left** is §TT16.4's list less these: the task a call builds
+(`callWithin`'s closure and extern node, `Task.map`'s `and_then` and
+closure, the caller's own `andThen`), the stack frames, the token and the
+two answer closures, the request's monitor, message and map entry, and the
+answer's tuples; on the server, the records `Beam.Server`'s API builds
+(the callback's `{reply, state}`, `Server.call`'s `{next, reply}` around it)
+and `geng_rt:run`'s. Each of those is a node or a closure a program's task
+is made of, and taking more of them off is the Task representation itself,
+which nothing measured here asks to change.

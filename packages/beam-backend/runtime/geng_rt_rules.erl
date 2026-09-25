@@ -619,6 +619,40 @@ extern_rows() ->
                                    end,
                                    geng_rt:task_spawn(sleep(1)))))
         end),
+    %% §TT24: an extern is a node of its own, whose `Succeed` and `Fail` a tree
+    %% of one makes itself, and the slot keeps an answer after its wait ends in
+    %% place of `{done, Token}`.
+    row("an extern's failure in a tree of one is the task's",
+        {error, nope},
+        fun() -> run(twice(fun(_, F) -> F(nope), none end)) end),
+    row("an extern answered from another process in a tree of one answers",
+        {ok, 3},
+        fun() -> run(twice(fun(S, _) -> spawn(fun() -> S(3) end), none end)) end),
+    row("an extern answered again in this process after its wait ended ends the tree",
+        {raised, {geng_extern_twice, <<"Rules.twice">>}},
+        fun() ->
+            raised(fun() ->
+                First = twice(fun(S, _) -> put(rules_succeed, S), S(1), none end),
+                Again = geng_rt:binding(fun(A) ->
+                    (erase(rules_succeed))(2),
+                    A(task_succeed(again)),
+                    none
+                end),
+                run(then(First, Again))
+            end)
+        end),
+    row("a request answered leaves no entry for requests behind it",
+        {ok, {{reply, hi}, undefined}},
+        fun() ->
+            Server = spawn(fun() ->
+                receive {'$gen_call', {_, [alias | R] = Tag}, Request} -> R ! {Tag, Request} end
+            end),
+            Call = geng_rt:binding(fun(A) ->
+                geng_rt:request(Server, hi, 1000, fun(X) -> A(task_succeed(X)) end)
+            end),
+            Probe = geng_rt:binding(fun(A) -> A(task_succeed(get(geng_reqs))), none end),
+            run(task_and_then(fun(X) -> map(fun(Left) -> {X, Left} end, Probe) end, Call))
+        end),
     row("an extern that answers twice in the scheduler ends the tree too",
         {raised, {geng_extern_twice, <<"Rules.twice">>}},
         fun() ->

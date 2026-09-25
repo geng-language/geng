@@ -1,0 +1,13 @@
+--- a/geng_rt.erl	2026-09-24 22:13:20.429764694 -0500
++++ b/geng_rt.erl	2026-09-24 22:16:09.529311088 -0500
+@@ -295,7 +295,9 @@
+ one_wait(Token, Cancel, S, P, Done, C) ->
+     case get(geng_one) of
+         {Token, T} ->
+-            put(geng_one, {done, Token}),
++            %% The slot keeps this answer: its token is the wait just
++            %% finished, so a second answer finds it, and no later wait's
++            %% token is the same.
+             one(one_answer(T), S, P, Token, C);
+         _ ->
+             Owned = owned(),

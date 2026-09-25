@@ -1,0 +1,58 @@
+--- a/geng_rt.erl	2026-09-24 22:13:20.429764694 -0500
++++ b/geng_rt.erl	2026-09-24 22:14:50.666830896 -0500
+@@ -184,6 +184,9 @@
+ %% (m2-beam-toptier.md §TT16.2). At anything else the task that is left, the
+ %% node with the stack folded back around it, runs as it always did. Nothing
+ %% here receives, so an exit from `Parent` waits in the mailbox as it did.
++quick({succeed, V}, [{map, F} | S], C) -> quick({succeed, F(V)}, S, C);
++quick({fail, _} = T, [{map, _} | S], C) -> quick(T, S, C);
++quick({map, F, T}, S, C) -> quick(T, [{map, F} | S], C);
+ quick({succeed, V}, [{ok, K} | S], C) -> quick(K(V), S, C);
+ quick({succeed, _} = T, [{error, _} | S], C) -> quick(T, S, C);
+ quick({fail, E}, [{error, K} | S], C) -> quick(K(E), S, C);
+@@ -228,6 +231,7 @@
+ one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
+ one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
+ one({fail, E}, S, P, Done, C) -> one_unwind(error, E, S, P, Done, C);
++one({map, F, T}, S, P, Done, C) -> one(T, [{map, F} | S], P, Done, C);
+ one({and_then, K, T}, S, P, Done, C) -> one(T, [{ok, K} | S], P, Done, C);
+ one({on_error, K, T}, S, P, Done, C) -> one(T, [{error, K} | S], P, Done, C);
+ one({bracket, Rel, T}, S, P, Done, C) -> one(T, [{release, Rel} | S], P, Done, C);
+@@ -263,6 +267,8 @@
+             sched(P)
+     end.
+ 
++one_unwind(ok, V, [{map, F} | Rest], P, Done, C) ->
++    one_unwind(ok, F(V), Rest, P, Done, C);
+ one_unwind(Kind, V, [{Kind, K} | Rest], P, Done, C) ->
+     one(K(V), Rest, P, Done, C);
+ one_unwind(Kind, V, [{sys, Kind, K} | Rest], P, Done, C) ->
+@@ -664,6 +670,8 @@
+     unwind(Gid, P, ok, [V], Stack);
+ step(Gid, P, {fail, E}, Stack) ->
+     unwind(Gid, P, error, E, Stack);
++step(Gid, P, {map, F, T}, Stack) ->
++    step(Gid, P, T, [{map, F} | Stack]);
+ step(Gid, P, {and_then, K, T}, Stack) ->
+     step(Gid, P, T, [{ok, K} | Stack]);
+ step(Gid, P, {on_error, K, T}, Stack) ->
+@@ -713,6 +721,8 @@
+         #{on_done := none} -> ok;
+         #{on_done := F} -> F({Kind, V})
+     end;
++unwind(Gid, P, ok, V, [{map, F} | Rest]) ->
++    unwind(Gid, P, ok, F(V), Rest);
+ unwind(Gid, P, Kind, V, [{Kind, K} | Rest]) ->
+     %% A program's continuation is a function from a value to a task, and
+     %% cannot reach this process's state, so the state stays in hand.
+--- a/core@Task.erl	2026-09-24 22:13:20.429764694 -0500
++++ b/core@Task.erl	2026-09-24 22:14:50.666830896 -0500
+@@ -26,7 +26,7 @@
+ -file("core/Task.geng", 124).
+ -spec map(fun((any()) -> any()), any()) -> any().
+ map(Va0_func, Va1_taskA) ->
+-    core@Task:andThen(fun(Vx0f0_a) -> core@Task:succeed((Va0_func)(Vx0f0_a)) end, Va1_taskA).
++    {map, Va0_func, Va1_taskA}.
+ 
+ -file("core/Task.geng", 124).
+ -spec map() -> fun((fun((any()) -> any())) -> fun((any()) -> any())).

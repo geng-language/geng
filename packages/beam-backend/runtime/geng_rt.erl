@@ -59,13 +59,14 @@
 %% ---------------------------------------------------------------------------
 %% §E18.1 · Tasks are values
 %%
-%% A task is an immutable tree of six kinds of node. A node holds no run-time
+%% A task is an immutable tree of seven kinds of node. A node holds no run-time
 %% state, so one node may be run by any number of processes at once — an extern
 %% with no arguments is one binding for the whole program.
 %%
 %%   {succeed, V}            a value
 %%   {fail, E}               an error
 %%   {binding, Start}        a start function (§E18.4)
+%%   {extern, Label, Start}  an `erlang` row's start function (D387, `extern/2`)
 %%   {and_then, K, T}        a continuation and a task
 %%   {on_error, K, T}        a continuation and a task
 %%   {bracket, Rel, T}       a release thunk and a task
@@ -118,7 +119,16 @@ binding(Start) -> {binding, Start}.
 %% The flag it replaced, an `atomics` array per call because D387 lets either be
 %% called from any process, was 118 ns of a call's 1 µs (m2-beam-toptier.md
 %% §TT16.3).
-extern(Label, Start) ->
+%%
+%% An extern is a node of its own rather than the binding it stands for, so that
+%% a tree of one (`one/5`) makes the `Succeed` and `Fail` it hands the row with
+%% nothing between them and the wait: no answer function, no function around
+%% the start function, and no `extern_answer` wrapper on an answer given in
+%% this process. The scheduler makes it the binding below (m2-beam-toptier.md
+%% §TT24: a client call's 120 words were 111 without them).
+extern(Label, Start) -> {extern, Label, Start}.
+
+extern_binding(Label, Start) ->
     {binding, fun(Answer) ->
         Cancel = Start(fun(V) -> Answer({extern_answer, Label, {succeed, V}}) end,
                        fun(E) -> Answer({extern_answer, Label, {fail, E}}) end),
@@ -235,6 +245,23 @@ one({and_then_sys, K, T}, S, P, Done, C) -> one(T, [{sys, ok, K} | S], P, Done, 
 one({on_error_sys, K, T}, S, P, Done, C) -> one(T, [{sys, error, K} | S], P, Done, C);
 one({context}, S, P, Done, C) -> one_unwind(ok, C, S, P, Done, C);
 one({with_context, C2, T}, S, P, Done, C) -> one(T, [{context, C} | S], P, Done, C2);
+one({extern, Label, Start}, S, P, Done, C) ->
+    Token = make_ref(),
+    Self = self(),
+    Succeed = fun(V) -> extern_answer(Self, Token, Label, {succeed, V}) end,
+    Fail = fun(E) -> extern_answer(Self, Token, Label, {fail, E}) end,
+    Cancel = case C of
+        {} -> Start(Succeed, Fail);
+        _ -> started_with(C, fun(_) -> Start(Succeed, Fail) end, none)
+    end,
+    Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
+    case get(geng_queue) of
+        [] ->
+            one_wait(Token, Cancels, S, P, Done, C);
+        _ ->
+            escalate(Token, Cancels, S, Done, C),
+            sched(P)
+    end;
 one({binding, Start}, S, P, Done, C) ->
     Token = make_ref(),
     Self = self(),
@@ -278,6 +305,27 @@ one_unwind(ok, V, [], _, _, _) ->
 one_unwind(error, E, [], _, _, _) ->
     {error, E}.
 
+%% An extern's answer, to the one process's wait on `Token`: in this process,
+%% kept in the slot, or D447's report if the slot has an answer for that wait
+%% already; after escalation, delivered as the scheduler delivers one; from
+%% elsewhere, sent.
+extern_answer(Self, Token, Label, T) ->
+    case self() of
+        Self ->
+            case get({gp, one}) of
+                undefined ->
+                    case get(geng_one) of
+                        {Token, _} -> erlang:error({geng_extern_twice, Label});
+                        {done, Token} -> erlang:error({geng_extern_twice, Label});
+                        _ -> put(geng_one, {Token, T})
+                    end;
+                _ -> deliver(one, Token, {extern_answer, Label, T})
+            end;
+        _ ->
+            Self ! {geng_answer, one, Token, {extern_answer, Label, T}}
+    end,
+    ok.
+
 %% An answer given in this process, to the one process's wait: kept for
 %% `one_wait` to take, unless the wait has had one already, which for an
 %% extern is D447's report and for anything else is dropped.
@@ -295,7 +343,11 @@ twice(_) -> ok.
 one_wait(Token, Cancel, S, P, Done, C) ->
     case get(geng_one) of
         {Token, T} ->
-            put(geng_one, {done, Token}),
+            %% The slot keeps this answer rather than `{done, Token}`: its
+            %% token is the wait just finished, so a second answer finds it
+            %% as it would find `done`, and no later wait's token is the same.
+            %% It is one `put` a wait fewer (§TT24), and holds the value until
+            %% the next answer given here or the tree's end.
             one(one_answer(T), S, P, Token, C);
         _ ->
             Owned = owned(),
@@ -528,6 +580,11 @@ request(Server, Request, Milliseconds, OnAnswer) ->
     put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
     fun() -> drop_request(R), ok end.
 
+%% No requests is no entry, which `requests/0` reads as the empty map: an
+%% `erase` stores nothing, where a `put` stores a new tuple.
+set_requests(Reqs) when map_size(Reqs) =:= 0 -> erase(geng_reqs);
+set_requests(Reqs) -> put(geng_reqs, Reqs).
+
 requests() ->
     case get(geng_reqs) of
         undefined -> #{};
@@ -538,7 +595,7 @@ requests() ->
 %% receive has already matched them by their reference.
 answered(R, Msg) ->
     {{_, OnAnswer}, Reqs} = maps:take(R, requests()),
-    put(geng_reqs, Reqs),
+    set_requests(Reqs),
     case Msg of
         {'DOWN', R, process, Server, Reason} ->
             OnAnswer({error, {Reason, Server}});
@@ -565,7 +622,7 @@ expire(Reqs) ->
 %% deactivates the alias, so a reply the server sends later is dropped by the
 %% runtime; one already here is taken out of the mailbox.
 drop_request(R) ->
-    put(geng_reqs, maps:remove(R, requests())),
+    set_requests(maps:remove(R, requests())),
     erlang:demonitor(R, [flush]),
     receive
         {[alias | R], _} -> ok
@@ -678,6 +735,8 @@ step(Gid, P, {on_error_sys, K, T}, Stack) ->
     step(Gid, P, T, [{sys, error, K} | Stack]);
 step(Gid, P, {bracket, Rel, T}, Stack) ->
     step(Gid, P, T, [{release, Rel} | Stack]);
+step(Gid, P, {extern, Label, Start}, Stack) ->
+    step(Gid, P, extern_binding(Label, Start), Stack);
 step(Gid, P, {binding, Start}, Stack) ->
     Token = make_ref(),
     put({gp, Gid}, P#{root := waiting, stack := Stack, wait := Token, cancel := none}),
