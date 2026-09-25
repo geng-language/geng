@@ -5845,6 +5845,10 @@ work first, since the rest stands on an application that owns its processes.
       heap limit (`core` 0.64 → 0.72 s for 806 tests); the escript runs `main`
       without the application's tree; a test cannot own a process or receive
       a message, and nothing times one out. Five questions for Gilbert in §TT30.6.*
+      *Decided 2026-09-25 as D459–D463 (§TT31): the suites on the BEAM as a
+      gate; a test's thunk in a process with a 256 MB heap limit; `geng test`,
+      starting the application first; a test's own supervisor and mailbox;
+      task tests with errors shown, deadlines, and results as they end.*
 - [x] **A benchmark against Erlang, Elixir and Gleam**: the `grid` port timed
       beside the other three at the same load, and the costs Geng adds
       measured where they are paid (the checked boundary, the scheduler in the

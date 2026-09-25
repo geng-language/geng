@@ -3177,3 +3177,40 @@ Steps, in order: the two rows and the `beam` axis of `suites.py` (1); the
 per-test process (2); `geng test` (3); the test's own processes and mailbox
 (4) and task tests (5), which are one package over `gren-lang/test`'s runner.
 §TT30.5's first two items are defects to fix whatever the answers are.
+
+---
+
+## TT31 · Gilbert's answers to §TT30.6, 2026-09-25
+
+Gilbert took every leaning:
+
+- **D459** (§TT30.6 Q1): **the ported suites run on the BEAM as a gate.**
+  `suites.py` gains a `beam` run of `core`, `test`, `compiler-common`, `url`
+  and `diff`, each held to its node count, and the `erlang` rows the survey
+  wrote land in their packages: `runThunkWith`'s in `gren-lang/test`, `url`'s
+  two in `packages/url`. It is built first.
+- **D460** (Q2): **on the BEAM a test's thunk runs in a process of its own
+  with a heap limit**, in `runThunkWith`'s row: 256 MB unless the suite's
+  runner says otherwise, and a test that passes it fails, saying so. The
+  fork's "catching exceptions" test expects a failure that says the test
+  threw, in any words.
+- **D461** (Q3): **the runner is `geng test`**: it builds a project's tests
+  for its target and runs them, and on the BEAM in a node that has started the
+  application first when the manifest names one, as `mix test` does. The
+  suites' own `main`s keep working on node meanwhile.
+- **D462** (Q4): **a test owns processes and receives**, on the BEAM: what a
+  test starts is started under a supervisor of the test's own and stopped when
+  the test ends (`start_supervised`), and the test's process has a mailbox
+  checked against a declared type that the test reads with a deadline
+  (`assert_receive`). Only the test's process: D409 stands for `main`.
+- **D463** (Q5): **task tests are effectful's `await`, changed three ways**:
+  its error is shown (`Inspect`), every test is under a deadline, 60 s unless
+  it says otherwise, and each result is reported when its test ends; with
+  `gren-unit-node`'s suite set-up and tear-down as the shape for a server a
+  suite's tests share.
+
+Order: D459, then D460, then D461; D462 and D463 are one package over
+`gren-lang/test`'s runner, designed in a section of their own before they are
+built, as §TT30's fifth question asks of their shape. §TT30.5's first two
+items, `GENG_DEP_ERRORS`' empty reason and the `erlc` warnings, are defects to
+fix alongside.
