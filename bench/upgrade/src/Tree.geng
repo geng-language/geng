@@ -1,15 +1,22 @@
 module Tree exposing (supervisor)
 
-{-| §TT6's application tree: the server and the worker an upgrade meets. -}
+{-| §TT6's application tree: the servers, the worker, the machine and the
+dynamic supervisor an upgrade meets.
+-}
 
 import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Counts
 import Store
 import Ticker
+import Toggle
 
 
 supervisor : Supervisor
 supervisor =
     Supervisor.oneForOne
         [ Supervisor.server "store" Store.spec
+        , Supervisor.server "counts" Counts.spec
         , Supervisor.worker "ticker" Ticker.task
+        , Supervisor.stateMachine "toggle" Toggle.spec
+        , Supervisor.dynamic "pool"
         ]

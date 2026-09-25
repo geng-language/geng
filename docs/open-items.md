@@ -5781,6 +5781,10 @@ work first, since the rest stands on an application that owns its processes.
       (`m2-beam-toptier.md` §TT21, `accept/task-context`, `interop/log`):
       `task_context` and `task_with_context` in both schedulers, `core`'s
       `Task.Context`, and `Log.withFields` over it.*
+      *Found 2026-09-25 (§TT29.2): OTP's default handler drops every event
+      in a domain other than `[otp, sasl]`, so no `[geng]` line had been
+      written on a node with the default handler; `geng_rt:logger_geng/0`
+      now lets `[geng]` through, from `geng_app` and `run_main`.*
 - [x] **Application configuration**: reading the application environment
       (`sys.config`, `application:get_env`) from Geng, checked at the type the
       program asks for (`Inbound`), so a misconfigured release fails at the
@@ -5796,7 +5800,7 @@ work first, since the rest stands on an application that owns its processes.
       `Beam.StateMachine` over `geng_statem`, started by
       `Supervisor.stateMachine`, and called through `Beam.Client` as a
       server is.*
-- [ ] **State migration across an upgrade** (`code_change`): a server's
+- [x] **State migration across an upgrade** (`code_change`): a server's
       state carried from v1's type to v2's rather than lost to a restart,
       which `restart_application` (D438) cannot do. The hard one: v1's state
       is a Geng value of v1's representation, so v2 needs a typed way to read
@@ -5813,7 +5817,12 @@ work first, since the rest stands on an application that owns its processes.
       `Server.withMigration`; workers and changed dynamic children restarted
       or stopped; specializations named by instance (first); meanwhile a
       `code_change` that says why.*
-      *D457 and D456 built 2026-09-25 (§TT27); D452–D455 are next.*
+      *D457 and D456 built 2026-09-25 (§TT27); D452–D455 built the same
+      day (§TT28, §TT29), with D458 amending D453 and D454: a spec carries
+      `Migrate state`, and the upgrade keeps, migrates or restarts each
+      server by whether the new build's check reads the old state.
+      `bench/upgrade/release.sh` upgrades one deployment through four
+      releases.*
 - [x] **ETS**: a typed table — keys and values checked in and out as
       `Inbound`/`Outbound` do — with the access and ownership modes
       `big-experiment`'s hot data used (public, read-concurrent, owned by a

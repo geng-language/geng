@@ -37,6 +37,7 @@
 -export([start/2, stop/1, init/1, start_main/2]).
 
 start(_Type, _Args) ->
+    geng_rt:logger_geng(),
     {ok, App} = application:get_application(),
     Start = application:get_env(App, geng_start, library),
     Tree = application:get_env(App, geng_supervisor, none),

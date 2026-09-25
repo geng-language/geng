@@ -5,6 +5,7 @@ module Beam.StateMachine exposing
     , Spec
     , spec
     , withEnter
+    , withMigration
     )
 
 {-| A `gen_statem` whose callbacks are Geng (geng-lang `m2-beam-toptier.md`
@@ -73,16 +74,18 @@ reason `normal`, after the call being handled is answered if a `Reply` says
 so, so a `transient` child is not restarted; the other actions answered with
 `Stop` are not carried out.
 
-**An upgrade** is a server's (`Beam.Server`, "Who starts it decides how it
-is upgraded"): the machine's application is restarted on the new build, and
-its data is not kept.
+**Across an upgrade** a machine is a server (`Beam.Server.spec`): its state
+and data, as the record `{ data : data, state : state }`, are kept when the
+new build's types hold them, made with [`withMigration`](#withMigration)
+when they do not, and started again otherwise (D452, D458).
 
-@docs Spec, spec, withEnter, Event, Action, Next
+@docs Spec, spec, withEnter, withMigration, Event, Action, Next
 
 -}
 
 import Extern exposing (Handle)
 import Inbound exposing (Inbound)
+import Migrate exposing (Migrate)
 import Outbound exposing (Outbound)
 import Task exposing (Task)
 
@@ -137,6 +140,8 @@ type Spec state data
         { enter : Maybe ({ data : data, from : state, to : state } -> Task Never { actions : Array (Action Never), data : data })
         , handle : { data : data, event : Raw, place : String, state : state } -> Task Never { actions : Array (Action Handle), next : Next state data }
         , init : Task Never { data : data, state : state }
+        , keep : String -> Handle -> { data : data, state : state }
+        , migration : Maybe (String -> Handle -> Task Never { data : data, state : state })
         }
 
 
@@ -163,7 +168,7 @@ and a reply leaves through `Outbound`, so a `Dict` in it goes out as an Erlang
 map (D427).
 -}
 spec :
-    (Inbound call, Inbound cast, Inbound info, Outbound reply)
+    (Inbound call, Inbound cast, Inbound info, Outbound reply, Migrate state, Migrate data)
     =>
         { init : Task Never { data : data, state : state }
         , handle : Event call cast info -> state -> data -> Task Never { actions : Array (Action reply), next : Next state data }
@@ -177,6 +182,8 @@ spec def =
                 def.handle (event step.place step.event) step.state step.data
                     |> Task.map (\answer -> { actions = Array.map (mapAction outbound) answer.actions, next = answer.next })
         , init = def.init
+        , keep = migrate
+        , migration = Nothing
         }
 
 
@@ -201,6 +208,17 @@ withEnter : (state -> state -> data -> Task Never { actions : Array (Action Neve
 withEnter entered (Spec s) =
     Spec
         { s | enter = Just (\change -> entered change.from change.to change.data) }
+
+
+{-| How to make this build's state and data from what an earlier build left,
+when an upgrade finds they are not this build's (D454, `m2-beam-toptier.md`
+§TT28), as [`Beam.Server.withMigration`](Beam-Server#withMigration) does for a
+server. `old` is the record `{ data : OldData, state : OldState }`, the
+earlier build's two types declared again here.
+-}
+withMigration : Migrate old => (old -> Task Never { data : data, state : state }) -> Spec state data -> Spec state data
+withMigration make (Spec s) =
+    Spec { s | migration = Just (\place handle -> make (migrate place handle)) }
 
 
 event : (Inbound call, Inbound cast, Inbound info) => String -> Raw -> Event call cast info

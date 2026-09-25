@@ -978,7 +978,9 @@ otp_rows() ->
         {true, {ok, done}},
         fun() ->
             Self = self(),
-            Tree = geng_rt:spawn_tree(then(sleep(30), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
+            %% Long enough that the three `sys` calls land while it waits
+            %% under every gate at once, which 30 ms was not (§TT29).
+            Tree = geng_rt:spawn_tree(then(sleep(300), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
             #{geng_tree := #{processes := N}} = sys:get_state(Tree, 1000),
             ok = sys:suspend(Tree, 1000),
             ok = sys:resume(Tree, 1000),

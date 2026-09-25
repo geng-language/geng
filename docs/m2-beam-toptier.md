@@ -2768,3 +2768,179 @@ whenever the instantiations that are its own are the same. Its node counts
 fall with it, and `COVERAGE.txt` is recorded again. All ten gates hold
 (`beam` after `otp-tree`'s and `otp-state-machine`'s new lines were
 recorded).
+
+---
+
+## TT28 · D452–D455's design, and what building them changed (D458)
+
+### TT28.1 · D458: what is kept is decided at the upgrade, by the check itself
+
+D453 said a server's state type would be compared between the two builds when
+`geng release` writes the appup. Written out, it has no key to compare by: a
+server's id is a `String` a program computes when it builds its tree, and a
+`Spec` value does not say which binding made it, so a release knows neither
+build's servers without running both trees, and would then need each spec to
+carry its type's fingerprint anyway. And equal types are the wrong question:
+a v2 whose state type only gained a constructor v1 never built can keep every
+v1 state there is, and a fingerprint says it changed.
+
+**D458** (amends D453 and D454's refusal of functions): a spec carries a check
+of its state type, and the upgrade asks it:
+
+- `Server.spec` and `StateMachine.spec` take `Migrate state` (and a machine's
+  `Migrate data`), a class the compiler supplies at every type, as it does
+  `Inbound` (D422) and `Outbound` (D428). Its check is `Inbound`'s walk over
+  **Geng's own representation**: a record kept to its declared fields, a
+  constructor to its arity, an `Array` element by element, and a `Dict` or a
+  `Set` read as `core`'s tree and built again under v2's comparator (§TT25.5).
+  A function or a `Task` passes it only when the upgrade reloads none of its
+  code: a function of a reloaded module is `badfun` once the old code is
+  purged (§TT25.4), and one of a module the upgrade leaves alone is not.
+  Without that, a server holding a function would be restarted by every
+  upgrade, its own code changed or not.
+- `geng_server:code_change` finds the server's spec again in v2's tree by its
+  id and runs v2's check over v1's state. **It reads: kept**, as the check
+  rebuilt it. **It does not, and the spec says `withMigration`: migrated**,
+  v1's state read by `Migrate old` and handed to the task. **Neither:
+  restarted** on v2's spec once every process has been changed.
+- Each outcome is logged, a `notice` in `[geng]` naming the server and what
+  happened to its state, so the operator reads what the upgrade did.
+
+A function in `old` is judged where the check meets it, at the upgrade, and
+not refused by the compiler: the class has to hold at every type, since
+`Server.spec` asks it of every state, a state with a function in it included.
+
+### TT28.2 · The pieces
+
+1. **`core`**: `Migrate`, a class of one method, `migrate : String -> Handle -> a`,
+   and its row `check`, as `Inbound` is.
+2. **The fork**: `Type.Resolve` supplies it at every type; `Core.Lower`
+   builds its table; `Generate.CoreJS` answers the row, which JavaScript never
+   calls since no `js` program is upgraded.
+3. **The backend** (`Geng.Beam.Inbound`): the check generated in a second
+   mode, `'$mig$N'`, whose `Dict` and `Set` are trees and whose function and
+   `Task` fail; `geng_in` gets the tree readers.
+4. **The `beam` package**: `Server.spec` and `StateMachine.spec` take the
+   constraint and carry the check in the spec; `withMigration` on both.
+   `geng_server` and `geng_statem`'s `code_change` do §TT28.1; a module-based
+   server has no spec and keeps its state unchecked, as §OA5 found it does.
+   `geng_supervisor` finds its tree again from the application's root when it
+   starts and when its code is changed, so its children's specifications are
+   v2's (§TT25.2's third finding). `geng_upgrade`, a new row module: erasing
+   the reloaded modules' kept values (§TT25.2's fourth), restarting what
+   `code_change` could not keep, restarting a worker whose task holds a
+   function of a reloaded module (D455), and stopping a dynamic child that
+   does.
+5. **`geng release`**: the appup, in low-level instructions so that every Geng
+   process is suspended before the first module is loaded (§TT25.3's window):
+   load the changed modules' code, suspend `geng_server`, `geng_statem`,
+   `geng_worker` and `geng_supervisor`, load, erase the kept values, change the
+   supervisors' code and then the servers' and machines', resume, restart
+   what was not kept, purge.
+
+---
+
+## TT29 · D452–D455 built: an upgrade that keeps state — 2026-09-25
+
+§TT28's five pieces, as built:
+
+- **`core`**: `Migrate` (`src/Migrate.geng`), one method,
+  `migrate : String -> Handle -> a`, and its row `check`, whose `erlang`
+  implementation (`geng_core_migrate`) only raises and whose `js` one answers
+  the term.
+- **The fork**: `Type.Resolve` supplies `Migrate` at every type, a function
+  type included, as `FromMigrate`; `Core.Lower.Expression` builds
+  `{ migrate = Migrate.check h1 … hn }`; `Generate.CoreJS` answers the row;
+  and `Canonicalize.Module` exempts `Migrate.check` from D421's refusal of an
+  `erlang` extern answering a type variable, as it does `Inbound.check`.
+- **The backend**: `Geng.Beam.Inbound` makes a check in a second mode,
+  `migrating`, whose functions are `'$mig$N'`: a `Dict` or `Set` goes to
+  `geng_in:dict_kept`/`set_kept`, which read `core`'s tree and build it again
+  under the key type's comparator, and a function or `Task` to
+  `geng_in:fun_kept`/`task_kept`, which keep it only when none of its code is
+  in the process dictionary's `geng_reloaded`. `Emit` keys a check by type and
+  mode.
+- **The `beam` package**: `Server.spec` takes `Migrate state` and carries
+  `keep` and `migration` in the spec; `Server.withMigration`; the same on
+  `StateMachine`, over the record `{ data, state }`. `geng_server` and
+  `geng_statem` do §TT28.1 in `code_change`; `geng_supervisor` finds its tree
+  again by the path of ids from the root, which a nested tree's start
+  arguments now carry; `geng_upgrade` is `prepare`, `forget`, `finish`, and
+  what `code_change` asks. A server whose state was not kept is restarted by
+  `finish` through its supervisor, after every `code_change`, so it starts on
+  the new spec the supervisor's own `code_change` gave it.
+- **`geng release`** writes, from each earlier version the directory holds,
+  the low-level script of §TT28.2's fifth item when the new build has
+  `geng_upgrade`, and `restart_application` when it does not; down is
+  `restart_application`. The modules it loads are those whose code
+  (`beam_lib:md5`) changed or is new, and those gone are removed.
+
+**Two things building found**, each changed before it was measured:
+
+1. **`forget` erases every kept value of the application**, not only the
+   reloaded modules'. `Tree.supervisor` is a kept value of a module the
+   upgrade leaves alone, and it holds each server's spec, so with only the
+   reloaded modules' values erased the tree the upgrade walked was the old
+   one, and `counts` went on calling the old `handleCall` until the purge
+   made it `badfun`.
+2. **A function in a state is kept when the upgrade reloads none of its
+   code** (§TT28.1 says so now). Refused outright, `bench/upgrade`'s `store`,
+   whose state holds a function `Store` made, was restarted by an upgrade that
+   changed only `Counts`.
+
+### TT29.1 · Measured: five releases of one running deployment
+
+`bench/upgrade/release.sh` releases `keep` at 0.1.0 with `geng release`,
+starts it with `bin/keep daemon`, drives it, and upgrades the running
+deployment with `bin/keep upgrade` four times. The tree is `store` (whose
+state holds a function and a table), `counts` (a count and a `Dict`),
+`ticker` (a worker), `toggle` (a state machine) and `pool` (a dynamic
+supervisor, given `extra`, a server with `Counts`' spec, and `quiet`, a
+machine with `Toggle`'s):
+
+| upgrade to | what changed | `counts` | `store` | `toggle` | others |
+|---|---|---|---|---|---|
+| 0.2.0 | `Counts`' logic | **kept**: `get` 3 → 1003, same process | kept | kept | `extra` **stopped**, its spec holding reloaded code; `quiet` kept |
+| 0.3.0 | `Counts`' state gains `total`, with `withMigration` | **migrated**: `get` 1300, `total` made as 100 × 3 | kept | kept | |
+| 0.4.0 | `Counts`' `names` is `seen`, no migration | **restarted**: a new process, `get` 1000, `size` 0 | kept | kept | |
+| 0.5.0 | `Store`'s logic, the ticker's step | kept | **restarted**: its function's code was reloaded; its table made again | kept | `ticker` **restarted**, its task changed |
+
+and each outcome is a line in the node's log, as `release_handler` left it:
+
+```
+the server counts's state after the upgrade: kept
+the child extra after the upgrade: stopped, the new tree drops it or it held reloaded code
+the server counts's state after the upgrade: migrated
+the server counts's state after the upgrade: restarted: the new type admits a record with the fields count, seen, total
+the server store's state after the upgrade: restarted: the new type admits a function whose code the upgrade reloads
+the child ticker after the upgrade: restarted, its code changed
+```
+
+`release_handler` ends with 0.5.0 permanent and the four before it old.
+
+### TT29.2 · D441's lines were never written, and are now
+
+The first run of `release.sh` logged nothing, and the reason is older than
+this section: **OTP's default handler has `filter_default => stop`**, and
+logs only an event with no domain or one under `[otp, sasl]`. Every `Log`
+line (D441) and `geng_nodes`' build mismatch (§TT9) is in `[geng]`, so on a
+node with the default handler none of them was ever written;
+`interop/log` did not see it because it captures events with a handler of
+its own. `geng_rt:logger_geng/0` adds a filter to the default handler that
+lets `[geng]` and every domain under it through, and both ways a Geng program
+starts call it: `geng_app:start/2` for an application, and `run_main/3` for
+the escript and `erl -s geng_main`. A release whose `sys.config` has no
+`default` handler is left alone.
+
+### TT29.3 · The gate
+
+`beam.py`'s release check upgrades `interop/otp-tree`'s deployment from 0.1.0
+to 0.2.0, the same sources, and now holds the store to **the same process
+with its state** (`get` 5) where it held it to a new one with a fresh state.
+`interop/otp-tree` and `interop/otp-state-machine` hold the refusal of an
+`update` that is not `geng release`'s, whose words changed.
+`core-golden`'s digests gain `core.Migrate`; `dialyzer` holds prim-coverage to
+668 specs, where it held 663. One `geng_rt_rules` row, a tree `sys` is asked
+about three times while it waits, gave the tree 30 ms, and under all ten
+gates at once the tree had finished before `sys:suspend` reached it; it
+waits 300 ms now, which no load here reaches. All ten gates hold.

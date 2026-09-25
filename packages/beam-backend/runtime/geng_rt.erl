@@ -43,7 +43,7 @@
 -export([request/4]).
 
 %% `main`, and how a program ends (§E18.7).
--export([run_main/1, run_main/2, run_main/3, args/0, set_exit_code/1, setup_io/0]).
+-export([run_main/1, run_main/2, run_main/3, args/0, set_exit_code/1, setup_io/0, logger_geng/0]).
 
 %% A tree run from Erlang: a `gen_server` whose callback is Geng (§BM4), or a
 %% supervised `Task Never {}` (D368).
@@ -1217,6 +1217,7 @@ run_main(Task, Args, Parent) ->
     put(geng_owned, true),
     setup_io(),
     [logger_to_stderr() || Parent =:= undefined],
+    logger_geng(),
     try run(Task, Parent) of
         {ok, _} -> persistent_term:get({geng_rt, status});
         {error, E} -> crashed(E)
@@ -1246,6 +1247,17 @@ logger_to_stderr() ->
         _ ->
             ok
     end.
+
+%% D441, D458 · Geng's lines, `Log`'s and the runtime's own, are in the domain
+%% `[geng]`, and OTP's default handler logs only what has no domain or is under
+%% `[otp, sasl]`: its `filter_default` is `stop`, so without this every Geng
+%% line was dropped before it was written (m2-beam-toptier.md §TT29). The
+%% filter lets `[geng]` and every domain under it through, and adding it again
+%% changes nothing. A node whose `sys.config` has no `default` handler is left
+%% as it is.
+logger_geng() ->
+    _ = logger:add_handler_filter(default, geng, {fun logger_filters:domain/2, {log, sub, [geng]}}),
+    ok.
 
 %% §E18.7's second row: a crash is reported on standard error and the status
 %% is 1. **The words are JavaScript's, because the corpus pins them**: a Core

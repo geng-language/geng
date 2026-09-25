@@ -11,7 +11,7 @@
 %% `#{data, id, parent, spec}`, and only `data` is Geng's.
 %%
 %% A `Spec` is D443's flat tuple, its record's fields in alphabetical order:
-%% `{spec, Enter, Handle, Init}`. `Handle` takes one record, `#{data, event,
+%% `{spec, Enter, Handle, Init, Keep, Migration}`. `Handle` takes one record, `#{data, event,
 %% place, state}`, whose `event` is the unchecked `Raw` event this builds
 %% (`{rawCall, Term}`, `rawStateTimeout`, ...) and the Geng side checks
 %% through `Inbound`. It answers `#{actions, next}`: `actions` a tuple of
@@ -36,7 +36,7 @@ start_spec({local, Id} = Name, Spec) ->
 callback_mode() ->
     [handle_event_function, state_enter].
 
-init({Id, {spec, _Enter, _Handle, Init} = Spec}) ->
+init({Id, {spec, _Enter, _Handle, Init, _Keep, _Migration} = Spec}) ->
     %% Trapping exits is how the parent's exit reaches a running tree as a
     %% message rather than killing the process under it (D376).
     process_flag(trap_exit, true),
@@ -45,13 +45,35 @@ init({Id, {spec, _Enter, _Handle, Init} = Spec}) ->
     {ok, #{data := Data, state := State}} = geng_rt:run(Init, Parent),
     {ok, State, #{data => Data, id => Id, parent => Parent, spec => Spec}}.
 
-%% D457 · An OTP `update` of a Geng machine is refused with the reason, as
-%% `geng_server`'s is.
-code_change(_OldVsn, _State, _Data, _Extra) ->
-    {error, {geng_upgrade, geng_server:upgrade_refused()}}.
+%% D452, D458 · An upgrade that keeps state, as `geng_server`'s
+%% `code_change` does it: the machine's state and data, as the record `#{data,
+%% state}` its spec's `keep` and `withMigration` read, kept, migrated or
+%% restarted; and outside one of `geng release`'s upgrades, refused (D457).
+code_change(_OldVsn, State, D, _Extra) ->
+    case geng_upgrade:active() of
+        true -> upgraded(State, D);
+        false -> {error, {geng_upgrade, geng_server:upgrade_refused()}}
+    end.
+
+upgraded(State, #{id := Id, parent := Parent, data := Data} = D) ->
+    case geng_upgrade:spec(startStateMachine, Id) of
+        {ok, {spec, _, _, _, Keep, Migration} = New} ->
+            Place = <<"the state machine ", (erlang:atom_to_binary(Id, utf8))/binary, "'s state and data, after an upgrade">>,
+            case geng_upgrade:state(Keep, Migration, Place, #{data => Data, state => State}, Parent) of
+                {restart, Why} ->
+                    geng_upgrade:restart(state_machine, Id, Parent, Why),
+                    {ok, State, D};
+                {Outcome, #{data := Data2, state := State2}} ->
+                    geng_upgrade:outcome(state_machine, Id, Outcome),
+                    {ok, State2, D#{data := Data2, spec := New}}
+            end;
+        none ->
+            %% A dynamic child: `geng_upgrade:finish/0` decides (D455).
+            {ok, State, D}
+    end.
 
 %% A state entered, the first one included, with the state left as `Old`.
-handle_event(enter, Old, State, #{spec := {spec, Enter, _, _}} = D) ->
+handle_event(enter, Old, State, #{spec := {spec, Enter, _, _, _, _}} = D) ->
     case Enter of
         nothing ->
             keep_state_and_data;
@@ -89,7 +111,7 @@ handle_event({timeout, Name}, _, State, D) ->
     step({rawTimeout, erlang:atom_to_binary(Name, utf8)}, none, State, D).
 
 %% One event, handed to Geng's `handle`. `From` is the call's, or `none`.
-step(Raw, From, State, #{data := Data, id := Id, parent := Parent, spec := {spec, _, Handle, _}} = D) ->
+step(Raw, From, State, #{data := Data, id := Id, parent := Parent, spec := {spec, _, Handle, _, _, _}} = D) ->
     Place = <<"the state machine ", (erlang:atom_to_binary(Id, utf8))/binary>>,
     {ok, #{actions := Actions, next := Next}} =
         geng_rt:run(Handle(#{data => Data, event => Raw, place => Place, state => State}), Parent),

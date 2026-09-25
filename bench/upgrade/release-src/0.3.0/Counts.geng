@@ -1,0 +1,66 @@
+module Counts exposing
+    ( Request(..)
+    , spec
+    )
+
+{-| `Counts` at 0.3.0 (`release.sh`): the state gains a `total`, which 0.2.0's
+state cannot be read as, and `withMigration` makes it from the old one.
+-}
+
+import Beam.Server as Server
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type Request
+    = Add String
+    | Get
+    | Size
+
+
+type alias State =
+    { count : Int
+    , names : Dict String Int
+    , total : Int
+    }
+
+
+type alias OldState =
+    { count : Int
+    , names : Dict String Int
+    }
+
+
+bonus : Int
+bonus =
+    1000
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.init (Task.succeed { count = 0, names = Dict.empty, total = 0 }), handleCall = handleCall }
+        |> Server.withMigration fromOld
+
+
+{-| 0.2.0's state had no `total`: this one starts it at a hundred times the
+count, so that a reply shows the migration ran.
+-}
+fromOld : OldState -> Task Never State
+fromOld old =
+    Task.succeed { count = old.count, names = old.names, total = 100 * old.count }
+
+
+handleCall : Request -> Server.Call State Int
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Add name ->
+                    Task.succeed { reply = state.count + 1, state = { state | count = state.count + 1, names = Dict.set name state.count state.names, total = state.total + 1 } }
+
+                Get ->
+                    Task.succeed { reply = state.total + bonus, state = state }
+
+                Size ->
+                    Task.succeed { reply = Dict.count state.names, state = state }
+        )

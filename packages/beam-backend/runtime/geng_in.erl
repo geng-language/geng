@@ -35,6 +35,7 @@
          unit/2, never/2, array/3, tuple/2, fn/4, fn_out/4, crash/3]).
 -export([dict_out/3, set_out/2]).
 -export([dict_in/5, set_in/4, cmp_plain/2, cmp_float/2, cmp_array/3, no_value/1]).
+-export([dict_kept/5, set_kept/4, fun_kept/2, task_kept/2, touches/2]).
 
 -define(SIGN32, 16#80000000).
 -define(SIGN64, 16#8000000000000000).
@@ -232,6 +233,82 @@ set_in(W, V, Member, Cmp) when erlang:is_map(V) ->
     {set_gren_builtin, tree(Sorted)};
 set_in(W, V, _, _) ->
     crash(W, V, <<"Set, which is a map">>).
+
+%% D458 · What an upgrade reads a value of the build before with
+%% (`Migrate`, m2-beam-toptier.md §TT28): a `Dict` or a `Set` as Geng holds it,
+%% `core`'s red-black tree, each key and value checked and the tree built again
+%% under this build's comparator, since a key type's order can have changed.
+-spec dict_kept(binary(), term(), fun((binary(), term()) -> term()),
+                fun((binary(), term()) -> term()), fun((term(), term()) -> integer())) -> term().
+dict_kept(W, V, Key, Value, Cmp) ->
+    Entries = [{Key(W, K), Value(W, Val)} || {K, Val} <- entries(W, V, V, [])],
+    tree(one_per_key(lists:sort(fun({A, _}, {B, _}) -> Cmp(A, B) =< 0 end, Entries), Cmp)).
+
+-spec set_kept(binary(), term(), fun((binary(), term()) -> term()),
+               fun((term(), term()) -> integer())) -> term().
+set_kept(W, {set_gren_builtin, Tree}, Member, Cmp) ->
+    Members = [Member(W, K) || {K, _} <- entries(W, Tree, Tree, [])],
+    {set_gren_builtin, tree(one_per_key([{K, #{}} || K <- lists:sort(fun(A, B) -> Cmp(A, B) =< 0 end, Members)], Cmp))};
+set_kept(W, V, _, _) ->
+    crash(W, V, <<"Set, which is Geng's tree">>).
+
+%% A tree's entries in order: D443's flat node, its record's fields in
+%% alphabetical order (color, key, left, right, value).
+entries(_, rBEmpty_gren_builtin, _, Acc) ->
+    Acc;
+entries(W, {rBNode_gren_builtin, _, K, L, R, Val}, Whole, Acc) ->
+    entries(W, L, Whole, [{K, Val} | entries(W, R, Whole, Acc)]);
+entries(W, _, Whole, _) ->
+    crash(W, Whole, <<"Dict, which is Geng's tree">>).
+
+%% A function or a task of the build before is kept only when none of its
+%% code is code the upgrade reloads, which `geng_upgrade` puts in the process
+%% dictionary as `geng_reloaded` while the check runs: a reloaded module's old
+%% code is purged once the upgrade is done, and a function of it is `badfun`
+%% then (§TT25.4). Outside an upgrade nothing is reloaded.
+-spec fun_kept(binary(), term()) -> term().
+fun_kept(W, V) when erlang:is_function(V) ->
+    kept_unless_reloaded(W, V, <<"a function whose code the upgrade reloads">>);
+fun_kept(W, V) ->
+    crash(W, V, <<"a function">>).
+
+-spec task_kept(binary(), term()) -> term().
+task_kept(W, V) ->
+    kept_unless_reloaded(W, V, <<"a Task whose code the upgrade reloads">>).
+
+kept_unless_reloaded(W, V, Says) ->
+    Reloaded = case erlang:get(geng_reloaded) of
+        undefined -> [];
+        Modules -> Modules
+    end,
+    case touches(V, Reloaded) of
+        true -> crash(W, V, Says);
+        false -> V
+    end.
+
+%% Whether a term holds a function of one of the modules: a local fun's term
+%% names the module whose code made it, and what it closed over is looked
+%% through too.
+-spec touches(term(), [module()]) -> boolean().
+touches(_, []) ->
+    false;
+touches(Term, Modules) when erlang:is_function(Term) ->
+    case erlang:fun_info(Term, type) of
+        {type, local} ->
+            {module, M} = erlang:fun_info(Term, module),
+            {env, Env} = erlang:fun_info(Term, env),
+            lists:member(M, Modules) orelse touches(Env, Modules);
+        {type, external} ->
+            false
+    end;
+touches(Term, Modules) when erlang:is_tuple(Term) ->
+    touches(erlang:tuple_to_list(Term), Modules);
+touches([H | T], Modules) ->
+    touches(H, Modules) orelse touches(T, Modules);
+touches(Term, Modules) when erlang:is_map(Term) ->
+    touches(maps:to_list(Term), Modules);
+touches(_, _) ->
+    false.
 
 one_per_key([{K1, _} = First, {K2, _} = Second | Rest], Cmp) ->
     case Cmp(K1, K2) of

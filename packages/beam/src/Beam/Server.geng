@@ -13,6 +13,7 @@ module Beam.Server exposing
     , spec
     , withCast
     , withInfo
+    , withMigration
     , withMinHeapSize
     )
 
@@ -72,21 +73,26 @@ that reaches it, named or not, so OTP finds its callbacks (D414).
 
 **Who starts it decides how it is upgraded.** A server a
 [`Beam.Supervisor`](Beam-Supervisor) tree starts, from a [`Spec`](#Spec),
-belongs to the Geng application, and an upgrade that replaces the whole build
-(`restart_application`) stops it and starts it again on the new code. A
+belongs to the Geng application, and an upgrade finds its callbacks again in
+the new build and keeps, migrates or restarts its state, as below. A
 module-based server an Erlang supervisor starts belongs to that supervisor's
-application: the same upgrade leaves it running, and it goes on with the old
-version's state under the new version's code (geng-lang `m2-otp-app.md` §OA5,
-§OA11). Prefer a tree for a server the application owns.
+application: it follows its module's new code, and goes on with the old
+version's state unchecked (geng-lang `m2-otp-app.md` §OA5, §OA11). Prefer a
+tree for a server the application owns.
 
-**Upgrade a Geng application with `geng release`**, which restarts it on the
-new build (D438). An OTP upgrade that loads the new modules into the running
-processes does not work, since a server holds functions of the build that
-started it, and so do its supervisor and the values its modules keep: an
-`update` of a Geng server is refused with that reason, and the node comes back
-on the old release, and a `load_module` alone, which asks nothing of the
-server, stops the application at the first restart after the old code is
-purged (geng-lang `m2-beam-toptier.md` D457, §TT25).
+**Upgrade a Geng application with `geng release`** (D452, geng-lang
+`m2-beam-toptier.md` §TT28). Its upgrade loads every module whose code
+changed while every server, state machine and supervisor is suspended, finds
+each one's callbacks again in the new build's tree, and keeps each server's
+state when the new build's type can hold it: see [`spec`](#spec) and
+[`withMigration`](#withMigration). A worker whose code changed, and a dynamic
+supervisor's child that holds changed code, are started again. Each server's
+outcome is logged, a `notice` in the domain `[geng]`. An OTP upgrade that is
+not `geng release`'s does not work, since a server holds functions of the
+build that started it: an `update` of a Geng server is refused with that
+reason, and the node comes back on the old release, and a `load_module`
+alone, which asks nothing of the server, stops the application at the first
+restart after the old code is purged (D457, §TT25).
 
 **One callback at a time.** A call is answered when its callback's task
 completes, and the server runs no other callback meanwhile, so a slow call
@@ -122,12 +128,17 @@ process must end then too has it monitor the server instead.
 
 ## A server a Geng supervisor starts
 
-@docs Spec, spec, withCast, withInfo
+@docs Spec, spec, withCast, withInfo, withMinHeapSize
+
+## Across an upgrade
+
+@docs withMigration
 
 -}
 
 import Extern exposing (Handle)
 import Inbound exposing (Inbound)
+import Migrate exposing (Migrate)
 import Outbound exposing (Outbound)
 import Task exposing (Task)
 
@@ -268,6 +279,8 @@ type Spec state
         , call : String -> Handle -> Call state Handle
         , cast : Maybe (String -> Handle -> Cast state)
         , info : Maybe (String -> Handle -> Cast state)
+        , keep : String -> Handle -> state
+        , migration : Maybe (String -> Handle -> Task Never state)
         , minHeapSize : Int
         }
 
@@ -282,14 +295,23 @@ type Spec state
 request against `request`, through the `Inbound` constraint, so a term that
 is not one is a boundary crash naming the server, and the reply leaves through
 `Outbound`, so a `Dict` in it goes out as an Erlang map (D427).
+
+**Its state is kept across an upgrade when it can be** (D452, D458): the
+state the old build left is read as this build's `state` through `Migrate`,
+and kept if it is one. A state the new type cannot hold, or one with a
+function or a `Task` in it, is not: [`withMigration`](#withMigration) says
+how to make the new state from the old one, and a server without one is
+started again on the new build.
 -}
-spec : (Inbound request, Outbound reply) => { init : Init state, handleCall : request -> Call state reply } -> Spec state
+spec : (Inbound request, Outbound reply, Migrate state) => { init : Init state, handleCall : request -> Call state reply } -> Spec state
 spec def =
     Spec
         { init = def.init
         , call = \place handle -> mapReply outbound (def.handleCall (inbound place handle))
         , cast = Nothing
         , info = Nothing
+        , keep = migrate
+        , migration = Nothing
         , minHeapSize = 0
         }
 
@@ -320,6 +342,32 @@ process with more than the default.
 withMinHeapSize : Int -> Spec state -> Spec state
 withMinHeapSize words (Spec s) =
     Spec { s | minHeapSize = words }
+
+
+{-| How to make this build's state from the state an earlier build left, when
+an upgrade finds that the old state is not one of this build's (D454,
+`m2-beam-toptier.md` §TT28).
+
+    type alias OldState =
+        { count : Int, names : Dict String Int }
+
+    store : Server.Spec State
+    store =
+        Server.spec { init = init, handleCall = handleCall }
+            |> Server.withMigration (\old -> Task.succeed { count = old.count, total = 0, names = old.names })
+
+`old` is the type the earlier build's state had, declared again here, and the
+old state is read as it through `Migrate`: a record keeps the fields `old`
+names, and a `Dict` or a `Set` is built again under this build's order. The
+task runs in the server's own process while the upgrade holds every other
+one, so it may rewrite the tables the server owns, whose rows the earlier
+build wrote in its own shape. An old state `old` cannot hold, or one with a
+function in it, and a task that crashes, start the server again on this
+build, as a server without a migration is.
+-}
+withMigration : Migrate old => (old -> Task Never state) -> Spec state -> Spec state
+withMigration make (Spec s) =
+    Spec { s | migration = Just (\place handle -> make (migrate place handle)) }
 
 
 mapReply : (a -> b) -> Call state a -> Call state b

@@ -13,13 +13,19 @@
 %% copied beside it.
 %%
 %% **A directory that already holds earlier versions of the release is
-%% upgraded, not replaced** (D438): the application's `.appup` is written as
-%% `restart_application` from and to each of them, which is D371's whole-build
-%% replacement in OTP's terms, `systools:make_relup/4` writes the `relup`, and
+%% upgraded, not replaced** (D438): the application's `.appup` says how to go
+%% from each of them to this one, `systools:make_relup/4` writes the `relup`, and
 %% the tarball carries both, so `bin/<NAME> upgrade <VSN>` on a node running an
 %% earlier version installs this one without stopping it. The earlier
 %% versions' `lib/` and `releases/` directories are kept for that; the
 %% directory boots the newest.
+%%
+%% **An upgrade keeps state** (D452, `docs/m2-beam-toptier.md` §TT28) when the
+%% application has the `beam` package's `geng_upgrade`: the appup loads every
+%% module whose code changed, with every Geng process suspended, and each
+%% server and state machine reads its state into the new build or is started
+%% again on it. Without it, and to go back down, the appup is
+%% `restart_application`, D371's whole-build replacement in OTP's terms.
 %%
 %% Problems go to standard error and the status is 1.
 
@@ -167,13 +173,51 @@ earlier(Root, App, Vsn) ->
     lists:sort([{V, filename:rootname(R)} || R <- Rels,
                 V <- [filename:basename(filename:dirname(R))], V =/= Vsn]).
 
-%% D438 · the whole application replaced, from and to each earlier version.
+%% The appup: up from each earlier version by D452's script when the
+%% application can keep state, and by D438's `restart_application` when it
+%% cannot; down to each by `restart_application`.
 appup(_, _, _, []) ->
     ok;
 appup(AppDir, App, Vsn, Earlier) ->
-    Steps = [{V, [{restart_application, App}]} || V <- Earlier],
-    ok = file:write_file(filename:join([AppDir, "ebin", atom_to_list(App) ++ ".appup"]),
-                         term({Vsn, Steps, Steps})).
+    Root = filename:dirname(filename:dirname(AppDir)),
+    Ebin = filename:join(AppDir, "ebin"),
+    Keeps = filelib:is_regular(filename:join(Ebin, "geng_upgrade.beam")),
+    Up = [{V, case Keeps of
+                  true -> keeping(App, Vsn, filename:join([Root, "lib", atom_to_list(App) ++ "-" ++ V, "ebin"]), Ebin);
+                  false -> [{restart_application, App}]
+              end} || V <- Earlier],
+    Down = [{V, [{restart_application, App}]} || V <- Earlier],
+    ok = file:write_file(filename:join(Ebin, atom_to_list(App) ++ ".appup"), term({Vsn, Up, Down})).
+
+%% D452 · An upgrade that keeps state, in low-level instructions so that every
+%% Geng process that holds callbacks is suspended before the first module is
+%% loaded, and none runs the old build's code against the new one's
+%% (§TT25.3). `geng_upgrade` is loaded first, since the steps call it.
+keeping(App, Vsn, OldEbin, NewEbin) ->
+    Old = digests(OldEbin),
+    New = digests(NewEbin),
+    Changed = lists:sort([M || {M, D} <- New, lists:keyfind(M, 1, Old) =/= {M, D}]),
+    Removed = lists:sort([M || {M, _} <- Old, not lists:keymember(M, 1, New)]),
+    Held = [geng_supervisor, geng_server, geng_statem],
+    First = [{load, {geng_upgrade, brutal_purge, brutal_purge}} || lists:member(geng_upgrade, Changed)],
+    [{load_object_code, {App, Vsn, Changed}},
+     point_of_no_return]
+    ++ First ++
+    [{apply, {geng_upgrade, prepare, [Changed]}},
+     {suspend, Held}]
+    ++ [{load, {M, brutal_purge, brutal_purge}} || M <- Changed, M =/= geng_upgrade]
+    ++ [{remove, {M, brutal_purge, brutal_purge}} || M <- Removed] ++
+    [{apply, {geng_upgrade, forget, []}},
+     {code_change, up, [{geng_supervisor, []}]},
+     {code_change, up, [{geng_server, []}, {geng_statem, []}]},
+     {resume, Held},
+     {apply, {geng_upgrade, finish, []}}].
+
+%% Each module's code, not its bytes: a `.beam` records the path its source
+%% was compiled from, which is not the code (§TT25.1, §TT9).
+digests(Ebin) ->
+    [{M, D} || F <- filelib:wildcard(filename:join(Ebin, "*.beam")),
+               {ok, {M, D}} <- [beam_lib:md5(F)]].
 
 relup(RelBase, Earlier, Options) ->
     Bases = [Base || {_, Base} <- Earlier],

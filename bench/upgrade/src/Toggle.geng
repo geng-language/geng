@@ -1,0 +1,49 @@
+module Toggle exposing
+    ( Light(..)
+    , Request(..)
+    , spec
+    )
+
+{-| §TT28's state machine: a light a call switches, counting the presses, so
+that an upgrade can be watched keeping a machine's state and its data.
+-}
+
+import Beam.StateMachine as StateMachine exposing (Action(..), Event(..), Next(..))
+import Task exposing (Task)
+
+
+type Light
+    = On
+    | Off
+
+
+type Request
+    = Press
+
+
+spec : StateMachine.Spec Light Int
+spec =
+    StateMachine.spec { init = Task.succeed { data = 0, state = Off }, handle = handle }
+
+
+handle : Event Request {} {} -> Light -> Int -> Task Never { actions : Array (Action Int), next : Next Light Int }
+handle event light presses =
+    when event is
+        Call Press ->
+            Task.succeed
+                { actions = [ Reply (presses + 1) ]
+                , next =
+                    GoTo
+                        { data = presses + 1
+                        , state =
+                            when light is
+                                On ->
+                                    Off
+
+                                Off ->
+                                    On
+                        }
+                }
+
+        _ ->
+            Task.succeed { actions = [], next = Stay presses }

@@ -22,7 +22,7 @@
 %% D436 · The callbacks come from one of two places (m2-otp-app.md §OA10): a
 %% Geng module Erlang names, whose exposed values are roots and so check what
 %% they are handed (D401), or a `Beam.Server.Spec` a Geng supervisor started,
-%% `{spec, Call, Cast, Info, Init, MinHeapSize}` (D443), whose functions take a `Handle` and
+%% `{spec, Call, Cast, Info, Init, Keep, Migration, MinHeapSize}` (D443), whose functions take a `Handle` and
 %% check it through `Inbound` themselves, and whose reply is already outbound.
 %% Everything after the lookup is the same.
 
@@ -42,7 +42,7 @@ start_spec({local, Id} = Name, Spec) ->
     gen_server:start_link(Name, ?MODULE, {{spec, Id, Spec}, none}, heap(Spec)).
 
 %% D448 · the process's heap, when the spec asks for more than the default.
-heap({spec, _Call, _Cast, _Info, _Init, Words}) when Words > 0 ->
+heap({spec, _Call, _Cast, _Info, _Init, _Keep, _Migration, Words}) when Words > 0 ->
     [{spawn_opt, [{min_heap_size, Words}]}];
 heap(_) ->
     [].
@@ -84,7 +84,7 @@ handle_call(Request, _From, #{parent := Parent, state := State} = S) ->
 %% module is the one called. A root that is `handleCall/0` answers a Geng
 %% function, a fun of the module's current version, so that one is asked for
 %% on each call, as it was.
-call_of({spec, Id, {spec, Call, _Cast, _Info, _Init, _}}) ->
+call_of({spec, Id, {spec, Call, _Cast, _Info, _Init, _, _, _}}) ->
     Call(place(Id, handleCall));
 call_of(Module) ->
     case erlang:function_exported(Module, handleCall, 1) of
@@ -141,13 +141,49 @@ cast(Name, Given, #{module := Module, parent := Parent, state := State} = S) ->
             end
     end.
 
-%% D457 · An OTP `update` of a Geng server is refused with the reason
-%% (m2-beam-toptier.md §TT25). Without this `gen_server` calls a `code_change`
-%% that does not exist and the upgrade fails on `undef`; with it, it fails the
-%% same way, past the point of no return, where `release_handler` restarts the
-%% node on the old release, and says why. D452 replaces it with the migration.
-code_change(_OldVsn, _State, _Extra) ->
-    {error, {geng_upgrade, upgrade_refused()}}.
+%% D452, D458 · An upgrade that keeps state (m2-beam-toptier.md §TT28). The
+%% relup has suspended every Geng process, loaded the new build's changed
+%% modules and changed the supervisors' code; `geng_upgrade` says what was
+%% reloaded. A spec's server finds its spec again in the new build's tree by
+%% its id and asks it what to do with the state it has:
+%%
+%%   - the new spec's `Migrate state` reads it: kept, as the check built it;
+%%   - it does not, and the spec has `withMigration`: the old state read as the
+%%     migration's `old` and handed to its task;
+%%   - neither: restarted on the new spec, once every process is changed.
+%%
+%% A server no tree names, a dynamic supervisor's child, is left as it is:
+%% `geng_upgrade:finish/0` stops it if its spec holds code the upgrade
+%% reloaded, and otherwise its state and spec go on (D455). A module-based server follows its
+%% module, as an external fun does, and keeps its state unchecked (§OA5).
+%%
+%% An `update` that is not one of `geng release`'s upgrades has not loaded the
+%% whole build nor told `geng_upgrade`, and is refused with the reason (D457).
+code_change(_OldVsn, S, _Extra) ->
+    case geng_upgrade:active() of
+        true -> upgraded(S);
+        false -> {error, {geng_upgrade, upgrade_refused()}}
+    end.
+
+upgraded(#{module := {spec, Id, _}} = S) ->
+    case geng_upgrade:spec(startServer, Id) of
+        {ok, New} -> changed(Id, New, S);
+        none -> {ok, S}
+    end;
+upgraded(S) ->
+    {ok, S}.
+
+changed(Id, {spec, _, _, _, _, Keep, Migration, _} = New, #{state := State, parent := Parent} = S) ->
+    Place = <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s state, after an upgrade">>,
+    case geng_upgrade:state(Keep, Migration, Place, State, Parent) of
+        {restart, Why} ->
+            geng_upgrade:restart(server, Id, Parent, Why),
+            {ok, S};
+        {Outcome, State2} ->
+            geng_upgrade:outcome(server, Id, Outcome),
+            put(geng_server_call, {call_of({spec, Id, New}), out_of({spec, Id, New})}),
+            {ok, S#{module := {spec, Id, New}, state := State2}}
+    end.
 
 %% The callback module has to be in the build. A `beam' build compiles every
 %% module the project has (D426), so a module that is not here is one no source
@@ -182,8 +218,8 @@ root(Module, Name, Argument) ->
     end.
 
 %% A `Spec` is D443's flat tuple, its record's fields in alphabetical order:
-%% call, cast, info, init, minHeapSize.
-exposes({spec, _, {spec, _Call, Cast, Info, _Init, _}}, Name) ->
+%% call, cast, info, init, keep, migration, minHeapSize.
+exposes({spec, _, {spec, _Call, Cast, Info, _Init, _, _, _}}, Name) ->
     case Name of
         handleCast -> Cast =/= nothing;
         handleInfo -> Info =/= nothing
@@ -193,7 +229,7 @@ exposes(Module, Name) ->
 
 %% `init`'s answer: the root called with the argument, or the spec's own,
 %% whose argument its supervisor closed over.
-initial({spec, _, {spec, _Call, _Cast, _Info, Init, _}}, none) ->
+initial({spec, _, {spec, _Call, _Cast, _Info, Init, _, _, _}}, none) ->
     Init;
 initial(Module, Argument) ->
     root(Module, init, Argument).
@@ -201,7 +237,7 @@ initial(Module, Argument) ->
 %% A cast's or a message's callback's answer for what Erlang handed in (a
 %% call's is found once, by `call_of/1`). A spec's function is Geng's,
 %% curried (C3): the place a boundary crash names, then the term.
-callback({spec, Id, {spec, _Call, Cast, Info, _Init, _}}, Name, Given) ->
+callback({spec, Id, {spec, _Call, Cast, Info, _Init, _, _, _}}, Name, Given) ->
     Place = place(Id, Name),
     F = case Name of
         handleCast -> just(Cast);
@@ -225,9 +261,9 @@ what(handleInfo) -> <<"message">>.
 
 % What an `update` of a Geng process answers, `geng_statem`'s too.
 upgrade_refused() ->
-    <<"a Geng application is not upgraded in place: its processes hold functions of the build "
-          "that started them, which the new build's code cannot replace. Upgrade it with "
-          "`geng release`, which restarts it on the new build (D438, D457)">>.
+    <<"a Geng application is upgraded by the appup `geng release` writes, which loads the whole "
+      "new build and finds every process's callbacks again in it; this update is not one "
+      "(D452, D457)">>.
 
 % `gen_server`'s parent, as `gen` finds it: the process that started this one,
 %% which `proc_lib` records by name when it has one.

@@ -803,9 +803,11 @@ def run_release(verbose: bool) -> int:
     deployment and started with its own `bin/tree daemon`, then released at
     0.2.0 into the same directory, which writes the appup and relup, and the
     running deployment upgraded with `bin/tree upgrade 0.2.0`. The server the
-    tree owns is a new process after the upgrade, with a fresh state, and
-    `release_handler` has 0.2.0 permanent and 0.1.0 old. The node gets a name
-    of its own in `vm.args`, which a later release keeps.
+    tree owns is the same process after the upgrade, with the state it had,
+    which the new build read as its own (D452, D458, `m2-beam-toptier.md`
+    §TT28), and `release_handler` has 0.2.0 permanent and 0.1.0 old. The node
+    gets a name of its own in `vm.args`, which a later release keeps.
+    `bench/upgrade/release.sh` is the upgrade that changes code and types.
     """
     target = harness.TARGETS["geng-beam"]
     missing = target.available()
@@ -862,7 +864,7 @@ def run_release(verbose: bool) -> int:
         shutil.copy2(rel / "releases" / "tree-0.2.0.tar.gz", deploy / "releases" / "tree-0.2.0.tar.gz")
         rows.append(("upgrade 0.2.0", cmd("upgrade", "0.2.0").stdout.strip()))
         after = cmd("eval", "whereis(store).").stdout.strip()
-        rows.append(("the store after it: a new process, get", f"{after != before}, " + cmd("eval", "gen_server:call(store, get).").stdout.strip()))
+        rows.append(("the store after it: the same process, get", f"{after == before}, " + cmd("eval", "gen_server:call(store, get).").stdout.strip()))
         rows.append(("releases", cmd("eval", "[{V, S} || {_, V, _, S} <- release_handler:which_releases()].").stdout.strip()))
     finally:
         cmd("stop")
@@ -874,7 +876,7 @@ def run_release(verbose: bool) -> int:
     want = [
         ("0.1.0: add 5, get", "{5,5}"),
         ("upgrade 0.2.0", '"0.2.0"'),
-        ("the store after it: a new process, get", "True, 0"),
+        ("the store after it: the same process, get", "True, 5"),
         ("releases", '[{"0.2.0",permanent},{"0.1.0",old}]'),
         ("after stop, ping answers", "nothing"),
     ]
@@ -883,7 +885,7 @@ def run_release(verbose: bool) -> int:
         for (name, got), (_, expect) in zip(rows, want):
             print(f"     {name}: {got!r}, want {expect!r}")
         return 1
-    print("ok   geng release: a release, a running deployment upgraded from 0.1.0 to 0.2.0 in place, its tree restarted")
+    print("ok   geng release: a release, a running deployment upgraded from 0.1.0 to 0.2.0 in place, its server's state kept")
     return 0
 
 

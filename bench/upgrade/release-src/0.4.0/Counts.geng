@@ -1,0 +1,51 @@
+module Counts exposing
+    ( Request(..)
+    , spec
+    )
+
+{-| `Counts` at 0.4.0 (`release.sh`): `names` is `seen`, which 0.3.0's state
+cannot be read as, and there is no migration: the server starts again.
+-}
+
+import Beam.Server as Server
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type Request
+    = Add String
+    | Get
+    | Size
+
+
+type alias State =
+    { count : Int
+    , seen : Dict String Int
+    , total : Int
+    }
+
+
+bonus : Int
+bonus =
+    1000
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.init (Task.succeed { count = 0, seen = Dict.empty, total = 0 }), handleCall = handleCall }
+
+
+handleCall : Request -> Server.Call State Int
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Add name ->
+                    Task.succeed { reply = state.count + 1, state = { state | count = state.count + 1, seen = Dict.set name state.count state.seen, total = state.total + 1 } }
+
+                Get ->
+                    Task.succeed { reply = state.total + bonus, state = state }
+
+                Size ->
+                    Task.succeed { reply = Dict.count state.seen, state = state }
+        )

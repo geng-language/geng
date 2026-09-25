@@ -14,7 +14,9 @@ module Geng.Beam.Inbound exposing
     , functions
     , holdsCollection
     , isCheck
+    , isMigrate
     , isOut
+    , migrateCheck
     , normalizer
     , outward
     , ref
@@ -94,12 +96,13 @@ is one function.
 type alias State =
     { names : Dict String String
     , bodies : Array { name : String, params : String, body : String }
+    , migrating : Bool
     }
 
 
 empty : State
 empty =
-    { names = Dict.empty, bodies = [] }
+    { names = Dict.empty, bodies = [], migrating = False }
 
 
 {-| How many instances one module may make before a type is taken to be one
@@ -187,7 +190,11 @@ plain types type_ state =
                 made types [] type_ state
 
         Core.TFun _ ->
-            made types [] type_ state
+            if state.migrating then
+                Ok { norm = Call "geng_in:fun_kept", state = state }
+
+            else
+                made types [] type_ state
 
         Core.TCon c ->
             when scalar c.name is
@@ -195,7 +202,10 @@ plain types type_ state =
                     Ok { norm = Call fn, state = state }
 
                 Nothing ->
-                    if believed c.name then
+                    if state.migrating && isTask c.name then
+                        Ok { norm = Call "geng_in:task_kept", state = state }
+
+                    else if believed c.name then
                         Ok { norm = Same, state = state }
 
                     else if isArray c.name then
@@ -265,6 +275,25 @@ type alias Check =
 isCheck : Core.QualName -> Bool
 isCheck q =
     q.home.package == "core" && q.home.module_ == "Inbound" && q.name == "check"
+
+
+{-| Whether a global is `core`'s `Migrate.check` (D458). -}
+isMigrate : Core.QualName -> Bool
+isMigrate q =
+    q.home.package == "core" && q.home.module_ == "Migrate" && q.name == "check"
+
+
+{-| The check a reference to `Migrate.check` stands for (D458,
+`m2-beam-toptier.md` §TT28): `Inbound.check`'s, made over Geng's own
+representation, so that a `Dict` or a `Set` is read as the tree Geng holds it
+as, and a function or a `Task` is kept only when the upgrade reloads none of
+its code. Its functions are `'$mig$N'`, kept apart from the `Inbound` ones of
+the same type.
+-}
+migrateCheck : Types -> Core.Type -> State -> Result String { check : Check, state : State }
+migrateCheck types type_ state =
+    check types type_ { state | migrating = True }
+        |> Result.map (\r -> { check = r.check, state = { names = r.state.names, bodies = r.state.bodies, migrating = False } })
 
 
 {-| Whether a global is `core`'s `Outbound.out` (D428). -}
@@ -471,11 +500,18 @@ made : Types -> Array String -> Core.Type -> State -> Result String { norm : Nor
 made types holes type_ state =
     let
         k =
-            if Array.isEmpty holes then
-                render type_
+            (if state.migrating then
+                "migrate "
 
-            else
-                render type_ ++ " with holes " ++ String.join ", " holes
+             else
+                ""
+            )
+                ++ (if Array.isEmpty holes then
+                        render type_
+
+                    else
+                        render type_ ++ " with holes " ++ String.join ", " holes
+                   )
 
         call name =
             if Array.isEmpty holes then
@@ -502,7 +538,15 @@ made types holes type_ state =
             else
                 let
                     name =
-                        Erl.atom ("$in$" ++ String.fromInt (Dict.count state.names))
+                        Erl.atom
+                            ((if state.migrating then
+                                "$mig$"
+
+                              else
+                                "$in$"
+                             )
+                                ++ String.fromInt (Dict.count state.names)
+                            )
 
                     reserved =
                         { state | names = Dict.set k name state.names }
@@ -511,13 +555,30 @@ made types holes type_ state =
                     |> Result.map
                         (\out ->
                             { norm = call name
-                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, params = params, body = out.body } out.state.bodies }
+                            , state = { out.state | bodies = Array.pushLast { name = name, params = params, body = out.body } out.state.bodies }
                             }
                         )
 
 
 body : Types -> Array String -> Core.Type -> State -> Result String { body : String, state : State }
 body types holes type_ state =
+    when type_ is
+        Core.TFun _ ->
+            if state.migrating then
+                Ok { body = "geng_in:fun_kept(W, V)", state = state }
+
+            else
+                bodyOf types holes type_ state
+
+        _ ->
+            bodyOf types holes type_ state
+
+
+{-| What `body` makes of a type, the same in both modes but for a
+collection's helper.
+-}
+bodyOf : Types -> Array String -> Core.Type -> State -> Result String { body : String, state : State }
+bodyOf types holes type_ state =
     when type_ is
         Core.TFun f ->
             normalizerIn types holes f.result state
@@ -567,10 +628,10 @@ body types holes type_ state =
 
         Core.TCon c ->
             if isDict c.name then
-                collection types holes "geng_in:dict_in" c.args state
+                collection types holes (kept state "geng_in:dict_in" "geng_in:dict_kept") c.args state
 
             else if isSet c.name then
-                collection types holes "geng_in:set_in" c.args state
+                collection types holes (kept state "geng_in:set_in" "geng_in:set_kept") c.args state
 
             else if isArray c.name then
                 when Array.first c.args is
@@ -602,6 +663,18 @@ body types holes type_ state =
 
         _ ->
             Ok { body = "V", state = state }
+
+
+{-| A collection's helper: the one for a map coming in, or, when an upgrade
+reads the build before's value (D458), the one for Geng's own tree.
+-}
+kept : State -> String -> String -> String
+kept state inbound migrating =
+    if state.migrating then
+        migrating
+
+    else
+        inbound
 
 
 {-| A `Dict` or a `Set` coming in, which is an Erlang map (D420): each key
@@ -739,7 +812,7 @@ comparatorMade types type_ state =
                     |> Result.map
                         (\out ->
                             { fn = "fun " ++ name ++ "/2"
-                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, params = "(A, B)", body = out.body } out.state.bodies }
+                            , state = { out.state | bodies = Array.pushLast { name = name, params = "(A, B)", body = out.body } out.state.bodies }
                             }
                         )
 
@@ -1093,6 +1166,12 @@ isArray name =
     name.home.package == "core" && name.home.module_ == "Array" && name.name == "Array"
 
 
+{-| `core`'s `Task`, which an upgrade does not keep (D458). -}
+isTask : Core.QualName -> Bool
+isTask name =
+    name.home.package == "core" && name.home.module_ == "Task.Internal" && name.name == "Task"
+
+
 {-| The types a declaration does not describe (see the module's comment). -}
 believed : Core.QualName -> Bool
 believed name =
@@ -1265,7 +1344,7 @@ outMade types type_ state =
                     |> Result.map
                         (\out ->
                             { out = Converted name
-                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, params = "(V)", body = out.body } out.state.bodies }
+                            , state = { out.state | bodies = Array.pushLast { name = name, params = "(V)", body = out.body } out.state.bodies }
                             }
                         )
 

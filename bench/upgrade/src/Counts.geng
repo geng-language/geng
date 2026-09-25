@@ -1,0 +1,52 @@
+module Counts exposing
+    ( Request(..)
+    , spec
+    )
+
+{-| §TT28's server whose state an upgrade can keep: a count and a `Dict`,
+no function, so a second build reads it as its own (D452, D458).
+`release.sh` changes `bonus`, then the state's type, with and without a
+migration.
+-}
+
+import Beam.Server as Server
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type Request
+    = Add String
+    | Get
+    | Size
+
+
+type alias State =
+    { count : Int
+    , names : Dict String Int
+    }
+
+
+bonus : Int
+bonus =
+    0
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.init (Task.succeed { count = 0, names = Dict.empty }), handleCall = handleCall }
+
+
+handleCall : Request -> Server.Call State Int
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Add name ->
+                    Task.succeed { reply = state.count + 1, state = { count = state.count + 1, names = Dict.set name state.count state.names } }
+
+                Get ->
+                    Task.succeed { reply = state.count + bonus, state = state }
+
+                Size ->
+                    Task.succeed { reply = Dict.count state.names, state = state }
+        )

@@ -569,6 +569,7 @@ module_ ctx program home =
                 -- written (§EI23, D428).
                 |> Array.keepIf (\e -> not (Inbound.isCheck { home = e.home, name = e.extern.binder.name }))
                 |> Array.keepIf (\e -> not (Inbound.isOut { home = e.home, name = e.extern.binder.name }))
+                |> Array.keepIf (\e -> not (Inbound.isMigrate { home = e.home, name = e.extern.binder.name }))
                 |> Array.map
                     (\e ->
                         { name = e.extern.binder.name
@@ -687,25 +688,43 @@ binding is written, and found by the reference's type as it is.
 -}
 checksFor : Ctx -> Core.Expr -> Inbound.State -> Result String { checks : Dict String Inbound.Check, state : Inbound.State }
 checksFor ctx e state =
-    checkTypes e []
+    Array.map (\t -> { migrate = False, type_ = t }) (checkTypes e [])
+        ++ Array.map (\t -> { migrate = True, type_ = t }) (collectTypes Inbound.isMigrate e [])
         |> Array.foldl
-            (\t acc ->
+            (\c acc ->
                 Result.andThen
                     (\soFar ->
                         let
                             k =
-                                Inbound.render t
+                                checkKey c.migrate c.type_
                         in
                         if Dict.member k soFar.checks then
                             Ok soFar
 
                         else
-                            Inbound.check ctx.types t soFar.state
+                            (if c.migrate then
+                                Inbound.migrateCheck ctx.types c.type_ soFar.state
+
+                             else
+                                Inbound.check ctx.types c.type_ soFar.state
+                            )
                                 |> Result.map (\r -> { checks = Dict.set k r.check soFar.checks, state = r.state })
                     )
                     acc
             )
             (Ok { checks = Dict.empty, state = state })
+
+
+{-| Where a check is found in `ctx.checks`: by its type, and apart for
+`Migrate.check`'s (D458), which is made over Geng's own representation.
+-}
+checkKey : Bool -> Core.Type -> String
+checkKey migrate type_ =
+    if migrate then
+        "migrate " ++ Inbound.render type_
+
+    else
+        Inbound.render type_
 
 
 {-| The conversion each reference to `Outbound.out` in a binding stands for
@@ -845,11 +864,11 @@ its holes one at a time, then the boundary's name and the value. The holes
 are gathered into `Hs` by a `fun` head, so no name here can meet one the
 surrounding code bound.
 -}
-checkValue : Ctx -> Core.Type -> Result String String
-checkValue ctx type_ =
-    when Dict.get (Inbound.render type_) ctx.checks is
+checkValue : Ctx -> Bool -> Core.Type -> Result String String
+checkValue ctx migrate type_ =
+    when Dict.get (checkKey migrate type_) ctx.checks is
         Nothing ->
-            Err ("a reference to Inbound.check at " ++ Inbound.render type_ ++ " that no check was made for")
+            Err ("a reference to a check at " ++ checkKey migrate type_ ++ " that no check was made for")
 
         Just c ->
             let
@@ -920,11 +939,11 @@ usesHoles norm =
 {-| A reference to `Inbound.check` applied to all its arguments: the check,
 called directly.
 -}
-checkCall : Ctx -> Core.Type -> Array String -> Result String String
-checkCall ctx type_ args =
-    when Dict.get (Inbound.render type_) ctx.checks is
+checkCall : Ctx -> Bool -> Core.Type -> Array String -> Result String String
+checkCall ctx migrate type_ args =
+    when Dict.get (checkKey migrate type_) ctx.checks is
         Nothing ->
-            checkValue ctx type_
+            checkValue ctx migrate type_
                 |> Result.map (\head -> applyOne head args)
 
         Just c ->
@@ -943,7 +962,7 @@ checkCall ctx type_ args =
                     )
 
             else
-                checkValue ctx type_
+                checkValue ctx migrate type_
                     |> Result.map (\head -> applyOne head args)
 
 
@@ -1875,8 +1894,8 @@ expr ctx env e =
                     Err ("a local `" ++ name ++ "` that nothing binds")
 
         Core.EGlobal q ->
-            if Inbound.isCheck q then
-                checkValue ctx e.type_
+            if Inbound.isCheck q || Inbound.isMigrate q then
+                checkValue ctx (Inbound.isMigrate q) e.type_
 
             else if Inbound.isOut q then
                 outValue ctx e.type_
@@ -2078,8 +2097,8 @@ application ctx env e =
             (\out ->
                 when sp.head.node is
                     Core.EGlobal q ->
-                        if Inbound.isCheck q then
-                            checkCall ctx sp.head.type_ out
+                        if Inbound.isCheck q || Inbound.isMigrate q then
+                            checkCall ctx (Inbound.isMigrate q) sp.head.type_ out
 
                         else if Inbound.isOut q then
                             outCall ctx sp.head.type_ out

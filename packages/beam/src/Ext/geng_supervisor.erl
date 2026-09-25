@@ -20,25 +20,46 @@ erase(Value) -> Value.
 start_link(Tree) ->
     supervisor:start_link(?MODULE, {tree, Tree}).
 
-start_link(Id, Tree) ->
-    supervisor:start_link(?MODULE, {tree, Id, Tree}).
+%% A nested tree, by the ids on the path to it from the application's root
+%% (`none` under a dynamic supervisor, which no root names), the last its own.
+start_link(Path, Tree) ->
+    supervisor:start_link(?MODULE, {tree, Path, Tree}).
 
 start_dynamic(Name) ->
     supervisor:start_link({local, Name}, ?MODULE, {dynamic, Name}).
 
-init({tree, Id, Tree}) ->
+init({tree, Tree}) ->
+    init({tree, [], Tree});
+init({tree, Path, Tree}) ->
     %% D440 · what observer and `sys` call a nested tree: its id.
-    proc_lib:set_label({geng_supervisor, Id}),
-    init({tree, Tree});
-%% A `Supervisor` and a `Child` are D443's flat tuples, their records' fields
-%% in alphabetical order.
-init({tree, {supervisor, Children, Intensity, Period, Strategy}}) ->
-    {ok, {#{strategy => strategy(Strategy), intensity => Intensity, period => Period},
-          [child(C) || C <- erlang:tuple_to_list(Children)]}};
+    _ = case Path of
+        {dynamic, Id} -> proc_lib:set_label({geng_supervisor, Id});
+        [_ | _] -> proc_lib:set_label({geng_supervisor, lists:last(Path)});
+        [] -> ok
+    end,
+    tree(Path, current(Path, Tree));
 init({dynamic, Name}) ->
     proc_lib:set_label({geng_supervisor, Name}),
     {ok, {#{strategy => one_for_one, intensity => 1, period => 5}, []}}.
 
+%% D452 · During an upgrade that keeps state, `supervisor` asks `init` again
+%% for its children with the arguments it was started with, which hold the old
+%% build's tree; the new build's is found by the path from the application's
+%% root instead, so that every child a restart starts is the new build's
+%% (m2-beam-toptier.md §TT25.2, §TT28).
+current(Path, Tree) when is_list(Path) ->
+    case geng_upgrade:active() andalso geng_upgrade:tree(Path) of
+        {ok, New} -> New;
+        _ -> Tree
+    end;
+current(_, Tree) ->
+    Tree.
+
+%% A `Supervisor` and a `Child` are D443's flat tuples, their records' fields
+%% in alphabetical order.
+tree(Path, {supervisor, Children, Intensity, Period, Strategy}) ->
+    {ok, {#{strategy => strategy(Strategy), intensity => Intensity, period => Period},
+          [child(Path, C) || C <- erlang:tuple_to_list(Children)]}}.
 strategy(oneForOne) -> one_for_one;
 strategy(oneForAll) -> one_for_all;
 strategy(restForOne) -> rest_for_one.
@@ -47,8 +68,9 @@ restart(permanent) -> permanent;
 restart(transient) -> transient;
 restart(temporary) -> temporary.
 
-%% An id is a name: an atom, and a server's registered name.
-child({child, Id, Restart, Shutdown, Start}) ->
+%% An id is a name: an atom, and a server's registered name. `Path` is the
+%% tree's own, which a nested tree extends.
+child(Path, {child, Id, Restart, Shutdown, Start}) ->
     Name = erlang:binary_to_atom(Id, utf8),
     Common = #{id => Name, restart => restart(Restart)},
     case Start of
@@ -62,7 +84,7 @@ child({child, Id, Restart, Shutdown, Start}) ->
             Common#{start => {geng_worker, start_task, [Name, Task]},
                     shutdown => Shutdown, type => worker};
         {startTree, Tree} ->
-            Common#{start => {?MODULE, start_link, [Name, Tree]},
+            Common#{start => {?MODULE, start_link, [below(Path, Name), Tree]},
                     shutdown => infinity, type => supervisor};
         startDynamic ->
             Common#{start => {?MODULE, start_dynamic, [Name]},
@@ -78,7 +100,7 @@ start_child(Name, Child, Succeed, Fail) ->
             none ->
                 Fail(noSupervisor);
             Sup ->
-                case supervisor:start_child(Sup, child(Child)) of
+                case supervisor:start_child(Sup, child({dynamic, Name}, Child)) of
                     {ok, Pid} when is_pid(Pid) -> Succeed({pid, Pid});
                     {ok, Pid, _} when is_pid(Pid) -> Succeed({pid, Pid});
                     {error, {already_started, _}} -> Fail(alreadyStarted);
@@ -104,6 +126,9 @@ terminate_child(Name, Id, Succeed, _Fail) ->
         Succeed(#{})
     end),
     fun() -> erlang:unlink(Waiting), erlang:exit(Waiting, kill), ok end.
+
+below(Path, Name) when is_list(Path) -> Path ++ [Name];
+below(_, Name) -> {dynamic, Name}.
 
 supervisor_named(Name) ->
     try erlang:binary_to_existing_atom(Name, utf8) of
