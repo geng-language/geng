@@ -54,7 +54,7 @@ corpus entry changes colour on its own.
 | `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71) |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
-| `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |
+| `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
 | `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | [compiler-node#14](https://github.com/gren-lang/compiler-node/issues/14) |
 | `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15) |
 | `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | [core#165](https://github.com/gren-lang/core/issues/165) |
@@ -64,12 +64,12 @@ corpus entry changes colour on its own.
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | [test#4](https://github.com/gren-lang/test/issues/4) |
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 
-Forty-five of the forty-six were found against **stock `gren` 0.6.6**,
-`gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22; the `erlang/otp` one
-against the Erlang/OTP 27 this repository's devbox pins. Twenty-two have been
-filed. Two were already recorded upstream, one was reviewed and judged not
-worth filing, and **twenty-one are waiting for review**, the rows above saying
-not yet filed. Of the first of them:
+Forty-eight of the forty-nine were found against **stock `gren` 0.6.6**, with
+the package releases each report's header names; the `erlang/otp` one against
+the Erlang/OTP 27 this repository's devbox pins. Forty-five have been filed,
+the last twenty-three on 2026-09-24. Two were already recorded upstream, and
+two were reviewed and are not being filed: one judged not worth it, one
+behaviour upstream intends. None is waiting for review. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`

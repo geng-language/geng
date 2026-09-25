@@ -278,8 +278,8 @@ in the corpus builds an array of negative length, which is why nothing caught it
 origin/main...geng` over that file is empty — so this is stock Gren's too.
 No issue is open on it (`gh issue list` over `gren-lang/core`, searched for
 `initialize`, `repeat` and the message), and
-`docs/upstream/core-array-initialize-negative-count-crashes.md` is written for
-review. §AR9's step 2 puts the rows in the corpus, where `stock-gren` runs them
+`docs/upstream/core-array-initialize-negative-count-crashes.md` is filed as
+`core#167`. §AR9's step 2 puts the rows in the corpus, where `stock-gren` runs them
 too.
 
 ## AR6 · Sorting is where Geng loses

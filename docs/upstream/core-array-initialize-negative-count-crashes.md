@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren-lang/core` 7.4.2 (`src/Gren/Kernel/Array.js`), node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-24-array-initialize-negative
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#167](https://github.com/gren-lang/core/issues/167).
 
 `Array.repeat n x` and `Array.initialize n 0 f` with `n` computed as, say, a
 padding width (`width - String.count s`) throw `RangeError: Invalid array length`
