@@ -628,7 +628,8 @@ became the byte 1 on any host, and the answer was `LE` on a big-endian one too.
 `Ext/Bytes.js` reads the buffer: `new Uint8Array(new Uint32Array([1]).buffer)`.
 No little-endian host can tell the two apart, so no case moved, and none can
 hold it. It is stock Gren's too, and `elm/bytes`'s; no issue is open on either,
-and `docs/upstream/core-get-host-endianness-always-le.md` is written for review.
+and `docs/upstream/core-get-host-endianness-always-le.md` is filed as
+`core#164`.
 
 ### BY13.3 · What holds it
 

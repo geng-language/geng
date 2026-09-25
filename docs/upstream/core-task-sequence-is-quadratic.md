@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-16-task-sequence-quadratic
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#166](https://github.com/gren-lang/core/issues/166).
 
 `Task.sequence` over 80,000 tasks that each succeed at once takes about 11
 seconds; `Task.concurrent` over the same array takes about 30 ms. Doubling the

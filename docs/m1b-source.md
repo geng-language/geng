@@ -1388,9 +1388,9 @@ fork builds calls them any more.
   handler that meant to retry tested for `EEXIST` instead, so the attempt ended
   as `UnexpectedError`. Against stock, with another process creating and
   removing the lock in a loop, that was 929 and 1,235 of 2,000 attempts on two
-  runs, and none with the test corrected. It is written up for review as
+  runs, and none with the test corrected. It is written up as
   `docs/upstream/compiler-node-lock-released-during-metadata-is-an-error.md`,
-  and it is not on the tracker.
+  filed as `compiler-node#14`.
 
   `compiler-node/integration-tests` is a task `main` now, and its `gren.json`
   takes `core`, `node` and `compiler-common` as `local:` paths into `vendor/`,
@@ -1962,7 +1962,7 @@ the process was killed. It sets `__root` again and puts the process back on the
 queue. It is stock's code. On stock 0.6.6, a task waiting on
 `FileSystem.readFile` runs on after `Process.kill`, and after a sibling fails in
 `Task.concurrent`. Written up as `docs/upstream/core-cancelled-task-runs-on.md`,
-which is not on the tracker. `core#136` is a binding re-entered through a
+filed as `core#165`. `core#136` is a binding re-entered through a
 manager's mailbox, and `core#35` is `kill` called twice. **In the fork's tree,
 131 functions in extern files take `succeed` and `fail`, and 3 of them return a
 cancel function** (`Process.sleep`, `ChildProcess`'s run and `HttpClient`'s
@@ -2024,8 +2024,8 @@ is stock's code too. On stock, 10,000 tasks take 29 ms and 80,000 take 11 to
 14 seconds, while `concurrent` over the same 80,000 takes 25 ms. Running the
 first half, then the second, and appending copies each result once per level.
 On stock that takes 26 ms for 80,000 tasks, with the same results and the same
-first failure. Written up as `docs/upstream/core-task-sequence-is-quadratic.md`.
-The tracker has no issue about `sequence`.
+first failure. Written up as `docs/upstream/core-task-sequence-is-quadratic.md`,
+filed as `core#166`.
 
 ### SO22.5 · Where the runtime goes
 

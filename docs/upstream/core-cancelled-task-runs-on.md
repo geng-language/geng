@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-16-cancelled-task-runs-on
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#165](https://github.com/gren-lang/core/issues/165).
 
 A process killed with `Process.kill` while it waits on `FileSystem.readFile`
 carries on with the rest of its task once the read finishes. The same happens to

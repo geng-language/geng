@@ -332,7 +332,7 @@ UTF-8 functions. `core`'s kernel is 11 files and 2,522 lines, from 12 and
 - **`String.split ""` cut an astral character in two.** JavaScript's
   `split("")` splits between code units, so `split "" "a😀b"` answered four
   pieces, two of them lone surrogates. It answers codepoints now. Stock does
-  the same, the tracker has nothing for it, and the report waits for review:
+  the same, the tracker had nothing for it, and the report is filed as `core#163`:
   `docs/upstream/core-split-empty-separator-cuts-characters.md`, reproduced in
   `gren-bug-reports` `2026-09-15-split-empty-separator`.
 - **`String.toInt` answered numbers no `Int` holds.** The kernel's loop built a

@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-15-host-endianness
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#164](https://github.com/gren-lang/core/issues/164).
 
 A program that picks a byte order with `Bytes.getHostEndianness`, for example to
 read a native-endian file or buffer, gets `LE` on every host. On a big-endian

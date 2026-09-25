@@ -52,13 +52,13 @@ corpus entry changes colour on its own.
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70) |
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72) |
 | `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71) |
-| `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | not yet filed |
-| `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
+| `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
+| `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |
-| `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | not yet filed |
-| `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | not yet filed |
-| `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | not yet filed |
-| `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | not yet filed |
+| `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | [compiler-node#14](https://github.com/gren-lang/compiler-node/issues/14) |
+| `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15) |
+| `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | [core#165](https://github.com/gren-lang/core/issues/165) |
+| `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | [core#166](https://github.com/gren-lang/core/issues/166) |
 | `test-suite-does-not-build.md` | `gren-lang/test` | — | not yet filed |
 | `test-int52-low-half-signed.md` | `gren-lang/test` | — | not yet filed |
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | not yet filed |

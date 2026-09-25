@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/compiler-node`
 **Found against:** `gren` 0.6.6, `gren-lang/compiler-node` 5.0.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-17-report-title-dashes
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15).
 
 `Cli.Report.toString` puts a space between the title and the dashes when the
 report has a path, and none when it has no path, so every path-less report the
