@@ -5808,7 +5808,11 @@ work first, since the rest stands on an application that owns its processes.
       funs, the supervisor's retained specs, D412's kept values); a
       specialization's counter name can mean another type in the next build;
       D401's check reads v1's state declared again in v2 except its `Dict`.
-      Six questions for Gilbert in §TT25.7.*
+      Six questions for Gilbert in §TT25.7.* *Decided 2026-09-25 as
+      D452–D457 (§TT26): state kept per server, decided at release time;
+      `Server.withMigration`; workers and changed dynamic children restarted
+      or stopped; specializations named by instance (first); meanwhile a
+      `code_change` that says why.*
 - [x] **ETS**: a typed table — keys and values checked in and out as
       `Inbound`/`Outbound` do — with the access and ownership modes
       `big-experiment`'s hot data used (public, read-concurrent, owned by a

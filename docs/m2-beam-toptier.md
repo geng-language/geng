@@ -472,7 +472,7 @@ representation — through `Inbound` at a declared v1 type, or a migration the
 program writes over a `Handle`? And what of `upgrades.md`'s finding that data
 outlives code in mailboxes and tables too. Nothing is proposed before that.
 
-*Surveyed 2026-09-25 in §TT25, with questions for Gilbert in §TT25.7.*
+*Surveyed 2026-09-25 in §TT25; decided as D452–D457 (§TT26).*
 
 ## TT7 · Testing on the BEAM — to survey first
 
@@ -2655,3 +2655,44 @@ loud.
    `update` fails and the node comes back on the old release, and say it in
    `Beam.Server`'s documentation beside "who starts it decides how it is
    upgraded". A bare `load_module` calls nothing and is not caught by it.
+
+---
+
+## TT26 · Gilbert's answers to §TT25.7, 2026-09-25
+
+Gilbert took every leaning, and the sixth as rewritten below:
+
+- **D452** (§TT25.7 Q1): **a server's state is kept across an upgrade**, in
+  §TT25.6's shape: the appup `geng release` writes loads what changed and
+  updates every Geng server, state machine and supervisor, and the runtime
+  finds every retained value again from v2's roots. `restart_application`
+  (D438) stays what a release is upgraded by until it is built.
+- **D453** (Q2): **what is kept is decided per server, at release time**, from
+  the two builds: the same state type, holding no function, is kept; a changed
+  one is migrated when the spec declares how, and otherwise that one server is
+  restarted on v2's spec.
+- **D454** (Q3): **`Server.withMigration : (old -> Task Never state) -> Spec state -> Spec state`**,
+  and the same for `Beam.StateMachine`'s data. `old` is read with a check at
+  the declared type over Geng's own representation: a `Dict` or `Set` read as
+  `core`'s tree and built again with v2's `Ord`, and a function in `old`
+  refused at compile time.
+- **D455** (Q4): **a worker whose code changed is restarted by the upgrade**,
+  and **a dynamic supervisor's children are kept only when nothing of theirs is
+  in reloaded code**, else stopped; both written down, since neither has a
+  root to be found again from.
+- **D456** (Q5): **a specialization is named by the instance it is, not by a
+  counter over the build**, and it is built first: the same name is the same
+  instance in every build, a module whose source did not change does not
+  change, and old code that calls an instance the new build lacks gets `undef`
+  rather than another type's code.
+- **D457** (Q6, as §TT25's follow-up rewrote it): the `update` case already
+  fails safe — `geng_server` has no `code_change/3`, `sys:change_code`
+  answers `undef`, and `release_handler` restarts the node on the old
+  release — so what is added is **the reason**: `geng_server` and
+  `geng_statem` get a `code_change` that answers an error saying a Geng
+  application is upgraded by `geng release`, and `Beam.Server`'s and
+  `Beam.StateMachine`'s documentation say that a `load_module` upgrade, which
+  calls nothing, stops the application at its next restart (§TT25.2).
+  D452 replaces the error with the migration when it is built.
+
+Order: D457 now, since it is small; then D456; then D452–D455 together.
