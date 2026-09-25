@@ -483,6 +483,9 @@ and the node runner need of a platform, what a BEAM runner is (an escript, a
 Geng — a server started under test, a message awaited with a deadline — against
 ExUnit's and Common Test's.
 
+*Surveyed 2026-09-25 in §TT30 (`bench/beam-test`); five questions for Gilbert
+in §TT30.6.*
+
 ---
 
 ## TT8 · What the console shows — built 2026-09-23
@@ -2944,3 +2947,233 @@ with its state** (`get` 5) where it held it to a new one with a fresh state.
 about three times while it waits, gave the tree 30 ms, and under all ten
 gates at once the tree had finished before `sys:suspend` reached it; it
 waits 300 ms now, which no load here reaches. All ten gates hold.
+
+---
+
+## TT30 · Testing on the BEAM — surveyed 2026-09-25
+
+§TT7's survey. `bench/beam-test` holds it: `prepare.py` derives from the
+vendored packages a `beam` copy of each pure suite `harness/suites.py` runs on
+node, and of the two packages it needs changed, and `run.sh` builds and runs
+each, the process-aware probe (`probe/`) and the same questions put to ExUnit
+(`exunit/`), into `results.txt`. What the survey added to the packages is two
+Erlang files (`ext/`) and a stand-in for `Test.Runner.Node` (`runner/`),
+sixty lines on `Beam` and `Console`.
+
+**Every build and every run in it is under a memory cap**, and §TT30.2 is
+why: the survey's first run of `gren-lang/test`'s own suite on the BEAM was
+not capped, grew to 54 GB and was killed by the kernel with the session that
+ran it (2026-09-25, 08:13).
+
+### TT30.1 · What `gren-lang/test` needs of a platform, and the suites that run
+
+`gren-lang/test` is Geng except **one extern, `Test.Runner.runThunkWith`**,
+which runs a test's thunk and answers what it threw; it has only a `js` row, so
+a `beam` build of any suite is refused (`EXTERNS DO NOT SERVE THE TARGET`).
+`ext/geng_test.erl` is its `erlang` row: `try`, with a `geng_todo` answered as
+`Debug.todo`'s place and message and anything else as Erlang prints it. The
+node runner, `Test.Runner.Node`, needs the clock (the seed), stdout and
+stderr, the exit status, and `Terminal.describe` for colour; `beam` has all
+but `Terminal`, which is the `node` package's, and the stand-in writes
+without colour.
+
+With that, every suite `suites.py` runs whose code is not node's passes on
+the BEAM with its node count:
+
+| suite | node | BEAM, tests in the runner's process | BEAM, a process each (64 MB) |
+|---|---|---|---|
+| `core` | 806, 0.23 s | 806, 0.64 s | 806, 0.72 s |
+| `compiler-common` | 424, 0.33 s | 424, 1.91 s | 424, 1.97 s |
+| `url` | 105, 0.07 s | 105, 0.14 s | |
+| `diff` | 10, 0.06 s | 10, 0.14 s | |
+| `test` `SeedTestsMain` | 1 | 1, 0.13 s | |
+| `test` `TestsMain` | 382, 5.07 s | **killed at the 3 GB cap after 2.89 s** | 381 and 1 (§TT30.2), 12.68 s |
+
+The times are the whole process, the BEAM's start (about 0.14 s, `diff`'s
+whole run) included. `url` needed `erlang` rows for its two externs,
+`percentEncode` and `percentDecode`, which are JavaScript's
+`encodeURIComponent` and `decodeURIComponent` (`ext/geng_url.erl`, twenty
+lines); `core`, `compiler-common` and `diff` needed nothing. `compiler-common`,
+the parser, is the one whose time is not the start: 6× node's.
+
+What does not run is what is node's, and the table's split is by what the
+suite or its runner imports, not by what is tested:
+
+- `node`, the six `node-*` suites, `compiler-node`, `compiler-node-cli`,
+  `argparse`, `format-cli`, `toml-conformance`: node's platform is what they
+  test, or they drive child processes and files.
+- `unit-node`, `bignum`, `civil-time` and `toml` run on `gren-unit-node`, which
+  imports `Node`, `FileSystem`, `Terminal` and `gren-argparse`. The three
+  libraries under test are `runtime = "any"`; **only the runner ties them to
+  node**, and `toml`'s fixtures, which its suite reads from files.
+- `effectful-tests` and `core-integration` run on
+  `blaix/gren-effectful-tests`, whose `run` takes a `Node.Environment` and
+  which colours with `Terminal`. `prepare.py` ports it in three edits (no
+  environment, `Console`, `Beam.setExitCode`); §TT30.4 runs on the port.
+  `core-integration`'s own tests use `Crypto` and `Node` and were not built.
+
+### TT30.2 · A test that recurses without end takes the machine
+
+`gren-lang/test`'s suite has a test that throws, `RunnerTests`' "when a test
+raises an exception, it is turned into a failure". Since `Debug.todo` did not
+throw on Geng (`m1b-extern.md` §H18.4), the fork's edit makes it throw "the
+way any program can: by running out of stack", with a recursion that is not a
+tail call, and expects node's `RangeError: Maximum call stack size exceeded`.
+**A BEAM process has no stack limit**: its stack is in its heap, which grows
+until the node cannot allocate. Run in the runner's process, the suite reached
+the 3 GB cap in under 3 s; uncapped, 54 GB. With that one test taken out,
+`RunnerTests`' other nine pass in 0.15 s at 80 MB.
+
+This is the BEAM's, not Geng's. ExUnit does the same (`exunit/runaway_test.exs`,
+the same recursion given a base case it never reaches; without one it ran
+for 85 s at a steady 97 MB, as a loop would): **the 3 GB cap in 2.46 s**. Neither
+ExUnit, EUnit nor Common Test sets `max_heap_size` anywhere in their sources.
+
+`ext/geng_test.erl` with `GENG_TEST_MAX_MB` set runs each thunk in a process
+of its own, spawned with `max_heap_size` and `kill => true`, and answers a
+killed one as a failure that says so. It costs `core` 0.64 → 0.72 s for 806
+processes and `compiler-common` 1.91 → 1.97 s, and the runaway test is a
+failure where it was the machine:
+
+| limit | `TestsMain` | peak RSS | what fails |
+|---|---|---|---|
+| none | killed | 3 GB (the cap) | the node |
+| 64 MB | 381 pass, 1 fails, 12.68 s | 393 MB | the runaway test, on its message: ours, not `RangeError` |
+| 8 MB | 378 pass, 4 fail, 1.02 s | 122 MB | the runaway test, and three of `ShrinkingChallengeTests`' (`large union list`, `lengthArray`, `deletion`), which need more |
+
+So the limit has to be generous, and a suite has to be able to raise it. The
+peak is about six times the limit because the limit is checked at a garbage
+collection and a collection copies.
+
+### TT30.3 · What the runner is on the BEAM
+
+A `beam` build writes an escript and an `.otp` tree holding the `.app`
+(D384, D433). They differ in what runs before `main`: **the escript's
+`geng_main` runs `main` and nothing else; `geng_app` starts the application's
+tree first** (D436, `m2-otp-app.md` §OA11). So a test program whose tests use
+the application's tree passes or fails by how it is started (§TT30.4's first
+row). The three shapes a runner could have:
+
+| | the tree | what `mix test`/`gleam test` do | cost |
+|---|---|---|---|
+| the escript, a `main` that runs the tests | not started | — | nothing new; a test of the tree starts it by hand |
+| `geng test`: build the tests, start a node, start the application when the manifest names one, run the tests in it | started, once | `mix test` starts the application before the tests; `gleam test` runs `gleeunit`'s `main` over every `_test` module | a command, and a generated `main` |
+| a release | started | neither | a release per test run |
+
+### TT30.4 · Process-aware testing in Geng today
+
+`probe/src/Main.geng` asks the questions ExUnit answers with `start_supervised`
+and `assert_receive`, in the effectful port's `await`, against a tree of one
+dynamic supervisor, `pool`, and a `Counter` server:
+
+| probe | as the escript | as the application |
+|---|---|---|
+| start `c0` under `pool` | `Err NoSupervisor` | started |
+| start `c1`, call it twice | the start fails | `2` |
+| start `c1` again, in the next test | `Err NoSupervisor` | **`Err AlreadyStarted`**: the first test's server is still there |
+| `callWithin 50` a call that takes 500 ms | | `TimedOut` |
+| monitor `c3`, stop it, `Source.next` its `Down` under a 1 s deadline | | the `Down` arrives |
+| `Debug.todo` in a test body | a failure with its place and message; the next test runs | the same |
+| a call that crashes the server | | `Crashed "{geng_todo,<<\"TODO in module `Counter` on line 30\">>,<<\"the server crashes\">>}"` |
+| a task under a 100 ms deadline that takes 5 s | "Task failed: the task failed" | the same |
+
+And `probe/src/Hang.geng`, a passing test and then one `await` on a `Source`
+nothing emits into, with no deadline: **the run never ends and writes
+nothing**, not the passing test either, until `timeout` kills it.
+
+What it finds:
+
+1. **A test cannot own a process.** The only way Geng starts a server is
+   `Supervisor.startChild` under a dynamic supervisor already running, and
+   what a test starts outlives it. ExUnit's `start_supervised!` starts it
+   under the test's own supervisor and stops it when the test ends; there,
+   the second start of the same name passes.
+2. **A test cannot receive what it is sent.** `main`'s process, and every
+   process a runner would run a test in, drops what is not the runtime's
+   (D404, D409), so there is no `assert_receive`: a test can see a `Down`
+   through a monitor's `Source`, and a server's messages only by being a
+   server. ExUnit's `assert_receive` waits 100 ms by default (measured:
+   104 ms).
+3. **Nothing bounds a test's time.** `Task.race` with `Process.sleep` is a
+   deadline (`within` in the probe) and `Client.callWithin` is one for a call,
+   but a task that never ends ends the run, and the effectful runner, which
+   runs every `await` before it reports anything, loses every result with it.
+   ExUnit fails a test after 60 s (measured: its configuration, and a hung
+   test at `timeout: 1000` failed at 1.0 s with the run going on), EUnit after
+   5 s (`eunit_internal.hrl`'s `DEFAULT_TEST_TIMEOUT`), Common Test after
+   30 minutes (`ct_framework.erl`'s default `timetrap`).
+4. **A failed task says nothing.** The effectful `await` answers every error
+   as "the task failed", since its error type has no `Inspect`, and so the
+   deadline's own `"deadline"` is not shown either. The probe wraps a task in
+   `Result` to see its error (`result`), which is how the `NoSupervisor` row
+   was found.
+5. **A crash reason is Erlang's.** A server's crash reaches the caller as
+   `Crashed` with the reason as Erlang prints it; the same `Debug.todo` in a
+   test body is shown as its place and message.
+6. **OTP's reports share the output.** The application run wrote six
+   supervisor, error and crash reports into the test output, about the two
+   servers the probe stopped and crashed.
+
+ExUnit runs each test in a process of its own (measured: a different pid per
+test), which is what makes a test's `start_supervised`, its mailbox and its
+timeout its own. The survey's per-test process (§TT30.2) is that process.
+
+### TT30.5 · Found on the way
+
+- **`GENG_DEP_ERRORS=1` shows nothing for a package whose module imports one
+  the platform lacks.** The effectful port's `import Terminal` on `beam` was
+  reported as `PROBLEM BUILDING DEPENDENCIES` with the reason empty, and the
+  package named as version 1.0.0 where its manifest says 6.0.0; built by
+  itself, the package said `You are trying to import a Terminal module`.
+- **`erlc` warns about emitted code**, "a term is constructed, but never used"
+  (two in `core`'s suite, four in `compiler-common`'s, eight in `test`'s),
+  at a Geng file's name and a position no line of it has
+  (`FloatWithinTests.geng:21:307`, where line 21 is 118 characters). §BM28
+  fixed the same warning once, for `let rec` groups; what emits this one, and
+  where its position comes from, was not looked into.
+- **A package summary of 80 characters or more crashes the build** with a
+  Haskell `DecodeProblem` that prints the whole build's input, every source
+  in it (4 MB, for the survey's runner): the front end sends the outline to
+  the backend without checking the length its decoder holds it to. Known
+  upstream, `gren-lang/compiler#380`; the fork inherits it.
+- **`Terminal` is the `node` package's**, and `beam` has nothing like it, so
+  a runner on the BEAM cannot ask whether its output is a terminal with
+  colour.
+
+### TT30.6 · For Gilbert
+
+1. **The ported suites run on the BEAM, as a gate.** `suites.py` gains a
+   `beam` run of `core`, `test`, `compiler-common`, `url` and `diff`, each
+   held to its node count, with `runThunkWith`'s and `url`'s `erlang` rows
+   landed in the packages? *Leaning yes, first*: it is §TT30.1 as it stands,
+   and it would have found `url`'s missing rows.
+2. **A test's thunk runs in a process of its own with a heap limit** on the
+   BEAM, in `runThunkWith`'s row, the limit generous by default and settable
+   per suite? *Leaning yes, at 256 MB*: four times what the largest test
+   measured here needs, and a runaway is a failure instead of the machine.
+   The fork's "catching exceptions" test then expects a failure that says the
+   test threw, not node's words.
+3. **The runner is `geng test`**: build the project's tests for its target,
+   and on the BEAM run them in a node that has started the application when
+   the manifest names one, as `mix test` does? *Leaning yes.* The escript
+   runs `main` without the tree (§TT30.3), and a release per run is what
+   neither Elixir nor Gleam asks of a test. The suites' own `main`s keep
+   working on node meanwhile.
+4. **A test owns processes, and receives**: in the `beam` package, a test's
+   process is given a supervisor that what it starts is stopped with at the
+   test's end (`start_supervised`), and a mailbox checked against a declared
+   type that the test reads with a deadline (`assert_receive`)? *Leaning yes,
+   for the test's process only*: D409 keeps `main`'s mailbox closed so that
+   nothing piles up where nothing reads, and a test that asks for its mailbox
+   is reading it.
+5. **Task tests** are effectful's `await`, changed three ways: an error shown
+   (`Inspect` on it), every test under a deadline (60 s by default, as
+   ExUnit), and each result reported when its test ends rather than after
+   every task has run? *Leaning yes*, with `gren-unit-node`'s fixtures (a
+   suite's set-up and tear-down tasks) as the shape for a server shared by a
+   suite's tests.
+
+Steps, in order: the two rows and the `beam` axis of `suites.py` (1); the
+per-test process (2); `geng test` (3); the test's own processes and mailbox
+(4) and task tests (5), which are one package over `gren-lang/test`'s runner.
+§TT30.5's first two items are defects to fix whatever the answers are.

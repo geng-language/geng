@@ -1,0 +1,35 @@
+module Counter exposing (Request(..), spec)
+
+{-| §TT30's server under test: a count, a slow call, a stop and a crash. -}
+
+import Beam.Server as Server
+import Process
+import Task exposing (Task)
+
+
+type Request
+    = Incr
+    | Slow Int
+    | Quit
+    | Crash
+
+
+spec : Server.Spec Int
+spec =
+    Server.spec { init = Server.init (Task.succeed 0), handleCall = handleCall }
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    when request is
+        Incr ->
+            Server.call (\n -> Task.succeed { reply = n + 1, state = n + 1 })
+
+        Slow ms ->
+            Server.call (\n -> Process.sleep (toFloat ms) |> Task.map (\_ -> { reply = n, state = n }))
+
+        Crash ->
+            Server.call (\n -> Task.succeed { reply = Debug.todo "the server crashes", state = n })
+
+        Quit ->
+            Server.callOrStop (\n -> Task.succeed { next = Server.Stop, reply = n })

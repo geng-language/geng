@@ -1,0 +1,139 @@
+=== the suites (§TT30.1, §TT30.2)
+core Main, in the runner's process: exit 0, 0.64 s, 112412 KB | Passed: 806 Failed: 0 
+core Main, in a process each, heap limit 64 MB: exit 0, 0.72 s, 108332 KB | Passed: 806 Failed: 0 
+compiler-common Main, in the runner's process: exit 0, 1.91 s, 112004 KB | Passed: 424 Failed: 0 
+compiler-common Main, in a process each, heap limit 64 MB: exit 0, 1.97 s, 120004 KB | Passed: 424 Failed: 0 
+url Main, in the runner's process: exit 0, 0.14 s, 82316 KB | Passed: 105 Failed: 0 
+diff Main, in the runner's process: exit 0, 0.14 s, 81884 KB | Passed: 10 Failed: 0 
+test SeedTestsMain, in the runner's process: exit 0, 0.13 s, 81500 KB | Passed: 1 Failed: 0 
+test TestsMain, in the runner's process: exit 137, 2.89 s, 3151632 KB | 
+test TestsMain, in a process each, heap limit 64 MB: exit 1, 12.68 s, 392784 KB | Passed: 381 Failed: 1 
+✗ when a test raises an exception, it is turned into a failure
+    Just { description = "This test failed because it threw an exception: \"the test's process passed its heap limit of 64 MB\"", given = Nothing, reason = Custom }
+    Just { description = "This test failed because it threw an exception: \"RangeError: Maximum call stack size exceeded\"", given = Nothing, reason = Custom }
+test TestsMain, in a process each, heap limit 8 MB: exit 1, 1.02 s, 122148 KB | Passed: 378 Failed: 4 
+✗ when a test raises an exception, it is turned into a failure
+✗ [large union list] Simplifies towards [[0, 1, -1, 2, -2]]
+✗ [lengthArray] Simplifies towards [900]
+✗ [deletion] Simplifies towards { first = [0, 0], second = 0 }
+=== the process-aware probe (§TT30.4)
+as the escript: exit 1, 0.25 s, 82108 KB | Passed: 1 Failed: 8 
+↓ process-aware probe
+↓ start c0 under the dynamic supervisor pool
+✗ starts
+    ▼▼▼ ▼▼▼▼▼▼▼▼▼▼▼▼▼▼
+    Err "NoSupervisor"
+    ╵
+    │ |> Expect.equal
+    ╷
+    Ok {}
+    ▲▲ ▲▲
+
+
+↓ process-aware probe
+↓ start c1
+✗ Task failed
+    the task failed
+
+
+↓ process-aware probe
+↓ start c1 again, in the next test
+✗ the first test's c1 is still there
+    ▼▼▼ ▼▼▼▼▼▼▼▼▼▼▼▼▼▼
+    Err "NoSupervisor"
+    ╵
+    │ |> Expect.equal
+    ╷
+    Ok {}
+    ▲▲ ▲▲
+
+
+↓ process-aware probe
+↓ start c2
+✗ Task failed
+    the task failed
+
+
+↓ process-aware probe
+↓ start c3
+✗ Task failed
+    the task failed
+
+
+↓ process-aware probe
+✗ a todo in a test body
+    This test failed because it threw an exception: "Error: TODO in module `Main` on line 71
+    
+    the test body crashes"
+
+
+↓ process-aware probe
+↓ start c4
+✗ Task failed
+    the task failed
+
+
+↓ process-aware probe
+↓ a deadline that passes
+✗ Task failed
+    the task failed
+
+TEST RUN FAILED
+
+Passed: 1
+Failed: 8
+as the application: exit 1, 1.34 s, 87080 KB | Passed: 5 Failed: 4 
+↓ process-aware probe
+↓ start c1 again, in the next test
+✗ the first test's c1 is still there
+    ▼▼▼ ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼
+    Err "AlreadyStarted"
+    ╵
+    │ |> Expect.equal
+    ╷
+    Ok {}
+    ▲▲ ▲▲
+
+
+↓ process-aware probe
+✗ a todo in a test body
+    This test failed because it threw an exception: "Error: TODO in module `Main` on line 71
+    
+    the test body crashes"
+
+
+↓ process-aware probe
+↓ start c4
+↓ a call that crashes the server
+✗ answers Crashed, as Erlang prints the reason
+     ▼▼▼▼▼▼▼▼▼ ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼
+    "Crashed \"{geng_todo,<<\\\"TODO in module \u{0060}Counter\u{0060} on line 32\\\">>,<<\\\"the server crashes\\\">>}\"" (same string but with unicode characters escaped)
+     ▼▼▼▼▼▼▼▼▼ ▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼▼
+    "Crashed \"{geng_todo,<<\\\"TODO in module `Counter` on line 32\\\">>,<<\\\"the server crashes\\\">>}\""
+    ╵
+    │ |> Expect.equal
+    ╷
+    ""
+      
+
+
+↓ process-aware probe
+↓ a deadline that passes
+✗ Task failed
+    the task failed
+
+TEST RUN FAILED
+
+Passed: 5
+Failed: 4
+--- what else it wrote: 6 OTP reports
+one await that never ends: exit 124, 11.05 s, 83684 KB | 
+--- what it wrote: 84 bytes
+=== ExUnit (§TT30.5)
+a hung test, timeout 1000: exit 2, 1.31 s, 100436 KB | Failed: 1 test 
+     ** (ExUnit.TimeoutError) test timed out after 1000ms. You can change the timeout:
+a deep recursion: exit 137, 2.46 s, 3156704 KB | 
+the rest: exit 2, 2.44 s, 103540 KB | Failed: 1 test 
+waited 104 ms: 
+...test pid #PID<0.121.0>
+.test pid #PID<0.122.0>

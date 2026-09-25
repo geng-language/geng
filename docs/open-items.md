@@ -5837,6 +5837,14 @@ work first, since the rest stands on an application that owns its processes.
       on node only (`harness/suites.py`), so nothing tests a `beam` program in
       its own runtime; and process-aware testing (a server under test, a
       message awaited) as ExUnit has it.
+      *Surveyed 2026-09-25 (`m2-beam-toptier.md` §TT30, `bench/beam-test`):
+      `core`, `test`, `compiler-common`, `url` and `diff` pass on the BEAM
+      with their node counts, given `erlang` rows for `runThunkWith` and
+      `url`'s two externs; a test that recurses without end takes the
+      machine (54 GB, as ExUnit's would) unless it runs in a process with a
+      heap limit (`core` 0.64 → 0.72 s for 806 tests); the escript runs `main`
+      without the application's tree; a test cannot own a process or receive
+      a message, and nothing times one out. Five questions for Gilbert in §TT30.6.*
 - [x] **A benchmark against Erlang, Elixir and Gleam**: the `grid` port timed
       beside the other three at the same load, and the costs Geng adds
       measured where they are paid (the checked boundary, the scheduler in the

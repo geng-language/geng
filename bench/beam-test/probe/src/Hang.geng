@@ -1,0 +1,20 @@
+module Hang exposing (main)
+
+{-| m2-beam-toptier.md §TT30: one `await` on a task that never ends, after a
+test that passes. -}
+
+import Expect
+import Source
+import Task
+import Test.Runner.Effectful as E exposing (await, test)
+
+
+main : E.Program
+main =
+    E.run <|
+        E.describe "a hang"
+            [ test "passes" <| \_ -> Expect.pass
+            , await "a Source nothing emits into, with no deadline"
+                (Task.bracket Source.new Source.close <| \s -> Source.next s) <| \_ ->
+                test "never reached" <| \_ -> Expect.pass
+            ]

@@ -1,0 +1,70 @@
+module Test.Runner.Node exposing (Options, run, runWithOptions)
+
+{-| m2-beam-toptier.md §TT30's stand-in for `test-runner-node`'s runner, under
+its name so that a suite's `main` builds for `beam` unchanged: the same
+options and the same summary, written with `Console` and ended with
+`Beam.setExitCode`, without colour, since `beam` has no `Terminal`.
+-}
+
+import Beam
+import Console
+import Random
+import Task exposing (Task)
+import Test exposing (Test)
+import Test.Runner.String
+import Time
+import UInt32
+
+
+run : Test -> Task Never {}
+run test =
+    Time.now
+        |> Task.andThen
+            (\time ->
+                runWithOptions
+                    { runs = 100
+                    , seed = Random.initialSeed (UInt32.fromInt64Wrap (Time.posixToMillis time))
+                    }
+                    test
+            )
+
+
+type alias Options =
+    { runs : Int
+    , seed : Random.Seed
+    }
+
+
+runWithOptions : Options -> Test -> Task Never {}
+runWithOptions options test =
+    let
+        summary =
+            Test.Runner.String.runWithOptions options.runs options.seed test
+
+        headline =
+            if summary.failed > 0 then
+                "TEST RUN FAILED"
+
+            else
+                when summary.autoFail is
+                    Nothing ->
+                        "TEST RUN PASSED"
+
+                    Just reason ->
+                        "TEST RUN FAILED because " ++ reason
+
+        output =
+            String.join "\n"
+                [ summary.output
+                , headline ++ "\n"
+                , "Passed: " ++ String.fromInt summary.passed
+                , "Failed: " ++ String.fromInt summary.failed
+                ]
+                ++ "\n"
+    in
+    if summary.failed > 0 || summary.autoFail /= Nothing then
+        Console.writeErr output
+            |> Task.andThen (\_ -> Beam.setExitCode 1)
+
+    else
+        Console.write output
