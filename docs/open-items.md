@@ -5802,11 +5802,16 @@ work first, since the rest stands on an application that owns its processes.
       is a Geng value of v1's representation, so v2 needs a typed way to read
       it (`Inbound` at v1's type, or a declared migration). A survey first,
       held against `upgrades.md`'s finding that data outlives code.
-- [ ] **ETS**: a typed table — keys and values checked in and out as
+- [x] **ETS**: a typed table — keys and values checked in and out as
       `Inbound`/`Outbound` do — with the access and ownership modes
       `big-experiment`'s hot data used (public, read-concurrent, owned by a
       supervised process). *Decided 2026-09-24 as D451 (§TT20): every read
-      checked, named tables, ordered sets and `select` later.*
+      checked, named tables, ordered sets and `select` later.* *Built
+      2026-09-24 (`m2-beam-toptier.md` §TT23, `interop/ets-table`):
+      `Beam.Table`, a `set` table of `{Key, Value}` rows named as `Dict`'s
+      operations are; a checked read costs nothing measurable over a believed
+      one for a scalar or a record (§TT23.1), so there is no believed form.
+      Ordered sets, match specs and `select` wait for a program that asks.*
 - [ ] **A test framework that runs on the BEAM**: today the ported suites run
       on node only (`harness/suites.py`), so nothing tests a `beam` program in
       its own runtime; and process-aware testing (a server under test, a
@@ -5880,6 +5885,11 @@ work first, since the rest stands on an application that owns its processes.
       heap settles lower two runs in five (§TT18.1), which is D448's to
       answer: take allocation down (§BM19.1), with a per-server heap option,
       and no larger default.*
+      *`Beam.Table` (§TT23.1) gives the same list a second number: a
+      `Table.get` costs about 200 ns over a task step, against `ets:lookup`'s
+      20, and none of it is the check; it is the task an extern call builds
+      (the `Succeed` and `Fail` closures, the binding, the `Task.map` over
+      the answer), which every `erlang` row pays.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

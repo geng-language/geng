@@ -406,7 +406,7 @@ Supervisor.stateMachine : String -> StateMachine.Spec state data -> Supervisor.C
 
 ## TT5 · ETS: a typed table — a strawman
 
-**Status: a strawman for Gilbert, nothing built.**
+**Status: a strawman for Gilbert; decided as D451 (§TT20) and built (§TT23).**
 
 `big-experiment`'s hot data was six ETS tables read without going through a
 process (`beam-production.md` §1). What a Geng table needs: its keys and
@@ -2111,3 +2111,155 @@ are, which needs no mapping, and the defect is in the register (`open-items.md`,
 The build caught one mistake while this was written, and it was the case's:
 `Tree.status` first asked `Beam.Client.call` for a `String`, and the reply's
 check stopped it with the term and the type, as D419 is meant to.
+
+---
+
+## TT23 · A typed table, `Beam.Table` — built
+
+D451 as built: `packages/beam/src/Beam/Table.geng` and its externs
+`packages/beam/src/Ext/geng_table.erl`. Nothing in the compiler or the runtime
+moved; like D450 it is all the `geng/beam` package's.
+
+**The API is §TT5.1's, with three changes:**
+
+```gren
+type Table key value                         -- {table, Tid}, or {table, Name}
+type Access = Private | Protected | Public
+type alias Options = { access : Access, readConcurrency : Bool, writeConcurrency : Bool }
+type NameError = NameTaken | NotAName
+
+new : Options -> Task x (Table key value)
+newNamed : String -> Options -> Task NameError (Table key value)
+named : String -> Task x (Maybe (Table key value))
+
+get : (Outbound key, Inbound value) => key -> Table key value -> Task x (Maybe value)
+member : Outbound key => key -> Table key value -> Task x Bool
+count : Table key value -> Task x Int
+foldl : (Inbound key, Inbound value) => (key -> value -> acc -> acc) -> acc -> Table key value -> Task x acc
+set : (Outbound key, Outbound value) => key -> value -> Table key value -> Task x {}
+setIfAbsent : (Outbound key, Outbound value) => key -> value -> Table key value -> Task x Bool
+remove : Outbound key => key -> Table key value -> Task x {}
+```
+
+- **The operations are named as `Dict`'s are** (`get`, `set`, `remove`,
+  `member`, `count`, `foldl`), and take the table last, as `Dict`'s take the
+  dictionary, since a Geng reader knows those names and ETS's are Erlang's.
+  `setIfAbsent` is `ets:insert_new`, the one write `Dict` has no name for,
+  and the one that is a step no other process's write comes between, so a
+  process can claim a key with it.
+- **A name is its own function, `newNamed`, and its failure is a type.** The
+  strawman's `name : Maybe String` in the options made `new` a `Task x` that
+  could fail for a taken name. An unnamed table cannot fail to be made, so
+  `new` stays `Task x`, and `newNamed` fails with `NameTaken` or `NotAName`,
+  as `Beam.Process.register` does. `named` looks a name up with
+  `binary_to_existing_atom`, so a lookup never makes an atom.
+- **The constraints are on the operations, not on `new`.** A `Table` is only
+  its handle, so it can be held in a server's state, put in a message or a
+  reply, and checked coming in (`{table, Tid}` against `Table k v` checks the
+  tuple and believes the handle, whose reads are checked anyway). The
+  specializer gives each operation the check at its caller's types; the case
+  is built with the passes off too (`"unspecialized"`), where the checks go
+  through the holes.
+
+`writeConcurrency` is there because `big-experiment`'s admission table set
+it; `Options` names both hints and no others.
+
+**Decisions inside D451 that the strawman left open:**
+
+- **A row is `{Key, Value}`**, each the Erlang shape of its Geng value (D367),
+  so an Erlang program reads a Geng table with `ets:lookup/2`, and a record
+  value is a map, not the columns of a wider tuple. A row of any other shape,
+  which only Erlang can write, is a crash naming the operation and the row:
+  `{geng_table, <<"Beam.Table.get: a row that is not {Key, Value}">>, Row}`.
+- **Misuse is a crash that says what it was**, not a failure in the task's
+  type. ETS answers every misuse with `badarg`; `geng_table` catches it where
+  it calls ETS and asks the table why: *the table has ended, with the process
+  that owned it*; *a Private table is used only by the process that owns it*;
+  *a Protected table is written only by the process that owns it*; *there is
+  no table named …*. Each is a program error or a race with an owner's crash,
+  which the reader's supervisor restarts, as it would in Erlang; a `Task
+  TableError` on every `get` would make every caller handle what a correct
+  program never meets.
+- **Two keys are one key when their Erlang shapes are one term** (`=:=`),
+  which is `==` for every Geng type but `Float`, whose `0` and `-0` are two
+  terms, and a type whose `Eq` instance is not structural. The module says
+  so.
+- **`foldl` is in no order a program may rely on**, ETS's own; it reads the
+  table with `ets:foldl` into an array and folds that in Geng, so the step
+  function is Geng's, never called by ETS.
+- **The owner is the process that runs the tree**, as for every extern:
+  a server's or a state machine's own, so a table made in `init` lasts as
+  long as the server; a `Task.parallel` child's own, so a table it makes ends
+  with it.
+
+**What holds it:** `corpus/interop/ets-table`, an application whose `keeper`
+server makes four tables in its `init` — `hosts` (`Protected`, read
+concurrency, `Table String Host`), `counts` (`Public`), `dicts` (`Public`,
+`Table Int (Dict String Int)`), and two unnamed ones, `Protected` and
+`Private`, which it hands out in a call's reply. The driver, a process that
+owns none of them:
+
+- sees the keeper as `hosts`' owner, and reads its row with `ets:lookup` as
+  `{<<"a">>, #{name => <<"alpha">>, port => 4000}}`;
+- reads it from Geng through `named` and `get`, and asks for it as a `String`,
+  which is a boundary crash at *Beam.Table.get's value*;
+- adds the ports with `foldl`; writes `hosts` from Geng and is told a
+  `Protected` table is written only by its owner;
+- counts through `get` and `set`, claims a key with `setIfAbsent` twice (`True`,
+  `False`), and removes it (`member` before and after, `count`);
+- writes a binary where `counts` holds an `Int`, and a three-element row,
+  from Erlang, and reads each from Geng: a boundary crash, and the row crash;
+- puts a `Dict` in `dicts` and gets it back, and sees the row as a map;
+- is told `NameTaken` for `hosts` and `NotAName` for 256 characters, and
+  `Nothing` for a name that was never an atom, which still is not one;
+- is handed the unnamed tables in a reply, reads the `Protected` one and is
+  refused the `Private` one;
+- kills the keeper: the supervisor's restart makes `hosts` and `counts` anew
+  under their names (the names are free once the owner is gone), the old
+  unnamed table's read is *the table has ended*, and `counts` starts again;
+  after `application:stop`, `hosts` is gone.
+
+### TT23.1 · What a checked read costs
+
+D451 said every read is checked, *measured, with a believed form only if the
+cost asks for one*. `bench/table/run.sh` times a Geng loop of `Table.get` on
+a table of one row, best of five rounds, each in a fresh process, one
+scheduler (`+S 1`); a *believed* row reads the same table typed as a `Handle`,
+whose check is the identity, so the difference is the check. Three runs:
+
+| read | ns per read |
+|---|---|
+| Erlang, `ets:lookup/2` | 19–20 |
+| a Geng loop step with no read in it | 38 |
+| `Int` | 234–253 |
+| `Int`, believed | 295–310 |
+| `Host` (a record of two fields) | 258–279 |
+| `Host`, believed | 251–279 |
+| `Dict String Int` of 10 | 1,166–1,180 |
+| `Dict String Int` of 10, believed | 451–479 |
+| `Dict String Int` of 100 | 21,540–21,758 |
+| `Dict String Int` of 100, believed | 846–864 |
+| `set` of an `Int` | 220–225 |
+| `set` of a `Host` | 261–267 |
+
+- **For a scalar and a record the check costs nothing measurable.** The
+  checked `Int` read was the faster in all three runs; the believed one's
+  check is `fun(V) -> V end`, so that is the build's layout, not a cost.
+- **What a read costs is the extern, not the check**: about 200 ns over a
+  loop step, against ETS's 20. That is the task an extern call builds — the
+  `Succeed` and `Fail` closures, `geng_rt:extern`'s binding, the `Task.map`
+  and `Maybe.map` over the answer, and the check of the extern's own
+  `Maybe Handle` — which is §TT16.4's list, and the next item's to take off
+  (open-items, "Geng's speed on the BEAM"). A `set` costs the same.
+- **A `Dict` value pays D425's build**: the map comes out of ETS as a copy
+  (the believed rows, 450 and 850 ns) and is made a tree with the key type's
+  comparator, about 70 ns an entry at 10 and 210 at 100, which is
+  `m2-interop.md` §EI22's measurement (780 µs for 1,000) and every `Dict`
+  crossing's cost, not the table's. A program that reads one key of a large
+  `Dict` per request keeps the entries as the table's rows instead, which is
+  what a table is for.
+
+**So there is no believed form.** Nothing in the numbers asks for one: the
+check is free where the value is small, and where it is not, the cost is the
+`Dict`'s, which a believed read of a `Dict` could not skip either, since Geng's
+`Dict` is a tree and the row holds a map.

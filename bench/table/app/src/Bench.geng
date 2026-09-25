@@ -1,0 +1,95 @@
+module Bench exposing
+    ( getDict
+    , getDictBelieved
+    , getHost
+    , getHostBelieved
+    , getInt
+    , getIntBelieved
+    , getNothing
+    , set
+    , setHost
+    )
+
+{-| m2-beam-toptier.md §TT23: what a checked read of a `Beam.Table` costs. Each
+root reads key 1 of a table the driver made `n` times in one task; a
+`Believed` one reads the same table typed as a `Handle`, whose check is none,
+so the difference is the check alone.
+-}
+
+import Beam.Table as Table exposing (Table)
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Task exposing (Task)
+
+
+type alias Host =
+    { name : String
+    , port : Int
+    }
+
+
+loop : Inbound v => Table Int v -> Int -> Task x {}
+loop table n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Table.get 1 table |> Task.andThen (\_ -> loop table (n - 1))
+
+
+getNothing : Table Int Int -> Int -> Task x {}
+getNothing table n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Task.succeed {} |> Task.andThen (\_ -> getNothing table (n - 1))
+
+
+getInt : Table Int Int -> Int -> Task x {}
+getInt table n =
+    loop table n
+
+
+getIntBelieved : Table Int Handle -> Int -> Task x {}
+getIntBelieved table n =
+    loop table n
+
+
+getHost : Table Int Host -> Int -> Task x {}
+getHost table n =
+    loop table n
+
+
+getHostBelieved : Table Int Handle -> Int -> Task x {}
+getHostBelieved table n =
+    loop table n
+
+
+getDict : Table Int (Dict String Int) -> Int -> Task x {}
+getDict table n =
+    loop table n
+
+
+getDictBelieved : Table Int Handle -> Int -> Task x {}
+getDictBelieved table n =
+    loop table n
+
+
+set : Table Int Int -> Int -> Task x {}
+set table n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Table.set 1 n table |> Task.andThen (\_ -> set table (n - 1))
+
+
+setHost : Table Int Host -> Int -> Task x {}
+setHost table n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Table.set 1 { name = "alpha", port = n } table |> Task.andThen (\_ -> setHost table (n - 1))

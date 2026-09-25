@@ -1,0 +1,191 @@
+module Tree exposing
+    ( bump
+    , claim
+    , dictRoundTrip
+    , forget
+    , host
+    , hostAsString
+    , missing
+    , readAnonymous
+    , readPrivate
+    , supervisor
+    , tables
+    , takeName
+    , totalPorts
+    , value
+    , writeHost
+    )
+
+{-| D451: an application's tree whose server owns ETS tables, and the Geng
+code other processes run to read and write them, each table found by its name
+or handed out by the server as a value.
+-}
+
+import Beam.Client as Client
+import Beam.Process as Process
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Beam.Table as Table exposing (Table)
+import Dict exposing (Dict)
+import Keeper exposing (Host)
+import Task exposing (Task)
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne [ Supervisor.server "keeper" Keeper.spec ]
+        |> Supervisor.withIntensity { restarts = 5, seconds = 10 }
+
+
+find : String -> Task String (Table key value)
+find name =
+    Table.named name
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just table ->
+                        Task.succeed table
+
+                    Nothing ->
+                        Task.fail ("no table named " ++ name)
+            )
+
+
+hosts : Task String (Table String Host)
+hosts =
+    find "hosts"
+
+
+host : String -> Task String (Maybe Host)
+host key =
+    find "hosts" |> Task.andThen (Table.get key)
+
+
+{-| The same table, asked for as the wrong type. -}
+hostAsString : String -> Task String (Maybe String)
+hostAsString key =
+    find "hosts" |> Task.andThen (Table.get key)
+
+
+totalPorts : Task String Int
+totalPorts =
+    hosts
+        |> Task.andThen (Table.foldl (\_ h total -> total + h.port) 0)
+
+
+{-| A `Protected` table written by a process that does not own it. -}
+writeHost : Task String {}
+writeHost =
+    find "hosts" |> Task.andThen (Table.set "c" { name = "gamma", port = 4002 })
+
+
+bump : String -> Task String Int
+bump key =
+    find "counts"
+        |> Task.andThen
+            (\counts ->
+                Table.get key counts
+                    |> Task.andThen
+                        (\old ->
+                            let
+                                new =
+                                    Maybe.withDefault 0 old + 1
+                            in
+                            Table.set key new counts |> Task.map (\_ -> new)
+                        )
+            )
+
+
+claim : String -> Task String Bool
+claim key =
+    find "counts" |> Task.andThen (Table.setIfAbsent key 100)
+
+
+forget : String -> Task String { after : Bool, before : Bool, count : Int }
+forget key =
+    find "counts"
+        |> Task.andThen
+            (\counts ->
+                Table.member key counts
+                    |> Task.andThen
+                        (\before ->
+                            Table.remove key counts
+                                |> Task.andThen (\_ -> Table.member key counts)
+                                |> Task.andThen
+                                    (\after ->
+                                        Table.count counts
+                                            |> Task.map (\count -> { after = after, before = before, count = count })
+                                    )
+                        )
+            )
+
+
+value : String -> Task String (Maybe Int)
+value key =
+    find "counts" |> Task.andThen (Table.get key)
+
+
+dictRoundTrip : Task String (Maybe (Dict String Int))
+dictRoundTrip =
+    find "dicts"
+        |> Task.andThen
+            (\dicts ->
+                Table.set 1 (Dict.singleton "one" 1 |> Dict.set "two" 2) dicts
+                    |> Task.andThen (\_ -> Table.get 1 dicts)
+            )
+
+
+takeName : String -> Task String String
+takeName name =
+    Table.newNamed name { access = Table.Public, readConcurrency = False, writeConcurrency = False }
+        |> Task.map (\_ -> "made")
+        |> Task.onError
+            (\problem ->
+                Task.succeed
+                    (when problem is
+                        Table.NameTaken ->
+                            "NameTaken"
+
+                        Table.NotAName ->
+                            "NotAName"
+                    )
+            )
+
+
+missing : String -> Task String Bool
+missing name =
+    Table.named name
+        |> Task.map
+            (\found ->
+                when found is
+                    Just _ ->
+                        False
+
+                    Nothing ->
+                        True
+            )
+
+
+{-| The keeper's two unnamed tables, handed out in a call's reply. -}
+tables : Task String Keeper.Tables
+tables =
+    Process.whereis "keeper"
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just pid ->
+                        Client.call pid Keeper.GetTables
+                            |> Task.mapError (\_ -> "the call failed")
+
+                    Nothing ->
+                        Task.fail "no keeper"
+            )
+
+
+readAnonymous : Table String Int -> Task String (Maybe Int)
+readAnonymous table =
+    Table.get "x" table
+
+
+readPrivate : Task String (Maybe Int)
+readPrivate =
+    tables |> Task.andThen (\t -> Table.get "p" t.private)

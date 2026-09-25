@@ -1,0 +1,72 @@
+module Keeper exposing
+    ( Host
+    , Request(..)
+    , Tables
+    , spec
+    )
+
+{-| D451: a server that owns the tables, made in its `init`, so they last as
+long as it does: two named ones, one `Protected` and one `Public`, and two
+it hands out by value, one `Protected` and one `Private`.
+-}
+
+import Beam.Server as Server
+import Beam.Table as Table exposing (Table)
+import Task exposing (Task)
+
+
+type alias Host =
+    { name : String
+    , port : Int
+    }
+
+
+type Request
+    = GetTables
+
+
+type alias Tables =
+    { anonymous : Table String Int
+    , private : Table String Int
+    }
+
+
+type alias State =
+    { tables : Tables
+    }
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.initOrStop init, handleCall = handleCall }
+
+
+init : Task Never (Server.Next State)
+init =
+    Table.newNamed "hosts" { access = Table.Protected, readConcurrency = True, writeConcurrency = False }
+        |> Task.andThen
+            (\hosts ->
+                Table.set "a" { name = "alpha", port = 4000 } hosts
+                    |> Task.andThen (\_ -> Table.set "b" { name = "beta", port = 4001 } hosts)
+            )
+        |> Task.andThen (\_ -> Table.newNamed "counts" { access = Table.Public, readConcurrency = False, writeConcurrency = True })
+        |> Task.andThen (\counts -> Table.set "seeded" 1 counts)
+        |> Task.andThen (\_ -> Table.newNamed "dicts" { access = Table.Public, readConcurrency = False, writeConcurrency = False })
+        |> Task.andThen (\_ -> Table.new { access = Table.Protected, readConcurrency = False, writeConcurrency = False })
+        |> Task.andThen
+            (\anonymous ->
+                Table.new { access = Table.Private, readConcurrency = False, writeConcurrency = False }
+                    |> Task.map (\private -> { anonymous = anonymous, private = private })
+            )
+        |> Task.andThen
+            (\tables ->
+                Table.set "x" 1 tables.anonymous
+                    |> Task.andThen (\_ -> Table.set "p" 2 tables.private)
+                    |> Task.map (\_ -> Server.Continue { tables = tables })
+            )
+        |> Task.onError (\_ -> Task.succeed Server.Stop)
+
+
+handleCall : Request -> Server.Call State Tables
+handleCall GetTables =
+    Server.call (\state -> Task.succeed { reply = state.tables, state = state })

@@ -1,0 +1,26 @@
+owner of hosts is the keeper: true
+hosts: protected, read_concurrency true
+Erlang reads a row: [{<<"a">>,#{name => <<"alpha">>,port => 4000}}]
+host a: {ok,{just,#{name => <<"alpha">>,port => 4000}}}
+host z: {ok,nothing}
+host a asked for as a String: a boundary crash at Beam.Table.get's value, given #{name => <<"alpha">>,port => 4000}
+the ports added up by foldl: {ok,8001}
+a Protected table written by another process: Beam.Table.set: a Protected table is written only by the process that owns it
+bump seeded, twice: [{ok,2},{ok,3}]
+claim k, twice: [{ok,true},{ok,false}]
+forget k: {ok,#{count => 1,'after' => false,before => true}}
+a value Erlang wrote as a binary: a boundary crash at Beam.Table.get's value, given <<"7">>
+a row Erlang wrote with three elements: Beam.Table.get: a row that is not {Key, Value}, {<<"wide">>,1,2}
+a Dict put and got back: {ok,{just,#{<<"one">> => 1,<<"two">> => 2}}}
+Erlang reads the Dict's row: [{1,#{<<"one">> => 1,<<"two">> => 2}}]
+newNamed hosts again: {ok,<<"NameTaken">>}
+newNamed a 256-character name: {ok,<<"NotAName">>}
+named a name that was never an atom: {ok,true}
+and it is still not an atom: true
+an unnamed table as it leaves in a reply: {table,reference}
+the Protected unnamed table, read: {ok,{just,1}}
+the Private unnamed table, read: Beam.Table.get: a Private table is used only by the process that owns it
+restarted: true, hosts owned by the new keeper: true
+the old keeper's table, read: Beam.Table.get: the table has ended, with the process that owned it
+bump seeded, in the new table: {ok,2}
+hosts after the application stopped: undefined

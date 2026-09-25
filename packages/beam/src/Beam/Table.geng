@@ -1,0 +1,256 @@
+module Beam.Table exposing
+    ( Access(..)
+    , NameError(..)
+    , Options
+    , Table
+    , count
+    , foldl
+    , get
+    , member
+    , named
+    , new
+    , newNamed
+    , remove
+    , set
+    , setIfAbsent
+    )
+
+{-| An ETS table whose keys and values are Geng's (geng-lang
+`m2-beam-toptier.md` D451, §TT5, §TT23).
+
+A table is a map from keys to values that any process may read without a
+call, which a server's state cannot be: the data a program reads on every
+request, kept by the process that writes it. It is Erlang's `set` table, one
+value to a key, and its operations are named as `Dict`'s are.
+
+    type alias Hosts =
+        Table String Host
+
+    init : Server.Init Hosts
+    init =
+        Server.initOrStop
+            (Table.newNamed "hosts" { access = Table.Protected, readConcurrency = True, writeConcurrency = False }
+                |> Task.map Server.Continue
+                |> Task.onError (\_ -> Task.succeed Server.Stop)
+            )
+
+and any process then reads it:
+
+    Table.named "hosts"
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just hosts ->
+                        Table.get "a" hosts
+
+                    Nothing ->
+                        Task.succeed Nothing
+            )
+
+**A table belongs to the process that runs the task that made it**, and ends
+when that process ends, as every ETS table does. That process is the one that
+runs the task's tree: a `Beam.Server`'s or a `Beam.StateMachine`'s own, so a
+table made in its `init` lasts as long as the server, and a server in an
+application's tree makes its tables the application's. A `Task.parallel` child
+is a process of its own, so a table it makes ends with the child.
+
+**Who may read and write it** is its [`Access`](#Access), which ETS holds
+it to: reading a `Private` table from another process, or writing a
+`Protected` one, is a crash that says so, as is using a table whose owner has
+ended. Nothing in its type says which process owns it.
+
+**A key and a value leave as their Erlang shapes** (D367), through
+`Outbound`, so a row is the tuple `{Key, Value}`: a `Table String Host` whose
+`Host` is a record holds `{<<"a">>, #{name => ..., port => ...}}`, which an
+Erlang program reads with `ets:lookup/2` as it would its own. **Every key and
+value read back is checked** against the type the reader asks for, through
+`Inbound`, since a `Public` table is Erlang's to write too, and a table
+[`named`](#named) is typed by whoever looks it up: a row that is not one is a
+boundary crash naming the operation, rather than a `function_clause` wherever
+the value is first used.
+
+**Two keys are the same key when their Erlang shapes are the same term**, which
+is `==` for every type but `Float`, whose `0` and `-0` are two keys, and a type
+whose `Eq` instance is not structural.
+
+@docs Table, new, Options, Access, newNamed, NameError, named
+
+## Reading and writing
+
+@docs get, member, count, foldl, set, setIfAbsent, remove
+
+-}
+
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Outbound exposing (Outbound)
+import Task exposing (Task)
+
+
+{-| A table of values of type `value` under keys of type `key`: in Erlang,
+`{table, Tid}`, or `{table, Name}` for a named table.
+-}
+type Table key value
+    = Table Handle
+
+
+{-| Which processes may use a table besides its owner, which may always read
+and write it: none (`Private`), any to read it (`Protected`), or any to read
+and write it (`Public`).
+-}
+type Access
+    = Private
+    | Protected
+    | Public
+
+
+{-| How a table is made: its [`Access`](#Access), and ETS's two hints,
+`read_concurrency` for a table read by many processes at once and written
+seldom, and `write_concurrency` for one many processes write.
+-}
+type alias Options =
+    { access : Access
+    , readConcurrency : Bool
+    , writeConcurrency : Bool
+    }
+
+
+{-| Make a table, owned by the process running this task.
+-}
+new : Options -> Task x (Table key value)
+new options =
+    newExtern options
+        |> Task.map Table
+
+
+{-| Make a table with a name, so that a process that was not handed it can
+find it with [`named`](#named). A name is an atom, and an atom is never freed,
+so names are fixed ones, not made up as the program goes. The name is free
+again once the table's owner ends.
+-}
+newNamed : String -> Options -> Task NameError (Table key value)
+newNamed name options =
+    newNamedExtern name options
+        |> Task.map Table
+
+
+{-| Why [`newNamed`](#newNamed) made no table: a table has that name already,
+or the string cannot be an atom (longer than 255 characters).
+-}
+type NameError
+    = NameTaken
+    | NotAName
+
+
+{-| The table of that name, if there is one. The types are the caller's to
+say, and each read checks them. Looking up a name that has never been an atom
+answers `Nothing` without making it one.
+-}
+named : String -> Task x (Maybe (Table key value))
+named name =
+    namedExtern name
+        |> Task.map (Maybe.map Table)
+
+
+{-| The value under a key, checked against `value`.
+-}
+get : (Outbound key, Inbound value) => key -> Table key value -> Task x (Maybe value)
+get key table =
+    getExtern (outbound key) table
+        |> Task.map (Maybe.map (inbound "Beam.Table.get's value"))
+
+
+{-| Whether a key has a value.
+-}
+member : Outbound key => key -> Table key value -> Task x Bool
+member key table =
+    memberExtern (outbound key) table
+
+
+{-| How many keys have a value.
+-}
+count : Table key value -> Task x Int
+count table =
+    countExtern table
+
+
+{-| Fold over every key and value, each checked, **in no order** a program may
+rely on: ETS's own, which a write can change. Other processes may write the
+table meanwhile; a key is seen once at most, with the value it had when the
+fold reached it.
+-}
+foldl : (Inbound key, Inbound value) => (key -> value -> acc -> acc) -> acc -> Table key value -> Task x acc
+foldl step acc table =
+    rowsExtern table
+        |> Task.map
+            (Array.foldl
+                (\row soFar ->
+                    step (inbound "Beam.Table.foldl's key" row.key) (inbound "Beam.Table.foldl's value" row.value) soFar
+                )
+                acc
+            )
+
+
+{-| Put a value under a key, replacing any there.
+-}
+set : (Outbound key, Outbound value) => key -> value -> Table key value -> Task x {}
+set key value table =
+    setExtern (outbound key) (outbound value) table
+
+
+{-| Put a value under a key if the key has none, answering whether it did, as
+one step that no other process's write comes between: ETS's `insert_new`.
+-}
+setIfAbsent : (Outbound key, Outbound value) => key -> value -> Table key value -> Task x Bool
+setIfAbsent key value table =
+    setIfAbsentExtern (outbound key) (outbound value) table
+
+
+{-| Take a key's value out, if it has one.
+-}
+remove : Outbound key => key -> Table key value -> Task x {}
+remove key table =
+    removeExtern (outbound key) table
+
+
+-- EXTERNS
+
+
+@extern(erlang, "geng_table", "new")
+newExtern : Options -> Task x Handle
+
+
+@extern(erlang, "geng_table", "new_named")
+newNamedExtern : String -> Options -> Task NameError Handle
+
+
+@extern(erlang, "geng_table", "named")
+namedExtern : String -> Task x (Maybe Handle)
+
+
+@extern(erlang, "geng_table", "get")
+getExtern : Handle -> Table key value -> Task x (Maybe Handle)
+
+
+@extern(erlang, "geng_table", "member")
+memberExtern : Handle -> Table key value -> Task x Bool
+
+
+@extern(erlang, "geng_table", "count")
+countExtern : Table key value -> Task x Int
+
+
+@extern(erlang, "geng_table", "rows")
+rowsExtern : Table key value -> Task x (Array { key : Handle, value : Handle })
+
+
+@extern(erlang, "geng_table", "set")
+setExtern : Handle -> Handle -> Table key value -> Task x {}
+
+
+@extern(erlang, "geng_table", "set_if_absent")
+setIfAbsentExtern : Handle -> Handle -> Table key value -> Task x Bool
+
+
+@extern(erlang, "geng_table", "remove")
+removeExtern : Handle -> Table key value -> Task x {}
