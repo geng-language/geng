@@ -5813,6 +5813,7 @@ work first, since the rest stands on an application that owns its processes.
       `Server.withMigration`; workers and changed dynamic children restarted
       or stopped; specializations named by instance (first); meanwhile a
       `code_change` that says why.*
+      *D457 and D456 built 2026-09-25 (§TT27); D452–D455 are next.*
 - [x] **ETS**: a typed table — keys and values checked in and out as
       `Inbound`/`Outbound` do — with the access and ownership modes
       `big-experiment`'s hot data used (public, read-concurrent, owned by a

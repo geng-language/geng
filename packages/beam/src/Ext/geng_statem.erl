@@ -27,7 +27,7 @@
 -module(geng_statem).
 -behaviour(gen_statem).
 -export([start_spec/2]).
--export([callback_mode/0, init/1, handle_event/4]).
+-export([callback_mode/0, init/1, handle_event/4, code_change/4]).
 
 %% A machine a `Beam.Supervisor` tree declares, registered under its id.
 start_spec({local, Id} = Name, Spec) ->
@@ -44,6 +44,11 @@ init({Id, {spec, _Enter, _Handle, Init} = Spec}) ->
     Parent = parent(),
     {ok, #{data := Data, state := State}} = geng_rt:run(Init, Parent),
     {ok, State, #{data => Data, id => Id, parent => Parent, spec => Spec}}.
+
+%% D457 · An OTP `update` of a Geng machine is refused with the reason, as
+%% `geng_server`'s is.
+code_change(_OldVsn, _State, _Data, _Extra) ->
+    {error, {geng_upgrade, geng_server:upgrade_refused()}}.
 
 %% A state entered, the first one included, with the state left as `Old`.
 handle_event(enter, Old, State, #{spec := {spec, Enter, _, _}} = D) ->

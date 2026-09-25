@@ -18,6 +18,8 @@ main() ->
     io:format("store: add 5 ~0p, get ~0p~n", [gen_server:call(store, {add, 5}), gen_server:call(store, get)]),
     ok = gen_server:cast(store, bump),
     io:format("after a cast of bump: get ~0p~n", [gen_server:call(store, get)]),
+    io:format("an update of the store: ~0tp~n", [update(store, geng_server)]),
+    io:format("and after it: get ~0p~n", [gen_server:call(store, get)]),
     First = whereis(store),
     io:format("store's min_heap_size (D448): ~0p~n", [process_info(First, min_heap_size)]),
     io:format("a bad request: ~s~n", [crash(catch gen_server:call(store, {subtract, 1}))]),
@@ -63,4 +65,15 @@ restarted(Name, Old, N) ->
     case whereis(Name) of
         New when is_pid(New), New =/= Old -> New;
         _ -> timer:sleep(5), restarted(Name, Old, N - 1)
+    end.
+
+%% D457 · what an OTP `update` of a Geng process answers, the process
+%% suspended as a relup suspends it; it goes on as it was.
+update(Name, Module) ->
+    ok = sys:suspend(Name),
+    Answer = sys:change_code(Name, Module, "0.1.0", []),
+    ok = sys:resume(Name),
+    case Answer of
+        {error, {error, {geng_upgrade, Why}}} -> {refused, Why};
+        Other -> Other
     end.

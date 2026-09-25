@@ -79,6 +79,15 @@ application: the same upgrade leaves it running, and it goes on with the old
 version's state under the new version's code (geng-lang `m2-otp-app.md` §OA5,
 §OA11). Prefer a tree for a server the application owns.
 
+**Upgrade a Geng application with `geng release`**, which restarts it on the
+new build (D438). An OTP upgrade that loads the new modules into the running
+processes does not work, since a server holds functions of the build that
+started it, and so do its supervisor and the values its modules keep: an
+`update` of a Geng server is refused with that reason, and the node comes back
+on the old release, and a `load_module` alone, which asks nothing of the
+server, stops the application at the first restart after the old code is
+purged (geng-lang `m2-beam-toptier.md` D457, §TT25).
+
 **One callback at a time.** A call is answered when its callback's task
 completes, and the server runs no other callback meanwhile, so a slow call
 holds every caller behind it, a cheap one included: five callers of a call

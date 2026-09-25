@@ -2696,3 +2696,75 @@ Gilbert took every leaning, and the sixth as rewritten below:
   D452 replaces the error with the migration when it is built.
 
 Order: D457 now, since it is small; then D456; then D452–D455 together.
+
+---
+
+## TT27 · D457 and D456 built — 2026-09-25
+
+### TT27.1 · D457: an `update` says why it is refused
+
+`geng_server` exports `code_change/3` and `geng_statem` `code_change/4`, and
+both answer `{error, {geng_upgrade, Why}}`, `Why` being
+
+> a Geng application is not upgraded in place: its processes hold functions
+> of the build that started them, which the new build's code cannot replace.
+> Upgrade it with `geng release`, which restarts it on the new build (D438,
+> D457)
+
+which `sys:change_code` hands on as `{error, {error, {geng_upgrade, Why}}}`,
+where it answered `{error, {'EXIT', {undef, …}}}` before (`bench/upgrade`'s
+`migrate` probes). The failure is where it was, past a relup's point of no
+return, and the node comes back on the old release; only the log says more.
+`interop/otp-tree` and `interop/otp-state-machine` suspend their server and
+their machine, ask for the change, resume them and call them again, so the
+gate holds both the answer and that the process goes on as it was.
+`Beam.Server`'s documentation says to upgrade with `geng release`, what an
+`update` meets and what a bare `load_module` does (§TT25.2);
+`Beam.StateMachine`'s says its upgrade is a server's.
+
+### TT27.2 · D456: a copy is named by its instance
+
+`Core.Pass.Specialize.assign` names a top-level copy `$s` and the first eight
+hex digits of a 64-bit FNV-1a (`Gren.Fingerprint`, D97) over its key: the
+generic binding's package, module and name, then each witness, an instance
+table by its package, module and name with its own witnesses after it, a
+built record witness by its type, every part length-prefixed and tagged by
+shape. Two keys of one binding that agree in eight digits give that
+binding's whole group all sixteen. A local copy (§G55) keeps its position,
+since it is a variable of one function body and nothing outside it names it.
+`PassSpecializeSpec` finds a copy by what calls it instead of by `$s0`, and
+has two tests more: the same instantiation is named the same with or without
+another beside it, and a name is eight hex digits.
+
+`bench/upgrade` again, built by the new compiler:
+
+| 0.2.0 | modules whose code changed, before | after |
+|---|---|---|
+| `logic` | `app@Store` | the same |
+| `shape` | `app@Store`, `Beam.Table` | the same |
+| `worker` | `app@Ticker` | the same |
+| `renumber` | `app@Ticker`, `Beam.Table`, `app@Store` | **`app@Ticker`, `Beam.Table`** |
+
+and what v1's code met while it was still running:
+
+| 0.2.0 | v1's `Look "a"` after the load, before | after |
+|---|---|---|
+| `renumber` | a boundary crash reading the row at `Int` | **`1`**: `get$s0187c59d` is the same `get` in both builds, and the whole upgrade goes through the purge with the store and the ticker alive |
+| `shape` | a boundary crash reading the row at the new `Row` | **`undef`** of `get$s0187c59d`: the new build has no `get` at the old `Row` |
+
+`core-golden` re-recorded 65 `.core` goldens and the digests, and every line
+of them that moved is a rename: with each `$s` suffix blotted out, the 1,590
+lines taken out and the 1,590 put in are the same lines. A copy's name is
+seven characters longer than `$s0` was: `setHelp$s373c4baf` in `keep`. Over
+the Erlang the gate run's builds left in `.harness-work`, 41 distinct copies,
+the longest is `$i$Inspect$Result$inspect$s131ae4ff`, 35 characters of
+D385's 255, and no binding's group needed sixteen digits.
+
+`wire`'s report counts distinct modules, and the corpus has **328 distinct
+post-pass modules where it had 458**: with names by position, a module of
+`core` specialized for two programs was two modules whenever their
+instantiations sorted differently, and with names by instance it is one
+whenever the instantiations that are its own are the same. Its node counts
+fall with it, and `COVERAGE.txt` is recorded again. All ten gates hold
+(`beam` after `otp-tree`'s and `otp-state-machine`'s new lines were
+recorded).

@@ -9,6 +9,8 @@ main() ->
     First = whereis(lock),
     io:format("label: ~0p~n", [proc_lib:get_label(First)]),
     io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
+    io:format("an update of the machine: ~0tp~n", [update(lock, geng_statem)]),
+    io:format("and after it: ~0p~n", [gen_statem:call(lock, status)]),
     io:format("press 1, 2, 3: ~0p~n", [[gen_statem:call(lock, {press, D}) || D <- [1, 2, 3]]]),
     io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
 
@@ -70,4 +72,15 @@ restarted(Name, Old, N) ->
     case whereis(Name) of
         New when is_pid(New), New =/= Old -> New;
         _ -> timer:sleep(5), restarted(Name, Old, N - 1)
+    end.
+
+%% D457 · what an OTP `update` of a Geng process answers, the process
+%% suspended as a relup suspends it; it goes on as it was.
+update(Name, Module) ->
+    ok = sys:suspend(Name),
+    Answer = sys:change_code(Name, Module, "0.1.0", []),
+    ok = sys:resume(Name),
+    case Answer of
+        {error, {error, {geng_upgrade, Why}}} -> {refused, Why};
+        Other -> Other
     end.

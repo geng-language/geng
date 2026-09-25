@@ -54,8 +54,55 @@ atLeastOne =
               $w2
             1i32
 
-atLeastOne$s0 : (Array.Array Basics.Float -> Array.Array Basics.Float)
-atLeastOne$s0 =
+atLeastOne$s23d4a5ed : (Array.Array Basics.Int -> Array.Array Basics.Int)
+atLeastOne$s23d4a5ed =
+  \items ->
+    let
+      keepOver =
+        \limit ->
+          let
+            $n0 =
+              \item ->
+                let
+                  $m0 =
+                    prim i32_lt
+                      item
+                      limit
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      Basics.True#0
+
+          in
+            let
+              $n1 =
+                prim arr_length
+                  items
+            in
+              let
+                $n2 =
+                  app
+                    Array.keepIfHelp
+                    $n0
+                    items
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
+    in
+      app
+        keepOver
+        1i32
+
+atLeastOne$s4c9f1efb : (Array.Array Basics.Float -> Array.Array Basics.Float)
+atLeastOne$s4c9f1efb =
   \items ->
     let
       keepOver =
@@ -137,53 +184,6 @@ atLeastOne$s0 =
         keepOver
         1.0f64
 
-atLeastOne$s1 : (Array.Array Basics.Int -> Array.Array Basics.Int)
-atLeastOne$s1 =
-  \items ->
-    let
-      keepOver =
-        \limit ->
-          let
-            $n0 =
-              \item ->
-                let
-                  $m0 =
-                    prim i32_lt
-                      item
-                      limit
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      Basics.False#1
-                    Basics.False#1 ->
-                      Basics.True#0
-
-          in
-            let
-              $n1 =
-                prim arr_length
-                  items
-            in
-              let
-                $n2 =
-                  app
-                    Array.keepIfHelp
-                    $n0
-                    items
-                    0i32
-                    $n1
-                    prim tr_new
-                      $n1
-              in
-                prim tr_to_array
-                  $n2
-    in
-      app
-        keepOver
-        1i32
-
 countDown : forall number. (Basics.Num number, Basics.Ord number) => (number -> Array.Array number)
 countDown =
   \wit $w0, $w1 ->
@@ -232,8 +232,8 @@ countDown =
                   $n1
 
 
-countDown$s0 : (Basics.Float -> Array.Array Basics.Float)
-countDown$s0 =
+countDown$s26e8b11b : (Basics.Float -> Array.Array Basics.Float)
+countDown$s26e8b11b =
   \n ->
     let
       $m4 =
@@ -299,7 +299,7 @@ countDown$s0 =
           let
             $n0 =
               app
-                Helper.countDown$s0
+                Helper.countDown$s26e8b11b
                 prim f64_sub
                   n
                   1.0f64
@@ -314,8 +314,8 @@ countDown$s0 =
                 $n1
 
 
-countDown$s1 : (Basics.Int -> Array.Array Basics.Int)
-countDown$s1 =
+countDown$se8d75cb3 : (Basics.Int -> Array.Array Basics.Int)
+countDown$se8d75cb3 =
   \n ->
     let
       $m1 =
@@ -342,7 +342,7 @@ countDown$s1 =
                 let
                   $n2 =
                     app
-                      Helper.countDown$s1
+                      Helper.countDown$se8d75cb3
                       prim i32_sub
                         n
                         1i32

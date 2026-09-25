@@ -28,8 +28,8 @@
 
 -module(geng_server).
 -behaviour(gen_server).
--export([start_link/2, start_link/3, start_spec/2]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+-export([start_link/2, start_link/3, start_spec/2, upgrade_refused/0]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3]).
 
 start_link(Module, Argument) ->
     gen_server:start_link(?MODULE, {Module, Argument}, []).
@@ -141,6 +141,14 @@ cast(Name, Given, #{module := Module, parent := Parent, state := State} = S) ->
             end
     end.
 
+%% D457 · An OTP `update` of a Geng server is refused with the reason
+%% (m2-beam-toptier.md §TT25). Without this `gen_server` calls a `code_change`
+%% that does not exist and the upgrade fails on `undef`; with it, it fails the
+%% same way, past the point of no return, where `release_handler` restarts the
+%% node on the old release, and says why. D452 replaces it with the migration.
+code_change(_OldVsn, _State, _Extra) ->
+    {error, {geng_upgrade, upgrade_refused()}}.
+
 %% The callback module has to be in the build. A `beam' build compiles every
 %% module the project has (D426), so a module that is not here is one no source
 %% directory holds: a child specification naming a module that does not exist,
@@ -215,7 +223,13 @@ what(handleCall) -> <<"call request">>;
 what(handleCast) -> <<"cast request">>;
 what(handleInfo) -> <<"message">>.
 
-%% `gen_server`'s parent, as `gen` finds it: the process that started this one,
+% What an `update` of a Geng process answers, `geng_statem`'s too.
+upgrade_refused() ->
+    <<"a Geng application is not upgraded in place: its processes hold functions of the build "
+          "that started them, which the new build's code cannot replace. Upgrade it with "
+          "`geng release`, which restarts it on the new build (D438, D457)">>.
+
+% `gen_server`'s parent, as `gen` finds it: the process that started this one,
 %% which `proc_lib` records by name when it has one.
 parent() ->
     case get('$ancestors') of
