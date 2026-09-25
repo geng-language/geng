@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/test`
 **Found against:** `gren` 0.6.6, `gren-lang/test` 5.0.0, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-17-test-simplify-check-is-substring
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[test#4](https://github.com/gren-lang/test/issues/4).
 
 `tests/src/Helpers.gren`'s `testSimplifyingWith` passes when
 `String.contains given description`, where `given` is the value the fuzzer shrank

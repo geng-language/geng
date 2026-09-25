@@ -61,7 +61,7 @@ corpus entry changes colour on its own.
 | `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | [core#166](https://github.com/gren-lang/core/issues/166) |
 | `test-suite-does-not-build.md` | `gren-lang/test` | — | [test#3](https://github.com/gren-lang/test/issues/3) |
 | `test-int52-low-half-signed.md` | `gren-lang/test` | — | [test#2](https://github.com/gren-lang/test/issues/2) |
-| `test-simplify-check-is-substring.md` | `gren-lang/test` | — | not yet filed |
+| `test-simplify-check-is-substring.md` | `gren-lang/test` | — | [test#4](https://github.com/gren-lang/test/issues/4) |
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 
 Forty-five of the forty-six were found against **stock `gren` 0.6.6**,
