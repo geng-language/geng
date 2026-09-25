@@ -337,7 +337,7 @@ environment set before it starts as a release's `sys.config` would:
 
 ## TT4 · A state machine: `gen_statem` — a strawman
 
-**Status: a strawman for Gilbert, nothing built.**
+**Status: a strawman for Gilbert; decided as D450 (§TT20) and built (§TT22).**
 
 `big-experiment` ran one `gen_statem` per job for admission
 (`beam-production.md` §1). What a state machine has that a server does not:
@@ -1998,3 +1998,116 @@ code since D443's flat node — recorded already in `interop/platform`,
 `platform-c-locale` and `server-collections` — is reached in `interop/log`
 three times and in `prim-coverage` twice more, so those are recorded too
 (`beam.py`'s `DEAD_CLAUSES` 9 → 11).
+
+---
+
+## TT22 · A state machine, `Beam.StateMachine` — built
+
+D450 as built: `packages/beam/src/Beam/StateMachine.geng`, its `gen_statem`
+`packages/beam/src/Ext/geng_statem.erl`, and `Beam.Supervisor.stateMachine`,
+which starts one in a tree registered under its id as `server` starts a
+`Server.Spec`. Nothing in the compiler or the runtime moved; it is all the
+`geng/beam` package's.
+
+**The API is §TT4.1's, with one change the language asked for.** A Gren
+variant has one parameter at most, so the two that had two take a record:
+
+```gren
+type Action reply
+    = Reply reply
+    | Postpone
+    | StateTimeoutAfter Int
+    | EventTimeoutAfter Int
+    | TimeoutAfter { milliseconds : Int, name : String }
+    | CancelTimeout String
+
+type Next state data
+    = Stay data
+    | GoTo { data : data, state : state }
+    | Stop
+
+spec :
+    (Inbound call, Inbound cast, Inbound info, Outbound reply)
+    =>
+    { init : Task Never { data : data, state : state }
+    , handle : Event call cast info -> state -> data -> Task Never { actions : Array (Action reply), next : Next state data }
+    }
+    -> Spec state data
+
+withEnter : (state -> state -> data -> Task Never { actions : Array (Action Never), data : data }) -> Spec state data -> Spec state data
+```
+
+`Event` is §TT4.1's as it stood. `Spec` takes no `reply` parameter: the
+supervisor erases it, and the replies are outbound before they leave `spec`.
+
+**Decisions inside D450 that the strawman left open:**
+
+- **An enter call's actions are `Action Never`**, so a `Reply` there does not
+  type-check: an enter call has no call to answer, and the machine's reply
+  type is not in `Spec`. A `Postpone` there does type-check and stops the
+  machine with `{geng_state_machine, <<"a Postpone when a state is
+  entered">>}`, which is the error `gen_statem` itself raises for it, said in
+  Geng's words.
+- **A `Reply` with no call being handled, or a second one to one call,
+  stops the machine** with `{geng_state_machine, What}`. `gen_statem` has no
+  such case, since its reply action names the `From`; here the `From` is the
+  event's, and a reply that has no `From` is a program error, not something to
+  drop.
+- **The state `gen_statem` compares is the Geng state itself**, so a change of
+  state is a different term: that is when the enter call runs, the state
+  timeout is cancelled and postponed events come back. `GoTo` the same state
+  is `Stay`.
+- **`Stop` answers the call first**, then ends the machine with reason
+  `normal` (`stop_and_reply`); the other actions given with it are not carried
+  out.
+- **A timeout's time of nought or less is nought.** `gen_statem` refuses a
+  negative one, and a crash for it would be the only way an `Int` could
+  crash a machine.
+- **There is no module-based form**, unlike `Beam.Server`. A machine is started
+  by a Geng tree, which has the callbacks themselves, so an Erlang program that
+  wants one starts the Geng tree that holds it.
+- **The callback mode is always `[handle_event_function, state_enter]`.**
+  `callback_mode/0` belongs to the module, not to one spec, so a spec without
+  `withEnter` answers its enter calls with `keep_state_and_data`.
+
+**What it shares with `geng_server`:** each callback runs to its answer with
+`geng_rt:run/2` in the machine's process, with the parent as the tree's
+parent, so a shutdown during a callback cancels it and runs its release
+handlers; it traps exits for that alone, and treats every other link's exit as
+a server does; a `'DOWN'` for a `Beam.Process.monitorMessage` watch is its
+message; the process is labelled `{geng_statem, Id}`. `gen_statem:call` and
+`gen_server:call` send the same `'$gen_call'`, and a cast is `'$gen_cast'` for
+both, so `Beam.Client` calls and casts a machine as it does a server, with no
+code of its own.
+
+**What holds it:** `corpus/interop/otp-state-machine`, a code lock in an
+application's tree:
+
+- three presses open it, and entering `Open` sets a 100 ms state timeout;
+- a press while it is open is postponed, and is answered only after the timeout
+  has locked it again;
+- an event timeout after each press forgets the digits when nothing follows
+  for 30 ms, so `1`, a wait, then `2 3` does not open it;
+- a cast arms a named timeout that beats and re-arms itself, and another
+  cast's `CancelTimeout` stops it;
+- messages are counted through `Info`;
+- the enter call keeps every transition, the first (`locked -> locked`)
+  among them;
+- `Beam.Client.call` from Geng answers the machine's reply type, checked;
+- a bad request is a boundary crash naming "the state machine lock's call
+  request", and a `Reply` from a cast stops the machine with its reason, each
+  restarted by the supervisor;
+- `Stop` answers `bye` and ends the transient child for good.
+
+**`never` is not used, and why.** `withEnter` first turned its `Action
+Never`s into the `Action Handle`s the spec kept with `Basics.never`, and
+`dialyzer` refused the case: `Geng.Beam.Spec` writes `Never` as `none()`,
+but `core`'s `Never` is `JustOneMore Never`, one constructor, so the spec
+it gives `never` contradicts `never`'s own body. No case had reached `never`
+on the BEAM before. The spec keeps the enter call's `Action Never`s as they
+are, which needs no mapping, and the defect is in the register (`open-items.md`,
+"M2 — the BEAM backend").
+
+The build caught one mistake while this was written, and it was the case's:
+`Tree.status` first asked `Beam.Client.call` for a `String`, and the reply's
+check stopped it with the term and the type, as D419 is meant to.

@@ -1,0 +1,17 @@
+label: {geng_statem,lock}
+status: {text,<<"locked">>}
+press 1, 2, 3: [{text,<<"locked">>},{text,<<"locked">>},{text,<<"open">>}]
+status: {text,<<"open">>}
+press 4 while open: {text,<<"locked">>}, answered after the lock closed: true
+status: {text,<<"locked">>}
+press 1, wait, press 2, 3: [{text,<<"locked">>},ok,{text,<<"locked">>},{text,<<"locked">>}]
+a named timeout beat while armed: true, and stopped when cancelled: true
+pokes: 2
+history: {<<"locked -> locked">>,<<"locked -> open">>,<<"open -> locked">>}
+Beam.Client.call from Geng: {ok,{text,<<"locked">>}}
+a bad request: a boundary crash at the state machine lock's call request
+restarted by its supervisor: true, status {text,<<"locked">>}
+a Reply with no call: {geng_state_machine,<<"a Reply where no call is being handled">>}
+restarted by its supervisor: true
+shutdown: {text,<<"bye">>}
+a transient child that stopped normally: undefined

@@ -4,9 +4,9 @@
 %% A `Supervisor` crosses as its D367 shape, `{supervisor, #{strategy,
 %% intensity, period, children}}`, and each `Child` as `{child, #{id, start,
 %% restart, shutdown}}`, whose `start` is what to run: a server's spec, a
-%% worker's task, a tree, or `startDynamic`. The spec and the task are Geng
-%% values handed through `erase/1` untouched, and only `geng_server` and
-%% `geng_worker` look inside them.
+%% state machine's, a worker's task, a tree, or `startDynamic`. The specs and
+%% the task are Geng values handed through `erase/1` untouched, and only
+%% `geng_server`, `geng_statem` and `geng_worker` look inside them.
 
 -module(geng_supervisor).
 -behaviour(supervisor).
@@ -54,6 +54,9 @@ child({child, Id, Restart, Shutdown, Start}) ->
     case Start of
         {startServer, Spec} ->
             Common#{start => {geng_server, start_spec, [{local, Name}, Spec]},
+                    shutdown => Shutdown, type => worker};
+        {startStateMachine, Spec} ->
+            Common#{start => {geng_statem, start_spec, [{local, Name}, Spec]},
                     shutdown => Shutdown, type => worker};
         {startWorker, Task} ->
             Common#{start => {geng_worker, start_task, [Name, Task]},

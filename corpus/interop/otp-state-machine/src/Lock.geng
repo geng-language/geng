@@ -1,0 +1,156 @@
+module Lock exposing
+    ( Command(..)
+    , Door(..)
+    , Poke(..)
+    , Reply(..)
+    , Request(..)
+    , spec
+    )
+
+{-| D450: a code lock as a `gen_statem` declared in Geng. Pressing the code
+opens it; entering `Open` sets a state timeout that locks it again, and a
+press while it is open is postponed until it has. A press sets an event
+timeout that forgets the digits entered when no other event follows; a cast
+arms a named timeout that beats until another cast cancels it; a message is
+counted. `withEnter` keeps every transition, the first one included.
+-}
+
+import Beam.StateMachine as StateMachine exposing (Action(..), Event(..), Next(..))
+import Task exposing (Task)
+
+
+type Door
+    = Locked
+    | Open
+
+
+type Request
+    = Press Int
+    | Status
+    | Stats
+    | Shutdown
+
+
+type Command
+    = Arm
+    | Disarm
+    | Stray
+
+
+type Poke
+    = Poke
+
+
+type alias Data =
+    { beats : Int
+    , entered : String
+    , history : Array String
+    , pokes : Int
+    }
+
+
+type alias Answer =
+    { actions : Array (Action Reply), next : Next Door Data }
+
+
+type Reply
+    = Text String
+    | Counts { beats : Int, history : Array String, pokes : Int }
+
+
+code : String
+code =
+    "123"
+
+
+spec : StateMachine.Spec Door Data
+spec =
+    StateMachine.spec
+        { init = Task.succeed { data = { beats = 0, entered = "", history = [], pokes = 0 }, state = Locked }
+        , handle = handle
+        }
+        |> StateMachine.withEnter enter
+
+
+enter : Door -> Door -> Data -> Task Never { actions : Array (Action Never), data : Data }
+enter from to data =
+    let
+        kept =
+            { data | history = Array.pushLast (name from ++ " -> " ++ name to) data.history }
+    in
+    when to is
+        Open ->
+            Task.succeed { actions = [ StateTimeoutAfter 100 ], data = kept }
+
+        Locked ->
+            Task.succeed { actions = [], data = { kept | entered = "" } }
+
+
+handle : Event Request Command Poke -> Door -> Data -> Task Never Answer
+handle event door data =
+    Task.succeed
+        (when event is
+            Call (Press digit) ->
+                press digit door data
+
+            Call Status ->
+                { actions = [ Reply (Text (name door)) ], next = Stay data }
+
+            Call Stats ->
+                { actions = [ Reply (Counts { beats = data.beats, history = data.history, pokes = data.pokes }) ], next = Stay data }
+
+            Call Shutdown ->
+                { actions = [ Reply (Text "bye") ], next = Stop }
+
+            Cast Arm ->
+                { actions = [ TimeoutAfter { milliseconds = 20, name = "beat" } ], next = Stay data }
+
+            Cast Disarm ->
+                { actions = [ CancelTimeout "beat" ], next = Stay data }
+
+            Cast Stray ->
+                { actions = [ Reply (Text "nobody asked") ], next = Stay data }
+
+            Info Poke ->
+                { actions = [], next = Stay { data | pokes = data.pokes + 1 } }
+
+            StateTimeout ->
+                { actions = [], next = GoTo { data = data, state = Locked } }
+
+            EventTimeout ->
+                { actions = [], next = Stay { data | entered = "" } }
+
+            Timeout _ ->
+                { actions = [ TimeoutAfter { milliseconds = 20, name = "beat" } ], next = Stay { data | beats = data.beats + 1 } }
+        )
+
+
+press : Int -> Door -> Data -> Answer
+press digit door data =
+    when door is
+        Open ->
+            { actions = [ Postpone ], next = Stay data }
+
+        Locked ->
+            let
+                entered =
+                    data.entered ++ String.fromInt digit
+            in
+            if entered == code then
+                { actions = [ Reply (Text "open") ], next = GoTo { data = data, state = Open } }
+
+            else if String.count entered >= String.count code then
+                { actions = [ Reply (Text "locked") ], next = Stay { data | entered = "" } }
+
+            else
+                { actions = [ Reply (Text "locked"), EventTimeoutAfter 30 ], next = Stay { data | entered = entered } }
+
+
+name : Door -> String
+name door =
+    when door is
+        Locked ->
+            "locked"
+
+        Open ->
+            "open"

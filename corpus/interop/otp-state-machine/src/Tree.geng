@@ -1,0 +1,38 @@
+module Tree exposing
+    ( status
+    , supervisor
+    )
+
+{-| D450: an application's tree holding a state machine, which Geng calls
+through `Beam.Client` as it calls a server.
+-}
+
+import Beam.Client as Client
+import Beam.Process as Process
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Lock
+import Task exposing (Task)
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.stateMachine "lock" Lock.spec
+            |> Supervisor.withRestart Supervisor.Transient
+        ]
+        |> Supervisor.withIntensity { restarts = 5, seconds = 10 }
+
+
+status : Task String Lock.Reply
+status =
+    Process.whereis "lock"
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just pid ->
+                        Client.call pid Lock.Status
+                            |> Task.mapError (\_ -> "the call failed")
+
+                    Nothing ->
+                        Task.fail "no lock"
+            )

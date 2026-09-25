@@ -1,0 +1,73 @@
+-module(driver).
+-export([main/0]).
+
+%% Starts the build as the OTP application it is, whose tree holds the lock
+%% (D450), and prints what each of the machine's events and actions does.
+main() ->
+    ok = logger:remove_handler(default),
+    {ok, _} = application:ensure_all_started(lib),
+    First = whereis(lock),
+    io:format("label: ~0p~n", [proc_lib:get_label(First)]),
+    io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
+    io:format("press 1, 2, 3: ~0p~n", [[gen_statem:call(lock, {press, D}) || D <- [1, 2, 3]]]),
+    io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
+
+    %% A press while the door is open waits until the state timeout locks it.
+    T0 = erlang:monotonic_time(millisecond),
+    Postponed = gen_statem:call(lock, {press, 4}),
+    Waited = erlang:monotonic_time(millisecond) - T0,
+    io:format("press 4 while open: ~0p, answered after the lock closed: ~0p~n", [Postponed, Waited >= 50]),
+    io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
+
+    %% The event timeout forgets the 4 and then the 1: 2, 3 alone does not open.
+    timer:sleep(60),
+    io:format("press 1, wait, press 2, 3: ~0p~n",
+              [[gen_statem:call(lock, {press, 1}), timer:sleep(60), gen_statem:call(lock, {press, 2}), gen_statem:call(lock, {press, 3})]]),
+
+    ok = gen_statem:cast(lock, arm),
+    timer:sleep(150),
+    ok = gen_statem:cast(lock, disarm),
+    B1 = beats(),
+    timer:sleep(60),
+    B2 = beats(),
+    io:format("a named timeout beat while armed: ~0p, and stopped when cancelled: ~0p~n", [B1 >= 3, B1 =:= B2]),
+
+    lock ! poke,
+    lock ! poke,
+    {counts, _, History, Pokes} = gen_statem:call(lock, stats),
+    io:format("pokes: ~0p~nhistory: ~0p~n", [Pokes, History]),
+    io:format("Beam.Client.call from Geng: ~0p~n", [geng_rt:run('app@Tree':status())]),
+
+    io:format("a bad request: ~s~n", [crash(catch gen_statem:call(lock, {press, <<"x">>}))]),
+    Second = restarted(lock, First),
+    io:format("restarted by its supervisor: ~0p, status ~0p~n", [Second =/= none, gen_statem:call(lock, status)]),
+
+    Ref = monitor(process, Second),
+    ok = gen_statem:cast(lock, stray),
+    receive {'DOWN', Ref, process, _, Reason} -> io:format("a Reply with no call: ~0p~n", [reason(Reason)]) end,
+    Third = restarted(lock, Second),
+    io:format("restarted by its supervisor: ~0p~n", [Third =/= none]),
+
+    io:format("shutdown: ~0p~n", [gen_statem:call(lock, shutdown)]),
+    timer:sleep(50),
+    io:format("a transient child that stopped normally: ~0p~n", [whereis(lock)]),
+    ok = application:stop(lib),
+    erlang:halt(0).
+
+beats() ->
+    {counts, Beats, _, _} = gen_statem:call(lock, stats),
+    Beats.
+
+crash({'EXIT', {{{geng_boundary, Where, _, _}, _}, _}}) -> ["a boundary crash at ", Where];
+crash(Other) -> io_lib:format("~0p", [Other]).
+
+reason({{geng_state_machine, What}, _Stack}) -> {geng_state_machine, What};
+reason(Other) -> Other.
+
+restarted(Name, Old) -> restarted(Name, Old, 200).
+restarted(_, _, 0) -> none;
+restarted(Name, Old, N) ->
+    case whereis(Name) of
+        New when is_pid(New), New =/= Old -> New;
+        _ -> timer:sleep(5), restarted(Name, Old, N - 1)
+    end.

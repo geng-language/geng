@@ -5689,6 +5689,18 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       at a row that takes anything at all, so a cast's message, a call's
       request and a `send` cross as maps too. `corpus/interop/server-collections`
       and `corpus/accept/outbound-round-trip`.*
+- [ ] **`core@Basics:never/1`'s `-spec` is one `dialyzer` refuses**
+      (`m2-beam-toptier.md` §TT22, found 2026-09-24). `Geng.Beam.Spec` writes
+      `Basics.Never` as `none()`, and its comment says `Never` is the one
+      declaration with no constructors, but `core`'s is `type Never =
+      JustOneMore Never`, so `never`'s body matches `{justOneMore, _}` and
+      `dialyzer` answers: *Invalid type specification for function
+      core@Basics:never/1. The success typing is core@Basics:never
+      ({'justOneMore', {'justOneMore', {_, _}}}) -> no_return() But the spec
+      is core@Basics:never (none()) -> any()*. No corpus case reached
+      `never` on the BEAM before; `Beam.StateMachine.withEnter` did, and was
+      written without it. Any program that calls `never` gets the warning.
+      The fix is in `Spec.geng`: a spec for `never` that holds, or none.
 - [ ] **An outward walk has no holes** (`m2-interop.md` §EI25.3). The inbound
       side calls a hole at a subterm whose type is still a variable; `Out` is
       a conversion or nothing. So a reference to `Outbound.out` whose type
@@ -5753,7 +5765,7 @@ work first, since the rest stands on an application that owns its processes.
       the directory gets an appup and relup, and `bin/<name> upgrade` installs
       the new one on a running node. `beam.py` upgrades a running deployment
       of `otp-tree` from 0.1.0 to 0.2.0 on every run.*
-- [ ] **Logging: a portable `Log` API whose BEAM row is OTP's `logger`.**
+- [x] **Logging: a portable `Log` API whose BEAM row is OTP's `logger`.**
       Levels, a message and structured metadata, so a Geng program's lines
       join the crash and supervisor reports in one stream, under the
       release's handlers, levels and rotation; on JavaScript, a leveled line
@@ -5775,11 +5787,15 @@ work first, since the rest stands on an application that owns its processes.
       read with the key's name. BEAM-only. *Built 2026-09-23
       (`m2-beam-toptier.md` §TT3, `interop/app-config`): `Beam.Application`'s
       `getEnv` and `getEnvOf`.*
-- [ ] **A state machine**: `gen_statem` with Geng callbacks, as `Beam.Server`
+- [x] **A state machine**: `gen_statem` with Geng callbacks, as `Beam.Server`
       is `gen_server`'s — typed states and events, timeouts, postponement.
       `big-experiment` used one per job for admission. *Decided 2026-09-24
       as D450 (§TT20): one `handle` over every state, `withEnter`, one reply
-      type, named timeouts by `String`.*
+      type, named timeouts by `String`.* *Built 2026-09-24
+      (`m2-beam-toptier.md` §TT22, `interop/otp-state-machine`):
+      `Beam.StateMachine` over `geng_statem`, started by
+      `Supervisor.stateMachine`, and called through `Beam.Client` as a
+      server is.*
 - [ ] **State migration across an upgrade** (`code_change`): a server's
       state carried from v1's type to v2's rather than lost to a restart,
       which `restart_application` (D438) cannot do. The hard one: v1's state

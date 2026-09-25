@@ -1,0 +1,243 @@
+module Beam.StateMachine exposing
+    ( Action(..)
+    , Event(..)
+    , Next(..)
+    , Spec
+    , spec
+    , withEnter
+    )
+
+{-| A `gen_statem` whose callbacks are Geng (geng-lang `m2-beam-toptier.md`
+D450, §TT4, §TT22), for a [`Beam.Supervisor`](Beam-Supervisor) tree to start
+as it starts a [`Server.Spec`](Beam-Server#Spec).
+
+A state machine is a server whose state is a value it switches on. It is
+handed every event through one function, `handle`, with the state and the
+machine's data, and answers what comes next and a list of actions:
+
+    handle : Event Request Command Poke -> Door -> Data -> Task Never { actions : Array (Action String), next : Next Door Data }
+    handle event door data =
+        when { event = event, door = door } is
+            { event = Call Status, door = Open } ->
+                Task.succeed { actions = [ Reply "open" ], next = Stay data }
+
+            { event = StateTimeout, door = Open } ->
+                Task.succeed { actions = [], next = GoTo { data = data, state = Locked } }
+
+            ...
+
+The state is any Geng value, and the machine's states are usually a custom
+type of their own (`gen_statem`'s `handle_event_function` mode). **The state
+has changed when the new one is a different term**: that is when a
+[`withEnter`](#withEnter) callback runs, a state timeout is cancelled, and
+postponed events are handed in again. `GoTo` the same state is `Stay`.
+
+A variant has one parameter at most, so `GoTo` and `TimeoutAfter` take a
+record.
+
+**Events** are a call, a cast and a message, each checked against its type
+through `Inbound` as a server's are, so a term that is not one is a boundary
+crash naming the machine, and the timeouts the machine set itself. A machine
+that takes no casts can say so with `Never`, and a cast then crashes it; one
+that takes any message at all can type its messages as a `Handle`.
+
+**A call is answered by a [`Reply`](#Action) action**, while that call is
+the event being handled. An event that is postponed is handed in again after
+the next state change, and a call can be answered then. A call that is never
+answered times its caller out. Replying when no call is being handled, or
+twice to one, stops the machine with an error saying so.
+
+**Calling it** is calling a `gen_server`: `gen_statem:call` and
+`gen_server:call` send the same message, so [`Beam.Client`](Beam-Client)
+calls and casts a state machine as it does a server, and an Erlang caller uses
+either module's `call`.
+
+Every callback is a `Task Never` (D368), run to its answer in the machine's
+own process, one callback at a time, and cancelled with its release handlers
+run when the machine's supervisor shuts it down in the middle of one. The
+machine traps exits for that alone: any other linked process's abnormal exit
+stops it with that reason, and a normal one is ignored, as for a server. A
+`'DOWN'` for a watch `Beam.Process.monitorMessage` made is the message it
+stands for.
+
+**Timeouts** are `gen_statem`'s three kinds. A state timeout is cancelled by
+a change of state; an event timeout by any event at all, a call to read the
+state among them; a named timeout only by setting it again or
+[`CancelTimeout`](#Action). A name is an atom, and an atom is never freed, so
+names are fixed ones, not made up as the program goes. A time of nought or
+less fires as soon as nothing else is waiting.
+
+**When the machine stops**, by `Stop` or a crash, what it held goes as a
+server's does (`Beam.Server`, "When a server stops"). `Stop` stops it with
+reason `normal`, after the call being handled is answered if a `Reply` says
+so, so a `transient` child is not restarted; the other actions answered with
+`Stop` are not carried out.
+
+@docs Spec, spec, withEnter, Event, Action, Next
+
+-}
+
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Outbound exposing (Outbound)
+import Task exposing (Task)
+
+
+{-| What the machine is handed: a call, a cast or a message, or one of the
+timeouts it set. A named timeout carries its name.
+-}
+type Event call cast info
+    = Call call
+    | Cast cast
+    | Info info
+    | StateTimeout
+    | EventTimeout
+    | Timeout String
+
+
+{-| What the machine does besides changing its state, in order.
+
+  - `Reply` answers the call being handled.
+  - `Postpone` hands this event in again after the next state change.
+  - `StateTimeoutAfter` sets the state timeout, in milliseconds, replacing
+    one already set; a change of state cancels it.
+  - `EventTimeoutAfter` sets the event timeout; any event cancels it.
+  - `TimeoutAfter` sets the timeout of that name, replacing one already set.
+  - `CancelTimeout` cancels the timeout of that name, if it is set.
+
+-}
+type Action reply
+    = Reply reply
+    | Postpone
+    | StateTimeoutAfter Int
+    | EventTimeoutAfter Int
+    | TimeoutAfter { milliseconds : Int, name : String }
+    | CancelTimeout String
+
+
+{-| What comes after an event: the same state with this data, another state,
+or the machine stops with reason `normal`.
+-}
+type Next state data
+    = Stay data
+    | GoTo { data : data, state : state }
+    | Stop
+
+
+{-| A state machine as a value: its first state and data, and how it handles
+an event, for [`Beam.Supervisor.stateMachine`](Beam-Supervisor#stateMachine)
+to start.
+-}
+type Spec state data
+    = Spec
+        { enter : Maybe ({ data : data, from : state, to : state } -> Task Never { actions : Array (Action Never), data : data })
+        , handle : { data : data, event : Raw, place : String, state : state } -> Task Never { actions : Array (Action Handle), next : Next state data }
+        , init : Task Never { data : data, state : state }
+        }
+
+
+{-| An event as `geng_statem` hands it in, before its term is checked. -}
+type Raw
+    = RawCall Handle
+    | RawCast Handle
+    | RawInfo Handle
+    | RawStateTimeout
+    | RawEventTimeout
+    | RawTimeout String
+
+
+{-| A machine's first state and data, and how it handles every event in every
+state.
+
+    lock : StateMachine.Spec Door Data
+    lock =
+        StateMachine.spec { init = Task.succeed { state = Locked, data = empty }, handle = handle }
+
+**What Erlang sends it is checked**, as a server's is (D401, D419): a call's
+request against `call`, a cast against `cast`, and a message against `info`,
+and a reply leaves through `Outbound`, so a `Dict` in it goes out as an Erlang
+map (D427).
+-}
+spec :
+    (Inbound call, Inbound cast, Inbound info, Outbound reply)
+    =>
+        { init : Task Never { data : data, state : state }
+        , handle : Event call cast info -> state -> data -> Task Never { actions : Array (Action reply), next : Next state data }
+        }
+    -> Spec state data
+spec def =
+    Spec
+        { enter = Nothing
+        , handle =
+            \step ->
+                def.handle (event step.place step.event) step.state step.data
+                    |> Task.map (\answer -> { actions = Array.map (mapAction outbound) answer.actions, next = answer.next })
+        , init = def.init
+        }
+
+
+{-| Run this whenever the machine enters a state, with the state it left and
+the one it entered, and when it starts, with its first state as both. It is
+where a state's timeout is usually set:
+
+    enter : Door -> Door -> Data -> Task Never { actions : Array (Action Never), data : Data }
+    enter _ door data =
+        when door is
+            Open ->
+                Task.succeed { actions = [ StateTimeoutAfter 5000 ], data = data }
+
+            Locked ->
+                Task.succeed { actions = [], data = { data | entered = "" } }
+
+It cannot change the state, and there is no call to answer, so its actions
+cannot hold a `Reply`; a `Postpone` there stops the machine with an error
+saying so, as `gen_statem` would.
+-}
+withEnter : (state -> state -> data -> Task Never { actions : Array (Action Never), data : data }) -> Spec state data -> Spec state data
+withEnter entered (Spec s) =
+    Spec
+        { s | enter = Just (\change -> entered change.from change.to change.data) }
+
+
+event : (Inbound call, Inbound cast, Inbound info) => String -> Raw -> Event call cast info
+event place raw =
+    when raw is
+        RawCall term ->
+            Call (inbound (place ++ "'s call request") term)
+
+        RawCast term ->
+            Cast (inbound (place ++ "'s cast request") term)
+
+        RawInfo term ->
+            Info (inbound (place ++ "'s message") term)
+
+        RawStateTimeout ->
+            StateTimeout
+
+        RawEventTimeout ->
+            EventTimeout
+
+        RawTimeout name ->
+            Timeout name
+
+
+mapAction : (a -> b) -> Action a -> Action b
+mapAction f action =
+    when action is
+        Reply reply ->
+            Reply (f reply)
+
+        Postpone ->
+            Postpone
+
+        StateTimeoutAfter ms ->
+            StateTimeoutAfter ms
+
+        EventTimeoutAfter ms ->
+            EventTimeoutAfter ms
+
+        TimeoutAfter timeout ->
+            TimeoutAfter timeout
+
+        CancelTimeout name ->
+            CancelTimeout name
