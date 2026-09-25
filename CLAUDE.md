@@ -97,7 +97,7 @@ generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
 `geng.lock` to `corpus/resolve/` against a local git daemon, and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among
 them, and holds each to its count and to the bindings the specializer gives
-up on in it (D356), `./harness/beam.py` compiles the BEAM runtime and holds
+up on in it (D356), and five of them to the same count on the BEAM (D459), `./harness/beam.py` compiles the BEAM runtime and holds
 it to §E18's rules, and holds the Geng linker to the compiler's own link on
 129 of the 131 accept cases, `Geng.Core.Prim` to the compiler's own
 primitive table, every emitted form's `-file` attribute to a real Geng row,

@@ -61,15 +61,20 @@ def edit(path: Path, pairs: list[tuple[str, str]]) -> None:
 
 def test_package() -> None:
     out = copy_package(REPO / "vendor/gren-lang/test", "test")
-    edit(out / "src/Test/Runner.geng", [(
-        '@externPure(js, "Test", "runThunkWith")\n',
-        '@externPure(js, "Test", "runThunkWith")\n@externPure(erlang, "geng_test", "run_thunk_with")\n',
-    )])
+    # Since D459 the package has the row; the survey's implementation, which
+    # can also run a test in the runner's process, replaces its file.
+    if '@externPure(erlang, "geng_test"' not in (out / "src/Test/Runner.geng").read_text():
+        edit(out / "src/Test/Runner.geng", [(
+            '@externPure(js, "Test", "runThunkWith")\n',
+            '@externPure(js, "Test", "runThunkWith")\n@externPure(erlang, "geng_test", "run_thunk_with")\n',
+        )])
     shutil.copy(HERE / "ext/geng_test.erl", out / "src/Ext")
 
 
 def url_package() -> None:
     out = copy_package(REPO / "packages/url", "url")
+    if "@externPure(erlang" in (out / "src/Url.geng").read_text():
+        return  # its own rows, since D459
     edit(out / "src/Url.geng", [
         ('@externPure(js, "Url", "percentEncode")\n',
          '@externPure(js, "Url", "percentEncode")\n@externPure(erlang, "geng_url", "percent_encode")\n'),

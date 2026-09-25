@@ -1,0 +1,116 @@
+module Test.Runner.Beam exposing (Options, run, runWithOptions)
+
+{-| Run your tests on the BEAM and write the results to the console.
+
+A run whose tests fail ends with exit status 1, as `test-runner-node`'s does,
+and what it writes is the same summary, without colour.
+
+    main : Task Never {}
+    main =
+        Test.Runner.Beam.run tests
+
+Each test runs in an Erlang process of its own whose heap is bounded, since a
+BEAM process has no stack limit and a recursion that does not end would
+otherwise grow until the machine has no memory (geng-lang
+`m2-beam-toptier.md` D460). A test that passes the limit fails, saying so.
+
+@docs run
+
+
+## Customization
+
+@docs Options, runWithOptions
+
+-}
+
+import Beam
+import Console
+import Random
+import Task exposing (Task)
+import Test exposing (Test)
+import Test.Runner.String
+import Time
+import UInt32
+
+
+{-| Run a test suite with default options: a hundred runs per fuzz test, a
+seed taken from the clock, and a heap of 256 MB for each test.
+-}
+run : Test -> Task Never {}
+run test =
+    Time.now
+        |> Task.andThen
+            (\time ->
+                runWithOptions
+                    { runs = 100
+                    , seed = Random.initialSeed (UInt32.fromInt64Wrap (Time.posixToMillis time))
+                    , heapLimit = 256
+                    }
+                    test
+            )
+
+
+{-| What a run can be given.
+
+  - `runs` is how many times a `fuzz` test is run with different inputs.
+  - `seed` generates the inputs of `fuzz` tests: a run with the same seed
+    generates the same values.
+  - `heapLimit` is the most memory, in megabytes, the process a test runs in
+    may hold, its stack included. A suite whose tests need more raises it.
+
+-}
+type alias Options =
+    { runs : Int
+    , seed : Random.Seed
+    , heapLimit : Int
+    }
+
+
+{-| Run a test suite with the options given.
+-}
+runWithOptions : Options -> Test -> Task Never {}
+runWithOptions options test =
+    setHeapLimit (max 1 options.heapLimit)
+        |> Task.andThen (\_ -> report (Test.Runner.String.runWithOptions options.runs options.seed test))
+
+
+{-| Write the summary, to standard output when the run passed and to standard
+error when it did not, and set the exit status the program ends with.
+-}
+report : Test.Runner.String.Summary -> Task Never {}
+report { output, passed, failed, autoFail } =
+    let
+        headline =
+            if failed > 0 then
+                "TEST RUN FAILED"
+
+            else
+                when autoFail is
+                    Nothing ->
+                        "TEST RUN PASSED"
+
+                    Just reason ->
+                        "TEST RUN FAILED because " ++ reason
+
+        text =
+            String.join "\n"
+                [ output
+                , headline ++ "\n"
+                , "Passed: " ++ String.fromInt passed
+                , "Failed: " ++ String.fromInt failed
+                ]
+                ++ "\n"
+    in
+    if failed > 0 || autoFail /= Nothing then
+        Console.writeErr text
+            |> Task.andThen (\_ -> Beam.setExitCode 1)
+
+    else
+        Console.write text
+
+
+{-| The limit `gren-lang/test`'s `runThunkWith` gives each test's process, in
+megabytes, which it reads from `persistent_term`.
+-}
+@extern(erlang, "geng_test_runner_beam", "set_heap_limit")
+setHeapLimit : Int -> Task x {}

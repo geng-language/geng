@@ -312,6 +312,14 @@ tests, `gren-argparse`'s (§TS10), `gren-unit-node`'s, `gren-bignum`'s, `gren-ci
 probe, `gren-toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
 §F18, with the CLI built into its checkout first, since the suite spawns it),
 and the official toml-test runner against `gren-toml`.
+Five of them, `core`'s, `gren-lang/test`'s, `compiler-common`'s, `url`'s and
+`gren-diff`'s, are built for the BEAM too and run there as `NAME-beam`, held to
+the same count (`docs/m2-beam-toptier.md` D459): each is a project derived into
+`.harness-work/suites/NAME-beam/` with its manifest's runtime `beam`, run on
+`test-runner-beam` through `harness/beam-runner/`'s `Test.Runner.Node`, in a
+`systemd-run` scope capped at 4 GB. A `beam` run is not held to a specializer
+report, which the Geng linker does not write; the node run of the same suite
+holds the passes.
 An integration suite is a `node --test` script over a program built into the
 project where the script expects it. Where its `package.json` lists
 dependencies it needs `npm ci` run there once, and the gate fails, saying so,

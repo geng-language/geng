@@ -5849,6 +5849,10 @@ work first, since the rest stands on an application that owns its processes.
       gate; a test's thunk in a process with a 256 MB heap limit; `geng test`,
       starting the application first; a test's own supervisor and mailbox;
       task tests with errors shown, deadlines, and results as they end.*
+      *D459 and D460 built 2026-09-25 (§TT32): `core`, `test`,
+      `compiler-common`, `url` and `diff` run on the BEAM in `suites.py` as
+      `NAME-beam`, on `packages/test-runner-beam`, each test in a process
+      with a 256 MB heap limit. D461–D463 are next.*
 - [x] **A benchmark against Erlang, Elixir and Gleam**: the `grid` port timed
       beside the other three at the same load, and the costs Geng adds
       measured where they are paid (the checked boundary, the scheduler in the

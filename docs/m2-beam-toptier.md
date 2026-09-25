@@ -3214,3 +3214,75 @@ Order: D459, then D460, then D461; D462 and D463 are one package over
 built, as §TT30's fifth question asks of their shape. §TT30.5's first two
 items, `GENG_DEP_ERRORS`' empty reason and the `erlc` warnings, are defects to
 fix alongside.
+
+---
+
+## TT32 · D459 and D460 built: the suites on the BEAM — 2026-09-25
+
+Built together, since `gren-lang/test`'s own suite cannot run on the BEAM
+without D460: its runaway test would take the machine (§TT30.2).
+
+**The rows.** `gren-lang/test`'s `runThunkWith` has an `erlang` row,
+`geng_test:run_thunk_with/4` (`src/Ext/geng_test.erl`, in the fork): the thunk
+runs in a process spawned with `max_heap_size` and `kill => true`, its answer
+comes back as the process's exit reason, and a process killed at its limit
+is the failure "the test's process passed its heap limit of N MB". The limit
+is 256 MB unless `geng_test_heap_limit` in `persistent_term` says otherwise.
+`url`'s `percentEncode` and `percentDecodeWith` have `erlang` rows
+(`packages/url/src/Ext/geng_url.erl`), checked against node's
+`encodeURIComponent` and `decodeURIComponent` on seven edge cases (a sign
+after `%`, an overlong NUL, an encoded surrogate, half a character,
+lower-case hex, a trailing `%`, a code point past U+10FFFF): all refused as
+JavaScript refuses them, and lower-case hex read. The survey's version read
+`%+1` as 1, since `binary_to_integer` takes a sign; this one checks each hex
+digit.
+
+**The runner.** `packages/test-runner-beam`, `github.com/geng-language/test-runner-beam`,
+exposes `Test.Runner.Beam`: `run` and `runWithOptions`, whose `Options` are
+`test-runner-node`'s with a `heapLimit` in megabytes, which it puts where
+`runThunkWith`'s row reads it. It writes `Test.Runner.String`'s summary as
+`test-runner-node` does, to stdout on a pass and to stderr with status 1 on a
+failure, without colour, since `beam` has no `Terminal`.
+
+**The gate.** `suites.py` marks `core`, `test`, `compiler-common`, `url` and
+`diff` `beam`, and runs each again as `NAME-beam`: its project derived into
+`.harness-work/suites/NAME-beam/project` with `runtime` and `target` `beam`,
+`node` and `test-runner-node` dropped, `beam` and `test-runner-beam` added, and
+`harness/beam-runner/` among its source directories, whose `Test.Runner.Node`
+is three lines handing the suite's tests to `Test.Runner.Beam`, so no suite's
+`main` changed. Each escript runs in a `systemd-run` scope capped at 4 GB.
+
+| suite | node | BEAM |
+|---|---|---|
+| `core` | 806 | 806 |
+| `test` `TestsMain` | 382 | 382 |
+| `test` `SeedTestsMain` | 1 | 1 |
+| `compiler-common` | 424 | 424 |
+| `url` | 105 | 105 |
+| `diff` | 10 | 10 |
+
+Two things the building found:
+
+- **A `beam` build reads every module of its project**, where a node build
+  reads what `main` imports: D414 and D436 root every project module that
+  exposes a callback or a tree, and to know which do, each is parsed.
+  `gren-lang/test`'s suite has `PerformanceRegressionTests.geng`, still Elm's
+  syntax and imported by nothing ("intentionally uncaught failing tests"), so
+  its node build never meets it and its `beam` build refuses it. `Suite` has
+  `beam_skip`, and that suite's sources are copied without it.
+- **A `beam` build writes no specializer report**: `GENG_SPECIALIZE_REPORT` is
+  written by the Haskell link, and a `beam` build is linked by the Geng
+  backend. A `NAME-beam` run is not held to one; the passes that specialize
+  are the Core passes the suite's node run holds to its record.
+
+The fork's "catching exceptions" test (D460) now asks that the failure say
+the test threw, in any words: node's `RangeError` and the BEAM's heap limit
+both do.
+
+**The gates.** `suites` holds 28 suites where it held 23, the five new ones the
+`NAME-beam` runs, and the node ones unchanged: `test`'s 382 still pass on node
+with the loosened test. `core-golden`'s dependency digests move for
+`url.Url` alone, whose two externs gained `erlang` rows, which a module's Core
+records; nothing else moved, and `wire`'s size census grows by the same two
+rows, 63 bytes. `fmt` found §TT30's probe sources, committed
+unformatted, and they are formatted now. The other seven hold.

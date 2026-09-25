@@ -31,6 +31,22 @@ had a name on it; a program built first for a suite to run must have none too.
 The corpus is held to the same thing by `run.py`'s `geng-hs-spec`, which
 refuses such a program outright.
 
+A suite marked `beam` is also built for the BEAM and run there, as
+`NAME-beam`, held to the same count (`m2-beam-toptier.md` D459). Its project is
+derived into `.harness-work/suites/NAME-beam/`: the suite's manifest with
+`runtime` and `target` `beam`, `node` and `test-runner-node` dropped for `beam`
+and `test-runner-beam`, and `harness/beam-runner/` added to its source
+directories, whose `Test.Runner.Node` hands the suite to `Test.Runner.Beam`, so
+the suite's own `main` builds unchanged. A `beam` build reads every module of
+its project, where a node build reads only what `main` imports (D414's callback
+modules and D436's trees are found that way), so a suite with a module that
+does not parse names it in `beam_skip` and its sources are copied without it.
+Each run is in a `systemd-run` scope capped at 4 GB, since a BEAM process that
+recurses without end grows until the machine has no memory (§TT30.2). A
+`NAME-beam` run is not held to a specializer report: a `beam` build is linked by
+the Geng backend, which writes none, and the passes that specialize are the
+same Core passes the suite's node run already holds to its record.
+
 `toml-conformance` runs toml-test v2.2.0 against `gren-toml`'s two interfaces.
 Its binary is `vendor/gilramir/gren-toml/toml-test/.bin/toml-test`, which
 `toml-test/conformance.sh` installs with `go install` the first time; the gate
@@ -85,6 +101,11 @@ class Suite:
     # Other programs to build first, each (project, module, output) relative to
     # the repository, for a suite that runs them as child processes.
     prebuild: list[tuple[str, str, str]] = field(default_factory=list)
+    # Also built for the BEAM and run there as NAME-beam (D459).
+    beam: bool = False
+    # Source files a `beam` build must not see: they do not parse, and only a
+    # node build, which reads what `main` imports, never meets them.
+    beam_skip: list[str] = field(default_factory=list)
 
 
 # `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`
@@ -94,7 +115,7 @@ SUITES = [
     # 806 since 2026-09-24: `Dict.update` in one descent brought a test that
     # runs it over many keys against `get` with `set` and `remove`
     # (m2-beam-toptier.md §TT15.2).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 806, "failed": 0})]),
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 806, "failed": 0})], beam=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
@@ -102,11 +123,16 @@ SUITES = [
             Run("TestsMain", {"passed": 382, "failed": 0}),
             Run("SeedTestsMain", {"passed": 1, "failed": 0}),
         ],
+        beam=True,
+        # Elm's syntax, which its Tests.geng leaves out: "intentionally uncaught
+        # failing tests".
+        beam_skip=["src/PerformanceRegressionTests.geng"],
     ),
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
         [Run("Main", {"passed": 424, "failed": 0})],
+        beam=True,
     ),
     Suite(
         "compiler-node",
@@ -119,7 +145,7 @@ SUITES = [
         [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
-    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})]),
+    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
@@ -209,6 +235,7 @@ SUITES = [
         "diff",
         "vendor/gilramir/gren-diff/tests",
         [Run("Main", {"passed": 10, "failed": 0})],
+        beam=True,
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
@@ -239,6 +266,77 @@ SUITES = [
         kind="toml-test",
     ),
 ]
+
+# Each suite marked `beam`, again, for the BEAM (D459).
+SUITES += [
+    Suite(f"{s.name}-beam", s.project, s.runs, kind="beam", beam_skip=s.beam_skip)
+    for s in SUITES
+    if s.beam
+]
+
+BEAM_RUNNER = HERE / "beam-runner"
+BEAM_MEMORY = "4G"
+
+
+def derive_beam(suite: Suite, work: Path) -> Path:
+    """The suite's project for the BEAM, derived into `work/project`.
+
+    Its manifest is the suite's with `runtime` and `target` `beam`, `node`
+    and `test-runner-node` replaced by `beam` and `test-runner-beam`, and
+    `harness/beam-runner` among its source directories; a path in `[sources]`
+    is made absolute, and a source directory relative to where the project is
+    now. A suite with `beam_skip` gets a copy of its sources without those.
+    """
+    project = REPO / suite.project
+    out = work / "project"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    text = (project / "geng.toml").read_text()
+    found = re.search(r"^source-directories = \[(.*?)\]", text, re.M)
+    dirs = [d.strip().strip('"') for d in found.group(1).split(",") if d.strip()] if found else ["src"]
+    roots = [(project / d).resolve() for d in dirs]
+    if suite.beam_skip:
+        copies = []
+        for i, root in enumerate(roots):
+            copy = out / f"src{i}"
+            shutil.copytree(root, copy)
+            for f in suite.beam_skip:
+                skipped = (project / f).resolve()
+                if skipped.is_relative_to(root):
+                    (copy / skipped.relative_to(root)).unlink()
+            copies.append(copy)
+        roots = copies
+    roots.append(BEAM_RUNNER)
+    lines, section = [], None
+    for line in text.splitlines():
+        if line.startswith("["):
+            section = line.strip()
+        if line.startswith("runtime ="):
+            lines += ['runtime = "beam"', 'target = "beam"']
+            continue
+        if line.startswith("source-directories"):
+            continue
+        if re.match(r'"github\.com/geng-language/(node|test-runner-node)"', line):
+            continue
+        if section == "[sources]" and "path =" in line:
+            key = line.partition("=")[0].strip()
+            path = (project / re.search(r'path = "(.*?)"', line).group(1)).resolve()
+            line = f'{key} = {{ path = "{path}" }}'
+        lines.append(line)
+        if line.startswith("geng ="):
+            relative = ", ".join(f'"{os.path.relpath(r, out)}"' for r in roots)
+            lines.append(f"source-directories = [{relative}]")
+    text = "\n".join(lines) + "\n"
+    for name, version, path in (
+        ("beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "beam"),
+        ("test-runner-beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "test-runner-beam"),
+    ):
+        key = f'"github.com/geng-language/{name}"'
+        if key not in text:
+            text = text.replace("[dependencies]\n", f'[dependencies]\n{key} = "{version}"\n', 1)
+            text = text.replace("[sources]\n", f'[sources]\n{key} = {{ path = "{path}" }}\n', 1)
+    (out / "geng.toml").write_text(text)
+    return out
 
 
 def env(report: Path | None = None) -> dict[str, str]:
@@ -276,7 +374,7 @@ def counts(kind: str, output: str) -> dict[str, int]:
     """The counts a run reported, by the names `Run.expected` uses."""
     found: dict[str, int] = {}
     output = re.sub(r"\x1b\[[0-9;]*m", "", output)
-    if kind == "test-runner-node":
+    if kind in ("test-runner-node", "beam"):
         for key in ("passed", "failed"):
             m = re.findall(rf"^{key.capitalize()}: (\d+)$", output, re.M)
             if m:
@@ -307,6 +405,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
     project = REPO / suite.project
     work = WORK / suite.name
     work.mkdir(parents=True, exist_ok=True)
+    if suite.kind == "beam":
+        project = derive_beam(suite, work)
     lines: list[str] = []
     ok = True
     for i, (where, module, output) in enumerate(suite.prebuild):
@@ -349,7 +449,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{run.module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
-        wrong = unspecialized_against(report, run.unspecialized)
+        wrong = None if suite.kind == "beam" else unspecialized_against(report, run.unspecialized)
         if wrong:
             ok = False
             lines.append(f"{run.module}: {wrong}")
@@ -377,6 +477,12 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             # A lock directory a killed run left behind makes every test wait on it.
             shutil.rmtree(project / ".lock", ignore_errors=True)
             cmd = [str(DEVBOX_BIN / "node"), "--test", run.script]
+        elif suite.kind == "beam":
+            cmd = [
+                "systemd-run", "--user", "--scope", "-q",
+                "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
+                str(exe), *run.args,
+            ]
         else:
             cmd = [str(DEVBOX_BIN / "node"), str(exe), *run.args]
 

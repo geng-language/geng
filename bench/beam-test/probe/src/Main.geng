@@ -51,28 +51,35 @@ main =
     E.run <|
         E.describe "process-aware probe"
             [ await "start c0 under the dynamic supervisor pool" (result (start "c0")) <| \r ->
-                test "starts" <| \_ -> Expect.equal (Ok {}) (Result.map (\_ -> {}) r)
+              test "starts" <| \_ ->
+                Expect.equal (Ok {}) (Result.map (\_ -> {}) r)
             , await "start c1" (start "c1") <| \pid ->
-                await "call it twice" (call pid Counter.Incr |> Task.andThen (\_ -> call pid Counter.Incr)) <| \n ->
-                    test "the second call answers 2" <| \_ -> Expect.equal 2 n
+              await "call it twice" (call pid Counter.Incr |> Task.andThen (\_ -> call pid Counter.Incr)) <| \n ->
+              test "the second call answers 2" <| \_ ->
+                Expect.equal 2 n
             , await "start c1 again, in the next test" (result (start "c1")) <| \r ->
-                test "the first test's c1 is still there" <| \_ -> Expect.equal (Ok {}) (Result.map (\_ -> {}) r)
+              test "the first test's c1 is still there" <| \_ ->
+                Expect.equal (Ok {}) (Result.map (\_ -> {}) r)
             , await "start c2" (start "c2") <| \pid ->
-                awaitError "a call slower than its deadline" (callWithin 50 pid (Counter.Slow 500)) <| \e ->
-                    test "times out" <| \_ -> Expect.equal "TimedOut" e
+              awaitError "a call slower than its deadline" (callWithin 50 pid (Counter.Slow 500)) <| \e ->
+              test "times out" <| \_ ->
+                Expect.equal "TimedOut" e
             , await "start c3" (start "c3") <| \pid ->
-                await "monitor it, stop it, and wait for its Down"
-                    (Task.bracket Source.new Source.close <| \downs ->
-                        BP.monitor pid downs
-                            |> Task.andThen (\_ -> call pid Counter.Quit)
-                            |> Task.andThen (\_ -> within 1000 (Source.next downs))
-                    ) <| \down ->
+              await "monitor it, stop it, and wait for its Down"
+                (Task.bracket Source.new Source.close <| \downs ->
+                    BP.monitor pid downs
+                        |> Task.andThen (\_ -> call pid Counter.Quit)
+                        |> Task.andThen (\_ -> within 1000 (Source.next downs))
+                ) <|
+                \down ->
                     test "a Down arrives" <| \_ -> Expect.equal True (down /= Nothing)
             , test "a todo in a test body" <| \_ -> Expect.equal 1 (Debug.todo "the test body crashes")
             , test "after it, the next test runs" <| \_ -> Expect.pass
             , await "start c4" (start "c4") <| \pid ->
-                awaitError "a call that crashes the server" (call pid Counter.Crash) <| \e ->
-                    test "answers Crashed, as Erlang prints the reason" <| \_ -> Expect.equal "" e
+              awaitError "a call that crashes the server" (call pid Counter.Crash) <| \e ->
+              test "answers Crashed, as Erlang prints the reason" <| \_ ->
+                Expect.equal "" e
             , await "a deadline that passes" (within 100 (Process.sleep 5000 |> Task.map (\_ -> 0))) <| \_ ->
-                test "never reached" <| \_ -> Expect.pass
+              test "never reached" <| \_ ->
+                Expect.pass
             ]
