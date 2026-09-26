@@ -1,0 +1,116 @@
+--- a/geng_rt.erl
++++ b/geng_rt.erl
+@@ -37,7 +37,7 @@
+          source_new/0, source_next/1, source_close/1]).
+ 
+ %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
+--export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
++-export([binding/1, extern/2, extern/3, call_direct/4, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
+ 
+ %% D445 · a `gen_server` request this scheduler waits on itself.
+ -export([request/4]).
+@@ -128,6 +128,76 @@
+ %% §TT24: a client call's 120 words were 111 without them).
+ extern(Label, Start) -> {extern, Label, Start}.
+ 
++%% m2-beam-toptier.md §TT42 · an extern with a direct form as well. A tree of
++%% one runs `Direct(Parent)` in place, which does the whole wait itself and
++%% answers the outcome, or `{cancel, From, KRef, Why}` when a kill or the
++%% parent's exit came first; everywhere else it is the extern it always was.
++extern(Label, Start, Direct) -> {extern, Label, Start, Direct}.
++
++%% `Beam.Client.call`'s direct form: `gen_server:call`'s receive, and the two
++%% things a Geng wait must also take, matched by the request so a server's
++%% mailbox is left alone (D404).
++-dialyzer({no_improper_lists, [call_direct/4, call_wait/5]}).
++call_direct(Milliseconds, {pid, Server}, Request, Parent) ->
++    R = case get(geng_selfreply) of
++        true -> R0 = erlang:monitor(process, self(), [{alias, demonitor}]), self() ! {[alias | R0], 1}, R0;
++        _ -> R0 = erlang:monitor(process, Server, [{alias, demonitor}]),
++             _ = erlang:send(Server, {'$gen_call', {self(), [alias | R0]}, Request}, [noconnect]), R0
++    end,
++    call_wait(R, Server, Milliseconds, none, Parent).
++
++call_wait(R, Server, Ms, Deadline, Parent) ->
++    Owned = owned(),
++    receive
++        {[alias | R], Reply} ->
++            erlang:demonitor(R, [flush]),
++            {succeed, Reply};
++        {'DOWN', R, process, _, Reason} ->
++            {fail, call_error(Reason)};
++        {geng_kill, From, KRef} ->
++            call_drop(R), {cancel, From, KRef, normal};
++        {'EXIT', Parent, Why} when Parent =/= undefined ->
++            call_drop(R), {cancel, undefined, undefined, Why};
++        {'EXIT', _, normal} ->
++            D = case Deadline of none -> erlang:monotonic_time(millisecond) + Ms; _ -> Deadline end,
++            call_wait(R, Server, max(0, D - erlang:monotonic_time(millisecond)), D, Parent);
++        {'EXIT', _, Reason} ->
++            exit(Reason);
++        %% A `sys` request is the scheduler's to answer, so the call becomes
++        %% an ordinary wait on the same request, and the request is put back
++        %% for the receive that answers it.
++        {system, _, _} = Msg when Owned ->
++            self() ! Msg,
++            D = case Deadline of none -> erlang:monotonic_time(millisecond) + Ms; _ -> Deadline end,
++            {adopt, fun(Succeed, Fail) -> adopt(R, Server, D, Succeed, Fail) end}
++    after Ms ->
++        call_drop(R), {fail, timedOut}
++    end.
++
++%% A request `call_direct` sent, handed to the scheduler's table as
++%% `geng_client:call` would have put it there.
++adopt(R, Server, Deadline, Succeed, Fail) ->
++    OnAnswer = fun
++        ({reply, Reply}) -> Succeed(Reply);
++        (timeout) -> Fail(timedOut);
++        ({error, {Reason, _}}) -> Fail(call_error(Reason))
++    end,
++    _ = Server,
++    put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
++    case get(geng_soon) of
++        Soon when is_integer(Soon), Soon =< Deadline -> ok;
++        _ -> put(geng_soon, Deadline)
++    end,
++    fun() -> drop_request(R), ok end.
++
++call_drop(R) ->
++    erlang:demonitor(R, [flush]),
++    receive {[alias | R], _} -> ok after 0 -> ok end.
++
++call_error(noproc) -> noServer;
++call_error(noconnection) -> noServer;
++call_error(Reason) -> {crashed, iolist_to_binary(io_lib:format("~0tkp", [Reason]))}.
++
+ extern_binding(Label, Start) ->
+     {binding, fun(Answer) ->
+         Cancel = Start(fun(V) -> Answer({extern_answer, Label, {succeed, V}}) end,
+@@ -245,6 +315,18 @@
+ one({on_error_sys, K, T}, S, P, Done, C) -> one(T, [{sys, error, K} | S], P, Done, C);
+ one({context}, S, P, Done, C) -> one_unwind(ok, C, S, P, Done, C);
+ one({with_context, C2, T}, S, P, Done, C) -> one(T, [{context, C} | S], P, Done, C2);
++one({extern, Label, _, Direct}, S, P, Done, {} = C) ->
++    case Direct(P) of
++        {cancel, From, KRef, Why} ->
++            escalate(make_ref(), none, S, Done, C),
++            killed(P, From, KRef, Why);
++        {adopt, Start} ->
++            one({extern, Label, Start}, S, P, Done, C);
++        T ->
++            one(T, S, P, Done, C)
++    end;
++one({extern, Label, Start, _}, S, P, Done, C) ->
++    one({extern, Label, Start}, S, P, Done, C);
+ one({extern, Label, Start}, S, P, Done, C) ->
+     Token = make_ref(),
+     Self = self(),
+@@ -748,6 +830,8 @@
+     step(Gid, P, T, [{sys, error, K} | Stack]);
+ step(Gid, P, {bracket, Rel, T}, Stack) ->
+     step(Gid, P, T, [{release, Rel} | Stack]);
++step(Gid, P, {extern, Label, Start, _}, Stack) ->
++    step(Gid, P, {extern, Label, Start}, Stack);
+ step(Gid, P, {extern, Label, Start}, Stack) ->
+     step(Gid, P, extern_binding(Label, Start), Stack);
+ step(Gid, P, {binding, Start}, Stack) ->

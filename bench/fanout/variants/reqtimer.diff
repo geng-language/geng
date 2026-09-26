@@ -1,0 +1,97 @@
+--- a/geng_rt.erl
++++ b/geng_rt.erl
+@@ -367,6 +367,9 @@
+                 {'DOWN', R, process, _, _} = Msg when is_map_key(R, Reqs) ->
+                     answered(R, Msg),
+                     one_wait(Token, Cancel, S, P, Done, C);
++                {timeout, _, {geng_req, R}} when is_map_key(R, Reqs) ->
++                    timed_out(R),
++                    one_wait(Token, Cancel, S, P, Done, C);
+                 {geng_kill, From, KRef} ->
+                     escalate(Token, Cancel, S, Done, C),
+                     killed(P, From, KRef, normal);
+@@ -473,6 +476,9 @@
+                 {'DOWN', R, process, _, _} = Msg when is_map_key(R, Reqs) ->
+                     answered(R, Msg),
+                     sched(Parent);
++                {timeout, _, {geng_req, R}} when is_map_key(R, Reqs) ->
++                    timed_out(R),
++                    sched(Parent);
+                 {geng_kill, From, KRef} ->
+                     killed(Parent, From, KRef, normal);
+                 {'EXIT', Parent, Why} when Parent =/= undefined ->
+@@ -576,8 +582,10 @@
+ request(Server, Request, Milliseconds, OnAnswer) ->
+     R = erlang:monitor(process, Server, [{alias, demonitor}]),
+     _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
+-    Deadline = erlang:monotonic_time(millisecond) + Milliseconds,
+-    put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
++    %% A timer of the request's own, cancelled and flushed when the request
++    %% ends, so the wait computes no deadline (m2-beam-toptier.md §TT41).
++    T = erlang:start_timer(Milliseconds, self(), {geng_req, R}),
++    put(geng_reqs, maps:put(R, {T, OnAnswer}, requests())),
+     fun() -> drop_request(R), ok end.
+ 
+ %% No requests is no entry, which `requests/0` reads as the empty map: an
+@@ -594,8 +602,9 @@
+ %% What `gen_server:check_response` answers for the two, read here because the
+ %% receive has already matched them by their reference.
+ answered(R, Msg) ->
+-    {{_, OnAnswer}, Reqs} = maps:take(R, requests()),
++    {{T, OnAnswer}, Reqs} = maps:take(R, requests()),
+     set_requests(Reqs),
++    stop_timer(T),
+     case Msg of
+         {'DOWN', R, process, Server, Reason} ->
+             OnAnswer({error, {Reason, Server}});
+@@ -604,25 +613,37 @@
+             OnAnswer({reply, Reply})
+     end.
+ 
+-next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
+-    infinity;
+-next_deadline(Reqs) ->
+-    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
+-    max(0, Soonest - erlang:monotonic_time(millisecond)).
+-
+-%% Every request whose deadline has passed answers `timeout`, as
+-%% `gen_server:call` exits with one.
+-expire(Reqs) ->
+-    Now = erlang:monotonic_time(millisecond),
+-    [begin drop_request(R), OnAnswer(timeout) end
+-     || {R, {D, OnAnswer}} <- maps:to_list(Reqs), D =< Now],
++next_deadline(_) ->
++    infinity.
++
++expire(_) ->
+     ok.
+ 
++%% A request whose timer fired answers `timeout`, as `gen_server:call` exits
++%% with one.
++timed_out(R) ->
++    {{_, OnAnswer}, Reqs} = maps:take(R, requests()),
++    set_requests(Reqs),
++    erlang:demonitor(R, [flush]),
++    receive {[alias | R], _} -> ok after 0 -> ok end,
++    OnAnswer(timeout).
++
++%% A timer that has fired has sent its message, which is taken out, so nothing
++%% is left in a mailbox that may be a server's (D404).
++stop_timer(T) ->
++    case erlang:cancel_timer(T) of
++        false -> receive {timeout, T, _} -> ok after 0 -> ok end;
++        _ -> ok
++    end.
++
+ %% The monitor `send_request` made is also the reply's alias, and removing it
+ %% deactivates the alias, so a reply the server sends later is dropped by the
+ %% runtime; one already here is taken out of the mailbox.
+ drop_request(R) ->
+-    set_requests(maps:remove(R, requests())),
++    case maps:take(R, requests()) of
++        {{T, _}, Reqs} -> set_requests(Reqs), stop_timer(T);
++        error -> ok
++    end,
+     erlang:demonitor(R, [flush]),
+     receive
+         {[alias | R], _} -> ok

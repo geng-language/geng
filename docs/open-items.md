@@ -5229,6 +5229,13 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       arrives. A client call's work 729 → 508 ns, its allocation 182 → 128
       words. Trees of several processes are the scheduler as before; moving
       those out is still waiting for a program that asks.*
+      *A tree of several measured 2026-09-26 (`m2-beam-toptier.md` §TT41,
+      `bench/fanout`): the dictionary is at most 10 to 15% of its time, and
+      arguments would need a map in its place; what would pay is fewer
+      writes per scope (14 for one child). The profile found a defect
+      instead: every wait took the soonest deadline over every request
+      outstanding, 83 µs a call at 4,096 processes, 4.0 with `soonest`.
+      §TT42.4 asks Gilbert whether to build it and close this item.*
 - [x] **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
       (§BM12 step 4, §BM17.8 commit 2). The evidence is D320's gate: a `beam`
       build of a `Console` program stops being refused.
@@ -5982,6 +5989,10 @@ work first, since the rest stands on an application that owns its processes.
       state in the process dictionary (§BM19.1), the uncached runtime `erlc`
       (§BM24.4), and the outward walk's holes (§EI25.3), each closed or
       decided rather than left.
+      *§BM19.1 surveyed 2026-09-26 with a task's sequential parts as Erlang
+      calls beside it (`m2-beam-toptier.md` §TT41, §TT42): four questions
+      for Gilbert in §TT42.4 — build the deadline fix, close §BM19.1, leave
+      the task representation, give externs a direct form.*
 
 ### Pre-M3 gate — looked at again before M3 starts
 

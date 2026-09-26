@@ -1,0 +1,135 @@
+module Fanout exposing
+    ( Request(..)
+    , fanout
+    , fanoutRaced
+    , fibers
+    , handleCall
+    , init
+    , sequential
+    )
+
+{-| A tree of several Geng processes (`m2-beam-toptier.md` §TT41): backend
+servers each holding a table, and a client that asks all of them at once.
+`sequential` is the tree of one the others are measured against.
+-}
+
+import Beam.Client as Client exposing (CallError(..))
+import Beam.Process exposing (Pid)
+import Beam.Server as Server
+import Dict exposing (Dict)
+import Process
+import Task exposing (Task)
+
+
+type Request
+    = Lookup Int
+
+
+init : {} -> Server.Init (Dict Int Int)
+init _ =
+    Server.init (Task.succeed (table 1 Dict.empty))
+
+
+table : Int -> Dict Int Int -> Dict Int Int
+table i d =
+    if i > 1000 then
+        d
+
+    else
+        table (i + 1) (Dict.set i (i * 7) d)
+
+
+handleCall : Request -> Server.Call (Dict Int Int) Int
+handleCall request =
+    Server.call
+        (\d ->
+            when request is
+                Lookup k ->
+                    Task.succeed { reply = Maybe.withDefault 0 (Dict.get k d), state = d }
+        )
+
+
+key : Int -> Int
+key n =
+    modBy 1000 n + 1
+
+
+add : Int -> Int -> Int
+add acc v =
+    modBy 1000003 (acc + v)
+
+
+{-| One request: every server asked for the same key at once, and the sum. -}
+lookupAll : Array Pid -> Int -> Task CallError Int
+lookupAll servers k =
+    servers
+        |> Array.map (\s -> Client.call s (Lookup k))
+        |> Task.concurrent
+        |> Task.map (Array.foldl add 0)
+
+
+{-| `n` requests, one after another, each asking every server at once. -}
+fanout : Array Pid -> Int -> Task CallError Int
+fanout servers n =
+    fanoutFrom lookupAll servers n 0
+
+
+{-| The same, each request raced against a five-second timeout. -}
+fanoutRaced : Array Pid -> Int -> Task CallError Int
+fanoutRaced servers n =
+    fanoutFrom raced servers n 0
+
+
+raced : Array Pid -> Int -> Task CallError Int
+raced servers k =
+    Task.race (lookupAll servers k)
+        [ Process.sleep 5000 |> Task.andThen (\_ -> Task.fail TimedOut) ]
+
+
+fanoutFrom : (Array Pid -> Int -> Task CallError Int) -> Array Pid -> Int -> Int -> Task CallError Int
+fanoutFrom one servers n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        one servers (key n)
+            |> Task.andThen (\s -> fanoutFrom one servers (n - 1) (add acc s))
+
+
+{-| `m` Geng processes at once, each making `each` calls one after another to
+one server, the servers taken in turn. -}
+fibers : Array Pid -> Int -> Int -> Task CallError Int
+fibers servers m each =
+    Array.range 1 m
+        |> Array.map
+            (\i ->
+                when Array.get (modBy (Array.length servers) i) servers is
+                    Just s ->
+                        worker s each 0
+
+                    Nothing ->
+                        Task.succeed 0
+            )
+        |> Task.concurrent
+        |> Task.map (Array.foldl add 0)
+
+
+{-| `n` calls one after another, to the servers in turn: the tree of one. -}
+sequential : Array Pid -> Int -> Task CallError Int
+sequential servers n =
+    when Array.get 0 servers is
+        Just s ->
+            worker s n 0
+
+        Nothing ->
+            Task.succeed 0
+
+
+worker : Pid -> Int -> Int -> Task CallError Int
+worker server n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        Client.call server (Lookup (key n))
+            |> Task.andThen (\v -> worker server (n - 1) (add acc v))

@@ -1,0 +1,38 @@
+--- a/geng_rt.erl
++++ b/geng_rt.erl
+@@ -194,6 +194,9 @@
+ %% (m2-beam-toptier.md §TT16.2). At anything else the task that is left, the
+ %% node with the stack folded back around it, runs as it always did. Nothing
+ %% here receives, so an exit from `Parent` waits in the mailbox as it did.
++%% m2-beam-toptier.md §TT42 · a task of `geng_direct`'s is a fun, which hands
++%% over the node it stands for.
++quick(F, S, C) when is_function(F, 1) -> quick(F(node), S, C);
+ quick({succeed, V}, [{ok, K} | S], C) -> quick(K(V), S, C);
+ quick({succeed, _} = T, [{error, _} | S], C) -> quick(T, S, C);
+ quick({fail, E}, [{error, K} | S], C) -> quick(K(E), S, C);
+@@ -235,6 +238,7 @@
+ %% messages from elsewhere already name, so `deliver` finds it.
+ %% ---------------------------------------------------------------------------
+ 
++one(F, S, P, Done, C) when is_function(F, 1) -> one(F(node), S, P, Done, C);
+ one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
+ one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
+ one({fail, E}, S, P, Done, C) -> one_unwind(error, E, S, P, Done, C);
+@@ -726,6 +730,8 @@
+         #{root := Root, stack := Stack} = P -> step(Gid, P, Root, Stack)
+     end.
+ 
++step(Gid, P, F, Stack) when is_function(F, 1) ->
++    step(Gid, P, F(node), Stack);
+ step(Gid, P, {succeed, V}, Stack) ->
+     unwind(Gid, P, ok, V, Stack);
+ %% Reading the answer *is* stepping it, so a kill from inside the step that
+@@ -847,7 +853,7 @@
+                             none -> [];
+                             _ ->
+                                 case C() of
+-                                    T when is_tuple(T) -> [T];
++                                    T when is_tuple(T); is_function(T, 1) -> [T];
+                                     _ -> []
+                                 end
+                         end

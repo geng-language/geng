@@ -1,0 +1,55 @@
+--- a/geng_rt.erl
++++ b/geng_rt.erl
+@@ -439,6 +439,7 @@
+ scheduler_key({gp, _}) -> true;
+ scheduler_key({scope, _}) -> true;
+ scheduler_key(geng_reqs) -> true;
++scheduler_key(geng_soon) -> true;
+ scheduler_key(geng_one) -> true;
+ scheduler_key(geng_ctx) -> true;
+ scheduler_key(_) -> false.
+@@ -578,11 +579,20 @@
+     _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
+     Deadline = erlang:monotonic_time(millisecond) + Milliseconds,
+     put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
++    %% The soonest deadline is kept rather than found at every wait, which
++    %% looked at every request and made a tree of N waiting processes O(N) a
++    %% wait (m2-beam-toptier.md §TT41). A request that ends leaves it as it
++    %% is: a soonest that is too early wakes the receive once, and `expire`
++    %% finds it again.
++    case get(geng_soon) of
++        Soon when is_integer(Soon), Soon =< Deadline -> ok;
++        _ -> put(geng_soon, Deadline)
++    end,
+     fun() -> drop_request(R), ok end.
+ 
+ %% No requests is no entry, which `requests/0` reads as the empty map: an
+ %% `erase` stores nothing, where a `put` stores a new tuple.
+-set_requests(Reqs) when map_size(Reqs) =:= 0 -> erase(geng_reqs);
++set_requests(Reqs) when map_size(Reqs) =:= 0 -> erase(geng_soon), erase(geng_reqs);
+ set_requests(Reqs) -> put(geng_reqs, Reqs).
+ 
+ requests() ->
+@@ -606,9 +616,8 @@
+ 
+ next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
+     infinity;
+-next_deadline(Reqs) ->
+-    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
+-    max(0, Soonest - erlang:monotonic_time(millisecond)).
++next_deadline(_) ->
++    max(0, get(geng_soon) - erlang:monotonic_time(millisecond)).
+ 
+ %% Every request whose deadline has passed answers `timeout`, as
+ %% `gen_server:call` exits with one.
+@@ -616,6 +625,10 @@
+     Now = erlang:monotonic_time(millisecond),
+     [begin drop_request(R), OnAnswer(timeout) end
+      || {R, {D, OnAnswer}} <- maps:to_list(Reqs), D =< Now],
++    case [D || {D, _} <- maps:values(requests())] of
++        [] -> erase(geng_soon);
++        Ds -> put(geng_soon, lists:min(Ds))
++    end,
+     ok.
+ 
+ %% The monitor `send_request` made is also the reply's alias, and removing it

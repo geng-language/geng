@@ -1,0 +1,78 @@
+--- a/geng_rt.erl
++++ b/geng_rt.erl
+@@ -439,6 +439,7 @@
+ scheduler_key({gp, _}) -> true;
+ scheduler_key({scope, _}) -> true;
+ scheduler_key(geng_reqs) -> true;
++scheduler_key(geng_dl) -> true;
+ scheduler_key(geng_one) -> true;
+ scheduler_key(geng_ctx) -> true;
+ scheduler_key(_) -> false.
+@@ -578,8 +579,24 @@
+     _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
+     Deadline = erlang:monotonic_time(millisecond) + Milliseconds,
+     put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
++    put(geng_dl, gb_sets:add({Deadline, R}, deadlines())),
+     fun() -> drop_request(R), ok end.
+ 
++%% The requests' deadlines in order, so the soonest is found without looking at
++%% every request (m2-beam-toptier.md §TT41).
++deadlines() ->
++    case get(geng_dl) of
++        undefined -> gb_sets:empty();
++        D -> D
++    end.
++
++drop_deadline(Key) ->
++    D = gb_sets:delete_any(Key, deadlines()),
++    case gb_sets:is_empty(D) of
++        true -> erase(geng_dl);
++        false -> put(geng_dl, D)
++    end.
++
+ %% No requests is no entry, which `requests/0` reads as the empty map: an
+ %% `erase` stores nothing, where a `put` stores a new tuple.
+ set_requests(Reqs) when map_size(Reqs) =:= 0 -> erase(geng_reqs);
+@@ -594,8 +611,9 @@
+ %% What `gen_server:check_response` answers for the two, read here because the
+ %% receive has already matched them by their reference.
+ answered(R, Msg) ->
+-    {{_, OnAnswer}, Reqs} = maps:take(R, requests()),
++    {{Deadline, OnAnswer}, Reqs} = maps:take(R, requests()),
+     set_requests(Reqs),
++    drop_deadline({Deadline, R}),
+     case Msg of
+         {'DOWN', R, process, Server, Reason} ->
+             OnAnswer({error, {Reason, Server}});
+@@ -606,23 +624,27 @@
+ 
+ next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
+     infinity;
+-next_deadline(Reqs) ->
+-    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
++next_deadline(_) ->
++    {Soonest, _} = gb_sets:smallest(deadlines()),
+     max(0, Soonest - erlang:monotonic_time(millisecond)).
+ 
+ %% Every request whose deadline has passed answers `timeout`, as
+ %% `gen_server:call` exits with one.
+ expire(Reqs) ->
+     Now = erlang:monotonic_time(millisecond),
++    Due = lists:takewhile(fun({D, _}) -> D =< Now end, gb_sets:to_list(deadlines())),
+     [begin drop_request(R), OnAnswer(timeout) end
+-     || {R, {D, OnAnswer}} <- maps:to_list(Reqs), D =< Now],
++     || {_, R} <- Due, {_, OnAnswer} <- [maps:get(R, Reqs)]],
+     ok.
+ 
+ %% The monitor `send_request` made is also the reply's alias, and removing it
+ %% deactivates the alias, so a reply the server sends later is dropped by the
+ %% runtime; one already here is taken out of the mailbox.
+ drop_request(R) ->
+-    set_requests(maps:remove(R, requests())),
++    case maps:take(R, requests()) of
++        {{Deadline, _}, Reqs} -> set_requests(Reqs), drop_deadline({Deadline, R});
++        error -> ok
++    end,
+     erlang:demonitor(R, [flush]),
+     receive
+         {[alias | R], _} -> ok

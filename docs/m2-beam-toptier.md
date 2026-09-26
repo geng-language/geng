@@ -3933,3 +3933,296 @@ happened to each server is read in the log afterwards; a migration that
 crashes restarts its server rather than failing the upgrade; and a
 module-based server, which has no spec to carry a check, keeps its state
 unchecked. D458 is accepted whole.
+
+---
+
+## TT41 · A tree of several Geng processes, measured — 2026-09-26
+
+§BM19.1 left the scheduler's state in the process dictionary for a tree of
+more than one Geng process, until a program asked. No program had been
+measured with such a tree: every row of §TT10 to §TT24 was a tree of one.
+Gilbert asked for one, and for §TT42's question beside it.
+
+`bench/fanout` is that program. `Fanout.geng` has backend servers, each a
+`Beam.Server` holding a `Dict` of 1,000 entries, and three clients:
+
+- `fanout`: requests one after another, each asking every server at once,
+  `Task.concurrent` of `Client.call`s, and summing the answers;
+- `fanoutRaced`: the same, each request a `Task.race` against a
+  `Process.sleep 5000` that fails with `TimedOut`;
+- `fibers`: `m` Geng processes at once under one `concurrent`, each making
+  its calls one after another to one server;
+
+and `sequential`, the tree of one they are measured against.
+`erlang/fanout_erl.erl` is each as an Erlang program would write it:
+`send_request` to every server and `receive_response` for each, the race
+being the deadline `receive_response` takes, and the fibers Erlang
+processes. `run.sh` builds both and `fanout_driver.erl` runs them in one VM,
+each row once to warm up and five times in fresh processes, the median
+counted, Geng's answer checked against Erlang's. `VARIANTS=` runs the Geng
+side against patches to a copy of its runtime, as
+`bench/languages/micro/variant.sh` does.
+
+### TT41.1 · As built
+
+Two runs, µs a call:
+
+| row | Erlang | Geng | × Erlang |
+|---|---|---|---|
+| sequential, 100,000 calls | 0.84–0.91 | 1.41–1.46 | 1.61–1.72 |
+| fanout, 1 server × 20,000 | 0.89–0.92 | 3.10–3.15 | 3.37–3.54 |
+| fanout, 4 servers × 20,000 | 1.19–1.20 | 2.61–2.63 | 2.18–2.20 |
+| fanout, 16 servers × 5,000 | 1.17–1.19 | 2.95–2.98 | 2.48–2.55 |
+| fanout raced, 4 servers | 1.16–1.18 | 3.70–3.75 | 3.17–3.20 |
+| fanout raced, 16 servers | 1.16–1.20 | 3.25–3.28 | 2.71–2.82 |
+| fibers, 16 × 5,000 | 0.32–0.34 | 2.02–2.07 | 6.15–6.29 |
+| fibers, 256 × 312 | 0.27–0.28 | 7.63–7.72 | 27.6–28.9 |
+| fibers, 4,096 × 20 | 0.33–0.36 | **83.2–83.4** | **231–249** |
+
+`fibers` grows with the number of processes where nothing should: 16 of them
+are 2 µs a call and 4,096 are 83.
+
+### TT41.2 · The defect: every wait looked at every request
+
+`perf` of `fibers 4096` (`perf.sh`, `profiles/fibers4096.perf.txt`) puts
+62% of the samples, 75% of the time not idle, in one function and what it
+calls: `next_deadline/1`'s list comprehension (29.3%),
+`hashmap_iterator_next` (14.5%), `__popcountdi2` (9.8%), `lists:min` (6.0%)
+and `hashmap_values` (2.3%). D445 keeps a request's deadline in `geng_reqs`,
+and the scheduler's receive, every time it waits, takes the soonest with
+`lists:min` over `maps:values` of every request outstanding. With 4,096
+Geng processes each in a call, every wait reads 4,096 entries, and a run of
+N calls costs O(N × processes). A tree of one never has more than one
+request, which is why no row before saw it.
+
+Three fixes, each a patch in `variants/`, two runs each:
+
+| µs a call | as built | `deadlineset` | `reqtimer` | `soonest` |
+|---|---|---|---|---|
+| sequential | 1.41–1.46 | 1.66–1.73 | 1.60–1.65 | 1.42–1.45 |
+| fanout, 4 servers | 2.61–2.63 | 2.97–3.05 | 2.99–3.01 | 2.63–2.65 |
+| fibers, 16 | 2.02–2.07 | 2.44–2.53 | 2.12–2.17 | 1.69–1.71 |
+| fibers, 256 | 7.63–7.72 | 3.81–4.00 | 2.60–2.68 | 2.00–2.05 |
+| fibers, 4,096 | 83.2–83.4 | 6.55–6.87 | 5.02–5.04 | **3.99–4.03** |
+
+- `deadlineset` keeps the deadlines in a `gb_sets` beside the map: O(log n)
+  a wait, and an add and a delete on every call.
+- `reqtimer` gives each request an `erlang:start_timer`, cancelled and
+  flushed when the request ends, so the receive has no `after` and no
+  deadline to find. It is the timer D445 chose not to use, and a cancel that
+  finds the timer fired takes its message out, so no mailbox that is a
+  server's is left one (D404).
+- `soonest` keeps the soonest deadline and does not look for it: a request
+  added takes the minimum, one that ends leaves it as it is. A soonest that
+  is too early wakes the receive once, and `expire`, which already reads
+  every request, finds the true one. Deadlines are seconds away and answers
+  microseconds, so that is one read of the map every few seconds rather than
+  one a wait, and a wait reads one key.
+
+`soonest` is the only one that costs the tree of one nothing. The raced
+rows looked slower under it (4.07–4.08 µs against 3.70–3.75) and did not
+hold: three runs alternating the two builds put `soonest` at 3.69–4.01 and
+the build as it is at 3.71–3.74, which is §TT18.1's heap spread, and the
+16-server row is 3.12–3.13 against 3.27–3.33.
+
+### TT41.3 · Where a tree of several spends its time
+
+With `soonest`, `fibers 256` and `fanout 4` profiled (`categorize.py`
+groups `perf`'s symbols; the VM's whole time, the servers' included, idle
+left out):
+
+| share of busy time | fibers 256 | fanout 4 |
+|---|---|---|
+| messages and signals | 13.7% | 11.0% |
+| GC and allocation | 10.5% | 11.5% |
+| `geng_rt`'s own code | 7.5% | 9.0% |
+| maps | 6.8% | 3.5% |
+| **the dictionary's BIFs** | **3.7%** | **6.5%** |
+| hashing, the dictionary's and the maps' | 3.3% | 4.8% |
+| term compare, some of it dictionary keys | 2.5% | 3.8% |
+
+So the dictionary is at most 10 to 15% of such a tree's time. A scope,
+priced alone through the runtime's primitives (`micro/scope_micro.erl`, the
+dictionary's operations counted by `call_count` tracing, which sees `put`
+and `erase` but not `get`):
+
+| one step of an `andThen` loop | ns | words | `put`s |
+|---|---|---|---|
+| `succeed` | 38 | 17 | 0 |
+| a binding answered at once | 110 | 38 | 1 |
+| `concurrent [succeed]` | 964 | 290 | 14 |
+| `concurrent [binding]` | 1,171 | 356 | 18 |
+| `concurrent` of four bindings | 3,796 | 975 | 39 |
+| `race` of two bindings | 1,690 | 510 | 23 |
+| `map2` of two bindings | 2,042 | 582 | 25 |
+
+and one operation of the shape the scheduler makes (`micro/pd_micro.erl`):
+a `get` of a `{gp, Ref}` key 13 ns, a `put` of one 28 ns, a `put` under an
+atom 13 ns; updating the eight-key map a Geng process is costs about 45 ns
+wherever the map is kept. A one-child scope's 14 `put`s are about 390 of its 964 ns
+before the `get`s beside them, and in `fanout 4`, about ten `put`s a call,
+10 to 15% of a call, which agrees with the profile.
+
+**What that says about §BM19.1.** The dictionary is a cost, but moving it
+into a loop's arguments does not remove it: a tree of several processes
+still needs its processes by id, which in arguments is a map, and a map's
+`put` hashes the same key. §TT19 won for the tree of one because such a tree
+needs no table at all. For a tree of several, what would pay is **fewer
+writes per scope**: fourteen for one child, seven more for each other, each
+copying the process's map. No program here asks for that: `fanout`'s
+scope is 1.7 µs a request (`fanout, 1 server` against `sequential`) beside a
+request that is itself one to four calls.
+
+`Process.sleep` is a process: `geng_core_process:sleep/3` spawns one per
+sleep so it can be cancelled, which `fanoutRaced` pays on every request.
+§TT42.4 has what would change it.
+
+---
+
+## TT42 · A task's sequential parts as plain Erlang calls — surveyed 2026-09-26
+
+The other half of Gilbert's question. `geng_rt` walks a task as a tree of
+nodes (§E18.1): `andThen` builds `{and_then, K, T}`, and the loop reads it.
+Could the sequential parts be Erlang calls instead, with no walk at all?
+
+**The constraint.** A task running directly is running on its Erlang
+process's stack, and a stack cannot be set aside for another Geng process to
+run: the BEAM has no continuations, and D375 has a tree's processes share one
+Erlang process. So a direct task can wait only if nothing else in its tree
+needs to run meanwhile: the tree of one. A scope's children have to be
+interpreted, and a task has to be something both can run.
+
+`bench/task-direct/geng_direct.erl` is that, as §BM13's `geng_gt.erl` was
+for D375: **a task is a fun**. Called with `run`, it runs here: `andThen` a
+call and a tail call, a failure `throw`n to the nearest `onError`, a bracket
+a `try` whose release runs with kills held, a wait a `receive` in place, and
+a kill or the parent's exit a `throw` that unwinds through every bracket.
+Called with `node`, it answers the node `geng_rt` would have built, and
+`hybrid.diff` teaches `geng_rt` to ask, so a scope, a race and a `map2` run a
+`geng_rt` tree nested in the direct one, as a wait.
+
+`prep.sh` makes four builds of `bench/fanout`'s emitted code, differing in
+the runtime only, all with §TT41's `soonest`:
+
+- `base`: the runtime as it is;
+- `direct`: the Task primitives, externs, bindings, requests and every
+  `run` pointed at `geng_direct`;
+- `directx`: `direct`, and `Beam.Client.callExtern` given a **direct form**,
+  which a direct task runs in place: `gen_server:call`'s own receive, with the
+  kill and the parent's exit a Geng wait must take;
+- `basex`: `base`, with `externdirect.diff`: the runtime's tree-of-one loop
+  (`one/5`, §TT19) runs an extern's direct form in place, and the scheduler
+  runs it as the extern it always was.
+
+### TT42.1 · Measured
+
+The client's side alone (`client_micro.erl`, one process, a call's reply
+sent by the caller to itself as §TT16's `selfreply` did, ns a step, runs of
+all four builds):
+
+| | base | direct | directx | basex |
+|---|---|---|---|---|
+| `andThen` of `succeed` | 43–45 | **33** | **33** | 44–45 |
+| `andThen` of a binding answered at once | 126–147 | 109–111 | 110–125 | 130–147 |
+| `andThen` of an extern answered at once | 125–138 | | | **78–81** with a direct form |
+| a call | 577–651 | 644–660 | **310–314** | **350–366** |
+| words a call | 114–118 | 110 | 57 | 63 |
+| `concurrent [binding]` | 1,295–1,336 | 1,517 | 1,426–1,484 | 1,338–1,395 |
+| `concurrent` of four bindings | 3,856–3,948 | 4,246 | 4,194–4,200 | 3,955–4,102 |
+| `race` of two bindings | 1,695–1,816 | 2,090 | 2,043–2,070 | 1,762–1,880 |
+
+Erlang's own client does a call in 192 ns and 8 words (`call_loops`, §TT24).
+The whole round trip,
+servers in their own processes (`fanout_driver`, µs a call, two runs each):
+
+| | base | direct | directx | basex |
+|---|---|---|---|---|
+| sequential | 1.40–1.49 | 1.34 | 1.12–1.14 | 1.13–1.29 |
+| fanout, 4 servers | 2.62–2.70 | 2.64–2.65 | 2.61–2.72 | 2.68–2.72 |
+| fibers, 256 | 2.02–2.05 | 2.15 | 2.23–2.26 | |
+
+Every Geng answer matched Erlang's on every build.
+
+### TT42.2 · What the direct representation buys, and what it costs
+
+- **A step is a quarter cheaper**, 44 ns to 33, and a binding 15 ns: no
+  node to read and no frame to push, the BEAM's own stack doing it.
+- **A call is not cheaper, or slower** (577–651 to 644–660 ns), because a
+  call is not the walk. It is the extern's protocol, the same in both: the
+  `Succeed` and `Fail` closures D387 hands the row, `geng_client`'s
+  `OnAnswer` around them, the request's entry in `geng_reqs` and its
+  deadline, the wait's token and slot, and `Task.map`'s reply check.
+- **A scope is 5 to 17% dearer**: each child's node is made by calling its
+  fun, and the scope is a nested `geng_rt` tree with its own start and end.
+- It touches every Task primitive, the extern ABI, every place the runtime
+  runs a task, and D447, contexts, `spawn`, `kill` and sources, which the
+  prototype leaves out.
+
+**The direct form is what pays**, and it does not need the representation:
+`basex` gets a call to 350–366 ns and 63 words, where `directx` gets 310–314
+and 57. The 40 ns between them is the representation's, and costs the scopes
+their 5 to 17%.
+
+### TT42.3 · An extern's direct form, and §E18 at it
+
+A direct form is a function of the parent that does the whole wait itself
+and answers the outcome. `basex`'s, for `Client.call`
+(`geng_rt:call_direct/4` in `externdirect.diff`): monitor with an alias,
+send, and a receive that matches the reply and the monitor's `'DOWN'` by the
+request only (D404), with `after` the call's time limit, and three clauses
+more:
+
+- a **kill** (`geng_kill`) drops the request and answers `{cancel, …}`, and
+  `one/5` writes the one process into the dictionary waiting on nothing and
+  runs `killed/4` as `one_wait` does, so the brackets' releases run and then
+  the killer is answered;
+- the **parent's exit**, the same with its reason;
+- a **`sys` request**, in a tree that owns its mailbox, is put back in the
+  mailbox and the call becomes an ordinary wait on the same request (`adopt`,
+  entering it in `geng_reqs` as `geng_client:call` would have), so the
+  scheduler's receive answers `sys` as it does today and the reply still
+  reaches the call. The first cut had no such clause, and `sys:get_state`
+  on a tree in a 1 s call timed out at 200 ms: `geng_upgrade` suspends every
+  Geng process through `sys`.
+
+`rules_probe.erl`, the same six rows on `base` and `basex`, printing the
+same on both:
+
+| row | both |
+|---|---|
+| a kill during a call inside a bracket | the release ran before `kill_tree` returned |
+| the parent's exit during a call | the release ran; the tree exited `shutdown` |
+| a call that times out, under `onError` | `{ok, {caught, timedOut}}` |
+| a call to a server that has gone | `{error, noServer}` |
+| `sys:get_state` during a call | answered |
+| `sys:suspend` and `resume` during a call, then the reply | `{ok, 42}` |
+
+An extern answering at once gains more than a call, 125–138 ns a step to
+78–81 with the loop's own 44 in both: a direct form is a function call
+where the extern was two closures, a token and a slot. That is `Time.now`,
+`Beam.Table.get` (§TT23), `Process.self`, `Console.write` and every other
+row that answers before it returns.
+
+### TT42.4 · Questions for Gilbert
+
+1. **Build §TT41's `soonest` now?** It is a defect: a tree of N processes in
+   calls pays O(N) a wait, 83 µs a call at 4,096. The fix is a few lines of
+   `geng_rt`, costs the tree of one nothing, and the gates hold it with a
+   `geng_rt_rules` row for a deadline found after the soonest request ended.
+   *Leaning yes.*
+2. **Close §BM19.1?** For a tree of several the dictionary is at most 10 to
+   15% of its time, and arguments would need a map in its place; what would
+   pay is fewer writes per scope, which is registered for when a program's
+   profile asks. *Leaning yes.*
+3. **Leave the task representation as it is?** A task as a fun buys 11 ns a
+   step and 40 ns a call over what `basex` gets without it, costs scopes 5 to
+   17%, and touches every primitive and the extern ABI. *Leaning yes: not
+   built.*
+4. **Give externs a direct form, run in place by a tree of one?** A call's
+   client side 577–651 ns to 350–366, a sequential round trip 1.40–1.49 µs
+   to 1.13–1.29 (1.3 to 1.5× Erlang, from 1.7), and an extern that answers at
+   once about half its cost. `Client.call` first, then the rows that answer
+   at once, and `Process.sleep`, whose direct form is a `receive … after`
+   with no process. How a row declares its direct form, beside D387's
+   `Succeed`/`Fail` shape, is the build's first design question. *Leaning
+   yes.*
