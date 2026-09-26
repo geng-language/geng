@@ -6,6 +6,7 @@ module Beam.StateMachine exposing
     , spec
     , withEnter
     , withMigration
+    , withRelease
     )
 
 {-| A `gen_statem` whose callbacks are Geng (geng-lang `m2-beam-toptier.md`
@@ -68,8 +69,9 @@ state among them; a named timeout only by setting it again or
 names are fixed ones, not made up as the program goes. A time of nought or
 less fires as soon as nothing else is waiting.
 
-**When the machine stops**, by `Stop` or a crash, what it held goes as a
-server's does (`Beam.Server`, "When a server stops"). `Stop` stops it with
+**When the machine stops**, by `Stop`, a crash or its supervisor, what it
+held goes as a server's does (`Beam.Server`, "When a server stops"), and
+[`withRelease`](#withRelease) is its work on the way out (D464). `Stop` stops it with
 reason `normal`, after the call being handled is answered if a `Reply` says
 so, so a `transient` child is not restarted; the other actions answered with
 `Stop` are not carried out.
@@ -79,7 +81,7 @@ and data, as the record `{ data : data, state : state }`, are kept when the
 new build's types hold them, made with [`withMigration`](#withMigration)
 when they do not, and started again otherwise (D452, D458).
 
-@docs Spec, spec, withEnter, withMigration, Event, Action, Next
+@docs Spec, spec, withEnter, withRelease, withMigration, Event, Action, Next
 
 -}
 
@@ -142,6 +144,7 @@ type Spec state data
         , init : Task Never { data : data, state : state }
         , keep : String -> Handle -> { data : data, state : state }
         , migration : Maybe (String -> Handle -> Task Never { data : data, state : state })
+        , release : Maybe ({ data : data, state : state } -> Task Never {})
         }
 
 
@@ -184,6 +187,7 @@ spec def =
         , init = def.init
         , keep = migrate
         , migration = Nothing
+        , release = Nothing
         }
 
 
@@ -208,6 +212,16 @@ withEnter : (state -> state -> data -> Task Never { actions : Array (Action Neve
 withEnter entered (Spec s) =
     Spec
         { s | enter = Just (\change -> entered change.from change.to change.data) }
+
+
+{-| Run this with the machine's state and data when it stops, before its
+process exits, as [`Beam.Server.withRelease`](Beam-Server#withRelease) does
+for a server (D464): at every stop but a kill, within the child's shutdown
+time, and not told why it stopped.
+-}
+withRelease : ({ data : data, state : state } -> Task Never {}) -> Spec state data -> Spec state data
+withRelease finish (Spec s) =
+    Spec { s | release = Just finish }
 
 
 {-| How to make this build's state and data from what an earlier build left,

@@ -1,0 +1,49 @@
+module Door exposing
+    ( Door(..)
+    , Request(..)
+    , spec
+    )
+
+{-| A state machine with a release, handed its state and data. -}
+
+import Beam.StateMachine as StateMachine exposing (Action(..), Event(..), Next(..))
+import Note exposing (note)
+import Task exposing (Task)
+
+
+type Door
+    = Closed
+    | Open
+
+
+type Request
+    = Push
+
+
+spec : StateMachine.Spec Door Int
+spec =
+    StateMachine.spec { init = Task.succeed { data = 0, state = Closed }, handle = handle }
+        |> StateMachine.withRelease
+            (\{ data, state } ->
+                note ("door's release, " ++ name state ++ ", pushed " ++ String.fromInt data)
+            )
+
+
+handle : Event Request Never Never -> Door -> Int -> Task Never { actions : Array (Action String), next : Next Door Int }
+handle event door pushes =
+    when event is
+        Call Push ->
+            Task.succeed { actions = [ Reply (name door) ], next = GoTo { data = pushes + 1, state = Open } }
+
+        _ ->
+            Task.succeed { actions = [], next = Stay pushes }
+
+
+name : Door -> String
+name door =
+    when door is
+        Closed ->
+            "closed"
+
+        Open ->
+            "open"

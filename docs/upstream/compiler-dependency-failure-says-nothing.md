@@ -2,6 +2,7 @@
 
 **Repository:** `gren-lang/compiler`
 **Found against:** `gren` 0.6.6
+**Status:** not to be filed — known to the maintainer, though no issue is open (2026-09-26)
 
 ## Summary
 

@@ -63,7 +63,7 @@ corpus entry changes colour on its own.
 | `test-int52-low-half-signed.md` | `gren-lang/test` | — | [test#2](https://github.com/gren-lang/test/issues/2) |
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | [test#4](https://github.com/gren-lang/test/issues/4) |
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
-| `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not yet filed |
+| `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 
 Forty-eight of the forty-nine were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against

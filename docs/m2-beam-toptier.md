@@ -3553,9 +3553,10 @@ dependency's, and a file whose header names another module. And every
 the report showed, and the empty map the empty "following information". Both
 are stock Gren's, on 0.6.6 as on the fork, reproduced in
 `~/prj/gren-bug-reports/2026-09-25-dependency-missing-import` and written up
-as `docs/upstream/compiler-dependency-failure-says-nothing.md`, not yet filed:
-the tracker has nothing on it under "PROBLEM BUILDING DEPENDENCIES", "package
-constraints that are too wide" or a dependency's version.
+as `docs/upstream/compiler-dependency-failure-says-nothing.md`: the tracker
+has nothing on it under "PROBLEM BUILDING DEPENDENCIES", "package constraints
+that are too wide" or a dependency's version. *It is not to be filed: the
+maintainer knows of it, though no issue is open (Gilbert, 2026-09-26).*
 
 In the fork (compiler, `builder/`): `CrawlCorruption` carries a reason, and
 `crawlModule` is told which module imported the one it looks for;
@@ -3785,6 +3786,8 @@ every callback is.
    a callback that can do its goodbye itself, which leaves a shutdown and a
    crash, and `thousand_island`'s one use of the reason is to choose between
    those two.
+   *Corrected in §TT39.1: `thousand_island` reads the reason for more than
+   that, and most of what it reads are reasons its own callbacks chose.*
 
 A deferred reply and a `link` are unchanged by the tree, and stay held under
 D431. What the review corrected at once is documentation: `Beam.Server` and
@@ -3797,3 +3800,95 @@ which an application's stop now does.
 `dialyzer` warning is `probe-server-stop`'s: an extern whose failure type is
 `Never` is handed a `Fail` that can only crash. `fmt-fuzz` left out, since no
 syntax moved.
+
+
+## TT39 · `withRelease`, built — 2026-09-26
+
+Gilbert's answers to §TT38.5, after asking how Erlang, Elixir and Gleam tell
+a `terminate` why:
+
+- **D464** (Q1): **a server and a state machine have a release**, §TT38.4's
+  shape: `Beam.Server.withRelease`, `Beam.StateMachine.withRelease`, and a
+  module-based server's exposed `release : Server.Release state`.
+- **D465** (Q2): **the release is not told why the server stopped.**
+
+### TT39.1 · What the three languages hand a `terminate`
+
+| | the hook | what it is told |
+|---|---|---|
+| Erlang | `terminate(Reason, State)`, `gen_statem`'s with `Data` too | the exit term: `normal`, `shutdown`, `{shutdown, _}`, `{Error, Stack}` for a crash, a link's reason; the return is ignored and the process exits with `Reason` regardless |
+| Elixir | `GenServer.terminate/2`, which is `gen_server`'s | the same term; its documentation warns against relying on the callback at all |
+| Gleam | none: `gleam_otp`'s actor stops with `actor.stop()` or `stop_abnormal(String)` and runs nothing, and a panic in a handler runs nothing either | an actor that traps exits itself selects `ExitMessage(pid, reason)`, `reason : Normal \| Killed \| Abnormal(Dynamic)` |
+
+In OTP itself the reason's use is the log: `normal`, `shutdown` and
+`{shutdown, _}` are quiet, anything else is a crash report. Of the 18
+`terminate` clauses in the grid's Elixir dependencies (§TT38.3), six modules
+of eight ignore it. `db_connection`'s connection formats it into the error its
+driver's `disconnect` is handed, which is a log line. `thousand_island`'s
+handler has eight clauses over it, and most of what they match are reasons its
+own callbacks chose to stop with, `{:shutdown, :read_timeout}`, `{:shutdown,
+{:upgrade, _}}`, `{:shutdown, {:silent_termination, _}}`: a callback stops with
+a reason that says what happened, and `terminate` does the goodbye that fits in
+one place. §TT38.5 undersold that use as choosing between a shutdown and a
+crash.
+
+In Geng a callback that answers `Stop` can call the same goodbye before it
+answers, which is that one place without a reason to carry. What is left is a
+shutdown against a crash, all Gleam gives the code that asks for it, and an
+Erlang reason would reach Geng only as an opaque term or a string. Geng is
+unreleased and has no users to migrate, so a closed argument, a
+`Shutdown | Crashed` of Geng's own, is cheap to add when a program asks for it,
+and is not added before.
+
+### TT39.2 · What was built
+
+`Server.Spec` and `StateMachine.Spec` each gain a last field, `release :
+Maybe (state -> Task Never {})` (for a machine, over `{ data, state }`), which
+D443's alphabetical order puts at the end of the flat tuple, so every other
+field's position is unchanged. `geng_server` exports `terminate/2` and
+`geng_statem` `terminate/3`; each runs the release with `geng_rt:run/2` under
+the process's parent, as every callback runs, and answers `ok`. A module-based
+server's release is its module's `release/0`, a `Release` value, found when
+the server stops; a module without one has none.
+
+**No catch was needed** where §TT38.4 expected one. When a shutdown cancels a
+callback, `geng_rt:killed/4` runs the callback's releases and exits inside
+`run`, and `gen_server` and `gen_statem` catch an exit from a callback as they
+catch an error, and call `terminate` with the state that callback was handed
+before exiting with the same reason. So the release runs after the callback's
+own, as a nested `bracket`'s does, with nothing in `geng_server` for it. A
+release's cost on a call is nothing: `terminate` is read only when the process
+stops.
+
+### TT39.3 · What `interop/server-release` holds
+
+A tree of five children, each with a release that sends a note, and a
+module-based `Counter` the driver starts itself:
+
+| the stop | what ran |
+|---|---|
+| `Counter`'s call answers `Stop` | the reply went out, then the release, with the state the call was handed; the server exited `normal` |
+| `Counter` handed a request its type cannot hold | the release, with the state before the call; the server exited with the boundary crash |
+| `gen_server:stop(Counter, shutdown)`, between callbacks | the release |
+| `declines`, whose `initOrStop` answers `Stop` | nothing: there is no state |
+| the application's stop, `busy` in the middle of a 300 ms call inside a `bracket` | the bracket's release, **then** the server's, with the state before the call; the caller exits `shutdown` |
+| the same, `buffer` holding 5 of 25 writes | its release handed on the 5: **"buffer flushed 25"**, where §TT38.2's lost them |
+| the same, `door`, a state machine, between events | its release, handed `open` and the data |
+| the same, `slow`, under `withShutdown 200`, a release that takes 1 s | the release began and was killed at 200 ms; the stop took the 200 ms and not the second |
+
+The notes arrive in the tree's reverse order, as its children stop. Not
+measured: an upgrade's restart of a server whose state is not kept, which is
+`supervisor:terminate_child` at `geng_upgrade:finish/0` and so the shutdown
+above, running the old spec's release, a fun of the version the load made old,
+on the old state; and a linked process's abnormal exit, which is `{stop,
+Reason, S}` from `handle_info` and so the same `terminate` as the crash row.
+
+`Beam.Server`'s "When a server stops" now says what a release is and is not,
+`Beam.StateMachine` points at it, and `ffi.md` F4 and D431's row in the
+register name D464. §TT38's `probe-app-stop` stays as it was: it is the
+measurement of a server with no release.
+
+**The gates.** Ten of ten at the first run, in 3,311 s: `run` at 1,461 pass,
+35 diverge and 176 skip, no golden moved, `suites` at 31 of 31, and `beam`
+with **32 interop cases**, `server-release` among them, and `erlc` giving no
+warning on the 18 modules. `fmt-fuzz` left out, since no syntax moved.

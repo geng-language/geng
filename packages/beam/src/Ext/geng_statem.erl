@@ -11,7 +11,7 @@
 %% `#{data, id, parent, spec}`, and only `data` is Geng's.
 %%
 %% A `Spec` is D443's flat tuple, its record's fields in alphabetical order:
-%% `{spec, Enter, Handle, Init, Keep, Migration}`. `Handle` takes one record, `#{data, event,
+%% `{spec, Enter, Handle, Init, Keep, Migration, Release}`. `Handle` takes one record, `#{data, event,
 %% place, state}`, whose `event` is the unchecked `Raw` event this builds
 %% (`{rawCall, Term}`, `rawStateTimeout`, ...) and the Geng side checks
 %% through `Inbound`. It answers `#{actions, next}`: `actions` a tuple of
@@ -27,7 +27,7 @@
 -module(geng_statem).
 -behaviour(gen_statem).
 -export([start_spec/2]).
--export([callback_mode/0, init/1, handle_event/4, code_change/4]).
+-export([callback_mode/0, init/1, handle_event/4, terminate/3, code_change/4]).
 
 %% A machine a `Beam.Supervisor` tree declares, registered under its id.
 start_spec({local, Id} = Name, Spec) ->
@@ -36,7 +36,7 @@ start_spec({local, Id} = Name, Spec) ->
 callback_mode() ->
     [handle_event_function, state_enter].
 
-init({Id, {spec, _Enter, _Handle, Init, _Keep, _Migration} = Spec}) ->
+init({Id, {spec, _Enter, _Handle, Init, _Keep, _Migration, _Release} = Spec}) ->
     %% Trapping exits is how the parent's exit reaches a running tree as a
     %% message rather than killing the process under it (D376).
     process_flag(trap_exit, true),
@@ -57,7 +57,7 @@ code_change(_OldVsn, State, D, _Extra) ->
 
 upgraded(State, #{id := Id, parent := Parent, data := Data} = D) ->
     case geng_upgrade:spec(startStateMachine, Id) of
-        {ok, {spec, _, _, _, Keep, Migration} = New} ->
+        {ok, {spec, _, _, _, Keep, Migration, _} = New} ->
             Place = <<"the state machine ", (erlang:atom_to_binary(Id, utf8))/binary, "'s state and data, after an upgrade">>,
             case geng_upgrade:state(Keep, Migration, Place, #{data => Data, state => State}, Parent) of
                 {restart, Why} ->
@@ -73,7 +73,7 @@ upgraded(State, #{id := Id, parent := Parent, data := Data} = D) ->
     end.
 
 %% A state entered, the first one included, with the state left as `Old`.
-handle_event(enter, Old, State, #{spec := {spec, Enter, _, _, _, _}} = D) ->
+handle_event(enter, Old, State, #{spec := {spec, Enter, _, _, _, _, _}} = D) ->
     case Enter of
         nothing ->
             keep_state_and_data;
@@ -111,7 +111,7 @@ handle_event({timeout, Name}, _, State, D) ->
     step({rawTimeout, erlang:atom_to_binary(Name, utf8)}, none, State, D).
 
 %% One event, handed to Geng's `handle`. `From` is the call's, or `none`.
-step(Raw, From, State, #{data := Data, id := Id, parent := Parent, spec := {spec, _, Handle, _, _, _}} = D) ->
+step(Raw, From, State, #{data := Data, id := Id, parent := Parent, spec := {spec, _, Handle, _, _, _, _}} = D) ->
     Place = <<"the state machine ", (erlang:atom_to_binary(Id, utf8))/binary>>,
     {ok, #{actions := Actions, next := Next}} =
         geng_rt:run(Handle(#{data => Data, event => Raw, place => Place, state => State}), Parent),
@@ -123,6 +123,16 @@ step(Raw, From, State, #{data := Data, id := Id, parent := Parent, spec := {spec
         stop ->
             %% Only the reply goes out before the machine stops.
             {stop_and_reply, normal, [A || {reply, _, _} = A <- actions(Actions, From)], D}
+    end.
+
+%% D464 · The machine's release, `withRelease`'s function, handed its state
+%% and data at every stop but a kill, as `geng_server:terminate/2` is: a
+%% `Stop`, a crash, a link's abnormal exit, and the parent's exit, between
+%% callbacks or, cancelling one, in the middle of it.
+terminate(_Reason, State, #{data := Data, parent := Parent, spec := {spec, _, _, _, _, _, Release}}) ->
+    case Release of
+        nothing -> ok;
+        {just, F} -> {ok, _} = geng_rt:run(F(#{data => Data, state => State}), Parent), ok
     end.
 
 %% A tuple of Geng `Action`s as `gen_statem`'s, in order. `From` is the call

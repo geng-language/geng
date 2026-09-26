@@ -1,0 +1,17 @@
+started, declines ignored: true
+counter: bump 6, finish 6
+  exits normal, notes [<<"counter's release, with 6">>]
+counter: bump 8, a bad request {exit,{crash,geng_boundary}}
+  exits {crash,geng_boundary}, notes [<<"counter's release, with 8">>]
+counter: gen_server:stop ok, notes [<<"counter's release, with 9">>]
+buffer: 25 written, 5 pending
+door: push <<"closed">>, push <<"open">>
+before the stop: [<<"buffer flushed 10">>,<<"buffer flushed 20">>,<<"busy acquired">>]
+application:stop took slow's 200 ms shutdown and not its release's 1000: true
+busy's caller: {exit,shutdown}
+during the stop, in order:
+  busy's bracket released
+  busy's release, with the state before any call
+  buffer flushed 25
+  door's release, open, pushed 2
+  slow's release began

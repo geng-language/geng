@@ -3232,7 +3232,8 @@ where the source and the ticker were too.
 
 **D431 · `geng_server` has no `terminate` and no deferred reply, and
 `Beam.Process` has no `link`, until a program asks; each is documented where
-its author looks for it.** §EI27's probes are the measurement each waits on:
+its author looks for it.** *`terminate`'s part is superseded by D464
+(`m2-beam-toptier.md` §TT39): a server has a release.* §EI27's probes are the measurement each waits on:
 
 | held | why, from the probe | written down in |
 |---|---|---|

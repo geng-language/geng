@@ -22,14 +22,15 @@
 %% D436 · The callbacks come from one of two places (m2-otp-app.md §OA10): a
 %% Geng module Erlang names, whose exposed values are roots and so check what
 %% they are handed (D401), or a `Beam.Server.Spec` a Geng supervisor started,
-%% `{spec, Call, Cast, Info, Init, Keep, Migration, MinHeapSize}` (D443), whose functions take a `Handle` and
+%% `{spec, Call, Cast, Info, Init, Keep, Migration, MinHeapSize, Release}`
+%% (D443), whose functions take a `Handle` and
 %% check it through `Inbound` themselves, and whose reply is already outbound.
 %% Everything after the lookup is the same.
 
 -module(geng_server).
 -behaviour(gen_server).
 -export([start_link/2, start_link/3, start_spec/2, upgrade_refused/0]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2, code_change/3]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, code_change/3]).
 
 start_link(Module, Argument) ->
     gen_server:start_link(?MODULE, {Module, Argument}, []).
@@ -42,7 +43,7 @@ start_spec({local, Id} = Name, Spec) ->
     gen_server:start_link(Name, ?MODULE, {{spec, Id, Spec}, none}, heap(Spec)).
 
 %% D448 · the process's heap, when the spec asks for more than the default.
-heap({spec, _Call, _Cast, _Info, _Init, _Keep, _Migration, Words}) when Words > 0 ->
+heap({spec, _Call, _Cast, _Info, _Init, _Keep, _Migration, Words, _Release}) when Words > 0 ->
     [{spawn_opt, [{min_heap_size, Words}]}];
 heap(_) ->
     [].
@@ -84,7 +85,7 @@ handle_call(Request, _From, #{parent := Parent, state := State} = S) ->
 %% module is the one called. A root that is `handleCall/0` answers a Geng
 %% function, a fun of the module's current version, so that one is asked for
 %% on each call, as it was.
-call_of({spec, Id, {spec, Call, _Cast, _Info, _Init, _, _, _}}) ->
+call_of({spec, Id, {spec, Call, _Cast, _Info, _Init, _, _, _, _}}) ->
     Call(place(Id, handleCall));
 call_of(Module) ->
     case erlang:function_exported(Module, handleCall, 1) of
@@ -141,6 +142,37 @@ cast(Name, Given, #{module := Module, parent := Parent, state := State} = S) ->
             end
     end.
 
+%% D464 · The server's release, its work on the way out
+%% (m2-beam-toptier.md §TT39): `withRelease`'s function, or a module's exposed
+%% `release`, handed the state and run to its end before the process exits.
+%% `gen_server` calls this at every stop but a kill: a callback's `stop`, a
+%% crash, a link's abnormal exit above, and the parent's exit, which it takes
+%% itself between callbacks. During a callback the parent's exit cancels the
+%% callback's tree, whose releases run, and `geng_rt:killed/4` then exits
+%% inside `run`, which `gen_server` catches as it catches any exit from a
+%% callback, and calls this with the state that callback was handed. The
+%% release is not told the reason (D465).
+terminate(_Reason, #{module := Source, parent := Parent, state := State}) ->
+    case release_of(Source) of
+        none -> ok;
+        F -> {ok, _} = geng_rt:run(F(State), Parent), ok
+    end.
+
+release_of({spec, _, {spec, _Call, _Cast, _Info, _Init, _, _, _, Release}}) ->
+    case Release of
+        nothing -> none;
+        {just, F} -> F
+    end;
+%% A module's `release` is a value, `Release F`, so `release/0`.
+release_of(Module) ->
+    case erlang:function_exported(Module, release, 0) of
+        true ->
+            {release, F} = Module:release(),
+            F;
+        false ->
+            none
+    end.
+
 %% D452, D458 · An upgrade that keeps state (m2-beam-toptier.md §TT28). The
 %% relup has suspended every Geng process, loaded the new build's changed
 %% modules and changed the supervisors' code; `geng_upgrade` says what was
@@ -173,7 +205,7 @@ upgraded(#{module := {spec, Id, _}} = S) ->
 upgraded(S) ->
     {ok, S}.
 
-changed(Id, {spec, _, _, _, _, Keep, Migration, _} = New, #{state := State, parent := Parent} = S) ->
+changed(Id, {spec, _, _, _, _, Keep, Migration, _, _} = New, #{state := State, parent := Parent} = S) ->
     Place = <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s state, after an upgrade">>,
     case geng_upgrade:state(Keep, Migration, Place, State, Parent) of
         {restart, Why} ->
@@ -218,8 +250,8 @@ root(Module, Name, Argument) ->
     end.
 
 %% A `Spec` is D443's flat tuple, its record's fields in alphabetical order:
-%% call, cast, info, init, keep, migration, minHeapSize.
-exposes({spec, _, {spec, _Call, Cast, Info, _Init, _, _, _}}, Name) ->
+%% call, cast, info, init, keep, migration, minHeapSize, release.
+exposes({spec, _, {spec, _Call, Cast, Info, _Init, _, _, _, _}}, Name) ->
     case Name of
         handleCast -> Cast =/= nothing;
         handleInfo -> Info =/= nothing
@@ -229,7 +261,7 @@ exposes(Module, Name) ->
 
 %% `init`'s answer: the root called with the argument, or the spec's own,
 %% whose argument its supervisor closed over.
-initial({spec, _, {spec, _Call, _Cast, _Info, Init, _, _, _}}, none) ->
+initial({spec, _, {spec, _Call, _Cast, _Info, Init, _, _, _, _}}, none) ->
     Init;
 initial(Module, Argument) ->
     root(Module, init, Argument).
@@ -237,7 +269,7 @@ initial(Module, Argument) ->
 %% A cast's or a message's callback's answer for what Erlang handed in (a
 %% call's is found once, by `call_of/1`). A spec's function is Geng's,
 %% curried (C3): the place a boundary crash names, then the term.
-callback({spec, Id, {spec, _Call, Cast, Info, _Init, _, _, _}}, Name, Given) ->
+callback({spec, Id, {spec, _Call, Cast, Info, _Init, _, _, _, _}}, Name, Given) ->
     Place = place(Id, Name),
     F = case Name of
         handleCast -> just(Cast);

@@ -1,0 +1,42 @@
+module Counter exposing
+    ( Request(..)
+    , handleCall
+    , init
+    , release
+    )
+
+{-| A module-based server with an exposed `release` (D464), which Erlang
+starts with `geng_server:start_link`.
+-}
+
+import Beam.Server as Server
+import Note exposing (note)
+import Task exposing (Task)
+
+
+type Request
+    = Bump
+    | Finish
+
+
+init : Int -> Server.Init Int
+init start =
+    Server.init (Task.succeed start)
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    Server.callOrStop
+        (\count ->
+            when request is
+                Bump ->
+                    Task.succeed { next = Server.Continue (count + 1), reply = count + 1 }
+
+                Finish ->
+                    Task.succeed { next = Server.Stop, reply = count }
+        )
+
+
+release : Server.Release Int
+release =
+    Server.release (\count -> note ("counter's release, with " ++ String.fromInt count))

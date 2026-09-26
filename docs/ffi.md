@@ -590,9 +590,10 @@ application's, and a process a row spawns has the group leader of the process
 that ran the row, so it ends then linked or not (`m2-beam-toptier.md` §TT38,
 `corpus/interop/probe-app-stop`).
 
-Geng itself has no `link` and no `terminate`, and a `Beam.Server` has no
-deferred reply; each is held until a program asks (D431), and what a server's
-state holds when it stops is in `Beam.Server`'s documentation.
+Geng itself has no `link`, and a `Beam.Server` has no deferred reply; each is
+held until a program asks (D431). A server or state machine has a release,
+`withRelease`, for work on its way out (D464, `m2-beam-toptier.md` §TT39),
+and what its state holds when it stops is in `Beam.Server`'s documentation.
 
 ## F5 · The embedding ABI — **DECIDED**
 

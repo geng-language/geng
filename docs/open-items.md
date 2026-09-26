@@ -5957,7 +5957,7 @@ work first, since the rest stands on an application that owns its processes.
       identity compared when nodes meet. *Built 2026-09-23 (§TT9,
       `interop/build-check`): `geng_build` in every `.app`, and `geng_nodes`
       logging an error when a connecting node runs another build.*
-- [ ] **`terminate`, reviewed once D436's supervision trees are built**
+- [x] **`terminate`, reviewed once D436's supervision trees are built**
       (Gilbert, 2026-09-23). D431 held it because a stopped server's leak was
       mostly the runtime's, which D430 fixed; with trees that own their
       servers, what a server has to release when its application stops is
@@ -5971,6 +5971,10 @@ work first, since the rest stands on an application that owns its processes.
       the path SIGTERM, `main`'s end and an upgrade's restart all take.
       §TT38.5's two questions for Gilbert: a `withRelease` for servers and
       machines (leaning yes), and whether it is told why (leaning no).*
+      *Built 2026-09-26 as **D464** and **D465** (§TT39,
+      `interop/server-release`): `withRelease` for servers and state machines
+      and an exposed `release` for a module-based server, run at every stop
+      but a kill, within the child's shutdown time, and not told why.*
 - [ ] **The M2 items that were waiting for a program**: the scheduler's
       state in the process dictionary (§BM19.1), the uncached runtime `erlc`
       (§BM24.4), and the outward walk's holes (§EI25.3), each closed or

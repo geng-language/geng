@@ -1,0 +1,65 @@
+module Buffer exposing
+    ( Read(..)
+    , Write(..)
+    , spec
+    )
+
+{-| §TT38's `buffer`, which hands on ten writes at a time, with a release
+that hands on what is left.
+-}
+
+import Beam.Server as Server
+import Note exposing (note)
+import Task exposing (Task)
+
+
+type Write
+    = Write String
+
+
+type Read
+    = Pending
+
+
+type alias State =
+    { pending : Array String
+    , flushed : Int
+    }
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.init (Task.succeed { pending = [], flushed = 0 }), handleCall = handleCall }
+        |> Server.withCast handleCast
+        |> Server.withRelease (\state -> flush state |> Task.map (\_ -> {}))
+
+
+handleCall : Read -> Server.Call State Int
+handleCall _ =
+    Server.call (\state -> Task.succeed { reply = Array.length state.pending, state = state })
+
+
+handleCast : Write -> Server.Cast State
+handleCast (Write line) =
+    Server.cast
+        (\state ->
+            let
+                pending =
+                    Array.pushLast line state.pending
+            in
+            if Array.length pending >= 10 then
+                flush { state | pending = pending }
+
+            else
+                Task.succeed { state | pending = pending }
+        )
+
+
+flush : State -> Task Never State
+flush state =
+    let
+        flushed =
+            state.flushed + Array.length state.pending
+    in
+    note ("buffer flushed " ++ String.fromInt flushed)
+        |> Task.map (\_ -> { pending = [], flushed = flushed })

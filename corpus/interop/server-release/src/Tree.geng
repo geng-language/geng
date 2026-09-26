@@ -1,0 +1,50 @@
+module Tree exposing (supervisor)
+
+{-| D464: a tree whose servers and state machine each have a release, stopped
+with the application. The tree stops its children in the reverse order:
+`busy` in the middle of a call, `buffer` holding writes it has not handed
+on, `door` between events, then `slow`, whose release takes longer than its
+shutdown time. `declines` never started, and has nothing to release.
+-}
+
+import Beam.Server as Server
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Buffer
+import Busy
+import Door
+import Note exposing (note)
+import Process as Sleep
+import Task exposing (Task)
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.server "declines" declines
+        , Supervisor.server "slow" slow
+            |> Supervisor.withShutdown 200
+        , Supervisor.stateMachine "door" Door.spec
+        , Supervisor.server "buffer" Buffer.spec
+        , Supervisor.server "busy" Busy.spec
+        ]
+
+
+type Poke
+    = Poke
+
+
+declines : Server.Spec {}
+declines =
+    Server.spec { init = Server.initOrStop (Task.succeed Server.Stop), handleCall = \Poke -> Server.call (\state -> Task.succeed { reply = {}, state = state }) }
+        |> Server.withRelease (\_ -> note "declines' release ran")
+
+
+slow : Server.Spec {}
+slow =
+    Server.spec { init = Server.init (Task.succeed {}), handleCall = \Poke -> Server.call (\state -> Task.succeed { reply = {}, state = state }) }
+        |> Server.withRelease
+            (\_ ->
+                note "slow's release began"
+                    |> Task.andThen (\_ -> Sleep.sleep 1000)
+                    |> Task.andThen (\_ -> note "slow's release ended")
+            )

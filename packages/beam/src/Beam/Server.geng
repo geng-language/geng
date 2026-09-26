@@ -3,6 +3,7 @@ module Beam.Server exposing
     , Cast
     , Init
     , Next(..)
+    , Release
     , Spec
     , call
     , callOrStop
@@ -10,11 +11,13 @@ module Beam.Server exposing
     , castOrStop
     , init
     , initOrStop
+    , release
     , spec
     , withCast
     , withInfo
     , withMigration
     , withMinHeapSize
+    , withRelease
     )
 
 {-| A `gen_server` whose callbacks are Geng (geng-lang `m2-interop.md` D406,
@@ -33,6 +36,7 @@ application's `Counter`):
 | `handleCall` | `request -> Call state reply` | yes |
 | `handleCast` | `request -> Cast state` | no |
 | `handleInfo` | `message -> Cast state` | no |
+| `release` | `Release state` | no |
 
 Each is called with **only what Erlang hands in**, the argument, the
 request or the message, and that is checked against its declared type as
@@ -104,25 +108,31 @@ when the work runs somewhere else, and a callback cannot start a process
 `Task.parallel`; work that cannot belongs outside the server, in the caller or
 in a process a supervisor started, with the server keeping only the state.
 
-**When a server stops**, by a callback's `Stop`, a crash, or its supervisor,
-there is no `terminate` callback (D431), and what its state held goes as
-follows. A `Source` ends with the server, open or not, and a `Time.every`
-timer delivering into one stops (D430). A monitor, a timer from
-`Beam.Process.sendAfter` and a registered name are the process's and end with
-it. A callback's `Task.bracket` releases run if its supervisor stops the server
-in the middle of one, but the state is not a `bracket`'s and nothing is
-released for it. **A
-process an `erlang` row started for the server is not ended by the server's
-stop**: the row links it, in Erlang, so that it ends when the server crashes or
-is shut down. A link does not end it when the server stops normally, by `Stop`,
-since a normal exit does not take a linked process that does not trap exits; a
-row whose process must end then too has it monitor the server instead. When
-the application stops, every process it made ends, linked or not, since they
-share its group leader (geng-lang `m2-beam-toptier.md` §TT38).
+**When a server stops**, what its state held goes as follows. A `Source`
+ends with the server, open or not, and a `Time.every` timer delivering into
+one stops (D430). A monitor, a timer from `Beam.Process.sendAfter` and a
+registered name are the process's and end with it. A callback's
+`Task.bracket` releases run if its supervisor stops the server in the middle
+of one. **A process an `erlang` row started for the server is not ended by
+the server's stop**: the row links it, in Erlang, so that it ends when the
+server crashes or is shut down. A link does not end it when the server stops
+normally, by `Stop`, since a normal exit does not take a linked process that
+does not trap exits; a row whose process must end then too has it monitor the
+server instead. When the application stops, every process it made ends,
+linked or not, since they share its group leader (geng-lang
+`m2-beam-toptier.md` §TT38).
 
-Nothing runs when a server stops between callbacks, so what is in its state
-and not yet delivered anywhere goes with it: a write that must not be lost is
-made durable in the callback that accepts it.
+**Work on the way out is a release** (D464): [`withRelease`](#withRelease)
+for a server a tree starts, or an exposed `release` for a module-based one,
+is handed the state when the server stops, by `Stop`, a crash, a linked
+process's abnormal exit or its supervisor's shutdown, the application's stop
+and an upgrade's restart among them, and runs to its end before the process
+exits. It is where a server hands on what its state holds and has not
+delivered. It is not told why the server stopped (D465): a `Stop` is the
+server's own decision, and the callback that makes it can do what it needs
+first. It is **not a promise**: it runs within the child's shutdown time, and
+a kill, a `halt` or a node's death runs nothing, so a write that must not be
+lost is made durable in the callback that accepts it.
 
 ## Callbacks
 
@@ -130,11 +140,11 @@ made durable in the callback that accepts it.
 
 ## Stopping
 
-@docs Next
+@docs Next, Release, release
 
 ## A server a Geng supervisor starts
 
-@docs Spec, spec, withCast, withInfo, withMinHeapSize
+@docs Spec, spec, withCast, withInfo, withMinHeapSize, withRelease
 
 ## Across an upgrade
 
@@ -288,6 +298,7 @@ type Spec state
         , keep : String -> Handle -> state
         , migration : Maybe (String -> Handle -> Task Never state)
         , minHeapSize : Int
+        , release : Maybe (state -> Task Never {})
         }
 
 
@@ -319,6 +330,7 @@ spec def =
         , keep = migrate
         , migration = Nothing
         , minHeapSize = 0
+        , release = Nothing
         }
 
 
@@ -348,6 +360,55 @@ process with more than the default.
 withMinHeapSize : Int -> Spec state -> Spec state
 withMinHeapSize words (Spec s) =
     Spec { s | minHeapSize = words }
+
+
+{-| Run this with the server's state when it stops, before its process exits
+(D464, geng-lang `m2-beam-toptier.md` §TT39): a server that batches what it
+is sent hands the batch on here.
+
+    buffer : Server.Spec State
+    buffer =
+        Server.spec { init = init, handleCall = handleCall }
+            |> Server.withCast handleCast
+            |> Server.withRelease (\state -> Sink.write state.pending)
+
+It runs at every stop but a kill: a callback's `Stop`, a crash, a linked
+process's abnormal exit, and a shutdown by its supervisor, which the
+application's stop, `Supervisor.terminateChild` and an upgrade's restart all
+are. The state is the one the stopping callback was handed, or the last one
+when the server stops between callbacks. A shutdown in the middle of a
+callback cancels it, runs its own releases, and then this one, as a nested
+`Task.bracket`'s run. It does not run when `initOrStop` answers `Stop`, since
+there is no state.
+
+It runs **within the child's shutdown time**, 5 s unless
+[`Supervisor.withShutdown`](Beam-Supervisor#withShutdown) says otherwise, and
+past it the process is killed and the release with it. A kill, a `halt` and a
+node's death run nothing, so this is for what is worth trying to finish, not
+for a write that must not be lost.
+-}
+withRelease : (state -> Task Never {}) -> Spec state -> Spec state
+withRelease finish (Spec s) =
+    Spec { s | release = Just finish }
+
+
+{-| What a module-based server exposes as `release`: the work to run with its
+state when it stops, as [`withRelease`](#withRelease) is for a server a tree
+starts.
+
+    release : Server.Release State
+    release =
+        Server.release (\state -> Sink.write state.pending)
+
+-}
+type Release state
+    = Release (state -> Task Never {})
+
+
+{-| A module-based server's release. -}
+release : (state -> Task Never {}) -> Release state
+release finish =
+    Release finish
 
 
 {-| How to make this build's state from the state an earlier build left, when
