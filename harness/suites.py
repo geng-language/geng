@@ -41,6 +41,8 @@ the suite's own `main` builds unchanged. A `beam` build reads every module of
 its project, where a node build reads only what `main` imports (D414's callback
 modules and D436's trees are found that way), so a suite with a module that
 does not parse names it in `beam_skip` and its sources are copied without it.
+A `beam` build that `erlc` warns about fails: the emitter turns off the
+warnings it means to, so one it did not is a defect in what Geng emits (§TT37).
 Each run is in a `systemd-run` scope capped at 4 GB, since a BEAM process that
 recurses without end grows until the machine has no memory (§TT30.2). A
 `NAME-beam` run is not held to a specializer report: a `beam` build is linked by
@@ -496,6 +498,14 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         if wrong:
             ok = False
             lines.append(f"{run.module}: {wrong}")
+        # `erlc` compiles the emitted Erlang with every warning on that the
+        # emitter does not turn off itself, so one here is a defect in what
+        # Geng emits (m2-beam-toptier.md §TT30.5, §TT37).
+        warnings = [l for l in (build.stdout + build.stderr).splitlines() if "Warning:" in l] if suite.kind == "beam" else []
+        if warnings:
+            ok = False
+            lines.append(f"{run.module}: erlc warns about the emitted code")
+            lines += ["    " + l for l in warnings[:20]]
 
         if suite.kind == "toml-test":
             if not TOML_TEST.exists():

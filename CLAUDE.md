@@ -16,10 +16,12 @@ fork's `geng.toml` takes `core`, `node`, `compiler-common`, `compiler-node`,
 paths (`docs/m1a-fmt.md` §F9, §F10; `m1b-int.md` §I19.5; `m1b-manifest.md`
 §MF8), so a checkout sitting on `main` silently builds the wrong thing.
 
-**When a dependency will not build, set `GENG_DEP_ERRORS=1`.** Without it a
-vendored package's compile error is reported as `PROBLEM BUILDING DEPENDENCIES`
-and nothing else — a message whose guess about the cause is wrong every time the
-package is a working tree.
+**When a dependency will not build, set `GENG_DEP_ERRORS=1`.** A dependency
+whose modules cannot be found (an import nothing provides, a header naming
+another module) is reported with the module and its version; one whose module
+does not compile is reported as `PROBLEM BUILDING DEPENDENCIES` and "one of its
+modules does not compile", and only the variable prints the errors
+(`m2-beam-toptier.md` §TT37).
 
 ## Committing
 

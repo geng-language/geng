@@ -1342,6 +1342,12 @@ written `erlang:…`. The `nowarn_*` set is what lets the gate compile with
 `+warnings_as_errors` and have that mean something: a warning `erlc` still
 gives about generated code is then a defect in this module.
 
+`{error_location, line}` is there for the `-file` attributes (§BM21): they give
+a diagnostic the Geng file's name and line, but `erlc` would add the column in
+the emitted line, hundreds of characters wide, and `FloatWithinTests.geng:21:307`
+named a place no Geng line has (`m2-beam-toptier.md` §TT30.5). The line is
+Geng's; the column is not anything's.
+
 The `-type` declarations are this module's own data types and the
 `-export_type` beside them is what lets another module name one (§BM26). They
 go here rather than beside the definitions that use them because a type is the
@@ -1355,7 +1361,7 @@ preamble name exports declared =
         ++ name
         ++ ").\n"
         ++ "-compile([no_auto_import]).\n"
-        ++ "-compile([nowarn_unused_vars, nowarn_shadow_vars, nowarn_unused_function]).\n"
+        ++ "-compile([nowarn_unused_vars, nowarn_shadow_vars, nowarn_unused_function, {error_location, line}]).\n"
         ++ "-export(["
         ++ String.join ", " exports
         ++ "]).\n"

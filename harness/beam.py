@@ -1288,7 +1288,10 @@ def interop_one(ws, case) -> str | None:
         libraries = sorted((case.path / "libraries").glob("*/src/*.erl"))
         includes = [arg for d in sorted((case.path / "libraries").glob("*/include")) for arg in ("-I", str(d))]
         found = sorted(
-            re.sub(r"^\S+:\d+:\d+: ", "", w)
+            # A position is `file:line:column:` in a hand-written module and
+            # `file:line:` in an emitted one, whose `{error_location, line}`
+            # leaves the column out (m2-beam-toptier.md §TT37.2).
+            re.sub(r"^\S+:\d+:(\d+:)? ", "", w)
             for w in dialyze(
                 sorted((otp / "src").glob("*.erl"))
                 + sorted(CORE_EXT.glob("*.erl"))

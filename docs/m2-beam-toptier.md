@@ -3120,6 +3120,8 @@ timeout its own. The survey's per-test process (§TT30.2) is that process.
 
 ### TT30.5 · Found on the way
 
+*The first two fixed in §TT37.*
+
 - **`GENG_DEP_ERRORS=1` shows nothing for a package whose module imports one
   the platform lacks.** The effectful port's `import Terminal` on `beam` was
   reported as `PROBLEM BUILDING DEPENDENCIES` with the reason empty, and the
@@ -3534,3 +3536,91 @@ A scope's supervisor is stopped with `exit(Pid, shutdown)` and waited for, and
 no OTP report reaches the output; a child a test starts is registered under its
 id, as `Supervisor.server` registers it, which is why the second counter can
 have the first's name only once the first scope is over.
+
+---
+
+## TT37 · The two defects of §TT30.5, fixed — 2026-09-25
+
+### TT37.1 · A dependency that fails says why
+
+`GENG_DEP_ERRORS=1` printed nothing for §TT30's effectful port because its
+failure never reached `reportDepError`: the crawl that finds a package's
+modules (`Gren.Details.crawlModule`) answered an import nothing provides with
+the bare constructor `CrawlCorruption`, as it answered a module two
+dependencies both have, a module that is both the package's and a
+dependency's, and a file whose header names another module. And every
+`BD_BadBuild` was `BD_BadBuild pkg V.one Map.empty`: `V.one` is the "1.0.0"
+the report showed, and the empty map the empty "following information". Both
+are stock Gren's, on 0.6.6 as on the fork, reproduced in
+`~/prj/gren-bug-reports/2026-09-25-dependency-missing-import` and written up
+as `docs/upstream/compiler-dependency-failure-says-nothing.md`, not yet filed:
+the tracker has nothing on it under "PROBLEM BUILDING DEPENDENCIES", "package
+constraints that are too wide" or a dependency's version.
+
+In the fork (compiler, `builder/`): `CrawlCorruption` carries a reason, and
+`crawlModule` is told which module imported the one it looks for;
+`BD_BadBuild` carries the package's own version (`Nothing` for an application
+given as a dependency) and the reason, and the report is the package, its
+version and the reason, without the guess about constraints or the note:
+
+| the dependency | the report |
+|---|---|
+| `Lib` imports `Missing` | `example/lib 3.2.1` · "neither it nor any of its dependencies has a module named Missing, which Lib imports" |
+| `Lib.geng` says `module Other` | "the file of its module Lib says it is module Other" |
+| `Lib` does not typecheck | "One of its modules does not compile. Set GENG_DEP_ERRORS=1 and build again to see its errors, or build the package on its own." |
+| the same, with `GENG_DEP_ERRORS=1` | the type error, and "one of its modules does not compile, and its errors are above" |
+
+A type error is still not in the report without the variable, for
+`reportDepError`'s reason: pages of someone else's errors would bury the fact
+that a published package is broken. `reject/dependency-missing-import` holds
+the first row's wording on `geng-hs`; `reject/capability-in-a-dependency`'s
+recording moves to the last row's.
+
+### TT37.2 · The emitted Erlang compiles without a warning
+
+The 14 warnings of §TT30.5 were three shapes, each a value built for a name
+nothing reads, and all three are removed in `Core.Pass.Inline`, so every target
+gets the smaller Core:
+
+- **A pattern variable the branch does not use.** `expectToFail`'s
+  `Just _ -> Expect.pass` over the inlined `Test.Runner.getFailureReason`
+  leaves `(Fail $n25) -> Expect.pass`, and a flat constructor's pattern
+  (D443) that binds its record builds the record back as a map after the
+  match. `thinned` makes a pattern variable its branch's body does not name
+  `_`, and an alias it does not name its own pattern.
+- **A dead binding whose value is not atomic.** `unused` dropped a dead
+  binding only when its value was a variable, a literal or a nullary
+  constructor; it drops any `pure_` one now, and `pure_` covers a record, a
+  field, an update, an array, a global, a lambda and a `let` of pure parts.
+- **A binding the source itself never uses**: `compiler-common`'s
+  `pushStateOperator` defines `binopExpression` and does not use it. It is a
+  `let` of field reads and a record, which the second rule now drops.
+
+With them the warnings are 0 in `test`'s, `core`'s and `compiler-common`'s
+suites, where they were 8, 2 and 4. And a warning, when there is one, names a
+Geng line and no column: the emitted modules' `-compile` gains
+`{error_location, line}`, since the `-file` attribute makes the line Geng's but
+the column is the emitted line's (`FloatWithinTests.geng:21:307`).
+
+**What holds it**: `suites.py` fails a `NAME-beam` build that `erlc` warns
+about. `core-golden` moves where the passes now drop a binding or thin a
+pattern, which is the change itself: 31 files after the passes and none before
+them, 1568 lines out and 787 in, and six link reports reaching fewer data
+declarations, fields or bindings (`derive-implicit`, `derive-ord`,
+`duration-arithmetic`, `eq-at-a-record`, `inspect-format`,
+`record-witness-per-copy`), since a dropped binding was their only reference. `wire`'s census of the corpus's
+nodes after the passes falls the same way: 112 fewer `let`s, 215 fewer
+`case`s, 101 fewer constructors and 43 fewer records, and nothing before the
+passes moves.
+`beam.py` compares `dialyzer`'s warnings without their position, and an
+emitted module's position is now `file:line:` with no column, which its
+pattern now takes. `interop/otp-worker` expects two of `dialyzer`'s "The created fun
+has no local return" where it expected three: the Core `dialyzer` reads there
+changed only by the thinning — derived `compare`s' one-branch cases on a
+constructor whose field nothing reads, in `Beam.Process`, `Beam.Server`,
+`Beam.Application`, `Beam.StateMachine`, `Maybe`, `Result` and `Time`, now
+`GT` outright, and `Dict`'s unused `color` fields — and which of those was the
+fun that could not return was not traced. `interop/otp-state-machine`'s
+named-timeout row (at least 3 beats of 20 ms in 150 ms) failed once under all
+ten gates at once and held on the next run: it is wall-clock, as §TT29.3's
+row was.
