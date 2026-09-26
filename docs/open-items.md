@@ -5978,6 +5978,14 @@ work first, since the rest stands on an application that owns its processes.
       not built: it needs a primitive of its own. What is left is the Task
       representation's own nodes and closures, which nothing measured asks
       to change.*
+      *D470 took `server_calls` to 1.55–1.58× (§TT43). The exit test is
+      **D473** (Gilbert, 2026-09-26): every workload within 1.1× of Gleam,
+      with D2's wrap kept. Surveyed 2026-09-26 (`m2-beam-toptier.md` §TT44):
+      range checks and a local range analysis take `fib` from 1.49× to
+      0.98–1.05× Erlang (Gleam 1.09–1.17×); a declared direct form, declared
+      in the row's Erlang with no syntax or wire change, takes
+      `server_calls` to 1.06–1.12× Gleam. Four questions for Gilbert in
+      §TT44.4.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

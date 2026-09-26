@@ -4381,3 +4381,157 @@ race was the driver's, which a spawned timer had hidden; `later` sleeps 20 ms,
 as its neighbour `short` does, and `beam` holds on the run after it, with
 `geng_rt_rules` at 81 rows and the link at 140 of 140. `fmt-fuzz` left out,
 since no syntax moved.
+
+---
+
+## TT44 · The last gap to Gleam: `fib`'s wrap and a call's extern — surveyed 2026-09-26
+
+D440's one open item is speed, and Gilbert gave it an exit test:
+
+- **D473**: **Geng's speed item under D440 closes when every
+  `bench/languages` workload is within 1.1× of Gleam's time.** D2 stays: an
+  `Int` is 32 bits and wraps on every platform.
+
+Where it stood (§TT43.3): `map_sum` 0.71–0.76× Erlang and `word_count`
+2.88–3.00×, both ahead of Gleam; `fib` 1.47–1.56× against Gleam's
+1.09–1.17×, and `server_calls` 1.55–1.58× against 1.28–1.29×. Gilbert asked
+for three surveys: the wrap written more cheaply, how much of it a range
+analysis can prove unneeded, and the direct form declared per row (§TT43.1).
+
+### TT44.1 · The wrap, written five ways
+
+`bench/int-range/wrap_micro.erl`: `fib` as the backend emits it with only the
+wrap changed, two runs, µs for `fib 30`:
+
+| | `band` (today) | range check | check, and `n - 1`, `n - 2` proved | no wrap |
+|---|---|---|---|---|
+| a remote self-call, as emitted | 8,021–8,178 | 7,250–7,332 | **5,527–5,798** | 5,477–5,512 |
+| a local self-call | 5,494–5,606 | 4,841–4,945 | 3,777–3,878 | 4,005–4,124 |
+
+The range check is `case X of V when V >= -2147483648, V =< 2147483647 -> V;
+V -> <today's band> end`: two comparisons, and the arithmetic only past them.
+It is 10 to 14% off a wrap wherever one is left; as a function the emitted
+code calls it is slower than `band`, so it is written in place. A counting
+loop of 30 million: `band` 69.7–71.3 ms, the check 58.0–58.2, with the
+counter proved 45.3–45.4, no wrap 32.6–33.3.
+
+On the benchmark itself (`rewrap.py`, the emitted sources rewritten and the
+driver run over them, three rounds, × Erlang):
+
+| | `fib 27` | Gleam in the same run |
+|---|---|---|
+| as built | 1.49–1.50 | 1.10–1.11 |
+| every wrap a range check | 1.44–1.49 | 1.11–1.16 |
+| and `n - 1`, `n - 2` proved | **0.98–1.05** | 1.09–1.17 |
+| and `fib`'s self-calls local | 1.10–1.13 | 1.11–1.12 |
+
+**The proofs are what close `fib`**: with the two subtractions unwrapped it
+runs at Erlang's time, and the check on the sum costs almost nothing. The
+check alone barely moves the benchmark, since the arguments' wraps are most
+of what a remote call waits on. Local calls, which the micro favoured, are
+slower on the benchmark, as §TT12 found; they are not pursued.
+`map_sum`, `word_count` and `server_calls` did not move under either.
+
+### TT44.2 · How much a range analysis proves
+
+`bench/int-range/survey.py` reads the post-pass Core every backend reads
+(`GENG_DUMP_PASSED`, which `wire.py` leaves for each corpus case) with
+`wire.py`'s second codec, finds every `i32_add`, `i32_sub` and `i32_mul` a
+program reaches, and proves a site when its operands' intervals keep the exact
+result inside 32 bits. Two strengths:
+
+- **local**: literals, `let`s, and what a `case` on `i32_lt` or `i32_eq`
+  says of a variable in each branch, the comparison written in the scrutinee
+  or bound first by a `let` (the inliner nests it under one); and the
+  primitives bounded on the BEAM whatever they are given: an array's length
+  (a tuple has at most 2^24 − 1 elements), a char's code, the narrowing
+  conversions, `and` with a non-negative operand, a remainder or quotient by a
+  literal (so `modBy 12 x + 1`, which the inliner leaves as `i32_rem`), `clz`,
+  `ushr` by a literal. Parameters are unknown.
+- **whole**: also every function's, local function's and join's parameters,
+  from what its calls and jumps pass, and what a known function returns, to a
+  fixed point with widening; a root or a function that escapes keeps unknown
+  parameters.
+
+A string's or a binary's length is not bounded, since a BEAM binary can
+outgrow 32 bits. A probe of known answers holds it: `fib`'s `n - 1` and
+`n - 2`, `i + 1` under `i < n`, `i + 1` under `i < Array.length arr`, both
+of `modBy 12 x + 1`'s additions proved; `i + 1` under `not (i > n)` and every
+running sum not.
+
+Over the corpus, 140 programs (one stale dump left out), 2,492 reached sites:
+
+| | sites | local | whole |
+|---|---|---|---|
+| `core` | 2,145 | 20.0% | 22.8% |
+| the programs' own code | 269 | 30.1% | 33.5% |
+| `protobuf` | 75 | 14.7% | 17.3% |
+| all | 2,492 | **20.9%** | **23.8%** |
+
+and what the 1,900 left are made of:
+
+| | |
+|---|---|
+| a small constant added to a value with no bound on that side | 31.1% |
+| two unbounded values added | 21.1% |
+| a multiplication | 14.8% |
+| a small constant subtracted from a value with no bound on that side | 12.7% |
+| an unbounded value with a bounded one, or two unbounded, subtracted | 16.1% |
+| two bounded values that can leave the range | 0.4% |
+
+**What an interval analysis cannot prove is mostly a ±1 at the edge**:
+`i + 1` under `i <= n`, a count's `c + 1`, `n - 1` under `n /= 0`. Each
+wraps only at one value, which no bound rules out, and which the range check
+makes two comparisons. `whole` adds three points to `local`; on the benchmark
+it adds nothing, since `fib`'s proofs come from its own guard.
+
+### TT44.3 · The direct form, declared by the row
+
+§TT43.1 priced a declared direct form as `@extern` syntax, a field in Core's
+wire format and a second implementation of every row, because the backend
+emits a program's Erlang before `erlc` compiles `src/Ext`. That order is the
+build driver's (`Terminal.Beam` in the fork), not the language's: a driver
+that compiled `src/Ext` first, or read its `-export`, could hand the backend
+the rows that export a direct form, `call_direct/…` beside `call/…`, and the
+declaration would be the row's own Erlang, with no syntax and nothing on the
+wire. A row that answers before it returns needs no second function at all:
+its direct form is itself, called with continuations that answer the
+outcome, so it needs only to say so.
+
+`bench/task-direct/declared.py` puts §TT42's `basex` on the runtime as D470
+built it: `extern/3`, `one/5` running a declared direct form in place,
+`call_direct` with its kill, parent's exit and `sys` hand-over, and
+`Client.callExtern` emitted with one. `rules_probe`'s six rows print the same
+on it. `bench/languages`, three rounds, × Erlang:
+
+| `server_calls 100000` | Geng | Gleam in the same run | Geng ÷ Gleam |
+|---|---|---|---|
+| as built | 1.50–1.56 | 1.22–1.31 | 1.19–1.23 |
+| with the declared direct form | **1.36–1.41** | 1.26–1.28 | **1.06–1.12** |
+
+On the line D473 draws, and not clearly under it. What is left of a call
+after it is §TT24's list less the extern: `Task.map`'s node and closure
+(priced at six words, not built), the caller's `andThen`, and the server's
+side.
+
+### TT44.4 · Questions for Gilbert
+
+1. **Emit every wrap as a range check?** 10 to 14% off each wrap left, the
+   same values, a change to `Geng.Beam.Prim.inlined` alone. *Leaning yes.*
+2. **Build the range analysis at `local` strength, in the BEAM backend?** It
+   is what closes `fib` (0.98–1.05× Erlang), removes a fifth of the corpus's
+   wraps, and is the BEAM's alone: JavaScript's `| 0` and a native backend's
+   32-bit arithmetic wrap for nothing, so it belongs in `Geng.Beam`, as a
+   pass over the Core it emits, not in `Core.Pass`. `whole` adds three points
+   and a fixed point over the program, and is not asked for by anything
+   measured. *Leaning yes, local.*
+3. **Build the declared direct form, declared in the row's Erlang?** The
+   driver compiles `src/Ext` before emitting and hands the backend each row's
+   direct form: `<fn>_direct` for a row that waits, and a declaration for one
+   that answers before it returns (`-geng_at_once([...])`, whose form is the
+   row itself). `Client.call`, `Process.sleep` and the rows that answer at
+   once first. It takes `server_calls` to 1.06–1.12× Gleam. *Leaning yes.*
+4. **And if (3) leaves `server_calls` over 1.1×, `Task.map` as a node of its
+   own next?** Six words and a closure off every call through
+   `Client.call`'s reply check (§TT24). *Leaning yes, measured first against
+   the build (3) makes.*
