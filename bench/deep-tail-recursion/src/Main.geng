@@ -1,0 +1,41 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+{-| Self-recursive in tail position, deep enough that a JS stack frame per call
+is a stack overflow.
+-}
+countDown : Int -> Int -> Int
+countDown n acc =
+    if n == 0 then
+        acc
+
+    else
+        countDown (n - 1) (acc + modBy 10 n)
+
+
+{-| The same shape, but through a `when`, so the tail call is inside a branch
+body that the decision-tree pass moves. It walks by index: `Array.popFirst`
+copies the rest of the array on both backends, which made this quadratic.
+-}
+sumWhen : Array Int -> Int -> Int -> Int
+sumWhen items i acc =
+    when Array.get i items is
+        Nothing ->
+            acc
+
+        Just item ->
+            sumWhen items (i + 1) (acc + item)
+
+
+main : Task Never {}
+main =
+    Console.write
+        ("countDown 200000 = "
+            ++ String.fromInt (countDown 200000 0)
+            ++ " sumWhen 200000 = "
+            ++ String.fromInt (sumWhen (Array.initialize 200000 0 (\i -> modBy 10 i)) 0 0)
+            ++ "\n"
+        )

@@ -1,0 +1,184 @@
+module Shapes exposing
+    ( localAcc
+    , localPair
+    , localSelf
+    , localThree
+    , nonTail
+    , run
+    , topPair
+    )
+
+{-| The shapes of recursion `open-items.md`'s pre-M3 gate asks about, each run
+at depths from a thousand to ten million, a line printed after each depth so
+that where a backend's stack runs out is the last line it printed.
+
+`Core.Pass.TailCall` makes a loop of self-recursion only; the candidate pass the
+gate names would rewrite a local group whose calls between members are all in
+tail position (`localPair`, `localAcc`, `localThree`) and reach neither a
+top-level group (`topPair`) nor calls that are not in tail position
+(`nonTail`).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+depths : Array Int
+depths =
+    [ 1000, 5000, 10000, 100000, 1000000, 10000000 ]
+
+
+run : String -> (Int -> String) -> Task Never {}
+run label shape =
+    Array.foldl
+        (\depth previous ->
+            previous
+                |> Task.andThen
+                    (\_ ->
+                        Console.write
+                            (label ++ " " ++ String.fromInt depth ++ " = " ++ shape depth ++ "\n")
+                    )
+        )
+        (Task.succeed {})
+        depths
+
+
+{-| A local function calling itself in tail position: the control, which
+`TailCall` already makes a loop.
+-}
+localSelf : Int -> String
+localSelf n =
+    let
+        go k acc =
+            if k == 0 then
+                acc
+
+            else
+                go (k - 1) (acc + 1)
+    in
+    String.fromInt (go n 0)
+
+
+{-| The textbook pair, each member calling the other in tail position. -}
+localPair : Int -> String
+localPair n =
+    let
+        isEven k =
+            if k == 0 then
+                True
+
+            else
+                isOdd (k - 1)
+
+        isOdd k =
+            if k == 0 then
+                False
+
+            else
+                isEven (k - 1)
+    in
+    if isEven n then
+        "even"
+
+    else
+        "odd"
+
+
+{-| Two members of two arguments, with an accumulator and a capture of the
+enclosing function's parameter. -}
+localAcc : Int -> String
+localAcc n =
+    let
+        up acc k =
+            if k >= n then
+                acc
+
+            else
+                down (acc + 3) (k + 1)
+
+        down acc k =
+            if k >= n then
+                acc
+
+            else
+                up (acc - 1) (k + 1)
+    in
+    String.fromInt (up 0 0)
+
+
+{-| Three members in a cycle, every call in tail position. -}
+localThree : Int -> String
+localThree n =
+    let
+        a k acc =
+            if k <= 0 then
+                acc
+
+            else
+                b (k - 1) (acc + 1)
+
+        b k acc =
+            if k <= 0 then
+                acc
+
+            else
+                c (k - 1) (acc + 10)
+
+        c k acc =
+            if k <= 0 then
+                acc
+
+            else
+                a (k - 1) (acc + 100)
+    in
+    String.fromInt (a n 0)
+
+
+{-| The pair at the top level, which the candidate pass does not reach. -}
+topPair : Int -> String
+topPair n =
+    if topEven n then
+        "even"
+
+    else
+        "odd"
+
+
+topEven : Int -> Bool
+topEven k =
+    if k == 0 then
+        True
+
+    else
+        topOdd (k - 1)
+
+
+topOdd : Int -> Bool
+topOdd k =
+    if k == 0 then
+        False
+
+    else
+        topEven (k - 1)
+
+
+{-| A local pair whose calls are not in tail position, which no rewrite into a
+loop reaches. -}
+nonTail : Int -> String
+nonTail n =
+    let
+        ping k =
+            if k <= 0 then
+                0
+
+            else
+                1 + pong (k - 1)
+
+        pong k =
+            if k <= 0 then
+                0
+
+            else
+                2 + ping (k - 1)
+    in
+    String.fromInt (ping n)

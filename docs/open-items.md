@@ -182,7 +182,7 @@ backends agreeing on a wrong answer is a passing test — so every expected outp
 is written from `docs/arithmetic.md` and the other specifications, not recorded
 from a run.
 
-- [ ] **The `bench/` projects cannot be built by both compilers any more, and
+- [x] **The `bench/` projects cannot be built by both compilers any more, and
       four of them are pinned to the one that cannot build them** (2026-09-12;
       the count was five until `dependency-gap` was deleted).
       *One is left, 2026-09-22: `effect-managers`, `flags` and `ports` are
@@ -195,6 +195,10 @@ from a run.
       gate asks on JavaScript, so it is worth porting rather than deleting —
       but it is a decision, not housekeeping, and it is the whole of what this
       item still holds.*
+      *Done 2026-09-26: `deep-tail-recursion` is ported, two `geng.toml`s over
+      one `src/` built for node and for the BEAM, and it holds the pre-M3
+      gate's shapes beside its own; its README has what they measured. No
+      `bench/` project is on a `gren.json` now.*
       The paragraph above says stock stops being an oracle at M1b; this is the
       same fact outside the corpus, and it has been true for longer than anyone
       noticed.
