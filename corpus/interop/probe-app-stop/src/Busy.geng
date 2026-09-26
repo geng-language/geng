@@ -1,0 +1,39 @@
+module Busy exposing
+    ( Request(..)
+    , spec
+    )
+
+{-| A server whose `Slow` call holds a `bracket` for 300 ms, stopped while one
+is running and a `Quick` waits behind it.
+-}
+
+import Beam.Server as Server
+import Note exposing (note)
+import Process as Sleep
+import Task exposing (Task)
+
+
+type Request
+    = Slow
+    | Quick
+
+
+spec : Server.Spec {}
+spec =
+    Server.spec { init = Server.init (Task.succeed {}), handleCall = handleCall }
+
+
+handleCall : Request -> Server.Call {} String
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Slow ->
+                    Task.bracket (note "busy acquired")
+                        (\_ -> note "busy's bracket released")
+                        (\_ -> Sleep.sleep 300)
+                        |> Task.map (\_ -> { reply = "slow done", state = state })
+
+                Quick ->
+                    Task.succeed { reply = "quick done", state = state }
+        )

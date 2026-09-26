@@ -112,11 +112,17 @@ timer delivering into one stops (D430). A monitor, a timer from
 it. A callback's `Task.bracket` releases run if its supervisor stops the server
 in the middle of one, but the state is not a `bracket`'s and nothing is
 released for it. **A
-process an `erlang` row started for the server is not ended**: the row links
-it, in Erlang, so that it ends when the server crashes or is shut down. A
-link does not end it when the server stops normally, by `Stop`, since a normal
-exit does not take a linked process that does not trap exits; a row whose
-process must end then too has it monitor the server instead.
+process an `erlang` row started for the server is not ended by the server's
+stop**: the row links it, in Erlang, so that it ends when the server crashes or
+is shut down. A link does not end it when the server stops normally, by `Stop`,
+since a normal exit does not take a linked process that does not trap exits; a
+row whose process must end then too has it monitor the server instead. When
+the application stops, every process it made ends, linked or not, since they
+share its group leader (geng-lang `m2-beam-toptier.md` §TT38).
+
+Nothing runs when a server stops between callbacks, so what is in its state
+and not yet delivered anywhere goes with it: a write that must not be lost is
+made durable in the callback that accepts it.
 
 ## Callbacks
 

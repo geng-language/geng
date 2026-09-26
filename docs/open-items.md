@@ -5962,7 +5962,15 @@ work first, since the rest stands on an application that owns its processes.
       mostly the runtime's, which D430 fixed; with trees that own their
       servers, what a server has to release when its application stops is
       the question to review. A deferred reply and a link stay held under
-      D431.
+      D431. *Reviewed 2026-09-26 (`m2-beam-toptier.md` §TT38,
+      `interop/probe-app-stop`): at an application's stop the BEAM takes
+      everything a server holds, an unlinked process a row started included,
+      since it shares the application's group leader; what is lost is work on
+      the way out, which a worker's `Task.finally` does and a server or a state
+      machine has no place for — a buffering server lost 5 of 25 writes, on
+      the path SIGTERM, `main`'s end and an upgrade's restart all take.
+      §TT38.5's two questions for Gilbert: a `withRelease` for servers and
+      machines (leaning yes), and whether it is told why (leaning no).*
 - [ ] **The M2 items that were waiting for a program**: the scheduler's
       state in the process dictionary (§BM19.1), the uncached runtime `erlc`
       (§BM24.4), and the outward walk's holes (§EI25.3), each closed or

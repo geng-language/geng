@@ -584,6 +584,12 @@ measured by `corpus/interop/probe-link` (`m2-interop.md` §EI27.4):
 - The process hosting the tree is the one running the task, which in a
   `Task.parallel` child is the child's, and it ends when the child does.
 
+What a link is for is the time the application runs: when an application
+stops, its master kills every process whose group leader is the
+application's, and a process a row spawns has the group leader of the process
+that ran the row, so it ends then linked or not (`m2-beam-toptier.md` §TT38,
+`corpus/interop/probe-app-stop`).
+
 Geng itself has no `link` and no `terminate`, and a `Beam.Server` has no
 deferred reply; each is held until a program asks (D431), and what a server's
 state holds when it stops is in `Beam.Server`'s documentation.

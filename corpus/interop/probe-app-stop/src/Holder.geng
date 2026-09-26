@@ -1,0 +1,66 @@
+module Holder exposing (spec)
+
+{-| A server whose `init` makes everything a server can keep in its state on
+the BEAM: from Geng a `Source` with a `Time.every` ticking into it and an ETS
+table, and from an `erlang` row a linked process, an unlinked one, a port, a
+listening socket, a DETS table with a row written, and two files opened with
+`delayed_write`, one through a file server and one `raw`, each with a line
+written and not yet on disk. Nothing releases any of it: whatever goes when
+the application stops goes because the BEAM takes it.
+-}
+
+import Beam.Server as Server
+import Beam.Table as Table exposing (Table)
+import Extern exposing (Handle)
+import Source exposing (Source)
+import Task exposing (Task)
+import Time
+
+
+type alias State =
+    { ticks : Source {}
+    , ticker : Time.Timer
+    , table : Table String Int
+    , erlang : Resources
+    }
+
+
+type Resources
+    = Resources Handle
+
+
+type Request
+    = Count
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.init start, handleCall = handleCall }
+
+
+start : Task Never State
+start =
+    Source.new
+        |> Task.andThen
+            (\ticks ->
+                Time.every 5 ticks (\_ -> {})
+                    |> Task.andThen
+                        (\ticker ->
+                            Table.new { access = Table.Protected, readConcurrency = False, writeConcurrency = False }
+                                |> Task.andThen
+                                    (\table ->
+                                        Table.set "rows" 1 table
+                                            |> Task.andThen (\_ -> resources)
+                                            |> Task.map (\erlang -> { ticks = ticks, ticker = ticker, table = table, erlang = erlang })
+                                    )
+                        )
+            )
+
+
+handleCall : Request -> Server.Call State Int
+handleCall _ =
+    Server.call (\state -> Table.count state.table |> Task.map (\n -> { reply = n, state = state }))
+
+
+@extern(erlang, "probe_ext", "resources")
+resources : Task Never Resources

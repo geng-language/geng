@@ -1,0 +1,56 @@
+module Buffer exposing
+    ( Read(..)
+    , Write(..)
+    , spec
+    )
+
+{-| A server that batches what it is sent and hands on ten at a time, as a
+server in front of a slow sink does: whatever is in its state when it stops
+has not gone anywhere.
+-}
+
+import Beam.Server as Server
+import Note exposing (note)
+import Task exposing (Task)
+
+
+type Write
+    = Write String
+
+
+type Read
+    = Pending
+
+
+type alias State =
+    { pending : Array String
+    , flushed : Int
+    }
+
+
+spec : Server.Spec State
+spec =
+    Server.spec { init = Server.init (Task.succeed { pending = [], flushed = 0 }), handleCall = handleCall }
+        |> Server.withCast handleCast
+
+
+handleCall : Read -> Server.Call State Int
+handleCall _ =
+    Server.call (\state -> Task.succeed { reply = Array.length state.pending, state = state })
+
+
+handleCast : Write -> Server.Cast State
+handleCast (Write line) =
+    Server.cast
+        (\state ->
+            let
+                pending =
+                    Array.pushLast line state.pending
+            in
+            if Array.length pending >= 10 then
+                note ("buffer flushed " ++ String.fromInt (state.flushed + Array.length pending))
+                    |> Task.map (\_ -> { pending = [], flushed = state.flushed + Array.length pending })
+
+            else
+                Task.succeed { state | pending = pending }
+        )

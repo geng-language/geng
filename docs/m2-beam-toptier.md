@@ -3624,3 +3624,176 @@ fun that could not return was not traced. `interop/otp-state-machine`'s
 named-timeout row (at least 3 beats of 20 ms in 150 ms) failed once under all
 ten gates at once and held on the next run: it is wall-clock, as §TT29.3's
 row was.
+
+---
+
+## TT38 · `terminate`, reviewed with the application's tree — 2026-09-26
+
+`open-items.md` has held this since 2026-09-23: D431 held `terminate` because
+what a stopped server left was mostly the runtime's, which D430 fixed, and
+Gilbert asked for it to be reviewed once D436's trees own their servers, on
+the question of **what a server has to release when its application stops**.
+Since D431, four things changed what a stop means: D436 puts every server,
+state machine and worker of an application in its tree; D434's `main` ends
+with `init:stop`, which stops the applications; D450 and D451 add a state
+machine and an ETS table a state can hold; and D452–D455's upgrade restarts a
+server whose state it does not keep, and a changed worker, with
+`supervisor:terminate_child`.
+
+### TT38.1 · What the application's stop takes
+
+`corpus/interop/probe-app-stop` is a library whose manifest names its tree,
+started by its driver as the application it is. The tree starts two workers
+and three servers, and `holder`'s `init` makes everything a server can keep on
+the BEAM: from Geng a `Source` with `Time.every` ticking into it and a
+`Beam.Table`, and from an `erlang` row, in the server's own process, a linked
+process, an unlinked one, a port, a listening socket, a DETS table with a row
+written, and two files each with a line written through `delayed_write`, one
+through a file server and one `raw`, so that the line is in a buffer and not
+on disk. Nothing releases any of it. Then `application:stop`:
+
+| what the server held | after the application's stop |
+|---|---|
+| its ETS table | gone |
+| the linked process | gone |
+| **the unlinked process** | **gone**: its group leader is the application's master |
+| the port | closed |
+| the listening socket | closed; its port can be bound again |
+| the DETS table | closed properly: the row is there when it is opened again with `{repair, false}` |
+| the buffered line, through a file server and `raw` | on disk, 21 bytes in each |
+| processes the application made | **none left alive** |
+
+The one row that differs from a server's own stop is the unlinked process.
+After a `Stop`, a crash or a supervisor's shutdown of one server, it is alive
+(`probe-server-stop`, §EI27.2); after the application's stop it is not,
+because the application master kills every process whose group leader is the
+application's once the tree has stopped, and a process a row spawns inherits
+the group leader of the server that ran the row. The two files are flushed by
+OTP's own processes, which monitor their owner and flush when it ends
+(`raw_file_io_delayed` does it in its `'DOWN'` clause, **unless the owner was
+killed**, when it drops the buffer). So **at an application's stop, nothing a
+server holds is left behind**: D431's premise holds, and more strongly than it
+said. What a row's unlinked process costs is its life while the application
+runs, through each `Stop`, crash and restart of the server, which the row
+answers by linking it (`ffi.md` F4).
+
+### TT38.2 · What runs at the stop
+
+The same probe puts each of the other four children in a state a stop meets:
+
+| the child | at the stop |
+|---|---|
+| `busy`, a server in a 300 ms call inside a `Task.bracket`, a second call waiting behind it | the callback cancelled, **its release ran**; both callers exit `shutdown` |
+| `buffer`, a server that hands on ten writes at a time, sent 25 | handed on 20; **the 5 in its state went nowhere**, and no Geng code ran |
+| `tidy`, a worker waiting for ever inside `Task.finally` | **its `finally` ran** |
+| `slow`, the same, whose `finally` takes 1 s, under `withShutdown 200` | killed at 200 ms: its `finally` never finished, and the stop took at least those 200 ms |
+
+That is the asymmetry. **A worker has a way to do work on its way out**, a
+`Task.finally` around its whole task, which a shutdown cancels and runs,
+within its child's shutdown time. **A server between callbacks has none**, nor
+has a state machine: `geng_server` and `geng_statem` export no `terminate`, so
+`gen_server` and `gen_statem` call nothing, and a `bracket` ends with the
+callback that opened it.
+
+The path is not a rare one. A release stopped by its service manager gets
+SIGTERM, and on OTP 27 that is `init:stop()`, which stops every application in
+reverse order: measured with a plain Erlang application, a `gen_server` that
+traps exits had `terminate(shutdown, _)` called and then the application's
+`stop/1`, and the node exited. `geng_app`'s `main` ends the same way (D434), an
+upgrade's restart of a server or a worker is `supervisor:terminate_child`, and
+so is `Supervisor.terminateChild`. What never runs anything is a kill (a
+shutdown time spent, or `brutal_kill`), the escript's `halt`, and a node that
+dies: no hook is called there, in Erlang either.
+
+### TT38.3 · What `terminate` is used for
+
+The grid scheduler's three other implementations (Erlang, Elixir, Gleam, in
+`~/prj/beam-experiment`) define no `terminate` at all, and Gleam's
+`gleam_otp` 1.3.0 actor has no such callback: an actor that wants one traps
+exits and selects its parent's exit message itself (`process.trap_exits`,
+`select_trapped_exits`). The Elixir implementation's dependencies define 18
+`terminate` clauses in eight modules, and they do four things:
+
+| what | where | what the BEAM would do without it |
+|---|---|---|
+| say goodbye in a protocol before closing | `db_connection`'s connection calls the driver's `disconnect`; `thousand_island`'s handler calls `handle_shutdown` and closes the socket | close the socket with no goodbye |
+| delete files | `plug`'s upload terminator deletes every uploaded temporary file | leave them on disk |
+| stop processes started elsewhere | `thousand_island`'s shutdown listener stops the listener; `db_connection`'s watcher kills callers; its pool stops a supervised watcher | nothing, if they are not linked |
+| undo a registration in someone else's table | `bandit`'s trace detaches its `telemetry` handler | leave the handler registered |
+
+None of them releases something the process owns: the BEAM does that, as
+§TT38.1 measured. Each finishes something **outside** the process — a peer, a
+file, another process, a shared table — and so does the probe's `buffer`,
+whose outside is wherever the writes were going. For a Geng server at an
+application's stop, the third is moot (the application's processes all end,
+§TT38.1) and so is the fourth when the table's owner is in the same
+application; the first two, a server's undelivered state, a peer outside the
+node or the application, and a file, are what is left. Geng has no file or
+socket API on the BEAM of its own, so the last two come through rows, and
+the first is plain Geng: a server that batches or caches writes.
+
+Without a hook, the one way to run Geng code at a server's shutdown is a
+worker placed after it in the tree, waiting for ever inside a `finally` that
+calls the server to flush: the tree stops children in reverse order, so the
+worker is stopped, and its `finally` runs, while the server is still there.
+It works because of the order, costs a process for a callback, and does not
+cover a crash.
+
+### TT38.4 · What a release would be
+
+If it is built, it is small, and its shape is the one Geng already has for
+work on the way out, `bracket`'s release:
+
+    withRelease : (state -> Task Never {}) -> Spec state -> Spec state
+
+with `Beam.StateMachine.withRelease` over the machine's `{ data, state }`,
+and, for a module-based server, an exposed `release : Server.Release state`,
+a value answering the function, since a root is handed only what Erlang hands
+in and the state is never handed through one (D407). It is a `Task Never`, as
+every callback is.
+
+- **When it runs**: every stop but a kill — a shutdown, a `Stop`, a crash, a
+  linked process's abnormal exit, an upgrade's restart — with the state the
+  stopping callback was handed, or the last one when it stops between
+  callbacks. Not after `initOrStop`'s `Stop`, which has no state.
+- **Its time** is the child's shutdown time, 5 s unless `withShutdown` says
+  otherwise, as the slow worker's `finally` was; past it, the process is
+  killed and the release with it.
+- **A shutdown in the middle of a callback**: `geng_rt`'s `killed/4` runs the
+  callback's releases and then exits inside `run`, so `gen_server` would never
+  call `terminate`. `geng_server` would catch that exit (`geng_cancelled` is
+  already set for it) and answer `{stop, Why, S}`, so the release runs after
+  the callback's own, as a nested `bracket`'s does.
+- **What it costs** is nothing on a call: one more field on `Spec` (D443's
+  flat tuple, whose field order puts `release` last) and a `terminate/2` in
+  `geng_server`, `terminate/3` in `geng_statem`.
+- **What it is not**: a promise. A kill, a `halt` and a node's death run
+  nothing, so a write that must not be lost is made durable in the callback
+  that accepts it, as `grid`'s `Store` commits every change; a release is for
+  the rest, the best effort OTP's own `delayed_write` makes.
+
+### TT38.5 · For Gilbert
+
+1. **Build `withRelease` for servers and state machines?** *Leaning yes.*
+   The need is not a resource, which the BEAM takes (§TT38.1), but work on
+   the way out, and the probe's `buffer` lost 5 of its 25 writes on the path
+   every release takes to stop; a worker has the hook already; it costs no
+   call. Against it: no Geng program asks yet — `grid` commits every change
+   and would not use it — and D431's rule was to wait for one.
+2. **Is the release told why the server stopped?** *Leaning no*, as
+   `bracket`'s release is not: a `Stop` is the server's own decision, made in
+   a callback that can do its goodbye itself, which leaves a shutdown and a
+   crash, and `thousand_island`'s one use of the reason is to choose between
+   those two.
+
+A deferred reply and a `link` are unchanged by the tree, and stay held under
+D431. What the review corrected at once is documentation: `Beam.Server` and
+`ffi.md` F4 said a process a row starts and does not link is never ended,
+which an application's stop now does.
+
+**The gates.** Ten of ten at the first run, in 3,251 s: `run` at 1,461 pass,
+35 diverge and 176 skip, no golden moved, and `beam` with **31 interop cases**,
+`probe-app-stop` giving the same output on each of its five runs. Its
+`dialyzer` warning is `probe-server-stop`'s: an extern whose failure type is
+`Never` is handed a `Fail` that can only crash. `fmt-fuzz` left out, since no
+syntax moved.

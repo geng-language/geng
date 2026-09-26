@@ -1,0 +1,27 @@
+module Note exposing
+    ( Note(..)
+    , note
+    )
+
+{-| What the probe's processes tell the driver's `observer`. -}
+
+import Beam.Process as Process
+import Task exposing (Task)
+
+
+type Note
+    = Note String
+
+
+note : String -> Task x {}
+note text =
+    Process.whereis "observer"
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just pid ->
+                        Process.send pid (Note text)
+
+                    Nothing ->
+                        Task.succeed {}
+            )

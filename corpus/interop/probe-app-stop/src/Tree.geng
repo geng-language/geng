@@ -1,0 +1,43 @@
+module Tree exposing (supervisor)
+
+{-| A probe for `terminate` once an application's tree owns its servers
+(`m2-beam-toptier.md` §TT38, D431, D436): what a server, and a worker, has
+to release when the application stops, and what runs at the stop.
+
+The tree starts two workers and three servers, and the application's stop
+takes them down in the reverse order: `busy` in the middle of a call,
+`buffer` holding writes it has not flushed, `holder` holding every kind of
+thing a server can keep, then the workers, each with a `Task.finally`, one
+quick and one slower than its shutdown.
+-}
+
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Buffer
+import Busy
+import Holder
+import Note exposing (note)
+import Process as Sleep
+import Task exposing (Task)
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.worker "tidy" (waitThenRelease 0 "tidy")
+        , Supervisor.worker "slow" (waitThenRelease 1000 "slow")
+            |> Supervisor.withShutdown 200
+        , Supervisor.server "holder" Holder.spec
+        , Supervisor.server "buffer" Buffer.spec
+        , Supervisor.server "busy" Busy.spec
+        ]
+
+
+{-| Waits for ever, with a release that takes `ms` before it says it ran. -}
+waitThenRelease : Float -> String -> Task Never {}
+waitThenRelease ms name =
+    note (name ++ " started")
+        |> Task.andThen (\_ -> Sleep.sleep 3600000)
+        |> Task.finally
+            (Sleep.sleep ms
+                |> Task.andThen (\_ -> note (name ++ "'s finally ran"))
+            )
