@@ -12,6 +12,10 @@
 -export([new/3, new_named/4, named/3]).
 -export([get/4, member/4, count/3, rows/3, set/5, set_if_absent/5, remove/4]).
 
+%% D476 · these rows answer before they return in a tree of one, so it runs
+%% them in place (geng-lang m2-beam-toptier.md §TT46).
+-geng_direct([{new, 3}, {new_named, 4}, {named, 3}, {get, 4}, {member, 4}, {count, 3}, {rows, 3}, {set, 5}, {set_if_absent, 5}, {remove, 4}]).
+
 new(Options, Succeed, _Fail) ->
     Succeed(ets:new(geng_table, options(Options))),
     none.

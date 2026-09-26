@@ -1,0 +1,562 @@
+module Geng.Beam.Range exposing
+    ( Facts
+    , bind
+    , branch
+    , empty
+    , unwrapped
+    )
+
+{-| D475 · A 32-bit wrap the emitted code can leave out (`m2-beam-toptier.md`
+§TT44.2, §TT45).
+
+D2's `Int` wraps, and on the BEAM every `i32_add`, `i32_sub` and `i32_mul` is
+written with a wrap after it. Where the operands' bounds put the exact result
+inside 32 bits the wrap is the identity, and this says so. It is the `local`
+strength §TT44.2 measured, and nothing more: literals; `let`s; what a `case` on
+`i32_lt` or `i32_eq` says of a variable in each branch, the comparison written
+in the scrutinee or bound by a `let` first (the Core inliner nests it under
+one); a literal pattern; and the primitives whose result is bounded on the BEAM
+whatever they are given. A parameter is unknown.
+
+**What is known is kept by the Erlang variable a binding was emitted as**, not
+by its Core name. Core reuses a name — a join's parameters are the enclosing
+function's again — and the emitter gives every binding a variable of its own,
+so a name bound again finds a variable with nothing known of it, and a fact
+cannot outlive its binding. Inside an expression this walks without emitting,
+a binding is keyed by `#` and its Core name, which no Erlang variable is.
+
+It is the BEAM's alone: JavaScript's `| 0` and a native backend's 32-bit
+arithmetic wrap for nothing, so it is a question of this backend's emission and
+not a pass over Core.
+
+@docs Facts, empty, bind, branch, unwrapped
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Geng.Core.Prim as CorePrim
+import Int64
+
+
+type alias Bounds =
+    { lo : Int64
+    , hi : Int64
+    }
+
+
+type Fact
+    = Within Bounds
+    | Compares Comparison
+
+
+{-| `left < right`, or `left == right`; each operand the variable it is, if it
+is one, and its bounds where the comparison was made.
+-}
+type alias Comparison =
+    { equal : Bool
+    , left : Operand
+    , right : Operand
+    }
+
+
+type alias Operand =
+    { key : Maybe String
+    , bounds : Bounds
+    }
+
+
+{-| What is known of the variables in scope, by the Erlang variable each was
+emitted as.
+-}
+type alias Facts =
+    Dict String Fact
+
+
+empty : Facts
+empty =
+    Dict.empty
+
+
+-- BOUNDS
+
+
+i : Int -> Int64
+i =
+    Int64.fromInt
+
+
+int32 : Bounds
+int32 =
+    { lo = negate (i 2147483647) - i 1, hi = i 2147483647 }
+
+
+exactly : Int64 -> Bounds
+exactly n =
+    { lo = n, hi = n }
+
+
+fits : Bounds -> Bool
+fits b =
+    b.lo >= int32.lo && b.hi <= int32.hi
+
+
+{-| What an arithmetic primitive's exact result is, before any wrap. -}
+arith : String -> Bounds -> Bounds -> Bounds
+arith op a b =
+    when op is
+        "+" ->
+            { lo = a.lo + b.lo, hi = a.hi + b.hi }
+
+        "-" ->
+            { lo = a.lo - b.hi, hi = a.hi - b.lo }
+
+        _ ->
+            let
+                products =
+                    [ a.lo * b.lo, a.lo * b.hi, a.hi * b.lo, a.hi * b.hi ]
+            in
+            { lo = Array.foldl min (a.lo * b.lo) products, hi = Array.foldl max (a.lo * b.lo) products }
+
+
+wrapOp : String -> Maybe String
+wrapOp name =
+    when name is
+        "i32_add" ->
+            Just "+"
+
+        "i32_sub" ->
+            Just "-"
+
+        "i32_mul" ->
+            Just "*"
+
+        _ ->
+            Nothing
+
+
+{-| Where a variable of this scope is kept: its Erlang variable, or a key of
+the walk's own for a binding inside the expression being walked.
+-}
+keyOf : Dict String String -> String -> Maybe String
+keyOf vars name =
+    Dict.get name vars
+
+
+{-| The bounds of an `Int` expression's value, `int32` where nothing narrower
+is known. The `Int64` bounds of a result that cannot leave 32 bits: a wrap
+that may happen answers anything.
+-}
+bounds : Dict String String -> Facts -> Core.Expr -> Bounds
+bounds vars facts e =
+    when e.node is
+        Core.ELit (Core.LInt n) ->
+            exactly (i n)
+
+        Core.EVar name ->
+            when keyOf vars name |> Maybe.andThen (\k -> Dict.get k facts) is
+                Just (Within b) ->
+                    b
+
+                _ ->
+                    int32
+
+        Core.EPrim p ->
+            let
+                args =
+                    Array.map (bounds vars facts) p.args
+            in
+            when CorePrim.name p.op is
+                Just name ->
+                    when { op = wrapOp name, a = Array.get 0 args, b = Array.get 1 args } is
+                        { op = Just op, a = Just a, b = Just b } ->
+                            let
+                                exact =
+                                    arith op a b
+                            in
+                            if fits exact then
+                                exact
+
+                            else
+                                int32
+
+                        _ ->
+                            primitive name args
+
+                Nothing ->
+                    int32
+
+        Core.ELet l ->
+            let
+                inner =
+                    within vars facts l.binds
+            in
+            bounds inner.vars inner.facts l.body
+
+        Core.ECase c ->
+            Array.foldl
+                (\alt acc ->
+                    let
+                        inner =
+                            branchWalk vars facts c.scrutinee alt.pattern
+                    in
+                    join acc (bounds inner.vars inner.facts alt.body)
+                )
+                Nothing
+                c.alts
+                |> (\found ->
+                        when { found = found, fallback = c.fallback } is
+                            { fallback = Just _ } ->
+                                int32
+
+                            { found = Just b } ->
+                                b
+
+                            _ ->
+                                int32
+                   )
+
+        _ ->
+            int32
+
+
+join : Maybe Bounds -> Bounds -> Maybe Bounds
+join acc b =
+    when acc is
+        Nothing ->
+            Just b
+
+        Just a ->
+            Just { lo = min a.lo b.lo, hi = max a.hi b.hi }
+
+
+{-| The primitives whose result is bounded whatever they are given (§TT44.2).
+A string's or a binary's length is not among them: a BEAM binary can outgrow
+32 bits, so the primitive's own result can wrap.
+-}
+primitive : String -> Array Bounds -> Bounds
+primitive name args =
+    let
+        a =
+            Array.get 0 args |> Maybe.withDefault int32
+
+        b =
+            Array.get 1 args |> Maybe.withDefault int32
+
+        constant x =
+            x.lo == x.hi
+    in
+    when name is
+        "arr_length" ->
+            { lo = i 0, hi = i 16777215 }
+
+        "tr_length" ->
+            { lo = i 0, hi = i 16777215 }
+
+        "char_to_i32" ->
+            { lo = i 0, hi = i 1114111 }
+
+        "i32_clz" ->
+            { lo = i 0, hi = i 32 }
+
+        "i32_to_u8" ->
+            { lo = i 0, hi = i 255 }
+
+        "i32_to_i8" ->
+            { lo = negate (i 128), hi = i 127 }
+
+        "i32_to_u16" ->
+            { lo = i 0, hi = i 65535 }
+
+        "i32_to_i16" ->
+            { lo = negate (i 32768), hi = i 32767 }
+
+        "i32_and" ->
+            if a.lo >= i 0 && b.lo >= i 0 then
+                { lo = i 0, hi = min a.hi b.hi }
+
+            else if a.lo >= i 0 then
+                { lo = i 0, hi = a.hi }
+
+            else if b.lo >= i 0 then
+                { lo = i 0, hi = b.hi }
+
+            else
+                int32
+
+        "i32_rem" ->
+            if constant b && b.lo /= i 0 then
+                let
+                    k =
+                        (if b.lo < i 0 then
+                            negate b.lo
+
+                         else
+                            b.lo
+                        )
+                            - i 1
+                in
+                if a.lo >= i 0 then
+                    { lo = i 0, hi = min k a.hi }
+
+                else
+                    { lo = negate k, hi = k }
+
+            else
+                int32
+
+        "i32_neg" ->
+            if a.lo > int32.lo then
+                { lo = negate a.hi, hi = negate a.lo }
+
+            else
+                int32
+
+        _ ->
+            int32
+
+
+-- FACTS
+
+
+{-| A `let`'s bindings, walked without emitting: each kept under a key of its
+own, so that it shadows the name it binds.
+-}
+within : Dict String String -> Facts -> Array Core.Bind -> { vars : Dict String String, facts : Facts }
+within vars facts binds =
+    Array.foldl
+        (\b acc ->
+            let
+                key =
+                    "#" ++ b.binder.name
+            in
+            { vars = Dict.set b.binder.name key acc.vars
+            , facts = keep acc.vars acc.facts key b.value
+            }
+        )
+        { vars = vars, facts = facts }
+        binds
+
+
+{-| What binding `key` to `value` makes known. -}
+keep : Dict String String -> Facts -> String -> Core.Expr -> Facts
+keep vars facts key value =
+    when comparison vars facts value is
+        Just c ->
+            Dict.set key (Compares c) facts
+
+        Nothing ->
+            let
+                b =
+                    bounds vars facts value
+            in
+            if b == int32 then
+                Dict.remove key facts
+
+            else
+                Dict.set key (Within b) facts
+
+
+{-| `bind vars facts variable value`: the facts once `value` is bound to the
+Erlang variable `variable`, with `vars` the scope `value` is in.
+-}
+bind : Dict String String -> Facts -> String -> Core.Expr -> Facts
+bind =
+    keep
+
+
+{-| An `Int` comparison, as a `case` reads it: the primitive itself, or under
+the `let`s the inliner puts around it.
+-}
+comparison : Dict String String -> Facts -> Core.Expr -> Maybe Comparison
+comparison vars facts e =
+    when e.node is
+        Core.EPrim p ->
+            when { name = CorePrim.name p.op, a = Array.get 0 p.args, b = Array.get 1 p.args } is
+                { name = Just "i32_lt", a = Just a, b = Just b } ->
+                    Just { equal = False, left = operand vars facts a, right = operand vars facts b }
+
+                { name = Just "i32_eq", a = Just a, b = Just b } ->
+                    Just { equal = True, left = operand vars facts a, right = operand vars facts b }
+
+                _ ->
+                    Nothing
+
+        Core.ELet l ->
+            let
+                inner =
+                    within vars facts l.binds
+            in
+            comparison inner.vars inner.facts l.body
+
+        _ ->
+            Nothing
+
+
+operand : Dict String String -> Facts -> Core.Expr -> Operand
+operand vars facts e =
+    { key =
+        when e.node is
+            Core.EVar name ->
+                keyOf vars name
+
+            _ ->
+                Nothing
+    , bounds = bounds vars facts e
+    }
+
+
+{-| The facts in one branch of a `case` on `scrutinee`, whose pattern is
+`pattern`: a comparison's outcome narrows its variable operands, and a literal
+pattern its variable scrutinee. A branch the facts say cannot be taken keeps
+them as they were, which knows less and so is never wrong.
+-}
+branch : Dict String String -> Facts -> Core.Expr -> Core.Pattern -> Facts
+branch vars facts scrutinee pattern =
+    let
+        cmp =
+            when scrutinee.node is
+                Core.EVar name ->
+                    when keyOf vars name |> Maybe.andThen (\k -> Dict.get k facts) is
+                        Just (Compares c) ->
+                            Just c
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    comparison vars facts scrutinee
+    in
+    when { cmp = cmp, pattern = pattern } is
+        { cmp = Just c, pattern = Core.PCtor p } ->
+            when { module_ = p.name.home.module_, name = p.name.name } is
+                { module_ = "Basics", name = "True" } ->
+                    refine c True facts
+
+                { module_ = "Basics", name = "False" } ->
+                    refine c False facts
+
+                _ ->
+                    facts
+
+        { pattern = Core.PLit (Core.LInt n) } ->
+            when scrutinee.node is
+                Core.EVar name ->
+                    when keyOf vars name is
+                        Just k ->
+                            Dict.set k (Within (exactly (i n))) facts
+
+                        Nothing ->
+                            facts
+
+                _ ->
+                    facts
+
+        _ ->
+            facts
+
+
+{-| `branch` for a walk inside an expression, which also shadows what the
+pattern binds.
+-}
+branchWalk : Dict String String -> Facts -> Core.Expr -> Core.Pattern -> { vars : Dict String String, facts : Facts }
+branchWalk vars facts scrutinee pattern =
+    { vars = Array.foldl (\name acc -> Dict.set name ("#" ++ name) acc) vars (binders pattern)
+    , facts = Array.foldl (\name acc -> Dict.remove ("#" ++ name) acc) (branch vars facts scrutinee pattern) (binders pattern)
+    }
+
+
+binders : Core.Pattern -> Array String
+binders pattern =
+    when pattern is
+        Core.PVar b ->
+            [ b.name ]
+
+        Core.PCtor p ->
+            Array.foldl (\sub acc -> acc ++ binders sub) [] p.args
+
+        Core.PRecord r ->
+            Array.foldl (\f acc -> acc ++ binders f.pattern) [] r.fields
+
+        Core.PArray a ->
+            Array.foldl (\sub acc -> acc ++ binders sub) [] a.items
+                ++ (when a.tail is
+                        Just t ->
+                            [ t.name ]
+
+                        Nothing ->
+                            []
+                   )
+
+        Core.PAs a ->
+            Array.pushLast a.binder.name (binders a.pattern)
+
+        _ ->
+            []
+
+
+{-| `a < b` (or `==`) being `truth`, narrowed into each variable operand. -}
+refine : Comparison -> Bool -> Facts -> Facts
+refine c truth facts =
+    let
+        l =
+            c.left.bounds
+
+        r =
+            c.right.bounds
+
+        narrow side lo hi acc =
+            when side.key is
+                Just k ->
+                    let
+                        now =
+                            when Dict.get k acc is
+                                Just (Within b) ->
+                                    b
+
+                                _ ->
+                                    int32
+
+                        next =
+                            { lo = max now.lo lo, hi = min now.hi hi }
+                    in
+                    if next.lo > next.hi then
+                        acc
+
+                    else
+                        Dict.set k (Within next) acc
+
+                Nothing ->
+                    acc
+    in
+    if c.equal then
+        if truth then
+            facts
+                |> narrow c.left r.lo r.hi
+                |> narrow c.right l.lo l.hi
+
+        else
+            facts
+
+    else if truth then
+        facts
+            |> narrow c.left int32.lo (r.hi - i 1)
+            |> narrow c.right (l.lo + i 1) int32.hi
+
+    else
+        facts
+            |> narrow c.left r.lo int32.hi
+            |> narrow c.right int32.lo l.hi
+
+
+{-| Whether the wrap after an arithmetic primitive can be left out: its
+operands' bounds keep the exact result inside 32 bits.
+-}
+unwrapped : Dict String String -> Facts -> String -> Array Core.Expr -> Bool
+unwrapped vars facts name args =
+    when { op = wrapOp name, a = Array.get 0 args, b = Array.get 1 args } is
+        { op = Just op, a = Just a, b = Just b } ->
+            fits (arith op (bounds vars facts a) (bounds vars facts b))
+
+        _ ->
+            False

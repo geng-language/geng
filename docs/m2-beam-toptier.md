@@ -4535,3 +4535,154 @@ side.
    own next?** Six words and a closure off every call through
    `Client.call`'s reply check (§TT24). *Leaning yes, measured first against
    the build (3) makes.*
+
+---
+
+## TT45 · Gilbert's answers to §TT44.4, and D474 and D475 built — 2026-09-26
+
+Gilbert took all four:
+
+- **D474** (Q1): **every wrap the backend writes in place is a range check.**
+- **D475** (Q2): **the BEAM backend leaves out a wrap it proves unneeded**, at
+  §TT44.2's `local` strength, in `Geng.Beam` and not in `Core.Pass`.
+- **D476** (Q3): **a row declared in its own Erlang runs in place in a tree
+  of one**, with no syntax and nothing on the wire.
+- **D477** (Q4): **`Task.map` a node of its own**, if D476 leaves
+  `server_calls` over D473's line, measured first.
+
+### TT45.1 · D474 and D475, as built
+
+- `Geng.Beam.Prim.inlined` writes a wrap as
+  `case N of V when erlang:is_integer(V), V >= -16#80000000, V =< 16#7FFFFFFF -> V; V -> <the band> end`,
+  and the same at 64 bits, `V` a variable of the site's own (`Erl.var` over
+  the node's path and `w`): a variable every clause of a `case` binds is bound
+  after it, and a second `case` of the same name would match the first's
+  value. A mask (`u32`, `u64`) stays one `band`, which two comparisons would
+  not beat. The type test is `dialyzer`'s: comparisons take floats as well,
+  and without it D386's check (`beam.py`) found `Basics`' `Int` addition
+  "might also return float()".
+- `Geng.Beam.Range` is §TT44.2's `local` analysis in Geng: bounds in `Int64`,
+  so a sum or a product of two 32-bit bounds is exact; a comparison found in
+  a `case`'s scrutinee, or bound by a `let` and found by the variable, or under
+  the `let`s the inliner wraps it in; the primitives bounded on the BEAM.
+  **What it knows is kept by the Erlang variable each binding was emitted
+  as**, not its Core name: Core reuses names (a join's parameters are its
+  function's again), the emitter gives every binding a variable of its own, so
+  a name bound again finds a variable with nothing known of it. Inside an
+  expression it walks without emitting, a binding is keyed `#` and its name,
+  which no Erlang variable is.
+- `Emit`'s `Env` carries the facts: a `let` adds what its value says, a
+  `case` narrows them in each branch (`Range.branch`), and an `EPrim` asks
+  `Range.unwrapped` whether its `i32` operation is written with no wrap.
+- **A proved operation whose value the function returns is written
+  `(A - B) bor 0`**, and every other one bare. D386's check found the second
+  thing: `Json.Value.hexDigit` returns `c - 0x30` under `c >= 0x30 && c <=
+  0x39`, which D475 proves, and `dialyzer` reads `c`, only ever compared, as
+  `number()`, so a bare `-` on it "might also return float()"; the `band` had
+  said integer. `bor 0` everywhere cost `fib` its gain (1.13–1.24× Erlang on
+  the benchmark), and in tail position alone it costs nothing measured: a
+  proved call argument or loop counter, where the time is, is bare, and the
+  callee's `-spec` types it. `Env.tail` says where: `down` clears it, and a
+  `let`'s body, a branch, a join block's body and a lambda's body keep or set
+  it.
+
+The range probe (§TT44.2) is emitted as the survey said: `fib`'s `n - 1` and
+`n - 2` and `clockHand`'s two additions without a wrap, `countFrom`'s and
+`indexFrom`'s `i + 1` without one, and every running sum a range check.
+`bench/languages/run.sh`, two runs, × Erlang:
+
+| | `fib 27` | `map_sum` | `word_count` | `server_calls` |
+|---|---|---|---|---|
+| Geng | **1.00–1.01** | 0.67–0.75 | 2.97 | 1.52–1.58 |
+| Gleam | 1.10–1.12 | 0.78–0.87 | 4.91–4.92 | 1.25–1.28 |
+
+and with the type test and `bor 0` in tail position as built, `fib 27` over
+three runs is **0.93–0.95×** Erlang against Gleam's 1.09–1.11×; the
+benchmark's build has no `bor 0` in it.
+
+`fib` is inside D473's line, ahead of Gleam, as are `map_sum` and
+`word_count`; `server_calls` is at 1.19–1.26× Gleam, which is D476's.
+
+---
+
+## TT46 · D476 built: a row declared to run in place — 2026-09-26
+
+### TT46.1 · What building it found
+
+§TT44.3 said a declared row needed a second implementation, and building it
+first without one, on the reading that `basex`'s gain was in what `one/5`
+does around a call, showed which was right. **A declaration alone saves a call
+nothing**: `Client.call` declared, and run by `one/5` with continuations that
+only record the outcome (no answer closures, token or slot), is 500–503 ns a
+call replying to itself against 500–509 undeclared. What `basex` saved was
+its own call function, which waited and answered the outcome with no
+`OnAnswer` closure, no mapping of the answer to a continuation, and no check
+closure around `Fail`. A row that answers at once is where the declaration
+alone pays: an `andThen` step over one is 147–150 ns against 163–180.
+
+So a declaration takes either form, in the row's own module:
+
+- **`-geng_direct([{Fn, Arity}])`**: in a tree of one the row answers before
+  it returns. `one/5` hands it `geng_rt:direct_succeed/1` and
+  `direct_fail/1`, which record the outcome in the dictionary under
+  `geng_direct`, and steps on it at once. A second answer ends the tree with
+  D447's `{geng_extern_twice, Label}`, and none with
+  `{geng_extern_unanswered, Label}`; an answer given anywhere else is dropped,
+  as a late answer is (D286). `Process.sleep` is one, since `geng_rt:sleep/2`
+  waits in place there.
+- **`-geng_direct([{Fn, Arity, Direct}])`**: `Direct` is the module's function
+  of the row's Geng arguments alone, which does the whole wait through the
+  runtime and answers `{ok, V}` or `{error, E}`. The backend emits it beside
+  the start function, its outcome checked as `Succeed` and `Fail` check
+  theirs (`geng_rt:direct_outcome/3`), and `one/5` runs it. `Client.call`'s is
+  `geng_client:call_direct/3`, over `geng_rt:call/3`.
+
+Both keep §E18: a kill or the parent's exit met in the wait is thrown to
+`one/5`, which escalates and is killed as `one_wait` is; a `sys` request is
+put back in the mailbox and the wait goes to the row's **ordinary** start
+function, whose `request/4` (or `sleep/2`) enters the request already sent
+(`geng_adopt`, and the time it had left), so the scheduler answers `sys`, the
+reply reaches the call, and the checks the backend wrote around `Succeed` and
+`Fail` still apply. In a scope a declared row is the extern it always was.
+
+The build driver (`Terminal.Beam` in the fork) reads every package's
+`src/Ext/*.erl` before emitting, `Geng.Beam.Build.directRows` takes the
+attribute at the start of a line, and `Build.emitWith` hands the rows to the
+backend. 36 rows are declared: `Client.call` with its direct function and
+`Client.cast`; every `Table` row; `Process.self`, `send`, `monitorMessage`,
+`register`, `whereis`, `sendAfter` and `cancelTimer`; `Beam`'s arguments,
+environment and exit code; `Application.getEnv`; `Log`'s three; and in `core`
+`Process.sleep`, `Time.now`, `here`, `getZoneName`, `every` and `cancel`,
+`Console.write` and `writeErr`, `Random.entropy` and
+`Bytes.hostEndianness`. Not declared, since they answer from a process they
+spawn: `Process.monitor`, `demonitor` and the supervisor's `startChild` and
+`terminateChild`; nor `exitWithCode`, which never answers.
+
+`geng_rt_rules` has ten rows more (91): a declared row answering at once
+leaves no slot, fails as the task, and ends the tree answering twice or not
+at all; in a scope it is the extern it was; a direct function's call answers
+with no request entered, times out, is killed with its bracket's release run,
+and answers `sys` with the ordinary start taking the reply; a declared sleep
+answers `sys` and still ends. `bench/task-direct/rules_probe.erl`'s six rows
+print the same on the build as on `base`.
+
+### TT46.2 · Where `server_calls` stands, and D477 and D478
+
+Six paired runs, each run's Geng time over Gleam's in the same VM:
+
+| | Geng ÷ Gleam | median |
+|---|---|---|
+| with D476 | 1.14, 1.14, 1.15, 1.12, 1.19, 1.12 | **1.14** |
+| and a map node (prototype, `core@Task:map` emitted as one) | 1.05, 1.12, 1.13, 1.14, 1.06, 1.05 | **1.09** |
+
+A run moves by about 5% with where the client's heap settles (§TT18.1),
+which is as large as what is left. Gilbert's answers:
+
+- **D477** (route (a)): **`task_map` is a Core primitive**, appended to
+  `Core.Prim.allPrims` as code 185, `core`'s `Task.map` declared over it,
+  JavaScript's scheduler and the BEAM's each stepping it as a node of its own.
+- **D478**: **D473's test is the median of six paired runs of each run's
+  Geng ÷ Gleam, at or under 1.10**.
+
+`fib`, `map_sum` and `word_count` pass D478 already; `server_calls` passes
+with the map node and not without it.

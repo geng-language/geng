@@ -1,6 +1,8 @@
 module Geng.Beam.Build exposing
     ( File
+    , directRows
     , emit
+    , emitWith
     , erlangCalls
     , isCore
     , link
@@ -25,6 +27,7 @@ whoever called.
 -}
 
 import Bytes exposing (Bytes)
+import Dict exposing (Dict)
 import Geng.Beam.Emit as Emit
 import Geng.Beam.Link as Link
 import Geng.Core as Core
@@ -92,10 +95,16 @@ manage: a half program that compiles is worse than one that does not, and the
 caller would have to remember to check.
 -}
 emit : Link.Program -> Result String (Array { name : String, text : String })
-emit program =
+emit =
+    emitWith Dict.empty
+
+
+{-| `emit`, with D476's declared rows (`directRows`). -}
+emitWith : Dict String String -> Link.Program -> Result String (Array { name : String, text : String })
+emitWith direct program =
     let
         out =
-            Emit.emit program
+            Emit.emitWith direct program
     in
     if Array.length out.cannot /= 0 then
         Err
@@ -110,6 +119,55 @@ emit program =
 
     else
         Ok out.files
+
+
+{-| D476 · The rows an `src/Ext` module declares run in place in a tree of one
+(`m2-beam-toptier.md` §TT46), from a `-geng_direct([...]).` attribute at the
+start of a line, each as `module:fn/arity` (`module` the file's name less
+`.erl`) and what the declaration names:
+
+  - `{Fn, Arity}`, to `""`: the row calls `Succeed` or `Fail` before it
+    returns, which every row that answers at once does, and one that waits
+    through `geng_rt:sleep/2`, which waits in place there;
+  - `{Fn, Arity, Direct}`, to `Direct`: the module's function of the row's
+    Geng arguments alone that does the whole wait itself, through
+    `geng_rt:call/3` or another of the runtime's waits made in place, and
+    answers `{ok, V}` or `{error, E}`.
+
+It is read from the source because the program's Erlang is written before
+`erlc` compiles `src/Ext`.
+-}
+directRows : String -> String -> Array { key : String, direct : String }
+directRows module_ text =
+    String.split "\n-geng_direct(" ("\n" ++ text)
+        |> Array.dropFirst 1
+        |> Array.map
+            (\chunk ->
+                String.split ")." chunk
+                    |> Array.first
+                    |> Maybe.withDefault ""
+                    |> String.split "{"
+                    |> Array.dropFirst 1
+                    |> Array.mapAndKeepJust
+                        (\pair ->
+                            when
+                                String.split "}" pair
+                                    |> Array.first
+                                    |> Maybe.withDefault ""
+                                    |> String.split ","
+                                    |> Array.map String.trim
+                            is
+                                [ fn, arity ] ->
+                                    Just { key = module_ ++ ":" ++ fn ++ "/" ++ arity, direct = "" }
+
+                                [ fn, arity, direct ] ->
+                                    Just { key = module_ ++ ":" ++ fn ++ "/" ++ arity, direct = direct }
+
+                                _ ->
+                                    Nothing
+                        )
+            )
+        |> Array.flatten
 
 
 root : Core.Root -> Core.QualName

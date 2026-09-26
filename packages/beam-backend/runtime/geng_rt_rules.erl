@@ -800,10 +800,15 @@ inplace_rows() ->
         {{ok, [{reply, {entered, true}}, timeout]}, in_time},
         fun() ->
             T0 = erlang:monotonic_time(millisecond),
-            R = run(task_concurrent([call(witness(), 30), call(mute(), 300)])),
+            %% Margins a load average near 20 leaves room in (§TT46): the
+            %% witness answers after 20 ms, well inside its 1 s, and the mute
+            %% server's call must time out at 1.5 s, after the soonest
+            %% deadline it would have been waiting on has gone.
+            R = run(task_concurrent([call(witness(), 1000), call(mute(), 1500)])),
             Took = erlang:monotonic_time(millisecond) - T0,
-            {R, case Took < 3000 of true -> in_time; false -> {late, Took} end}
+            {R, case Took < 6000 of true -> in_time; false -> {late, Took} end}
         end),
+    inplace_direct_rows(),
     measured("4,096 Geng processes in calls, µs a call (D467; 83 before, §TT41.2)",
         fun() ->
             Echo = spawn(fun Loop() -> receive {'$gen_call', {C, Tag}, X} -> C ! {Tag, X}, Loop() end end),
@@ -812,6 +817,80 @@ inplace_rows() ->
             {Us, {ok, _}} = timer:tc(fun() -> run(task_concurrent([Each(10) || _ <- lists:seq(1, 4096)])) end),
             exit(Echo, kill),
             round(Us / 40960 * 10) / 10
+        end).
+
+%% ---- D476 · rows declared to run in place (m2-beam-toptier.md §TT46) ----------
+
+%% A declared row that answers at once, as `-geng_direct([{Fn, Arity}])` makes
+%% the backend emit it, and a call through a direct function of its own, as
+%% `{Fn, Arity, Direct}` does, whose ordinary start is what a `sys` request
+%% hands the request back to.
+declared(Start) -> geng_rt:extern(<<"Rules.declared">>, Start, direct).
+direct_call(Server, Ms) ->
+    geng_rt:extern(<<"Rules.directCall">>,
+                   fun(S, F) -> geng_rt:request(Server, hi, Ms, fun({reply, R}) -> S(R); (Other) -> F(Other) end) end,
+                   fun() -> case geng_rt:call(Server, hi, Ms) of {reply, R} -> {succeed, R}; Other -> {fail, Other} end end).
+declared_nap(Ms) ->
+    declared(fun(S, _) -> geng_rt:sleep(Ms, fun() -> S(#{}) end) end).
+
+inplace_direct_rows() ->
+    row("a declared row that answers at once runs in place, leaving no slot",
+        {ok, {5, undefined}},
+        fun() ->
+            Probe = geng_rt:binding(fun(A) -> A(task_succeed(get(geng_one))), none end),
+            run(task_and_then(fun(V) -> map(fun(Slot) -> {V, Slot} end, Probe) end,
+                              declared(fun(S, _) -> S(5), none end)))
+        end),
+    row("a declared row's failure is the task's",
+        {error, nope},
+        fun() -> run(declared(fun(_, F) -> F(nope), none end)) end),
+    row("a declared row that answers twice ends the tree",
+        {raised, {geng_extern_twice, <<"Rules.declared">>}},
+        fun() -> raised(fun() -> run(declared(fun(S, _) -> S(1), S(2), none end)) end) end),
+    row("a declared row that does not answer before it returns ends the tree",
+        {raised, {geng_extern_unanswered, <<"Rules.declared">>}},
+        fun() -> raised(fun() -> run(declared(fun(_, _) -> none end)) end) end),
+    row("a declared row in a scope is the extern it always was",
+        {ok, [7, #{}]},
+        fun() -> run(task_concurrent([declared(fun(S, _) -> spawn(fun() -> S(7) end), none end), sleep(1)])) end),
+    row("a direct function's call answers the reply, entering no request",
+        {ok, {entered, false}},
+        fun() -> run(direct_call(witness(), 5000)) end),
+    row("a direct function's call times out",
+        {error, timeout},
+        fun() -> run(direct_call(mute(), 30)) end),
+    row("a kill during a direct function's call releases, then answers the killer",
+        {[released], normal},
+        fun() ->
+            L = logger(),
+            Tree = geng_rt:spawn_tree(released(L, direct_call(mute(), 60000)), fun(_) -> ok end),
+            M = monitor(process, Tree),
+            timer:sleep(20),
+            ok = geng_rt:kill_tree(Tree),
+            Lines = log_read(1),
+            receive {'DOWN', M, _, _, Why} -> {Lines, Why} end
+        end),
+    row("sys during a direct function's call is answered, and the ordinary start takes the reply",
+        {1, {reported, {ok, 42}}},
+        fun() ->
+            Self = self(),
+            Server = spawn(fun() ->
+                receive {'$gen_call', {Caller, Tag}, _} -> receive go -> Caller ! {Tag, 42} end end
+            end),
+            Tree = geng_rt:spawn_tree(direct_call(Server, 60000), fun(R) -> Self ! {reported, R} end),
+            timer:sleep(20),
+            #{geng_tree := #{processes := N}} = sys:get_state(Tree, 5000),
+            Server ! go,
+            receive {reported, _} = Rep -> {N, Rep} after 5000 -> {N, no_report} end
+        end),
+    row("sys during a declared sleep is answered, and the sleep still ends",
+        {1, {reported, {ok, done}}},
+        fun() ->
+            Self = self(),
+            Tree = geng_rt:spawn_tree(then(declared_nap(200), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
+            timer:sleep(20),
+            #{geng_tree := #{processes := N}} = sys:get_state(Tree, 5000),
+            receive {reported, _} = Rep -> {N, Rep} after 5000 -> {N, no_report} end
         end).
 
 %% ---- D449 · a Geng process's context (m2-beam-toptier.md §TT21) --------------

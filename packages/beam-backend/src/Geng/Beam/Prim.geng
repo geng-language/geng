@@ -31,15 +31,20 @@ compiled into a runtime `undef`.
 import Geng.Core.Prim as CorePrim
 
 
-call : UInt32 -> Array String -> Result String String
-call op args =
+{-| `how.unwrapped`: `Geng.Beam.Range` has proved the result stays inside 32
+bits, so an `i32` operation is written without its wrap (D475). `how.fresh`:
+a variable of this site's own, which the range check binds (D474).
+`how.tail`: the value is what the function returns.
+-}
+call : { unwrapped : Bool, fresh : String, tail : Bool } -> UInt32 -> Array String -> Result String String
+call how op args =
     when CorePrim.name op is
         Nothing ->
             Err ("primitive " ++ String.fromUInt32 op ++ ", which is past the table")
 
         Just name ->
             if Array.member name implemented then
-                when inlined name args is
+                when inlined how name args is
                     Just written ->
                         Ok written
 
@@ -51,12 +56,33 @@ call op args =
 
 
 {-| The primitives written in place (D442): each is `geng_prim.erl`'s body for
-it, `wrap32(N)` as `((N + 16#80000000) band 16#FFFFFFFF) - 16#80000000` and
-`mask32(N)` as `N band 16#FFFFFFFF`, and the same at 64 bits. Every argument
-appears once, so each is evaluated once, as it is when it is a call's.
+it, `wrap32(N)` and `mask32(N)` spelled out, and the same at 64 bits. Every
+argument appears once, so each is evaluated once, as it is when it is a call's.
+
+**A wrap is a range check** (D474, `m2-beam-toptier.md` §TT44.1): the result
+is kept when it is inside the width and wrapped only when it is not,
+
+    case N of V when erlang:is_integer(V), V >= -16#80000000, V =< 16#7FFFFFFF -> V;
+              V -> ((V + 16#80000000) band 16#FFFFFFFF) - 16#80000000 end
+
+two comparisons where there were three operations, the arithmetic only past
+them; it is the same value, `geng_prim.erl`'s `wrap32` for every `N`. The
+type test says the kept value is an integer, which the comparisons alone do
+not (they take floats too), and without which `dialyzer` finds an `Int`
+operation that "might also return float()"; the JIT fuses it with them. `V` is
+the site's own (`how.fresh`), since a variable every clause of a `case` binds
+is bound after it, and a second `case` with the same name would match against
+the first's value. An `i32` operation `Geng.Beam.Range` has proved in range
+(D475) is the operator alone, and where it is what the function returns, the
+operator and `bor 0`: `dialyzer` reads a variable that is only compared as
+`number()` and a bare `-` on it as one too, so a returned one would be a
+function that "might also return float()" to D386's check (`beam.py`), and
+`bor 0` says integer at the cost of one operation, which a call's argument or
+a loop's counter, where the time is, does not pay (`m2-beam-toptier.md`
+§TT45.1).
 -}
-inlined : String -> Array String -> Maybe String
-inlined name args =
+inlined : { unwrapped : Bool, fresh : String, tail : Bool } -> String -> Array String -> Maybe String
+inlined how name args =
     when args is
         [ a, b ] ->
             let
@@ -64,7 +90,44 @@ inlined name args =
                     "(" ++ a ++ ") " ++ sym ++ " (" ++ b ++ ")"
 
                 wrap bits n =
-                    "(((" ++ n ++ ") + 16#" ++ sign bits ++ ") band 16#" ++ mask bits ++ ") - 16#" ++ sign bits
+                    let
+                        v =
+                            how.fresh
+
+                        top =
+                            if bits == 32 then
+                                "7FFFFFFF"
+
+                            else
+                                "7FFFFFFFFFFFFFFF"
+                    in
+                    "case "
+                        ++ n
+                        ++ " of "
+                        ++ v
+                        ++ " when erlang:is_integer("
+                        ++ v
+                        ++ "), "
+                        ++ v
+                        ++ " >= -16#"
+                        ++ sign bits
+                        ++ ", "
+                        ++ v
+                        ++ " =< 16#"
+                        ++ top
+                        ++ " -> "
+                        ++ v
+                        ++ "; "
+                        ++ v
+                        ++ " -> (("
+                        ++ v
+                        ++ " + 16#"
+                        ++ sign bits
+                        ++ ") band 16#"
+                        ++ mask bits
+                        ++ ") - 16#"
+                        ++ sign bits
+                        ++ " end"
 
                 masked bits n =
                     "((" ++ n ++ ") band 16#" ++ mask bits ++ ")"
@@ -86,7 +149,14 @@ inlined name args =
                 arith width sym =
                     when width is
                         "i32" ->
-                            Just ("(" ++ wrap 32 (op sym) ++ ")")
+                            if how.unwrapped && how.tail then
+                                Just ("((" ++ op sym ++ ") bor 0)")
+
+                            else if how.unwrapped then
+                                Just ("(" ++ op sym ++ ")")
+
+                            else
+                                Just ("(" ++ wrap 32 (op sym) ++ ")")
 
                         "i64" ->
                             Just ("(" ++ wrap 64 (op sym) ++ ")")

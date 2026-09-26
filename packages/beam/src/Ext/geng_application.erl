@@ -8,6 +8,10 @@
 -module(geng_application).
 -export([get_env/4]).
 
+%% D476 · these rows answer before they return in a tree of one, so it runs
+%% them in place (geng-lang m2-beam-toptier.md §TT46).
+-geng_direct([{get_env, 4}]).
+
 get_env(<<>>, Key, Succeed, Fail) ->
     case application:get_application() of
         {ok, App} -> get_env(App, Key, Succeed, Fail);

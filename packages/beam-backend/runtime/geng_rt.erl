@@ -37,11 +37,12 @@
          source_new/0, source_next/1, source_close/1]).
 
 %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
--export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
+-export([binding/1, extern/2, extern/3, direct_succeed/1, direct_fail/1,
+         direct_ok/1, direct_error/1, direct_outcome/3, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
 %% D445 · a `gen_server` request this scheduler waits on itself; D470 · a
 %% sleep, which a tree of one makes in place.
--export([request/4, sleep/2]).
+-export([request/4, sleep/2, call/3]).
 
 %% `main`, and how a program ends (§E18.7).
 -export([run_main/1, run_main/2, run_main/3, args/0, set_exit_code/1, setup_io/0, logger_geng/0]).
@@ -128,6 +129,26 @@ binding(Start) -> {binding, Start}.
 %% this process. The scheduler makes it the binding below (m2-beam-toptier.md
 %% §TT24: a client call's 120 words were 111 without them).
 extern(Label, Start) -> {extern, Label, Start}.
+
+%% D476 · An extern whose row declares, with `-geng_direct([{Fn, Arity}])` in
+%% its own module, that in a tree of one it answers before it returns: every
+%% row that answers at once, and one that waits through `request/4` or
+%% `sleep/2`, which wait in place there (D470). The backend emits it as this,
+%% and a tree of one runs it as `direct/6` does; everywhere else it is the
+%% extern it always was (m2-beam-toptier.md §TT44.3, §TT46).
+extern(Label, Start, direct) -> {extern, Label, Start, direct};
+%% A row declared with a direct function of its own, `{Fn, Arity, Direct}`:
+%% `Direct` does the whole wait with nothing handed to it and answers the
+%% outcome, which a tree of one steps on at once (`one/5`).
+extern(Label, Start, Direct) when is_function(Direct, 0) -> {extern, Label, Start, Direct}.
+
+%% What a direct function's `{ok, V}` or `{error, E}` is made into, through
+%% the checks the backend writes for the row's declared type (`Ok`, `Error`).
+direct_outcome({ok, V}, Ok, _) -> Ok(V);
+direct_outcome({error, E}, _, Error) -> Error(E).
+
+direct_ok(V) -> {succeed, V}.
+direct_error(E) -> {fail, E}.
 
 extern_binding(Label, Start) ->
     {binding, fun(Answer) ->
@@ -257,6 +278,18 @@ one({and_then_sys, K, T}, S, P, Done, C) -> one(T, [{sys, ok, K} | S], P, Done, 
 one({on_error_sys, K, T}, S, P, Done, C) -> one(T, [{sys, error, K} | S], P, Done, C);
 one({context}, S, P, Done, C) -> one_unwind(ok, C, S, P, Done, C);
 one({with_context, C2, T}, S, P, Done, C) -> one(T, [{context, C} | S], P, Done, C2);
+one({extern, Label, Start, direct}, S, P, Done, C) ->
+    direct(Label, Start, S, P, Done, C);
+one({extern, Label, Start, Direct}, S, P, Done, C) ->
+    try Direct() of
+        T -> one(T, S, P, Done, C)
+    catch
+        throw:geng_adopt ->
+            one({extern, Label, Start}, S, P, Done, C);
+        throw:{geng_inplace, From, KRef, Why} ->
+            escalate(make_ref(), none, S, Done, C),
+            killed(P, From, KRef, Why)
+    end;
 one({extern, Label, Start}, S, P, Done, C) ->
     Token = make_ref(),
     Self = self(),
@@ -294,6 +327,46 @@ one({binding, Start}, S, P, Done, C) ->
         _ ->
             escalate(Token, Cancels, S, Done, C),
             sched(P)
+    end.
+
+%% D476 · A declared row run in place: handed `Succeed` and `Fail` that only
+%% record the outcome, under `geng_direct`, rather than the pair `one/5` makes
+%% for an answer that may come later or from elsewhere, with its token and
+%% slot. The row has answered when it returns, and the outcome is stepped on at
+%% once. A `sys` request met by a wait inside it hands the request back
+%% (`geng_adopt`, `in_place/5`), and the row runs again as an ordinary extern,
+%% whose `request/4` enters the request already sent rather than sending
+%% another; a kill or the parent's exit unwinds as `started/6`'s does. A row
+%% that answers twice, or does not answer, broke its declaration, and ends the
+%% tree naming it.
+direct(Label, Start, S, P, Done, C) ->
+    put(geng_direct, {waiting, Label}),
+    try Start(fun ?MODULE:direct_succeed/1, fun ?MODULE:direct_fail/1) of
+        _ ->
+            case erase(geng_direct) of
+                {answered, _, T} -> one(T, S, P, Done, C);
+                _ -> erlang:error({geng_extern_unanswered, Label})
+            end
+    catch
+        throw:geng_adopt ->
+            erase(geng_direct),
+            one({extern, Label, Start}, S, P, Done, C);
+        throw:{geng_inplace, From, KRef, Why} ->
+            erase(geng_direct),
+            escalate(make_ref(), none, S, Done, C),
+            killed(P, From, KRef, Why)
+    end.
+
+direct_succeed(V) -> directly({succeed, V}).
+direct_fail(E) -> directly({fail, E}).
+
+%% An answer given anywhere else is a row answering after its tree moved on,
+%% which is dropped as a late answer is (D286).
+directly(T) ->
+    case get(geng_direct) of
+        {waiting, Label} -> put(geng_direct, {answered, Label, T}), ok;
+        {answered, Label, _} -> erlang:error({geng_extern_twice, Label});
+        _ -> ok
     end.
 
 %% A start function of a tree of one, under the process's context (D449), and
@@ -463,6 +536,9 @@ scheduler_key(geng_reqs) -> true;
 scheduler_key(geng_soon) -> true;
 scheduler_key(geng_one) -> true;
 scheduler_key(geng_inplace) -> true;
+scheduler_key(geng_direct) -> true;
+scheduler_key(geng_adopt) -> true;
+scheduler_key(geng_adopt_sleep) -> true;
 scheduler_key(geng_ctx) -> true;
 scheduler_key(_) -> false.
 
@@ -594,14 +670,21 @@ drain() ->
 %% cancelled first. What `request/4` answers is the cancel function.
 %% ---------------------------------------------------------------------------
 
--dialyzer({no_improper_lists, [sched/1, request/4, in_place/5, drop_alias/1, drop_request/1]}).
+-dialyzer({no_improper_lists, [sched/1, request/4, in_place/5, call/3, called/4, drop_alias/1, drop_request/1]}).
 
 request(Server, Request, Milliseconds, OnAnswer) ->
-    R = erlang:monitor(process, Server, [{alias, demonitor}]),
-    _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
-    case get(geng_inplace) of
-        {Parent} -> in_place(R, Milliseconds, OnAnswer, Parent, owned());
-        undefined -> requested(R, Milliseconds, OnAnswer)
+    case erase(geng_adopt) of
+        undefined ->
+            R = erlang:monitor(process, Server, [{alias, demonitor}]),
+            _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
+            case get(geng_inplace) of
+                {Parent} -> in_place(R, Milliseconds, OnAnswer, Parent, owned());
+                undefined -> requested(R, Milliseconds, OnAnswer)
+            end;
+        %% D476 · the request a declared row sent before a `sys` request
+        %% stopped its wait, entered with the time it had left.
+        {R, Left} ->
+            requested(R, Left, OnAnswer)
     end.
 
 %% The request entered for the scheduler's receive to take the reply among
@@ -653,11 +736,58 @@ in_place(R, Ms, OnAnswer, Parent, Owned) ->
             exit(Reason);
         {system, _, _} = Msg when Owned ->
             self() ! Msg,
-            requested(R, Ms, OnAnswer)
+            case get(geng_direct) of
+                {waiting, _} ->
+                    %% D476: the row's continuations only record, so the
+                    %% request goes back to the row's ordinary start, whose
+                    %% `request/4` enters it; the time it had is kept.
+                    put(geng_adopt, {R, Ms}),
+                    throw(geng_adopt);
+                _ ->
+                    requested(R, Ms, OnAnswer)
+            end
     after Ms ->
         drop_alias(R),
         OnAnswer(timeout),
         none
+    end.
+
+%% D476 · A call's direct function's wait (`geng_client:call_direct`): the
+%% request sent and its answer received here, in a tree of one, as the shape
+%% `request/4`'s `OnAnswer` is handed: `{reply, Reply}`, `timeout` or
+%% `{error, {Reason, Server}}`. A kill or the parent's exit is thrown to
+%% `one/5`, and a `sys` request hands the request to the row's ordinary start,
+%% whose `request/4` enters it (`geng_adopt`).
+call(Server, Request, Milliseconds) ->
+    R = erlang:monitor(process, Server, [{alias, demonitor}]),
+    _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
+    {Parent} = get(geng_inplace),
+    called(R, Milliseconds, Parent, owned()).
+
+called(R, Ms, Parent, Owned) ->
+    receive
+        {[alias | R], Reply} ->
+            erlang:demonitor(R, [flush]),
+            {reply, Reply};
+        {'DOWN', R, process, Server, Reason} ->
+            {error, {Reason, Server}};
+        {geng_kill, From, KRef} ->
+            drop_alias(R),
+            throw({geng_inplace, From, KRef, normal});
+        {'EXIT', Parent, Why} when Parent =/= undefined ->
+            drop_alias(R),
+            throw({geng_inplace, undefined, undefined, Why});
+        {'EXIT', _, normal} ->
+            called(R, Ms, Parent, Owned);
+        {'EXIT', _, Reason} ->
+            exit(Reason);
+        {system, _, _} = Msg when Owned ->
+            self() ! Msg,
+            put(geng_adopt, {R, Ms}),
+            throw(geng_adopt)
+    after Ms ->
+        drop_alias(R),
+        timeout
     end.
 
 drop_alias(R) ->
@@ -670,9 +800,14 @@ drop_alias(R) ->
 %% met in place hands the time that is left to a timer, as a call hands its
 %% request to the scheduler.
 sleep(Milliseconds, Done) ->
-    case get(geng_inplace) of
-        {Parent} -> slept(Milliseconds, none, Done, Parent, owned());
-        undefined -> timer(Milliseconds, Done)
+    case erase(geng_adopt_sleep) of
+        undefined ->
+            case get(geng_inplace) of
+                {Parent} -> slept(Milliseconds, none, Done, Parent, owned());
+                undefined -> timer(Milliseconds, Done)
+            end;
+        Left ->
+            timer(Left, Done)
     end.
 
 slept(Ms, Deadline, Done, Parent, Owned) ->
@@ -688,7 +823,15 @@ slept(Ms, Deadline, Done, Parent, Owned) ->
             exit(Reason);
         {system, _, _} = Msg when Owned ->
             self() ! Msg,
-            timer(left(deadline(Ms, Deadline)), Done)
+            case get(geng_direct) of
+                {waiting, _} ->
+                    %% D476: as `in_place`, the rest of the sleep is the
+                    %% ordinary start's, a timer for the time left.
+                    put(geng_adopt_sleep, left(deadline(Ms, Deadline))),
+                    throw(geng_adopt);
+                _ ->
+                    timer(left(deadline(Ms, Deadline)), Done)
+            end
     after Ms ->
         Done(),
         none
@@ -868,6 +1011,8 @@ step(Gid, P, {on_error_sys, K, T}, Stack) ->
     step(Gid, P, T, [{sys, error, K} | Stack]);
 step(Gid, P, {bracket, Rel, T}, Stack) ->
     step(Gid, P, T, [{release, Rel} | Stack]);
+step(Gid, P, {extern, Label, Start, _}, Stack) ->
+    step(Gid, P, {extern, Label, Start}, Stack);
 step(Gid, P, {extern, Label, Start}, Stack) ->
     step(Gid, P, extern_binding(Label, Start), Stack);
 step(Gid, P, {binding, Start}, Stack) ->

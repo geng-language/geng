@@ -11,7 +11,7 @@
 %%   proved    `check` on the sum, none on `n - 1` and `n - 2`, which a range
 %%             analysis proves (n >= 2 there)
 -module(wrap_micro).
--export([main/0, rfib_band/1, rfib_check/1, rfib_proved/1, rfib_none/1]).
+-export([main/0, rfib_band/1, rfib_check/1, rfib_proved/1, rfib_none/1, rfib_bor/1, rfib_guard/1]).
 
 -define(MIN, -2147483648).
 -define(MAX, 2147483647).
@@ -36,6 +36,8 @@ rows() ->
      {"fib 30, check, remote", fun() -> rfib_check(30) end},
      {"fib 30, proved, remote", fun() -> rfib_proved(30) end},
      {"fib 30, none, remote", fun() -> rfib_none(30) end},
+     {"fib 30, bor 0, remote", fun() -> rfib_bor(30) end},
+     {"fib 30, head guard, remote", fun() -> rfib_guard(30) end},
      {"count 30M, band", fun() -> count_band(0, 30000000, 0) end},
      {"count 30M, check", fun() -> count_check(0, 30000000, 0) end},
      {"count 30M, proved", fun() -> count_proved(0, 30000000, 0) end},
@@ -89,6 +91,22 @@ rfib_proved(N) ->
     case N < 2 of
         true -> N;
         false -> ?CHECK(?MODULE:rfib_proved(N - 1) + ?MODULE:rfib_proved(N - 2), C)
+    end.
+
+%% The proved wraps written `(X) bor 0`, which says to dialyzer that the value
+%% is an integer where a bare `-` on a value only compared says `number()`.
+rfib_bor(N) ->
+    case N < 2 of
+        true -> N;
+        false -> ?CHECK(?MODULE:rfib_bor((N - 1) bor 0) + ?MODULE:rfib_bor((N - 2) bor 0), C)
+    end.
+
+%% The proved wraps left out, and the parameter's integer type said once, in
+%% the head, where dialyzer reads it for every operation on it.
+rfib_guard(N) when erlang:is_integer(N) ->
+    case N < 2 of
+        true -> N;
+        false -> ?CHECK(?MODULE:rfib_guard(N - 1) + ?MODULE:rfib_guard(N - 2), C)
     end.
 
 rfib_none(N) ->

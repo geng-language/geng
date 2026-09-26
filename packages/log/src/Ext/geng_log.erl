@@ -13,6 +13,10 @@
 -module(geng_log).
 -export([enabled/3, log/6, set_level/3, format/1]).
 
+%% D476 · these rows answer before they return in a tree of one, so it runs
+%% them in place (geng-lang m2-beam-toptier.md §TT46).
+-geng_direct([{enabled, 3}, {log, 6}, {set_level, 3}]).
+
 %% Whether `logger` keeps a line at this level from here, asked before the
 %% line is built.
 enabled(Level, Succeed, _Fail) ->

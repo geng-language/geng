@@ -11,6 +11,10 @@
 -export([down/1]).
 -export([register/3, whereis/3, send_after/5, cancel_timer/3]).
 
+%% D476 · these rows answer before they return in a tree of one, so it runs
+%% them in place (geng-lang m2-beam-toptier.md §TT46).
+-geng_direct([{self, 2}, {send, 4}, {monitor_message, 4}, {register, 3}, {whereis, 3}, {send_after, 5}, {cancel_timer, 3}]).
+
 %% An extern's start function runs in the process hosting the tree, which is
 %% the process a message to this pid reaches.
 self(Succeed, _Fail) ->

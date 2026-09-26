@@ -9,6 +9,10 @@
 -module(geng_beam).
 -export([args/2, environment_variables/3, exit_with_code/3, set_exit_code/3]).
 
+%% D476 · these rows answer before they return in a tree of one, so it runs
+%% them in place (geng-lang m2-beam-toptier.md §TT46).
+-geng_direct([{args, 2}, {environment_variables, 3}, {set_exit_code, 3}]).
+
 %% `geng_rt:run_main/2` keeps the arguments `geng_main` was started with.
 args(Succeed, _Fail) ->
     Succeed(erlang:list_to_tuple([text(A) || A <- geng_rt:args()])),

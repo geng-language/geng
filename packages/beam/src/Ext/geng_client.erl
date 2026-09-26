@@ -17,16 +17,31 @@
 %% `noproc`, one on a node that cannot be reached `noconnection`.
 
 -module(geng_client).
--export([call/5, cast/4]).
+-export([call/5, call_direct/3, cast/4]).
+
+%% D476 · in a tree of one: a call waits through `call_direct/3`, the direct
+%% function its declaration names, and a cast answers before it returns, so
+%% both run in place (geng-lang m2-beam-toptier.md §TT46).
+-geng_direct([{call, 5, call_direct}, {cast, 4}]).
 
 call(Milliseconds, {pid, Server}, Request, Succeed, Fail) ->
-    geng_rt:request(Server, Request, Milliseconds, fun
-        ({reply, Reply}) -> Succeed(Reply);
-        (timeout) -> Fail(timedOut);
-        ({error, {noproc, _}}) -> Fail(noServer);
-        ({error, {noconnection, _}}) -> Fail(noServer);
-        ({error, {Reason, _}}) -> Fail({crashed, printed(Reason)})
+    geng_rt:request(Server, Request, Milliseconds, fun(Answer) ->
+        case answered(Answer) of
+            {ok, Reply} -> Succeed(Reply);
+            {error, Why} -> Fail(Why)
+        end
     end).
+
+%% The call's direct function: the same call, waited for where it is made, its
+%% outcome answered rather than handed to a continuation.
+call_direct(Milliseconds, {pid, Server}, Request) ->
+    answered(geng_rt:call(Server, Request, Milliseconds)).
+
+answered({reply, Reply}) -> {ok, Reply};
+answered(timeout) -> {error, timedOut};
+answered({error, {noproc, _}}) -> {error, noServer};
+answered({error, {noconnection, _}}) -> {error, noServer};
+answered({error, {Reason, _}}) -> {error, {crashed, printed(Reason)}}.
 
 cast({pid, Server}, Request, Succeed, _Fail) ->
     gen_server:cast(Server, Request),

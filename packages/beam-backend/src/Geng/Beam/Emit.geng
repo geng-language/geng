@@ -2,6 +2,7 @@ module Geng.Beam.Emit exposing
     ( File
     , Output
     , emit
+    , emitWith
     , erlangCalls
     , reached
     )
@@ -52,6 +53,7 @@ import Geng.Beam.Flat as Flat
 import Geng.Beam.Inbound as Inbound
 import Geng.Beam.Link as Link
 import Geng.Beam.Prim as Prim
+import Geng.Beam.Range as Range
 import Geng.Beam.Spec as Spec
 import Geng.Core as Core
 import Geng.Core.Prim as CorePrim
@@ -86,7 +88,16 @@ type alias Output =
 
 
 emit : Link.Program -> Output
-emit linked =
+emit =
+    emitWith Dict.empty
+
+
+{-| `emit`, with the `erlang` rows declared to run in place (D476): each
+`module:fn/arity` whose module says `-geng_direct([...])`, to the direct
+function it names or `""`, which `Geng.Beam.Build.directRows` reads.
+-}
+emitWith : Dict String String -> Link.Program -> Output
+emitWith direct linked =
     let
         -- D443: every flat constructor is declared with its record's fields
         -- from here on, and the table says which they were.
@@ -97,7 +108,7 @@ emit linked =
             context program
 
         ctx =
-            { base | flat = Flat.table linked.declared }
+            { base | flat = Flat.table linked.declared, direct = direct }
 
         -- A module that declares a reached type and defines nothing reached
         -- still gets a file, holding only its `-type`s: another module's
@@ -325,6 +336,8 @@ type alias Ctx =
     , checks : Dict String Inbound.Check
     , outs : Dict String Inbound.Conversion
     , flat : Flat.Table
+    -- D476's rows, `module:fn/arity` to the direct function, or `""`.
+    , direct : Dict String String
     }
 
 
@@ -402,6 +415,7 @@ context program =
     , checks = Dict.empty
     , outs = Dict.empty
     , flat = Dict.empty
+    , direct = Dict.empty
     }
 
 
@@ -1451,6 +1465,8 @@ definition ctx home at bind =
                     , joins = Dict.empty
                     , path = ""
                     , flat = ctx.flat
+                    , ranges = Range.empty
+                    , tail = True
                     }
             in
             expr ctx env l.body
@@ -1551,7 +1567,7 @@ constant e =
 
 emptyEnv : Ctx -> Env
 emptyEnv ctx =
-    { vars = Dict.empty, joins = Dict.empty, path = "", flat = ctx.flat }
+    { vars = Dict.empty, joins = Dict.empty, path = "", flat = ctx.flat, ranges = Range.empty, tail = True }
 
 
 {-| `f/0`: the curried chain that ends in a direct call to `f/n`. An arity of
@@ -1635,16 +1651,50 @@ externDefinition ctx at ext gengName state =
                         |> Result.andThen
                             (\ok ->
                                 completion ctx.types ext.args (label "failure") (Maybe.withDefault (Core.TVar "?") (taskArg 0 ext.type_)) "Fail" ok.state
-                                    |> Result.map
+                                    |> Result.andThen
                                         (\err ->
-                                            { body =
-                                                "geng_rt:extern("
-                                                    ++ Erl.binary (ext.home.package ++ ":" ++ ext.home.module_ ++ "." ++ gengName)
-                                                    ++ ", fun(Succeed, Fail) -> "
-                                                    ++ call (marshalled.out ++ [ ok.expr, err.expr ])
-                                                    ++ " end)"
-                                            , state = err.state
-                                            }
+                                            let
+                                                start =
+                                                    "geng_rt:extern("
+                                                        ++ Erl.binary (ext.home.package ++ ":" ++ ext.home.module_ ++ "." ++ gengName)
+                                                        ++ ", fun(Succeed, Fail) -> "
+                                                        ++ call (marshalled.out ++ [ ok.expr, err.expr ])
+                                                        ++ " end"
+                                            in
+                                            -- D476: a row declared to run in place in a tree of one,
+                                            -- as itself or through a direct function whose outcome
+                                            -- is checked as `Succeed` and `Fail` check theirs.
+                                            when Dict.get (ext.module_ ++ ":" ++ ext.fn ++ "/" ++ String.fromInt (count + 2)) ctx.direct is
+                                                Nothing ->
+                                                    Ok { body = start ++ ")", state = err.state }
+
+                                                Just "" ->
+                                                    Ok { body = start ++ ", direct)", state = err.state }
+
+                                                Just direct ->
+                                                    completion ctx.types ext.args (label "success") (Maybe.withDefault (Core.TVar "?") (taskArg 1 ext.type_)) "(fun geng_rt:direct_ok/1)" err.state
+                                                        |> Result.andThen
+                                                            (\dok ->
+                                                                completion ctx.types ext.args (label "failure") (Maybe.withDefault (Core.TVar "?") (taskArg 0 ext.type_)) "(fun geng_rt:direct_error/1)" dok.state
+                                                                    |> Result.map
+                                                                        (\derr ->
+                                                                            { body =
+                                                                                start
+                                                                                    ++ ", fun() -> geng_rt:direct_outcome("
+                                                                                    ++ Erl.atom ext.module_
+                                                                                    ++ ":"
+                                                                                    ++ Erl.atom direct
+                                                                                    ++ "("
+                                                                                    ++ String.join ", " marshalled.out
+                                                                                    ++ "), "
+                                                                                    ++ dok.expr
+                                                                                    ++ ", "
+                                                                                    ++ derr.expr
+                                                                                    ++ ") end)"
+                                                                            , state = derr.state
+                                                                            }
+                                                                        )
+                                                            )
                                         )
                             )
             )
@@ -1880,12 +1930,24 @@ type alias Env =
     -- D443's flat constructors, which a pattern needs and is not handed the
     -- context for.
     , flat : Flat.Table
+    -- D475's bounds, by the Erlang variable each binding was emitted as.
+    , ranges : Range.Facts
+    -- Whether this expression's value is what the function returns: a proved
+    -- operation there is written for `dialyzer` too (D475, `Geng.Beam.Prim`).
+    , tail : Bool
     }
 
 
 down : String -> Env -> Env
 down step env =
-    { env | path = env.path ++ step }
+    { env | path = env.path ++ step, tail = False }
+
+
+{-| A child whose value is its parent's: a `let`'s body, a branch, a join
+block's body. -}
+tailOf : Env -> Env -> Env
+tailOf parent child =
+    { child | tail = parent.tail }
 
 
 expr : Ctx -> Env -> Core.Expr -> Result String String
@@ -1969,8 +2031,21 @@ expr ctx env e =
                 |> Result.map (\items -> "{" ++ String.join ", " items ++ "}")
 
         Core.EPrim p ->
+            let
+                how =
+                    { unwrapped =
+                        when CorePrim.name p.op is
+                            Just name ->
+                                Range.unwrapped env.vars env.ranges name p.args
+
+                            Nothing ->
+                                False
+                    , fresh = Erl.var (env.path ++ "w") "w"
+                    , tail = env.tail
+                    }
+            in
             collect (Array.indexedMap (\i arg -> expr ctx (down ("p" ++ String.fromInt i) env) arg) p.args)
-                |> Result.andThen (\args -> Prim.call p.op args)
+                |> Result.andThen (\args -> Prim.call how p.op args)
 
         Core.EJoin j ->
             joinBlock ctx env j.binds j.body
@@ -2074,6 +2149,7 @@ lambda ctx env binders body =
             { env
                 | vars = Array.foldl (\n acc -> Dict.set n.core n.erl acc) env.vars named
                 , path = env.path ++ "f"
+                , tail = True
             }
     in
     expr ctx inner body
@@ -2225,7 +2301,11 @@ letBlock ctx env binds body =
                     expr ctx (down step state.env) bind.value
                         |> Result.map
                             (\value ->
-                                { env = { state.env | vars = Dict.set bind.binder.name name state.env.vars }
+                                { env =
+                                    { state.env
+                                        | vars = Dict.set bind.binder.name name state.env.vars
+                                        , ranges = Range.bind state.env.vars state.env.ranges name bind.value
+                                    }
                                 , stmts = Array.pushLast (name ++ " = " ++ value) state.stmts
                                 }
                             )
@@ -2236,7 +2316,7 @@ letBlock ctx env binds body =
         binds
         |> Result.andThen
             (\state ->
-                expr ctx (down "lb" state.env) body
+                expr ctx (tailOf env (down "lb" state.env)) body
                     |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text state.stmts) ++ " end")
             )
 
@@ -2300,7 +2380,7 @@ letRec ctx env binds body =
     emitted
         |> Result.andThen
             (\done ->
-                expr ctx (down "nb" done.scope) body
+                expr ctx (tailOf env (down "nb" done.scope)) body
                     |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text done.stmts) ++ " end")
             )
 
@@ -2423,7 +2503,7 @@ caseOf ctx env scrutinee alts fallback =
                     p
                         |> Result.andThen
                             (\pat ->
-                                expr ctx (down (step ++ "b") pat.env) alt.body
+                                expr ctx (tailOf env (down (step ++ "b") { pat.env | ranges = Range.branch env.vars env.ranges scrutinee alt.pattern })) alt.body
                                     |> Result.map
                                         (\body ->
                                             "        "
@@ -2439,7 +2519,7 @@ caseOf ctx env scrutinee alts fallback =
         tail =
             when fallback is
                 Just f ->
-                    expr ctx (down "cf" env) f
+                    expr ctx (tailOf env (down "cf" env)) f
                         |> Result.map (\body -> [ "        _ ->\n            " ++ body ])
 
                 Nothing ->
@@ -2554,7 +2634,7 @@ joinBlock ctx env binds body =
         )
         |> Result.andThen
             (\stmts ->
-                expr ctx (down "jb" scope) body
+                expr ctx (tailOf env (down "jb" scope)) body
                     |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text stmts) ++ " end")
             )
 
