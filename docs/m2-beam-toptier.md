@@ -3927,6 +3927,9 @@ again at every later upgrade whose state its old type happens to hold.
   migration runs. `Beam.Server.withMigration` and
   `Beam.StateMachine.withMigration` say so.
 
-The three other points put with it (the decision taken at the upgrade rather than at
-release time, a failed migration restarting its server, a module-based server
-kept unchecked) were not ruled on, and stand as built.
+The three other points put with it Gilbert accepted as built, the same day:
+the decision is taken at the upgrade rather than at release time, so what
+happened to each server is read in the log afterwards; a migration that
+crashes restarts its server rather than failing the upgrade; and a
+module-based server, which has no spec to carry a check, keeps its state
+unchecked. D458 is accepted whole.
