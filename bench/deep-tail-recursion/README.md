@@ -69,6 +69,23 @@ Every value printed is the same on all three builds.
   functions. `NonTail` is ten million deep in the heap, which grows where a
   JavaScript stack cannot.
 
+## The pre-M3 survey
+
+`docs/pre-m3-tail.md` is what these measured for `open-items.md`'s pre-M3 gate.
+Two more tools are here for it:
+
+```bash
+./census.py dump            # the wire Core of the corpus, the suites and the compiler
+./census.py report -v       # every recursive group, and where its calls are
+./census.py report --passed # the same after the passes
+./cost.sh                   # Cost.geng's variants, six runs each on both backends
+```
+
+`census.py dump` writes to `.harness-work/tail-census/` and takes about ten
+minutes. `Cost.geng` writes each shape as it is and as the candidate rewrite
+would leave it; its roots are `CostPairOriginal`, `CostPairIndexed`,
+`CostAccOriginal`, `CostAccIndexed` and `CostAccSum`.
+
 ## Ported, 2026-09-26
 
 This project was a `gren.json` on published `core` 7.4.2 and `node` 6.1.3, which

@@ -6056,6 +6056,16 @@ backend's work begins rather than inside it.
       top-level groups. To decide with a survey: how often the shape occurs in
       the corpus, `core` and the suites, and what the rewrite costs per
       backend. *Tabled by Gilbert 2026-09-21 for this gate.*
+      *Surveyed 2026-09-26 (`pre-m3-tail.md`): nothing in 679 modules goes
+      deep through a mutual tail call. Seven local groups are all-tail, four of
+      them `let-rec-groups`' and three state machines over command-line tokens
+      or a test name, two of those with members of different signatures. One
+      top-level group is, at depth 1. The rewrite, written by hand, is 1.7 to
+      10.8× faster on both backends, and a sum type for different signatures
+      is still faster than today; the BEAM's D397 builds a closure per call
+      between members of two arguments (26.31 s against 2.58). §MT4.1 asks
+      Gilbert three questions: build the pass for both forms, D397's closure,
+      and D331's floor for the shape.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

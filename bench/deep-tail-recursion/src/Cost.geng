@@ -1,0 +1,146 @@
+module Cost exposing (accIndexed, accOriginal, accSum, pairIndexed, pairOriginal, repeat)
+
+{-| What the candidate rewrite costs where the original also runs: each shape
+as written, and as the rewrite would leave it, one local function over a member
+index whose calls to itself `Core.Pass.TailCall` makes a loop. `accSum` is the
+form a group whose members take different parameters would need: one function
+over a sum type with a constructor per member, built on every call. Each is run at a
+depth JavaScript survives, 1,000, a million times: a thousand million calls between members.
+-}
+
+
+repeat : (Int -> Int) -> Int
+repeat shape =
+    repeatHelp shape 1000000 0
+
+
+repeatHelp : (Int -> Int) -> Int -> Int -> Int
+repeatHelp shape times acc =
+    if times == 0 then
+        acc
+
+    else
+        repeatHelp shape (times - 1) (acc + shape (1000 + modBy 2 times))
+
+
+pairOriginal : Int -> Int
+pairOriginal n =
+    let
+        isEven k =
+            if k == 0 then
+                1
+
+            else
+                isOdd (k - 1)
+
+        isOdd k =
+            if k == 0 then
+                0
+
+            else
+                isEven (k - 1)
+    in
+    isEven n
+
+
+pairIndexed : Int -> Int
+pairIndexed n =
+    let
+        group : Int -> Int -> Int
+        group member k =
+            when member is
+                0 ->
+                    if k == 0 then
+                        1
+
+                    else
+                        group 1 (k - 1)
+
+                _ ->
+                    if k == 0 then
+                        0
+
+                    else
+                        group 0 (k - 1)
+
+        isEven k =
+            group 0 k
+    in
+    isEven n
+
+
+accOriginal : Int -> Int
+accOriginal n =
+    let
+        up acc k =
+            if k >= n then
+                acc
+
+            else
+                down (acc + 3) (k + 1)
+
+        down acc k =
+            if k >= n then
+                acc
+
+            else
+                up (acc - 1) (k + 1)
+    in
+    up 0 0
+
+
+accIndexed : Int -> Int
+accIndexed n =
+    let
+        group : Int -> Int -> Int -> Int
+        group member acc k =
+            when member is
+                0 ->
+                    if k >= n then
+                        acc
+
+                    else
+                        group 1 (acc + 3) (k + 1)
+
+                _ ->
+                    if k >= n then
+                        acc
+
+                    else
+                        group 0 (acc - 1) (k + 1)
+
+        up acc k =
+            group 0 acc k
+    in
+    up 0 0
+
+
+type AccCall
+    = Up { acc : Int, k : Int }
+    | Down { acc : Int, k : Int }
+
+
+accSum : Int -> Int
+accSum n =
+    let
+        group : AccCall -> Int
+        group call =
+            when call is
+                Up { acc, k } ->
+                    if k >= n then
+                        acc
+
+                    else
+                        group (Down { acc = acc + 3, k = k + 1 })
+
+                Down { acc, k } ->
+                    if k >= n then
+                        acc
+
+                    else
+                        group (Up { acc = acc - 1, k = k + 1 })
+
+        up acc k =
+            group (Up { acc = acc, k = k })
+    in
+    up 0 0
