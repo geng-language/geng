@@ -5902,7 +5902,7 @@ work first, since the rest stands on an application that owns its processes.
       Erlang on all four workloads, Elixir its equal, Gleam 1.4–2.6×; for
       `fib` most of it is cross-module call chains and the rest D2's 32-bit
       wrap.*
-- [ ] **Geng's speed on the BEAM** (§TT10.2), from the benchmark: a Core
+- [x] **Geng's speed on the BEAM** (§TT10.2), from the benchmark: a Core
       inliner across modules, primitives emitted inline, local calls for a
       module's own functions, and the 32-bit wrap only where needed. To
       survey and build under D440, measured against `bench/languages`.
@@ -5986,6 +5986,10 @@ work first, since the rest stands on an application that owns its processes.
       in the row's Erlang with no syntax or wire change, takes
       `server_calls` to 1.06–1.12× Gleam. Four questions for Gilbert in
       §TT44.4.*
+      *Built 2026-09-26 as D474–D477 (§TT45–§TT47): D478's measure, the median
+      of six runs of Geng ÷ Gleam, is `fib` 0.864, `map_sum` 0.933,
+      `word_count` 0.617 and `server_calls` 1.078, every one within D473's
+      1.10. Closed.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

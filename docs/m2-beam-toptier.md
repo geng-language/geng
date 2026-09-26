@@ -4686,3 +4686,68 @@ which is as large as what is left. Gilbert's answers:
 
 `fib`, `map_sum` and `word_count` pass D478 already; `server_calls` passes
 with the map node and not without it.
+
+---
+
+## TT47 · D477 built, and D473's test met — 2026-09-26
+
+### TT47.1 · `task_map`, a Core primitive
+
+As D449 appended `task_context` and `task_with_context`, D477 appends one:
+
+- **the fork**: `TaskMap` after `TaskWithContext` in `Core.Prim`, code 185,
+  arity 2, named `task_map`, typed `(a -> b) -> Task x a -> Task x b` in
+  `Canonicalize.Prim`; JavaScript builds it as `core`'s Geng did, over
+  `andThen` and `succeed` (`_TaskPrim_map`), so JavaScript's scheduler and its
+  speed are as they were; `tests/Core/PrimSpec.hs` pins 186 and the new code,
+  and `tests/Canonicalize/PrimSpec.hs` its type. The fork's 404 examples hold.
+- **`core`**: `Task.map` is `@prim("task_map")`.
+- **`Geng.Core.Prim`**: the name, appended; `Geng.Core.Wire` refuses a code
+  at or past 186, and `wire.py`'s authored `NoSuchPrim` is 186 (`BA 01`).
+- **the BEAM**: `geng_rt`'s `{map, F, T}` node, a `{map, F}` frame that
+  success applies and failure passes, in all four of the scheduler's walks
+  (`quick`, `one/5`, `step`, `unwind`); `geng_prim:task_map/2`;
+  `geng_prim_rules` five rows more (242), one for each walk and a failure
+  through each.
+
+**And the five task nodes written in place.** Built this far, `Client.call`'s
+reply check still made three remote calls to build its node:
+`core@Task:map`, then `geng_prim:task_map`, then `geng_rt:task_map`. D442
+writes an arithmetic primitive's `geng_prim` body in place, and a task node's
+body is the node: `Geng.Beam.Prim.taskNode` writes `task_succeed`, `task_fail`,
+`task_and_then`, `task_on_error` and `task_map` as their tuples. Six pairs on
+the same build, `server_calls`' Geng ÷ Gleam: as built median 1.086, with the
+nodes in place 1.075, and two remote calls fewer on every task a program makes.
+
+### TT47.2 · D478's measure
+
+`bench/languages/run.sh`, six runs of the build, each run's Geng ÷ Gleam:
+
+| | runs | median |
+|---|---|---|
+| `fib 27` | 0.866 0.854 0.862 0.899 0.873 0.854 | **0.864** |
+| `map_sum 200000` | 0.887 0.940 0.876 0.927 0.977 0.983 | **0.933** |
+| `word_count 200000 words` | 0.623 0.620 0.602 0.615 0.631 0.599 | **0.617** |
+| `server_calls 100000` | 1.103 1.084 1.059 1.071 1.043 1.111 | **1.078** |
+
+**Every workload is within D473's 1.10**, and `fib`, `map_sum` and
+`word_count` are ahead of Gleam. D440's speed item is closed. From §TT10's
+first measurement, 4.5–7.3× Erlang on the same four, to 0.6–1.1× Gleam: the
+Core inliner and inline primitives (D442), flat constructor tuples (D443), the
+scheduler waiting on a request's reply (D445), a task stepped without a
+scheduler until it waits (§TT17), allocation off the call path (D448, §TT24),
+a tree of one in a loop's arguments (§TT19), waits made in place (D470), range
+checks and a range analysis (D474, D475), rows declared to run in place (D476)
+and `Task.map` a node (D477).
+
+### TT47.3 · The gates
+
+Seven of ten at the first run, in 2,928 s, and the three were bookkeeping:
+`run` at 1,461 pass, 35 diverge and 176 skip, every Geng target and
+JavaScript's `_TaskPrim_map` among them; `core-golden` wanted `--update`,
+`core.Task`'s digest and six programs' link one or two bindings shorter,
+`map`'s lambda being gone, and nothing else moved; `beam`'s link check
+compares against those same link goldens, and held once they were updated,
+with the prim table at 171 names, each at its code; and `fmt` wanted
+`Geng.Core.Prim` formatted. `wire`'s reports moved with the Core. `fmt-fuzz`
+left out, since no syntax moved.

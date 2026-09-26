@@ -44,7 +44,15 @@ call how op args =
 
         Just name ->
             if Array.member name implemented then
-                when inlined how name args is
+                when
+                    (when taskNode name args is
+                        Just node ->
+                            Just node
+
+                        Nothing ->
+                            inlined how name args
+                    )
+                is
                     Just written ->
                         Ok written
 
@@ -53,6 +61,34 @@ call how op args =
 
             else
                 Err ("the primitive " ++ name ++ ", which geng_prim does not implement yet")
+
+
+{-| D477 · The task primitives whose `geng_prim.erl` body is only the node
+`geng_rt` steps, written as that node, as D442 writes an arithmetic one's body
+(`m2-beam-toptier.md` §TT46): `Task.map`'s `{map, F, T}`, and `succeed`,
+`fail`, `andThen` and `onError`'s. Each was two remote calls, through
+`geng_prim` and `geng_rt`, to build one tuple, on every task a program makes.
+-}
+taskNode : String -> Array String -> Maybe String
+taskNode name args =
+    when { name = name, args = args } is
+        { name = "task_succeed", args = [ v ] } ->
+            Just ("{succeed, " ++ v ++ "}")
+
+        { name = "task_fail", args = [ e ] } ->
+            Just ("{fail, " ++ e ++ "}")
+
+        { name = "task_and_then", args = [ k, t ] } ->
+            Just ("{and_then, " ++ k ++ ", " ++ t ++ "}")
+
+        { name = "task_on_error", args = [ k, t ] } ->
+            Just ("{on_error, " ++ k ++ ", " ++ t ++ "}")
+
+        { name = "task_map", args = [ f, t ] } ->
+            Just ("{map, " ++ f ++ ", " ++ t ++ "}")
+
+        _ ->
+            Nothing
 
 
 {-| The primitives written in place (D442): each is `geng_prim.erl`'s body for
@@ -387,7 +423,7 @@ implemented =
     , "tr_get"
     , "tr_length"
     , "tr_to_array"
-    -- `TaskOp`, the 16 that are live: `task_finally` is retired by D282 and
+    -- `TaskOp`, the 17 that are live: `task_finally` is retired by D282 and
     -- keeps its code with no type. `debug_log` has none either, which is the
     -- eighth and last of the codes with no function behind them.
     , "task_succeed"
@@ -403,6 +439,7 @@ implemented =
     , "task_parallel"
     , "task_context"
     , "task_with_context"
+    , "task_map"
     , "source_new"
     , "source_next"
     , "source_close"

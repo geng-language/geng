@@ -96,7 +96,7 @@
 -export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2,
          task_concurrent/1, task_race/2, task_bracket/3, task_map2/3,
          task_spawn/1, task_kill/1, task_parallel/1,
-         task_context/0, task_with_context/2,
+         task_context/0, task_with_context/2, task_map/2,
          source_new/0, source_next/1, source_close/1]).
 
 -define(WIDTH32, 16#100000000).
@@ -1159,6 +1159,9 @@ task_kill(Pid) -> geng_rt:task_kill(Pid).
 task_context() -> geng_rt:task_context().
 
 task_with_context(Context, T) -> geng_rt:task_with_context(Context, T).
+
+%% D477 · `Task.map`, a node of its own (m2-beam-toptier.md §TT46).
+task_map(F, T) -> geng_rt:task_map(F, T).
 
 %% D252: a zero-arity primitive, as `task_context` is (D449). `Source.new` is a `Task`, and a
 %% `Task` allocates nothing until it is run, so a unit argument would buy no

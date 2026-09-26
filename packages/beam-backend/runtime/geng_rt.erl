@@ -31,7 +31,7 @@
 
 %% The `task_` and `source_` primitives, in `Core.Prim`'s spelling (C13). The
 %% backend emits a call to one of these for each of them.
--export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2,
+-export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2, task_map/2,
          task_bracket/3, task_concurrent/1, task_race/2, task_map2/3,
          task_spawn/1, task_kill/1, task_context/0, task_with_context/2,
          source_new/0, source_next/1, source_close/1]).
@@ -72,6 +72,8 @@
 %%   {and_then, K, T}        a continuation and a task
 %%   {on_error, K, T}        a continuation and a task
 %%   {bracket, Rel, T}       a release thunk and a task
+%%   {map, F, T}             a function and a task (D477): F applied to T's
+%%                           value, as a frame `{map, F}` a failure passes
 %%
 %% and one the scheduler builds for itself, which a step reads as a `[V]`:
 %%
@@ -83,6 +85,11 @@
 task_succeed(V) -> {succeed, V}.
 task_fail(E) -> {fail, E}.
 task_and_then(K, T) -> {and_then, K, T}.
+
+%% D477 · `Task.map`, which was `and_then` of a closure answering `succeed`:
+%% a node of its own, stepped by applying `F` to the value where it stands
+%% (m2-beam-toptier.md §TT46).
+task_map(F, T) -> {map, F, T}.
 task_on_error(K, T) -> {on_error, K, T}.
 
 %% D449 · A Geng process's context, an `Array { key : String, value : String }`
@@ -221,6 +228,8 @@ run(Task, Parent) ->
 %% node with the stack folded back around it, runs as it always did. Nothing
 %% here receives, so an exit from `Parent` waits in the mailbox as it did.
 quick({succeed, V}, [{ok, K} | S], C) -> quick(K(V), S, C);
+quick({succeed, V}, [{map, F} | S], C) -> quick({succeed, F(V)}, S, C);
+quick({fail, _} = T, [{map, _} | S], C) -> quick(T, S, C);
 quick({succeed, _} = T, [{error, _} | S], C) -> quick(T, S, C);
 quick({fail, E}, [{error, K} | S], C) -> quick(K(E), S, C);
 quick({fail, _} = T, [{ok, _} | S], C) -> quick(T, S, C);
@@ -228,6 +237,7 @@ quick(T, [{context, Before} | S], _) when element(1, T) =:= succeed; element(1, 
 quick({succeed, V}, [], _) -> {done, {ok, V}};
 quick({fail, E}, [], _) -> {done, {error, E}};
 quick({and_then, K, T}, S, C) -> quick(T, [{ok, K} | S], C);
+quick({map, F, T}, S, C) -> quick(T, [{map, F} | S], C);
 quick({on_error, K, T}, S, C) -> quick(T, [{error, K} | S], C);
 quick({context}, S, C) -> quick({succeed, C}, S, C);
 quick({with_context, C2, T}, S, C) -> quick(T, [{context, C} | S], C2);
@@ -272,6 +282,7 @@ one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
 one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
 one({fail, E}, S, P, Done, C) -> one_unwind(error, E, S, P, Done, C);
 one({and_then, K, T}, S, P, Done, C) -> one(T, [{ok, K} | S], P, Done, C);
+one({map, F, T}, S, P, Done, C) -> one(T, [{map, F} | S], P, Done, C);
 one({on_error, K, T}, S, P, Done, C) -> one(T, [{error, K} | S], P, Done, C);
 one({bracket, Rel, T}, S, P, Done, C) -> one(T, [{release, Rel} | S], P, Done, C);
 one({and_then_sys, K, T}, S, P, Done, C) -> one(T, [{sys, ok, K} | S], P, Done, C);
@@ -383,6 +394,8 @@ started(F, Token, S, P, Done, C) ->
             killed(P, From, KRef, Why)
     end.
 
+one_unwind(ok, V, [{map, F} | Rest], P, Done, C) ->
+    one_unwind(ok, F(V), Rest, P, Done, C);
 one_unwind(Kind, V, [{Kind, K} | Rest], P, Done, C) ->
     one(K(V), Rest, P, Done, C);
 one_unwind(Kind, V, [{sys, Kind, K} | Rest], P, Done, C) ->
@@ -965,7 +978,8 @@ system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 %% §E18.2 · The step, and §E18.1's per-process state
 %%
 %%   root    the task this process is working on, or none once it is finished
-%%   stack   frames, innermost first: {ok, K}, {error, K} or {release, Rel}
+%%   stack   frames, innermost first: {ok, K}, {error, K}, {map, F} (D477) or
+%%           {release, Rel}
 %%   wait    the identity of the wait in progress, or none
 %%   cancel  that wait's cancel function, or none
 %%   done    the identity of the wait it last finished, or none (D447)
@@ -997,6 +1011,8 @@ step(Gid, P, {source_answer, _, V}, Stack) ->
     unwind(Gid, P, ok, [V], Stack);
 step(Gid, P, {fail, E}, Stack) ->
     unwind(Gid, P, error, E, Stack);
+step(Gid, P, {map, F, T}, Stack) ->
+    step(Gid, P, T, [{map, F} | Stack]);
 step(Gid, P, {and_then, K, T}, Stack) ->
     step(Gid, P, T, [{ok, K} | Stack]);
 step(Gid, P, {on_error, K, T}, Stack) ->
@@ -1050,6 +1066,8 @@ unwind(Gid, P, Kind, V, []) ->
         #{on_done := none} -> ok;
         #{on_done := F} -> F({Kind, V})
     end;
+unwind(Gid, P, ok, V, [{map, F} | Rest]) ->
+    unwind(Gid, P, ok, F(V), Rest);
 unwind(Gid, P, Kind, V, [{Kind, K} | Rest]) ->
     %% A program's continuation is a function from a value to a task, and
     %% cannot reach this process's state, so the state stays in hand.

@@ -902,6 +902,30 @@ task_rows() ->
                                     geng_prim:task_succeed(2)))
         end),
 
+    %% D477 · `task_map` is a node of its own, stepped in each of the
+    %% scheduler's four walks: before a task's first wait (`quick`), in a tree
+    %% of one (`one/5`), and in a tree of several (`step`, `unwind`); a failure
+    %% passes its frame (m2-beam-toptier.md §TT46).
+    row("task_map: the function applied to the value, before any wait", {ok, 20},
+        fun() -> geng_rt:run(geng_prim:task_map(fun(V) -> V * 2 end, geng_prim:task_succeed(10))) end),
+    row("task_map: a failure passes it", {error, nope},
+        fun() -> geng_rt:run(geng_prim:task_map(fun(V) -> V * 2 end, geng_prim:task_fail(nope))) end),
+    row("task_map: over a task that waits, in a tree of one", {ok, 20},
+        fun() ->
+            Wait = geng_rt:binding(fun(A) -> spawn(fun() -> A(geng_prim:task_succeed(10)) end), none end),
+            geng_rt:run(geng_prim:task_map(fun(V) -> V * 2 end, Wait))
+        end),
+    row("task_map: nested, in a scope's children", {ok, {21, 30}},
+        fun() ->
+            Inner = fun(N) -> geng_prim:task_map(fun(V) -> V + 1 end, geng_prim:task_map(fun(V) -> V * 2 end, geng_prim:task_succeed(N))) end,
+            geng_rt:run(geng_prim:task_concurrent({Inner(10), geng_prim:task_map(fun(V) -> V * 3 end, geng_prim:task_succeed(10))}))
+        end),
+    row("task_map: a failure in a scope's child passes it and settles the scope", {error, nope},
+        fun() ->
+            geng_rt:run(geng_prim:task_concurrent({geng_prim:task_map(fun(V) -> V end, geng_prim:task_fail(nope)),
+                                                   geng_prim:task_succeed(1)}))
+        end),
+
     %% §E2 clause 3: a failed acquisition never pushes a release frame, so the
     %% release does not run.
     %% The answer is the *use*'s, and the release ran after it. `!` answers the
