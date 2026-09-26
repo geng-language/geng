@@ -5823,6 +5823,9 @@ work first, since the rest stands on an application that owns its processes.
       server by whether the new build's check reads the old state.
       `bench/upgrade/release.sh` upgrades one deployment through four
       releases.*
+      *D458 reviewed 2026-09-26 (§TT40): a migration runs only when the
+      check fails, as built, and a change of meaning is a change of type
+      (D466).*
 - [x] **ETS**: a typed table — keys and values checked in and out as
       `Inbound`/`Outbound` do — with the access and ownership modes
       `big-experiment`'s hot data used (public, read-concurrent, owned by a

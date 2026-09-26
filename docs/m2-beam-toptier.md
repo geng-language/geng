@@ -3892,3 +3892,41 @@ measurement of a server with no release.
 35 diverge and 176 skip, no golden moved, `suites` at 31 of 31, and `beam`
 with **32 interop cases**, `server-release` among them, and `erlc` giving no
 warning on the 18 modules. `fmt-fuzz` left out, since no syntax moved.
+
+---
+
+## TT40 · D458 reviewed: a migration runs when the check fails — 2026-09-26
+
+Gilbert reviewed D458 (§TT28.1). Its order, keep before migrate, sends a
+change of meaning without a change of type through as kept: an `Int` of
+seconds that v2 reads as milliseconds passes v2's check, and the migration
+written for it never runs.
+
+How Erlang does it: the appup names each module whose processes are
+converted, `{update, Mod, {advanced, Extra}}`, and for those `code_change(OldVsn,
+State, Extra)` always runs, with no check of the state before it. It tells a
+state that needs converting from one that does not by `OldVsn`, the module's
+`-vsn` or its MD5, and ends in a clause that answers the state unchanged. A
+changed record the appup does not name reaches the new code as the old tuple,
+crashes it, and the supervisor restarts it empty. Elixir's `GenServer` has the
+same callback, answering the state by default, and `mix release` writes no
+appups, so most Elixir deployments restart; Gleam has no upgrade.
+
+Geng's migration is not told a version, and that is what D458's order stands
+on: a `withMigration` stays in the source after the upgrade it was written for,
+and at the next one the state is already this build's, which the check keeps
+and the migration, run first, could not read. Three ways were put to Gilbert:
+the order as built, with a change of meaning made a change of type; handing
+the migration the earlier release's version, as `OldVsn` is; and running the
+migration first when it reads the old state, which runs a leftover migration
+again at every later upgrade whose state its old type happens to hold.
+
+- **D466** (on D458): **the order stays as built, and a change of what a
+  value means is a change of its type**: seconds that become milliseconds are
+  `Millis Int` where `Int` was, which v1's state does not pass, so the
+  migration runs. `Beam.Server.withMigration` and
+  `Beam.StateMachine.withMigration` say so.
+
+The three other points put with it (the decision taken at the upgrade rather than at
+release time, a failed migration restarting its server, a module-based server
+kept unchecked) were not ruled on, and stand as built.

@@ -228,7 +228,9 @@ withRelease finish (Spec s) =
 when an upgrade finds they are not this build's (D454, `m2-beam-toptier.md`
 §TT28), as [`Beam.Server.withMigration`](Beam-Server#withMigration) does for a
 server. `old` is the record `{ data : OldData, state : OldState }`, the
-earlier build's two types declared again here.
+earlier build's two types declared again here. As there, it runs only when this
+build's types cannot hold what the earlier build left, so a change of meaning
+is a change of type (D466).
 -}
 withMigration : Migrate old => (old -> Task Never { data : data, state : state }) -> Spec state data -> Spec state data
 withMigration make (Spec s) =

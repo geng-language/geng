@@ -431,6 +431,14 @@ one, so it may rewrite the tables the server owns, whose rows the earlier
 build wrote in its own shape. An old state `old` cannot hold, or one with a
 function in it, and a task that crashes, start the server again on this
 build, as a server without a migration is.
+
+The migration runs only when this build's type cannot hold the old state: an
+old state it can hold is kept as it is, and the migration is not run (D466).
+So a change of what a value means is a change of its type. A count of seconds
+that becomes one of milliseconds is a new type, `Millis Int` where `Int` was,
+which the old state cannot pass, and not an `Int` read differently, which it
+passes untouched. The same rule is what lets a migration stay in the source
+after its upgrade: a later build whose state is already this one keeps it.
 -}
 withMigration : Migrate old => (old -> Task Never state) -> Spec state -> Spec state
 withMigration make (Spec s) =
