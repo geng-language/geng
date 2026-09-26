@@ -4226,3 +4226,158 @@ row that answers before it returns.
    with no process. How a row declares its direct form, beside D387's
    `Succeed`/`Fail` shape, is the build's first design question. *Leaning
    yes.*
+
+---
+
+## TT43 · Gilbert's answers to §TT42.4, and what was built — 2026-09-26
+
+Gilbert took all four:
+
+- **D467** (Q1): **a scheduler keeps its requests' soonest deadline** and
+  does not find it at every wait: `soonest`, built.
+- **D468** (Q2): **§BM19.1 is closed.** A tree of one keeps its state in
+  `one/5`'s arguments (§TT19), a tree of several in the process dictionary,
+  where it is at most 10 to 15% of such a tree's time. Fewer writes per scope
+  is registered, for when a program's profile asks.
+- **D469** (Q3): **a task stays the tree of nodes §E18.1 has.** Not built.
+- **D470** (Q4): **a tree of one makes its waits in place.**
+
+### TT43.1 · D470's shape: the runtime's waits, not a form per row
+
+§TT42.4 left how a row declares its direct form to the build. Two shapes were
+measured, the second after the question was put (`bench/task-direct`,
+`inplace.diff`, the build `basei`):
+
+- **declared** (`basex`): an `erlang` row names a second function that does
+  its wait in place, and the backend emits it beside the first. The backend
+  writes the emitted Erlang before `erlc` has compiled `src/Ext`, so it
+  cannot find such a function by looking: `@extern` would carry it, which is
+  the front end's syntax, a field in Core's wire format (C10), the backend's
+  emission, and a second implementation of every row that has one.
+- **in place** (`basei`): a row that waits does so through the runtime
+  already — `Client.call` through `geng_rt:request/4`, and now
+  `Process.sleep` through `geng_rt:sleep/2`. `one/5` says in the dictionary
+  that the tree is a tree of one (`geng_inplace`, set when `run_tree` starts
+  it and erased when it escalates), and those two receive their answer
+  themselves inside the start function, calling `Succeed` or `Fail` as they
+  always did. A kill or the parent's exit met there is a `throw` back to
+  `one/5`'s `started/6`, which escalates and is killed as `one_wait` is; a
+  `sys` request is put back in the mailbox and the wait becomes the one it
+  would have been, entered for the scheduler, so `one_wait` answers `sys` and
+  escalates as it does today. Nothing a row, the front end, Core or the
+  backend has changes.
+
+| client side, ns a step (`client_micro`) | as built | declared | in place |
+|---|---|---|---|
+| a call, replied to at once | 647–668 | 345–352 | **489** |
+| words a call | 118 | 63 | **89** |
+| an extern answered at once | 125–142 | 78–81 | 124 |
+| `concurrent [binding]` | 1,343 | 1,363 | 1,319 |
+| sequential round trip, µs | 1.45 | 1.13–1.29 | **1.28–1.34** |
+
+In place gets a call three fifths of the way; the rest is the `Succeed` and
+`Fail` closures, the token and the slot, which a declared form does without,
+and it is the declared form's too that an extern answering at once gains 45
+ns. Neither is worth a change to Core's wire format and a second
+implementation of a row, when nothing measured asks for them: **D470 is
+built in place**, and the declared form is registered with these numbers.
+
+### TT43.2 · What was built
+
+- `packages/beam-backend/runtime/geng_rt.erl`: D467 (`requested/3` keeps
+  `geng_soon`; `expire/1` finds it again; `set_requests/1` erases it with the
+  last request), D470 (`request/4` and `sleep/2` in place under
+  `geng_inplace`, `in_place/5` and `slept/5` their receives, `started/6` the
+  catch), and the comment on the dictionary D468 closes. `Runtime.geng` is
+  embedded again (`beam.py --embed`) and the compiler rebuilt.
+- `core`'s `geng_core_process:sleep/3` is `geng_rt:sleep/2` (core fork).
+- `Beam.Client`'s documentation says a tree of one waits for the reply itself.
+- `geng_rt_rules` has eleven rows more (81): a tree of one enters no request
+  while it waits and a scope's call is entered; a call made in place times
+  out, meets a server that is gone, is killed and has its parent exit with its
+  bracket's release run first, and answers `sys:get_state`, `suspend` and
+  `resume` with the reply still reaching it; a sleep made in place answers,
+  is killed with its release run, and answers `sys` and still ends; and a
+  request's limit holds after a sooner one has ended (D467). A measured row
+  puts 4,096 processes in calls at 3.6 µs a call.
+
+### TT43.3 · Measured on the build
+
+`bench/fanout`, two runs, µs a call:
+
+| row | before (§TT41.1) | built | × Erlang |
+|---|---|---|---|
+| sequential | 1.41–1.46 | **1.27–1.29** | 1.46–1.53 |
+| fanout, 4 servers | 2.61–2.63 | 2.68–2.70 | 2.19–2.22 |
+| fanout, 16 servers | 2.95–2.98 | 2.74–2.78 | 2.37–2.40 |
+| fanout raced, 4 servers | 3.70–3.75 | 3.96–3.99 | 3.38–3.58 |
+| fibers, 16 | 2.02–2.07 | 1.81–1.84 | 5.74–5.75 |
+| fibers, 256 | 7.63–7.72 | **2.02–2.10** | 7.67–7.81 |
+| fibers, 4,096 | 83.2–83.4 | **4.02–4.03** | 11.5–12.0 |
+
+The raced row is where §TT41.2 found it under `soonest` alone, 3.69–4.01:
+its sleeps are a scope's children, so not in place, and §TT18.1's heap spread
+is the rest. `bench/languages/run.sh`, two runs: `server_calls` **1.55–1.58×**
+Erlang, from 1.62–1.75× at §TT24 (Gleam 1.28–1.29×, Elixir 0.97–1.02×);
+`fib` 1.47–1.56×, `map_sum` 0.71–0.76× and `word_count` 2.88–3.00×, where
+they were.
+
+### TT43.4 · §BM24.4 again, closed as decided (D471)
+
+The second of the three M2 items waiting for a program. `m2-beam.md` §BM24.4
+decided on 2026-09-20 not to cache the runtime's `erlc`: 0.30 s of a 5.0 s
+build, three modules. The runtime is six modules now, 3,267 lines, and
+measured again beside the gates (CPU time, which their load moves least):
+
+| | 2026-09-20 | 2026-09-26 |
+|---|---|---|
+| the runtime's `erlc` | 0.30 s | 0.44–0.53 s CPU |
+| a build of `bench/fanout` (37 modules) | 5.0 s, a small program | 6.7–7.2 s wall, 9.8–10.5 s CPU |
+
+About 5% of a build, as it was.
+
+- **D471**: **§BM24.4 is closed as decided: the runtime's `erlc` is not
+  cached.** Half a second a build is still mostly the harness's, and a
+  cache's failure, a runtime compiled by another OTP loaded at run time, is
+  worse than the half second. The design stays in `open-items.md`.
+
+### TT43.5 · §EI25.3 again, closed as decided (D472)
+
+The third. `m2-interop.md` §EI25.3 left an outward walk without holes: the
+backend refuses `Outbound.out` at a type that still holds a variable, rather
+than send a `Dict` inside it as Geng's tree, and the first program to reach
+the refusal was to decide whether `Out` grows holes as `Norm` has them. Three
+probes looked for such a program:
+
+- a generic function sending a value that holds its own variable,
+  `castAll : Pid -> Dict String a -> Task x {}` over `Client.cast`, is
+  refused by the type checker, which asks for `Outbound a =>`;
+- with `Outbound a =>`, called at `Int`, it builds, and the specializer
+  leaves no variable for the backend: `Client.cast` specialized at
+  `Dict String Int`;
+- polymorphic recursion, the way past a specializer, is not a Geng program:
+  the type checker refuses it.
+
+So the refusal is reached only where the specializer gives up on a
+constrained site, and since D357 it gives up nowhere: every suite's list is
+empty (D356) and `run.py`'s `geng-hs-spec` refuses a corpus program with one.
+
+- **D472**: **§EI25.3 is closed as decided: an outward walk grows no
+  holes.** The refusal stays and names the site. A give-up that reached it
+  would be fixed in the specializer, which also takes away the dictionary
+  passed at run time.
+
+With D468, D471 and D472 the three M2 items that were waiting for a program
+are closed.
+
+### TT43.6 · The gates
+
+Nine of ten at the first run, in 3,578 s: `run` at 1,461 pass, 35 diverge and
+176 skip, no golden moved, and `suites` at 31 of 31. `beam` failed one row:
+`interop/otp-worker`'s `later` sleeps 0 ms and its driver monitors it only
+once `start_child` has returned, and a sleep of 0 made in place ends before
+that, so the monitor answered `noproc` where it had answered `normal`. The
+race was the driver's, which a spawned timer had hidden; `later` sleeps 20 ms,
+as its neighbour `short` does, and `beam` holds on the run after it, with
+`geng_rt_rules` at 81 rows and the link at 140 of 140. `fmt-fuzz` left out,
+since no syntax moved.

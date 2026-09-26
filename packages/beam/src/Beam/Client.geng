@@ -26,7 +26,10 @@ converted from is the `Outbound` constraint's to supply, as the reply's is
 **The call blocks nothing** (D375, D445). It is sent with
 `gen_server:send_request`, and the scheduler running the task takes the reply
 from its mailbox when it comes, so other tasks run meanwhile, and no process is
-started for the call. Cancelling the task drops the request.
+started for the call. Cancelling the task drops the request. A task that is the
+only one its tree runs has nothing to run meanwhile, and waits for the reply
+itself, as `gen_server:call` does (D470), still taking a kill, its parent's
+exit and a `sys` request as the scheduler would.
 
 @docs CallError, call, callWithin, cast
 

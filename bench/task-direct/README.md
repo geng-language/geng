@@ -12,3 +12,7 @@ erl -noshell -pa base/ebin -eval 'code:ensure_loaded(geng_rt)' -s client_micro m
 erl -noshell -pa basex/ebin -run fanout_driver main sequential fanout
 erlc -o basex/ebin rules_probe.erl && erl -noshell -pa basex/ebin -s rules_probe main
 ```
+
+`prep.sh` patches the runtime as it was at geng-lang 530e9d2, before D467 and
+D470 (§TT43); `basei/` is what was built. Run it against a build of that
+commit.

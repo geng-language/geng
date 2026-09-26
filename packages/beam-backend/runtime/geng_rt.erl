@@ -39,8 +39,9 @@
 %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
 -export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
-%% D445 · a `gen_server` request this scheduler waits on itself.
--export([request/4]).
+%% D445 · a `gen_server` request this scheduler waits on itself; D470 · a
+%% sleep, which a tree of one makes in place.
+-export([request/4, sleep/2]).
 
 %% `main`, and how a program ends (§E18.7).
 -export([run_main/1, run_main/2, run_main/3, args/0, set_exit_code/1, setup_io/0, logger_geng/0]).
@@ -149,15 +150,19 @@ extern_binding(Label, Start) ->
 %%   {gp, Gid}     one Geng process
 %%   {scope, Sid}  one `concurrent` or `race`
 %%   geng_reqs     the `gen_server` requests waited on, by request id (D445)
+%%   geng_soon     their soonest deadline, or one earlier (D467)
 %%   geng_one      a tree of one's answer given in this process (§TT19)
+%%   geng_inplace  `{Parent}` while the tree is a tree of one, whose waits
+%%                 may be made in place (D470)
 %%
 %% The process dictionary is per Erlang process by construction, which is
 %% exactly one scheduler, and `run/2` refuses a second in the same process.
 %% §BM13 measured the cost: an `andThen` step is 0.37 µs here against 0.25 for
-%% the mapping that kept its state in a loop's arguments. Threading the state
-%% instead needs the scopes to become nodes the scheduler owns rather than
-%% bindings whose children run side-effecting continuations, and that waits for
-%% a program whose profile asks for it.
+%% the mapping that kept its state in a loop's arguments. A tree of one keeps
+%% it in `one/5`'s arguments (§TT19); a tree of several keeps it here (D468):
+%% it would need its processes by id in a map in place of the dictionary, and
+%% the dictionary is at most 10 to 15% of such a tree's time (m2-beam-toptier.md
+%% §TT41.3).
 %% ---------------------------------------------------------------------------
 
 %% Run a task to its outcome, `{ok, V}` or `{error, E}`, in this process.
@@ -210,6 +215,7 @@ quick(T, S, C) -> {wait, T, S, C}.
 
 run_tree(Task, Stack, Context, Parent) ->
     put(geng_queue, []),
+    put(geng_inplace, {Parent}),
     try
         one(Task, Stack, Parent, none, Context)
     after
@@ -233,6 +239,12 @@ run_tree(Task, Stack, Context, Parent) ->
 %% process is written into the dictionary as `{gp, one}` and the tree goes on in
 %% `sched/1` exactly as it always did (`escalate/5`). `one` is the Gid the
 %% messages from elsewhere already name, so `deliver` finds it.
+%%
+%% D470 · Until then a wait may be made in place: `geng_inplace` says so, and
+%% `request/4` and `sleep/2` receive their answer themselves, inside the start
+%% function, where there is nothing else to run. A kill or the parent's exit
+%% met there is thrown back to the clause that called the start function
+%% (`started/6`), which escalates and is killed as `one_wait` is.
 %% ---------------------------------------------------------------------------
 
 one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
@@ -250,10 +262,7 @@ one({extern, Label, Start}, S, P, Done, C) ->
     Self = self(),
     Succeed = fun(V) -> extern_answer(Self, Token, Label, {succeed, V}) end,
     Fail = fun(E) -> extern_answer(Self, Token, Label, {fail, E}) end,
-    Cancel = case C of
-        {} -> Start(Succeed, Fail);
-        _ -> started_with(C, fun(_) -> Start(Succeed, Fail) end, none)
-    end,
+    Cancel = started(fun() -> Start(Succeed, Fail) end, Token, S, P, Done, C),
     Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
     case get(geng_queue) of
         [] ->
@@ -277,10 +286,7 @@ one({binding, Start}, S, P, Done, C) ->
         end,
         ok
     end,
-    Cancel = case C of
-        {} -> Start(Answer);
-        _ -> started_with(C, Start, Answer)
-    end,
+    Cancel = started(fun() -> Start(Answer) end, Token, S, P, Done, C),
     Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
     case get(geng_queue) of
         [] ->
@@ -288,6 +294,20 @@ one({binding, Start}, S, P, Done, C) ->
         _ ->
             escalate(Token, Cancels, S, Done, C),
             sched(P)
+    end.
+
+%% A start function of a tree of one, under the process's context (D449), and
+%% a wait it made in place and was killed in (D470).
+started(F, Token, S, P, Done, C) ->
+    try
+        case C of
+            {} -> F();
+            _ -> started_with(C, fun(_) -> F() end, none)
+        end
+    catch
+        throw:{geng_inplace, From, KRef, Why} ->
+            escalate(Token, none, S, Done, C),
+            killed(P, From, KRef, Why)
     end.
 
 one_unwind(Kind, V, [{Kind, K} | Rest], P, Done, C) ->
@@ -413,6 +433,7 @@ current_context() ->
     end.
 
 escalate(Token, Cancel, S, Done, C) ->
+    erase(geng_inplace),
     put({gp, one}, #{root => waiting, stack => S, wait => Token, cancel => Cancel,
                      done => Done, killed => false, ctx => C,
                      on_done => fun(R) -> put(geng_result, R) end}),
@@ -439,7 +460,9 @@ scheduler_key(geng_main) -> true;
 scheduler_key({gp, _}) -> true;
 scheduler_key({scope, _}) -> true;
 scheduler_key(geng_reqs) -> true;
+scheduler_key(geng_soon) -> true;
 scheduler_key(geng_one) -> true;
+scheduler_key(geng_inplace) -> true;
 scheduler_key(geng_ctx) -> true;
 scheduler_key(_) -> false.
 
@@ -571,18 +594,124 @@ drain() ->
 %% cancelled first. What `request/4` answers is the cancel function.
 %% ---------------------------------------------------------------------------
 
--dialyzer({no_improper_lists, [sched/1, request/4, drop_request/1]}).
+-dialyzer({no_improper_lists, [sched/1, request/4, in_place/5, drop_alias/1, drop_request/1]}).
 
 request(Server, Request, Milliseconds, OnAnswer) ->
     R = erlang:monitor(process, Server, [{alias, demonitor}]),
     _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
+    case get(geng_inplace) of
+        {Parent} -> in_place(R, Milliseconds, OnAnswer, Parent, owned());
+        undefined -> requested(R, Milliseconds, OnAnswer)
+    end.
+
+%% The request entered for the scheduler's receive to take the reply among
+%% its others.
+%%
+%% D467 · The soonest deadline is kept rather than found at every wait, which
+%% read every request and made a tree of N processes in calls O(N) a wait: 83
+%% µs a call at 4,096 (m2-beam-toptier.md §TT41.2). A request that ends leaves
+%% it as it is. A soonest that is too early wakes the receive once, and
+%% `expire`, which reads every request anyway, finds the true one.
+requested(R, Milliseconds, OnAnswer) ->
     Deadline = erlang:monotonic_time(millisecond) + Milliseconds,
     put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
+    case get(geng_soon) of
+        Soon when is_integer(Soon), Soon =< Deadline -> ok;
+        _ -> put(geng_soon, Deadline)
+    end,
     fun() -> drop_request(R), ok end.
+
+%% D470 · A tree of one waits for the reply here, as `gen_server:call` does,
+%% rather than entering the request and returning to `one_wait`: there is no
+%% other Geng process to run meanwhile. The receive takes what `one_wait`'s
+%% would have: the reply and the monitor's `'DOWN'` by the request only
+%% (D404), the time limit, a kill and the parent's exit, which unwind to
+%% `one/5` as a throw so its brackets release as `one_wait`'s kill does, and a
+%% `sys` request, which is put back in the mailbox while the call becomes the
+%% entered request it would have been, so the scheduler answers `sys` and the
+%% reply still reaches the call. A message that is none of these stays where it
+%% is for the next `one_wait`, which is also where a second answer from an
+%% extern is reported (D447).
+in_place(R, Ms, OnAnswer, Parent, Owned) ->
+    receive
+        {[alias | R], Reply} ->
+            erlang:demonitor(R, [flush]),
+            OnAnswer({reply, Reply}),
+            none;
+        {'DOWN', R, process, Server, Reason} ->
+            OnAnswer({error, {Reason, Server}}),
+            none;
+        {geng_kill, From, KRef} ->
+            drop_alias(R),
+            throw({geng_inplace, From, KRef, normal});
+        {'EXIT', Parent, Why} when Parent =/= undefined ->
+            drop_alias(R),
+            throw({geng_inplace, undefined, undefined, Why});
+        {'EXIT', _, normal} ->
+            in_place(R, Ms, OnAnswer, Parent, Owned);
+        {'EXIT', _, Reason} ->
+            exit(Reason);
+        {system, _, _} = Msg when Owned ->
+            self() ! Msg,
+            requested(R, Ms, OnAnswer)
+    after Ms ->
+        drop_alias(R),
+        OnAnswer(timeout),
+        none
+    end.
+
+drop_alias(R) ->
+    erlang:demonitor(R, [flush]),
+    receive {[alias | R], _} -> ok after 0 -> ok end.
+
+%% D470 · `Done` called after `Milliseconds`, or `infinity`, unless cancelled
+%% first: in place in a tree of one, as `in_place` waits for a reply, and
+%% otherwise in a timer process whose cancel is the answer. A `sys` request
+%% met in place hands the time that is left to a timer, as a call hands its
+%% request to the scheduler.
+sleep(Milliseconds, Done) ->
+    case get(geng_inplace) of
+        {Parent} -> slept(Milliseconds, none, Done, Parent, owned());
+        undefined -> timer(Milliseconds, Done)
+    end.
+
+slept(Ms, Deadline, Done, Parent, Owned) ->
+    receive
+        {geng_kill, From, KRef} ->
+            throw({geng_inplace, From, KRef, normal});
+        {'EXIT', Parent, Why} when Parent =/= undefined ->
+            throw({geng_inplace, undefined, undefined, Why});
+        {'EXIT', _, normal} ->
+            D = deadline(Ms, Deadline),
+            slept(left(D), D, Done, Parent, Owned);
+        {'EXIT', _, Reason} ->
+            exit(Reason);
+        {system, _, _} = Msg when Owned ->
+            self() ! Msg,
+            timer(left(deadline(Ms, Deadline)), Done)
+    after Ms ->
+        Done(),
+        none
+    end.
+
+deadline(infinity, _) -> infinity;
+deadline(Ms, none) -> erlang:monotonic_time(millisecond) + Ms;
+deadline(_, Deadline) -> Deadline.
+
+left(infinity) -> infinity;
+left(Deadline) -> max(0, Deadline - erlang:monotonic_time(millisecond)).
+
+timer(Ms, Done) ->
+    Timer = spawn(fun() ->
+        receive cancel -> ok
+        after Ms -> Done()
+        end
+    end),
+    fun() -> Timer ! cancel, ok end.
 
 %% No requests is no entry, which `requests/0` reads as the empty map: an
 %% `erase` stores nothing, where a `put` stores a new tuple.
-set_requests(Reqs) when map_size(Reqs) =:= 0 -> erase(geng_reqs);
+set_requests(Reqs) when map_size(Reqs) =:= 0 -> erase(geng_soon), erase(geng_reqs);
 set_requests(Reqs) -> put(geng_reqs, Reqs).
 
 requests() ->
@@ -606,16 +735,20 @@ answered(R, Msg) ->
 
 next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
     infinity;
-next_deadline(Reqs) ->
-    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
-    max(0, Soonest - erlang:monotonic_time(millisecond)).
+next_deadline(_) ->
+    max(0, get(geng_soon) - erlang:monotonic_time(millisecond)).
 
 %% Every request whose deadline has passed answers `timeout`, as
-%% `gen_server:call` exits with one.
+%% `gen_server:call` exits with one, and the soonest deadline is found again
+%% among those left (D467).
 expire(Reqs) ->
     Now = erlang:monotonic_time(millisecond),
     [begin drop_request(R), OnAnswer(timeout) end
      || {R, {D, OnAnswer}} <- maps:to_list(Reqs), D =< Now],
+    case [D || {D, _} <- maps:values(requests())] of
+        [] -> erase(geng_soon);
+        Ds -> put(geng_soon, lists:min(Ds))
+    end,
     ok.
 
 %% The monitor `send_request` made is also the reply's alias, and removing it

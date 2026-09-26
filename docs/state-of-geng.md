@@ -850,7 +850,7 @@ What is left, and where it may run:
 | **a top-tier BEAM target** (D440): every gap `beam-production.md` found — a Geng supervision tree with dynamic children, `geng release` and appups, logging, application configuration, `gen_statem`, state migration, ETS, testing on the BEAM, a benchmark — `open-items.md` "M2 — a top-tier BEAM target" | before M3 |
 | **the pre-M3 gate** — mutual tail recursion on JavaScript, and the rest of `open-items.md`'s "Pre-M3 gate" | before M3 |
 | `warts.md` §9's per-platform ledger of number operations slower than the host | as each backend is measured |
-| the outward walk's holes (§EI25.3), and a `Dict` at a type variable | when a program asks |
+| a `Dict` at a type variable (the outward walk's holes, §EI25.3, closed as decided by D472) | when a program asks |
 | `geng/regex`, as a survey | beside M3 |
 | `gren-argparse`'s examples and suite | beside M3 |
 | the concurrency package (D55, D56), retiring `Process.spawn`/`kill` | not scheduled |

@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH"
 src="$here/../fanout/geng/lib.otp/src"
-for b in base basex direct directx; do
+for b in base basex basei direct directx; do
   rm -rf "$here/$b"; mkdir -p "$here/$b/src" "$here/$b/ebin"
   cp -r "$src/." "$here/$b/src/"
   patch -s -d "$here/$b/src" -p1 < "$here/../fanout/variants/soonest.diff"
@@ -30,6 +30,9 @@ s, n = re.subn(r'geng_rt:extern\((<<"[^"]*callExtern">>), (fun\(Succeed, Fail\) 
 if n != 1: sys.exit("callExtern not found")
 open(p, "w").write(s)
 PY
+# basei/: the runtime as built, with inplace.diff: a tree of one lets
+# geng_rt:request/4 wait for the reply in place (includes its own selfreply).
+patch -s -d "$here/basei/src" -p1 < "$here/inplace.diff"
 for b in direct directx; do
   patch -s -d "$here/$b/src" -p1 < "$here/hybrid.diff"
   cp "$here/geng_direct.erl" "$here/$b/src/"
@@ -67,9 +70,9 @@ for p in sys.argv[1:]:
     else: sys.exit("no request in " + p)
     open(p, "w").write(s)
 PY
-for b in base basex direct directx; do cp "$here/client_micro.erl" "$here/$b/src/"; done
-for b in base basex direct directx; do
+for b in base basex basei direct directx; do cp "$here/client_micro.erl" "$here/$b/src/"; done
+for b in base basex basei direct directx; do
   (cd "$here/$b/src" && erlc -o "$here/$b/ebin" $(find . -name '*.erl'))
 done
-for b in base basex direct directx; do erlc -o "$here/$b/ebin" "$here/../fanout/erlang/fanout_erl.erl"; done
+for b in base basex basei direct directx; do erlc -o "$here/$b/ebin" "$here/../fanout/erlang/fanout_erl.erl"; done
 echo "built base/, basex/, direct/ and directx/"

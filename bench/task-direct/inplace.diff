@@ -1,0 +1,100 @@
+--- a/geng_rt.erl
++++ b/geng_rt.erl
+@@ -210,6 +210,7 @@
+ 
+ run_tree(Task, Stack, Context, Parent) ->
+     put(geng_queue, []),
++    put(geng_inplace, {Parent}),
+     try
+         one(Task, Stack, Parent, none, Context)
+     after
+@@ -250,9 +251,15 @@
+     Self = self(),
+     Succeed = fun(V) -> extern_answer(Self, Token, Label, {succeed, V}) end,
+     Fail = fun(E) -> extern_answer(Self, Token, Label, {fail, E}) end,
+-    Cancel = case C of
+-        {} -> Start(Succeed, Fail);
+-        _ -> started_with(C, fun(_) -> Start(Succeed, Fail) end, none)
++    Cancel = try
++        case C of
++            {} -> Start(Succeed, Fail);
++            _ -> started_with(C, fun(_) -> Start(Succeed, Fail) end, none)
++        end
++    catch
++        throw:{geng_inplace, cancel, From, KRef, Why} ->
++            escalate(Token, none, S, Done, C),
++            killed(P, From, KRef, Why)
+     end,
+     Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
+     case get(geng_queue) of
+@@ -413,6 +420,7 @@
+     end.
+ 
+ escalate(Token, Cancel, S, Done, C) ->
++    erase(geng_inplace),
+     put({gp, one}, #{root => waiting, stack => S, wait => Token, cancel => Cancel,
+                      done => Done, killed => false, ctx => C,
+                      on_done => fun(R) -> put(geng_result, R) end}),
+@@ -441,6 +449,7 @@
+ scheduler_key(geng_reqs) -> true;
+ scheduler_key(geng_soon) -> true;
+ scheduler_key(geng_one) -> true;
++scheduler_key(geng_inplace) -> true;
+ scheduler_key(geng_ctx) -> true;
+ scheduler_key(_) -> false.
+ 
+@@ -575,8 +584,52 @@
+ -dialyzer({no_improper_lists, [sched/1, request/4, drop_request/1]}).
+ 
+ request(Server, Request, Milliseconds, OnAnswer) ->
+-    R = erlang:monitor(process, Server, [{alias, demonitor}]),
+-    _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
++    R = case get(geng_selfreply) of
++        true -> R0 = erlang:monitor(process, self(), [{alias, demonitor}]), self() ! {[alias | R0], 1}, R0;
++        _ -> R0 = erlang:monitor(process, Server, [{alias, demonitor}]),
++             _ = erlang:send(Server, {'$gen_call', {self(), [alias | R0]}, Request}, [noconnect]), R0
++    end,
++    case get(geng_inplace) of
++        {Parent} -> in_place(R, Milliseconds, OnAnswer, Parent, owned());
++        undefined -> requested(R, Milliseconds, OnAnswer)
++    end.
++
++%% A tree of one waits for the reply here, as `gen_server:call` does, rather
++%% than returning to its receive; a `sys` request puts the call back to what
++%% `requested` makes of it, which the receive then answers.
++in_place(R, Ms, OnAnswer, Parent, Owned) ->
++    receive
++        {[alias | R], Reply} ->
++            erlang:demonitor(R, [flush]),
++            OnAnswer({reply, Reply}),
++            none;
++        {'DOWN', R, process, Server, Reason} ->
++            OnAnswer({error, {Reason, Server}}),
++            none;
++        {geng_kill, From, KRef} ->
++            drop_alias(R),
++            throw({geng_inplace, cancel, From, KRef, normal});
++        {'EXIT', Parent, Why} when Parent =/= undefined ->
++            drop_alias(R),
++            throw({geng_inplace, cancel, undefined, undefined, Why});
++        {'EXIT', _, normal} ->
++            in_place(R, Ms, OnAnswer, Parent, Owned);
++        {'EXIT', _, Reason} ->
++            exit(Reason);
++        {system, _, _} = Msg when Owned ->
++            self() ! Msg,
++            requested(R, Ms, OnAnswer)
++    after Ms ->
++        drop_alias(R),
++        OnAnswer(timeout),
++        none
++    end.
++
++drop_alias(R) ->
++    erlang:demonitor(R, [flush]),
++    receive {[alias | R], _} -> ok after 0 -> ok end.
++
++requested(R, Milliseconds, OnAnswer) ->
+     Deadline = erlang:monotonic_time(millisecond) + Milliseconds,
+     put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
+     %% The soonest deadline is kept rather than found at every wait, which

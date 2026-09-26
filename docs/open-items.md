@@ -5216,7 +5216,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       the twelfth gate, 8 s, with no compiler in it. Writing the test found
       one thing the prototype had wrong: `run_main` did not trap exits, which
       D376 requires of the process hosting a tree.*
-- [ ] **The scheduler's state is in the process dictionary** (§BM19.1). §BM13
+- [x] **The scheduler's state is in the process dictionary** (§BM19.1). §BM13
       measured 0.37 µs an `andThen` step against 0.25 for state in a loop's
       arguments, and `beam.py` measures 0.35. Moving it needs the scopes to
       stop being bindings whose children run side-effecting continuations and
@@ -5236,6 +5236,20 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       instead: every wait took the soonest deadline over every request
       outstanding, 83 µs a call at 4,096 processes, 4.0 with `soonest`.
       §TT42.4 asks Gilbert whether to build it and close this item.*
+      *Closed 2026-09-26 as **D468** (`m2-beam-toptier.md` §TT43): a tree
+      of one in `one/5`'s arguments, a tree of several in the dictionary;
+      the deadline fix built as **D467**.*
+- [ ] **A scope makes fourteen writes for one child** (`m2-beam-toptier.md`
+      §TT41.3): each a copy of the Geng process's eight-key map, about 390 of
+      a one-child scope's 964 ns, and seven more for each other child.
+      Fewer writes, not where they are kept, is what would pay. Not blocking;
+      when a program's profile asks.
+- [ ] **An extern's declared direct form** (`m2-beam-toptier.md` §TT43.1):
+      a row naming a second function that waits in place, which a call would
+      take from 489 to about 350 ns and an extern answering at once from 124
+      to about 80, at the price of `@extern` syntax, a field in Core's wire
+      format and a second implementation of the row. D470 was built in place
+      instead. Not blocking; when a program's profile asks.
 - [x] **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
       (§BM12 step 4, §BM17.8 commit 2). The evidence is D320's gate: a `beam`
       build of a `Console` program stops being refused.
@@ -5623,7 +5637,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       row closes the source only once the emitter has emitted and the source
       has taken the event, so a loss is the give-back's alone. A broken
       give-back fails it with 86 lost; three runs as it is lost none.*
-- [ ] **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). A build writes
+- [x] **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). A build writes
       out the three runtime modules it carries and compiles them every time,
       which is 0.30 s of a 5.0 s build and about 46 s of the `geng-beam`
       target's 247 s.
@@ -5652,6 +5666,9 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `run.py -j 3` and `gates.py` build concurrently and a half-written cache
       entry is worse than no cache.
 
+      *Closed as decided 2026-09-26, **D471** (`m2-beam-toptier.md` §TT43.4):
+      measured again at 0.44–0.53 s CPU of a build's 10, six modules now;
+      about 5% of a build, as it was, and not cached.*
 - [x] **D414 roots a callback module the build compiled, and a program whose
       servers are started by Erlang imports none of them** (`m2-interop.md`
       §EI24.2). The grid port, written again on D414, dropped its seven server
@@ -5708,7 +5725,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `never` on the BEAM before; `Beam.StateMachine.withEnter` did, and was
       written without it. Any program that calls `never` gets the warning.
       The fix is in `Spec.geng`: a spec for `never` that holds, or none.
-- [ ] **An outward walk has no holes** (`m2-interop.md` §EI25.3). The inbound
+- [x] **An outward walk has no holes** (`m2-interop.md` §EI25.3). The inbound
       side calls a hole at a subterm whose type is still a variable; `Out` is
       a conversion or nothing. So a reference to `Outbound.out` whose type
       still holds a variable — a use at a structure containing the enclosing
@@ -5717,6 +5734,11 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       a `Dict` as the tree Geng holds it as. No corpus case reaches it. The
       first program that does decides whether `Out` grows `Hole` and `CallH`
       as `Norm` has them; the shape to copy is `Inbound.normalizerIn`.
+      *Closed as decided 2026-09-26, **D472** (`m2-beam-toptier.md` §TT43.5):
+      the type checker asks a generic sender for `Outbound a =>`, the
+      specializer then leaves no variable, and it gives up nowhere since D357,
+      so nothing reaches the refusal; one that did would be fixed in the
+      specializer.*
 - [x] **A `beam` build is not an OTP application** (`m2-otp-app.md`,
       surveyed 2026-09-23 at Gilbert's request, to support it with as much of
       the BEAM's normal output as possible). A build writes an escript and
@@ -5985,7 +6007,7 @@ work first, since the rest stands on an application that owns its processes.
       `interop/server-release`): `withRelease` for servers and state machines
       and an exposed `release` for a module-based server, run at every stop
       but a kill, within the child's shutdown time, and not told why.*
-- [ ] **The M2 items that were waiting for a program**: the scheduler's
+- [x] **The M2 items that were waiting for a program**: the scheduler's
       state in the process dictionary (§BM19.1), the uncached runtime `erlc`
       (§BM24.4), and the outward walk's holes (§EI25.3), each closed or
       decided rather than left.
@@ -5993,6 +6015,9 @@ work first, since the rest stands on an application that owns its processes.
       calls beside it (`m2-beam-toptier.md` §TT41, §TT42): four questions
       for Gilbert in §TT42.4 — build the deadline fix, close §BM19.1, leave
       the task representation, give externs a direct form.*
+      *Answered and built 2026-09-26 as D467–D470 (§TT43): §BM19.1 is closed;
+      §BM24.4 is closed as decided, D471 (§TT43.4), and §EI25.3, D472
+      (§TT43.5).*
 
 ### Pre-M3 gate — looked at again before M3 starts
 

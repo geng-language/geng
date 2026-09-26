@@ -17,8 +17,11 @@ main() ->
     io:format("short exits ~0kp, and its child is ~0kp~n", [ShortWhy, pid_of(Sup, short)]),
     step("a worker that completes"),
 
-    %% The point-free root, `later/0`, answers a checked function.
-    {ok, Later} = supervisor:start_child(Sup, child(later, transient, later, [#{tag => <<"later">>, ms => 0}])),
+    %% The point-free root, `later/0`, answers a checked function. It sleeps
+    %% 20 ms, as `short` does, so that it is still there when `down/1`
+    %% monitors it: a sleep of 0 made in place (D470) ends before
+    %% `start_child` has returned, and the monitor answered `noproc`.
+    {ok, Later} = supervisor:start_child(Sup, child(later, transient, later, [#{tag => <<"later">>, ms => 20}])),
     io:format("later exits ~0kp~n", [down(Later)]),
     step("a point-free root"),
 

@@ -685,6 +685,135 @@ extern_rows() ->
                               map(fun(X) -> [b, X] end, task_succeed(a))))
         end).
 
+%% ---- D467, D470 · deadlines, and waits made in place (m2-beam-toptier.md §TT43)
+
+%% A call as `geng_client:call` makes one, and a sleep as `core`'s row does.
+call(Server, Ms) ->
+    geng_rt:binding(fun(A) -> geng_rt:request(Server, hi, Ms, fun(X) -> A(task_succeed(X)) end) end).
+nap(Ms) ->
+    geng_rt:binding(fun(A) -> geng_rt:sleep(Ms, fun() -> A(task_succeed(#{})) end) end).
+
+%% A server that takes calls and answers none.
+mute() -> spawn(fun Loop() -> receive _ -> Loop() end end).
+
+%% A server that answers one call with whether its caller had entered the
+%% request for the scheduler, read from the caller's dictionary once the
+%% caller has had time to enter it.
+witness() ->
+    spawn(fun() ->
+        receive {'$gen_call', {Caller, [alias | R] = Tag}, _} ->
+            timer:sleep(20),
+            {dictionary, D} = process_info(Caller, dictionary),
+            Entered = lists:any(fun({geng_reqs, Reqs}) -> is_map_key(R, Reqs); (_) -> false end, D),
+            Caller ! {Tag, {entered, Entered}}
+        end
+    end).
+
+%% A task in a bracket whose release logs `released`.
+released(L, T) ->
+    task_bracket(task_succeed(r), fun(_) -> log_task(L, released) end, fun(_) -> T end).
+
+inplace_rows() ->
+    row("a tree of one waits for a reply in place, entering no request",
+        {ok, {reply, {entered, false}}},
+        fun() -> run(call(witness(), 5000)) end),
+    row("a call in a scope is entered for the scheduler",
+        {ok, [{reply, {entered, true}}, #{}]},
+        fun() -> run(task_concurrent([call(witness(), 5000), sleep(1)])) end),
+    row("a call made in place times out as a request does",
+        {ok, timeout},
+        fun() -> run(call(mute(), 30)) end),
+    row("a call made in place to a server that is gone answers its exit",
+        {ok, noproc},
+        fun() ->
+            Gone = spawn(fun() -> ok end),
+            M = monitor(process, Gone), receive {'DOWN', M, _, _, _} -> ok end,
+            run(map(fun({error, {Why, _}}) -> Why end, call(Gone, 1000)))
+        end),
+    row("a kill during a call made in place releases, then answers the killer",
+        {[released], normal},
+        fun() ->
+            L = logger(),
+            Tree = geng_rt:spawn_tree(released(L, call(mute(), 60000)), fun(_) -> ok end),
+            M = monitor(process, Tree),
+            timer:sleep(20),
+            ok = geng_rt:kill_tree(Tree),
+            Lines = log_read(1),
+            receive {'DOWN', M, _, _, Why} -> {Lines, Why} end
+        end),
+    row("the parent's exit during a call made in place releases, and the tree exits with its reason",
+        {[released], shutdown},
+        fun() ->
+            L = logger(),
+            Self = self(),
+            Parent = spawn(fun() ->
+                process_flag(trap_exit, true),
+                Self ! {tree, geng_rt:spawn_tree(released(L, call(mute(), 60000)), fun(_) -> ok end)},
+                receive go -> exit(shutdown) end
+            end),
+            Tree = receive {tree, T} -> T end,
+            M = monitor(process, Tree),
+            timer:sleep(20),
+            Parent ! go,
+            Lines = log_read(1),
+            receive {'DOWN', M, _, _, Why} -> {Lines, Why} end
+        end),
+    row("sys during a call made in place is answered, and the reply still reaches the call",
+        {1, {reported, {ok, {reply, 42}}}},
+        fun() ->
+            Self = self(),
+            Server = spawn(fun() ->
+                receive {'$gen_call', {Caller, Tag}, _} -> receive go -> Caller ! {Tag, 42} end end
+            end),
+            Tree = geng_rt:spawn_tree(call(Server, 60000), fun(R) -> Self ! {reported, R} end),
+            timer:sleep(20),
+            #{geng_tree := #{processes := N}} = sys:get_state(Tree, 5000),
+            ok = sys:suspend(Tree, 5000),
+            ok = sys:resume(Tree, 5000),
+            Server ! go,
+            receive {reported, _} = Rep -> {N, Rep} after 5000 -> {N, no_report} end
+        end),
+    row("a sleep made in place answers after it",
+        {ok, done},
+        fun() -> run(then(nap(5), task_succeed(done))) end),
+    row("a kill during a sleep made in place releases, then answers the killer",
+        {[released], normal},
+        fun() ->
+            L = logger(),
+            Tree = geng_rt:spawn_tree(released(L, nap(60000)), fun(_) -> ok end),
+            M = monitor(process, Tree),
+            timer:sleep(20),
+            ok = geng_rt:kill_tree(Tree),
+            Lines = log_read(1),
+            receive {'DOWN', M, _, _, Why} -> {Lines, Why} end
+        end),
+    row("sys during a sleep made in place is answered, and the sleep still ends",
+        {1, {reported, {ok, done}}},
+        fun() ->
+            Self = self(),
+            Tree = geng_rt:spawn_tree(then(nap(200), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
+            timer:sleep(20),
+            #{geng_tree := #{processes := N}} = sys:get_state(Tree, 5000),
+            receive {reported, _} = Rep -> {N, Rep} after 5000 -> {N, no_report} end
+        end),
+    row("a request's time limit holds after one with a sooner limit has ended (D467)",
+        {{ok, [{reply, {entered, true}}, timeout]}, in_time},
+        fun() ->
+            T0 = erlang:monotonic_time(millisecond),
+            R = run(task_concurrent([call(witness(), 30), call(mute(), 300)])),
+            Took = erlang:monotonic_time(millisecond) - T0,
+            {R, case Took < 3000 of true -> in_time; false -> {late, Took} end}
+        end),
+    measured("4,096 Geng processes in calls, µs a call (D467; 83 before, §TT41.2)",
+        fun() ->
+            Echo = spawn(fun Loop() -> receive {'$gen_call', {C, Tag}, X} -> C ! {Tag, X}, Loop() end end),
+            Each = fun Each(0) -> task_succeed(0);
+                       Each(K) -> task_and_then(fun(_) -> Each(K - 1) end, call(Echo, 5000)) end,
+            {Us, {ok, _}} = timer:tc(fun() -> run(task_concurrent([Each(10) || _ <- lists:seq(1, 4096)])) end),
+            exit(Echo, kill),
+            round(Us / 40960 * 10) / 10
+        end).
+
 %% ---- D449 · a Geng process's context (m2-beam-toptier.md §TT21) --------------
 
 %% The runtime keeps a context and never reads it, so these rows use atoms.
@@ -1082,6 +1211,7 @@ main() ->
     parallel_rows(),
     process_rows(),
     extern_rows(),
+    inplace_rows(),
     context_rows(),
     main_rows(),
     exit_rows(),

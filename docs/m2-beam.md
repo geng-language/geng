@@ -4147,10 +4147,14 @@ Three things in `open-items.md`, none of them blocking:
 - **The scheduler's state is in the process dictionary** (§BM19.1). 0.37 µs an
   `andThen` step against 0.25 for state in a loop's arguments, measured at
   §BM13 and 0.35 at the gate. Moving it needs the scopes to become nodes the
-  scheduler owns. When a program's profile asks.
-- **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). 0.30 s of a 5.0 s
+  scheduler owns. When a program's profile asks. *Closed 2026-09-26 by D468
+  (`m2-beam-toptier.md` §TT43): a tree of one keeps it in arguments (§TT19),
+  a tree of several here.*
+- **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). *Closed as decided,
+  D471 (`m2-beam-toptier.md` §TT43.4).* 0.30 s of a 5.0 s
   build, decided against on 2026-09-20 with the design written down.
-- **An outward walk has no holes** (`m2-interop.md` §EI25.3). A reference to
+- **An outward walk has no holes** (`m2-interop.md` §EI25.3). *Closed as
+  decided, D472 (`m2-beam-toptier.md` §TT43.5).* A reference to
   `Outbound.out` at a type that still holds a variable is refused by name
   rather than converted. No corpus case reaches it; the first program that
   does decides the shape.

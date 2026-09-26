@@ -2964,7 +2964,8 @@ found by this check, is done:
   *All three probed and the `'DOWN'` built on 2026-09-23 (§EI27): D429 is
   `monitorMessage`, and the probes turned the rest into §EI27.5's questions.*
 - **An outward walk has no holes** (§EI25.3). `Outbound.out` at a type that
-  still holds a variable is refused by name rather than converted.
+  still holds a variable is refused by name rather than converted. *Closed
+  as decided, D472 (`m2-beam-toptier.md` §TT43.5).*
 
 The three that are open each wait for a program that asks, which is how the
 five of §EI21 arrived.
