@@ -3286,3 +3286,251 @@ with the loosened test. `core-golden`'s dependency digests move for
 records; nothing else moved, and `wire`'s size census grows by the same two
 rows, 63 bytes. `fmt` found §TT30's probe sources, committed
 unformatted, and they are formatted now. The other seven hold.
+
+---
+
+## TT33 · D461's design: `geng test`
+
+*Built as written, §TT34.*
+
+D461 says what `geng test` does: builds a project's tests for its target and
+runs them, and on the BEAM in a node that has started the application first
+when the manifest names one. What it leaves to here is what a project's tests
+are, how the runner is chosen, and what runs.
+
+**The tests are the project's modules that expose `tests`.** `geng test` with
+module names runs those modules' `tests`; with none, every module of the
+project's source directories whose `exposing` list names `tests`, which the
+command finds by parsing each module's header alone, not by building, as
+elm-test finds its tests and Gleam its `_test` functions. The header parser
+is `compiler-common`'s `Compiler.Parse.Module.headerParser`, the first four
+steps of its module parser exposed on their own. A module that exposes
+`(..)` cannot say from its header whether it has a `tests`, so it is run only
+when it is named.
+Each must be a `Test`, and the build says so when one is not: a module that
+exposes a `tests` of another type fails to build, naming it. A module whose
+header does not parse is reported as the build would report it.
+
+**The command writes the `main`.** It adds a module to the build, not to the
+project: `GengTest`, a name the command refuses to run in a project that has a
+module of that name, in the resolution's `rootSources` beside the project's own,
+so nothing is written into the project's source directories:
+
+```geng
+module GengTest exposing (main)
+
+import A
+import B
+import Test
+import Test.Runner.Beam
+
+main =
+    Test.Runner.Beam.run (Test.concat [ A.tests, B.tests ])
+```
+
+**The runner is the target's**: `test-runner-node` on node and
+`test-runner-beam` on the BEAM, which the project depends on, as it depends on
+`test`. A project that does not is refused before the build, with the package
+it is missing and the line that adds it. Nothing is added to the manifest by
+the command, since no other command does that except `package install`, and
+a project's dependencies stay what its manifest says.
+
+**What runs.** The build goes to `.gren/test/`, as `geng run`'s goes to
+`.gren/`. On node it is run with `node`, as `geng run` runs a program. On the
+BEAM a project whose manifest names no `supervisor` runs the escript; one that
+names a `supervisor` is started as the application, in a node of its own,
+`erl -noshell -pa <output>.otp/ebin` with `application:ensure_all_started` of
+its name, so `geng_app` starts the tree and then runs `GengTest.main` as the
+application's `main`, and `init:stop/1` ends the node with the run's status
+(D434). An application that does not start ends the command with the reason
+`ensure_all_started` gives and status 1. `erl` is found as `escript` is (D390),
+beside it, or `GENG_ERL`, or on `PATH`.
+
+**The command's status is the run's**: 0 when every test passed, 1 when one
+failed, and the build's own failure otherwise.
+
+**What it does not do yet.** Tests live in the project's source directories,
+and their dependencies (`test`, the runner) are the project's. For an
+application that is its build's dependencies too, and on the BEAM its test
+modules are parsed by every build (§TT32). A `test-directories` in the
+manifest, whose modules and dependencies only `geng test` sees, is what
+`mix`'s `test/` and Gleam's `test/` are; it is a manifest change the fork's
+three manifest readers (`compiler-node`, `gren-toml`, the resolver) all make,
+and it waits for a project that has tests beside an application tree
+(`grid`, `bench/upgrade`) to show what it needs.
+
+## TT34 · D461 built: `geng test` — 2026-09-25
+
+§TT33 as written. In the fork: `Terminal.Test` (discovery, the module it
+writes, the application run), the `test` command in `Terminal.Parser` and its
+branch in `Main`, `Terminal.Run.makeProjectWith` (`make`'s build with the entry
+points, the output's name and a step between resolving and encoding given),
+and `Terminal.Beam.paths` exposed. In `compiler-common`:
+`Compiler.Parse.Module.headerParser`.
+
+What it does, run over a scratch `beam` application with a tree, then a node
+one, with the same modules:
+
+| run | what happens |
+|---|---|
+| `geng test`, `beam`, `supervisor = "Tree"` | the tree's worker writes "the tree is running", then the tests of every module exposing `tests` run, `Quiet`'s (`exposing (..)`) left out |
+| the same without `supervisor` | the escript; nothing is announced |
+| `geng test Other` | only `Other`'s |
+| `geng test Nope` | `NO SUCH MODULE` |
+| no `test-runner-beam` in the manifest | `A TEST PACKAGE IS MISSING`, naming it, with the `geng package install` line |
+| a module named `GengTest` | refused, naming it |
+| no module exposing `tests` | `NO TESTS` |
+| a test fails | the runner's report and exit status 1 |
+| `runtime = "node"` | the same tests on `test-runner-node` |
+
+`GengTest` is written to `.gren/geng-test/GengTest.geng` and the program to
+`.gren/test`, `.gren/test.otp` on the BEAM. The application is started with
+`erl -noshell -pa .gren/test.otp/ebin -eval` of `ensure_all_started`, the `erl`
+being `GENG_ERL`, the one beside a named `escript`, or `erl` on `PATH`.
+
+**What holds it**: `suites.py` has a `geng-test` kind and two fixtures,
+`harness/geng-test/beam` and `harness/geng-test/node`, three tests each over
+three modules: `Arith`, `Helper`, whose top `describe` has `Arith`'s name, and
+`Quiet`, which exposes `(..)` and fails if it is run. The `beam` one's tree
+announces itself, and the gate asks that the announcement come before the
+first result; with `supervisor` taken out of the fixture, the gate fails
+saying so.
+
+---
+
+## TT35 · D462 and D463's design: task tests, and a test's own processes
+
+D463's task tests are one package, portable, and D462's processes are the
+BEAM's half of their runner. What `blaix/gren-effectful-tests` is stays as it
+is: its API takes a `Node.Environment` and its users are node programs
+(`core-integration`, `effectful-tests`), and D463's three changes are to what
+a test *is*, which is a different package's shape.
+
+### TT35.1 · `test-tasks`: a test that awaits tasks, run as it goes
+
+**`github.com/geng-language/test-tasks`**, `runtime = "any"`, over
+`gren-lang/test`, exposes `Test.Task`:
+
+```geng
+type Test
+
+test : String -> ({} -> Expectation) -> Test
+wrap : Test.Test -> Test                        -- a pure or fuzz test as it is
+await : Inspect x => String -> Task x a -> (a -> Test) -> Test
+awaitError : Inspect a => String -> Task x a -> (x -> Test) -> Test
+perform : String -> Task Never a -> (a -> Test) -> Test   -- a task that cannot fail
+describe : String -> Array Test -> Test
+concat : Array Test -> Test
+skip : Test -> Test
+todo : String -> Test
+within : Int -> Test -> Test                    -- the deadline of the awaits in it, ms
+```
+
+The names and the nesting are effectful's, so a suite moves by its imports.
+The differences are D463's:
+
+- **An error is shown.** `await` takes `Inspect x`, and a task that fails is a
+  failure whose message is the awaited step's description and `inspect` of
+  the error; `awaitError` a task that succeeds, with `inspect` of the value.
+- **Every await is under a deadline**, 60 s unless a `within` around it says
+  otherwise: a task past it is cancelled (`Task.race` against
+  `Process.sleep`), and is a failure that says which step and how long.
+- **A result is reported when its test ends.** `Test` is a tree, not a
+  `Task`: an `await` holds its task and the function that makes the tests
+  under it, and the runner walks the tree, running each task when it reaches
+  it, so a test that hangs costs only its own deadline, and what came before
+  it is written already. A failed or timed-out `await` is one failure, under
+  its own description, since the tests under it are made from what it would
+  have answered and so are never made.
+
+A `Test.Task.Runner` does the walk for any platform: `run : Platform -> Options -> Test -> Task Never Summary`,
+where `Platform` is what the platform's runner supplies: write a line, and a
+`scope`, a task each `await`'s subtree runs inside. `test-runner-beam` gets
+`Test.Runner.Beam.runTasks`, and node gets a package of its own,
+`test-tasks-node`, whose `Test.Task.Node.runTasks` is the same few lines with
+node's exit status, so that the suites on `test-runner-node` need nothing
+more (a dependency of `test-runner-node`'s would be a `[sources]` line in every
+one of them). The
+summary is `Test.Runner.String`'s, so `suites.py` counts it the same way.
+`geng test` cannot see a value's type from a module's header, so task tests go
+by name: a module may expose `taskTests : Test.Task.Test`, and when any module
+of the run does, `GengTest` runs everything with `runTasks`, each module's
+`tests` put in with `Test.Task.wrap`, and the project depends on `test-tasks`.
+
+**A suite's shared set-up** (D463's `gren-unit-node` shape) is an `await`
+whose subtree is the suite: what the task starts or makes lives until the
+subtree ends. There is no separate tear-down in the API: on the BEAM a process
+a test started goes with its scope (below), and anything else a suite makes
+it can undo in a last `await`.
+
+### TT35.2 · On the BEAM: a scope's supervisor and a test's mailbox
+
+**A scope is an `await`'s subtree**, and on the BEAM `runTasks` gives each one
+a supervisor of its own: a dynamic supervisor from `geng_supervisor`,
+registered under a name of the run's, unlinked from the runner so that its
+children's crashes cannot end the run, and stopped when the subtree ends,
+which stops everything started under it. Its name is in the task context
+(§TT21) under `geng.test.supervisor`, so a scope inside a scope finds the
+inner one.
+
+`test-runner-beam` exposes **`Test.Beam`**, for a test's tasks:
+
+```geng
+start : Beam.Supervisor.Child -> Task StartError Pid        -- start_supervised
+mailbox : Task x (Mailbox msg)
+pid : Mailbox msg -> Pid
+receive : Inbound msg => Int -> Mailbox msg -> Task ReceiveError msg   -- assert_receive
+```
+
+`start` starts a child under the scope's supervisor, and fails with
+`NotInATest` outside one. `mailbox` is D462's mailbox: an Erlang process of
+the scope's, which emits every message it is sent into a `Source` the test
+reads, and whose `pid` the test hands to what it tests, since the test's own
+process, `main`'s, keeps D409's closed mailbox. `receive` waits for the next
+message with a deadline and checks it against `msg` as every inbound term is,
+failing with `TimedOut` or with the check's reason, `NotA`. The mailbox's
+process ends with its scope.
+
+### TT35.3 · What holds it
+
+`suites.py`'s `geng-test` fixtures gain a module of task tests each: on node
+awaits, a failed await's error shown, a deadline passed; on the BEAM those and
+a server started by `start` and gone after its scope, a message a server sends
+to a mailbox, and one of the wrong type refused by `receive`. The failures are
+counted by a second fixture whose counts are its failures.
+
+## TT36 · D462 and D463 built: task tests, a scope's supervisor, a mailbox — 2026-09-25
+
+§TT35 as written, with two changes building it made:
+
+- **`perform`**, for a task that cannot fail. `await` shows a failed task's
+  error, so it asks `Inspect x`, and a task whose error type is free —
+  `Process.sleep`, `Test.Beam.mailbox` — leaves the compiler no instance to
+  choose ("`await` needs an `instance Inspect`, and here it is used at the type
+  variable `x`"), and `Never` has none either. `perform` takes a
+  `Task Never a`, which a free error type becomes without a word, as Elm's
+  `Task.perform` did.
+- **Node's runner is `test-tasks-node`**, not a function of
+  `test-runner-node`'s, since a dependency of that package's is a `[sources]`
+  line in each of the seven suites that run on it.
+
+The packages: `packages/test-tasks` (`Test.Task`, `Test.Task.Runner`),
+`packages/test-tasks-node` (`Test.Task.Node.runTasks`), and in
+`packages/test-runner-beam`, `Test.Runner.Beam.runTasks` and `Test.Beam`
+(`start`, `mailbox`, `pid`, `receive`), with `start_scope`, `stop_scope`,
+`mailbox` and `checked` in its Erlang file. `geng test` runs a module's
+`taskTests` beside its `tests` (§TT35.1's rule), and asks for `test-tasks` and
+the target's task runner only when a module has them.
+
+**What it does**, in `suites.py`'s three `geng-test` fixtures:
+
+| fixture | what is held |
+|---|---|
+| `beam` | 8 pass: `Arith`'s and `Helper`'s three, and `Processes`': a counter `start`ed in one scope answers 1, and started again under the same id in the next answers 1 again, since the first was stopped with its scope; a mailbox receives the count a server sends it; a mailbox refuses a `String` sent where it expects an `Int`, saying what it was; a `perform` of a short sleep |
+| `node` | 6 pass: the same three, and `Waits`' `await`, `awaitError` and `perform` |
+| `failing` | 1 passes and 3 fail, exit status 1, each failure written with its reason as its test ends: `The task failed: "the reason"`, `The task failed: it did not finish within 100 ms, and was stopped`, `The task failed: it succeeded with 1` |
+
+A scope's supervisor is stopped with `exit(Pid, shutdown)` and waited for, and
+no OTP report reaches the output; a child a test starts is registered under its
+id, as `Supervisor.server` registers it, which is why the second counter can
+have the first's name only once the first scope is over.

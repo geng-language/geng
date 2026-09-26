@@ -1,0 +1,33 @@
+module Counter exposing (Request(..), spec)
+
+{-| The server `Processes`' tests start: a count, and two requests that send a
+process something, one of them not an `Int`.
+-}
+
+import Beam.Process as Process exposing (Pid)
+import Beam.Server as Server
+import Task exposing (Task)
+
+
+type Request
+    = Incr
+    | Tell Pid
+    | TellWrong Pid
+
+
+spec : Server.Spec Int
+spec =
+    Server.spec { init = Server.init (Task.succeed 0), handleCall = handleCall }
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    when request is
+        Incr ->
+            Server.call (\n -> Task.succeed { reply = n + 1, state = n + 1 })
+
+        Tell pid ->
+            Server.call (\n -> Process.send pid n |> Task.map (\_ -> { reply = n, state = n }))
+
+        TellWrong pid ->
+            Server.call (\n -> Process.send pid "not a count" |> Task.map (\_ -> { reply = n, state = n }))

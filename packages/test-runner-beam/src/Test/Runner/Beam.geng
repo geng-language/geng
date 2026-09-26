@@ -1,4 +1,4 @@
-module Test.Runner.Beam exposing (Options, run, runWithOptions)
+module Test.Runner.Beam exposing (Options, run, runTasks, runTasksWithOptions, runWithOptions)
 
 {-| Run your tests on the BEAM and write the results to the console.
 
@@ -21,14 +21,23 @@ otherwise grow until the machine has no memory (geng-lang
 
 @docs Options, runWithOptions
 
+
+## Task tests
+
+@docs runTasks, runTasksWithOptions
+
 -}
 
 import Beam
 import Console
+import Dict
 import Random
 import Task exposing (Task)
+import Task.Context
 import Test exposing (Test)
 import Test.Runner.String
+import Test.Task
+import Test.Task.Runner
 import Time
 import UInt32
 
@@ -107,6 +116,75 @@ report { output, passed, failed, autoFail } =
 
     else
         Console.write text
+
+
+{-| Run [`Test.Task`](Test-Task) tests with default options, writing each
+failure as its test ends (geng-lang `m2-beam-toptier.md` D463, §TT35).
+
+Each `await` and the tests under it run with a supervisor of their own, which
+[`Test.Beam.start`](Test-Beam#start) starts processes under and which is stopped,
+with them, when those tests have ended (D462).
+-}
+runTasks : Test.Task.Test -> Task Never {}
+runTasks tests =
+    Time.now
+        |> Task.andThen
+            (\time ->
+                runTasksWithOptions
+                    { runs = 100
+                    , seed = Random.initialSeed (UInt32.fromInt64Wrap (Time.posixToMillis time))
+                    , heapLimit = 256
+                    }
+                    tests
+            )
+
+
+{-| Run [`Test.Task`](Test-Task) tests with the options given.
+-}
+runTasksWithOptions : Options -> Test.Task.Test -> Task Never {}
+runTasksWithOptions options tests =
+    setHeapLimit (max 1 options.heapLimit)
+        |> Task.andThen
+            (\_ ->
+                Test.Task.Runner.run
+                    { write = \text -> Console.writeErr (text ++ "\n"), scope = scope }
+                    { runs = options.runs, seed = options.seed }
+                    tests
+            )
+        |> Task.andThen
+            (\tally ->
+                let
+                    ending =
+                        Test.Task.Runner.report tally
+                in
+                if ending.failed then
+                    Console.writeErr ending.text
+                        |> Task.andThen (\_ -> Beam.setExitCode 1)
+
+                else
+                    Console.write ending.text
+            )
+
+
+{-| An `await` and the tests under it, with a dynamic supervisor of their own
+named in the task context, stopped when they have ended.
+-}
+scope : Task Never Test.Task.Runner.Tally -> Task Never Test.Task.Runner.Tally
+scope inner =
+    startScope
+        |> Task.andThen
+            (\name ->
+                Task.Context.with (Dict.singleton "geng.test.supervisor" name) inner
+                    |> Task.andThen (\tally -> stopScope name |> Task.map (\_ -> tally))
+            )
+
+
+@extern(erlang, "geng_test_runner_beam", "start_scope")
+startScope : Task x String
+
+
+@extern(erlang, "geng_test_runner_beam", "stop_scope")
+stopScope : String -> Task x {}
 
 
 {-| The limit `gren-lang/test`'s `runThunkWith` gives each test's process, in

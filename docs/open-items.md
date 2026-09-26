@@ -5833,7 +5833,7 @@ work first, since the rest stands on an application that owns its processes.
       operations are; a checked read costs nothing measurable over a believed
       one for a scalar or a record (§TT23.1), so there is no believed form.
       Ordered sets, match specs and `select` wait for a program that asks.*
-- [ ] **A test framework that runs on the BEAM**: today the ported suites run
+- [x] **A test framework that runs on the BEAM**: today the ported suites run
       on node only (`harness/suites.py`), so nothing tests a `beam` program in
       its own runtime; and process-aware testing (a server under test, a
       message awaited) as ExUnit has it.
@@ -5852,7 +5852,16 @@ work first, since the rest stands on an application that owns its processes.
       *D459 and D460 built 2026-09-25 (§TT32): `core`, `test`,
       `compiler-common`, `url` and `diff` run on the BEAM in `suites.py` as
       `NAME-beam`, on `packages/test-runner-beam`, each test in a process
-      with a 256 MB heap limit. D461–D463 are next.*
+      with a 256 MB heap limit.* *D461 built the same day (§TT33, §TT34):
+      `geng test` finds the modules exposing `tests`, writes the `main`, and
+      on the BEAM starts an application with a tree before the first test;
+      `suites.py`'s `geng-test` fixtures hold it.* *D462 and D463 built the
+      same day (§TT35, §TT36): `test-tasks`' `Test.Task` (`await`,
+      `awaitError`, `perform`, `within`), each result written as its test
+      ends and every await under a 60 s deadline; on the BEAM each await's
+      subtree has a supervisor of its own that `Test.Beam.start` starts
+      under, and `Test.Beam.mailbox`/`receive` give a test a checked
+      mailbox. The item is done.*
 - [x] **A benchmark against Erlang, Elixir and Gleam**: the `grid` port timed
       beside the other three at the same load, and the costs Geng adds
       measured where they are paid (the checked boundary, the scheduler in the

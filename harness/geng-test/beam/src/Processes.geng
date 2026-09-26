@@ -1,0 +1,58 @@
+module Processes exposing (taskTests)
+
+{-| D462's processes (geng-lang `m2-beam-toptier.md` §TT35.2): a server a test
+starts is stopped when its scope ends, and a mailbox receives what a server
+sends it, checked against its type.
+-}
+
+import Beam.Client as Client
+import Beam.Process exposing (Pid)
+import Beam.Supervisor as Supervisor
+import Counter
+import Expect
+import Process
+import Task exposing (Task)
+import Test.Beam
+import Test.Task exposing (Test, await, awaitError, describe, perform, test)
+
+
+call : Pid -> Counter.Request -> Task String Int
+call pid request =
+    Client.call pid request |> Task.mapError inspect
+
+
+receiveCount : Test.Beam.Mailbox Int -> Task String Int
+receiveCount box =
+    Test.Beam.receive 1000 box |> Task.mapError inspect
+
+
+counter : Task String Pid
+counter =
+    Test.Beam.start (Supervisor.server "counter" Counter.spec) |> Task.mapError inspect
+
+
+taskTests : Test
+taskTests =
+    describe "processes"
+        [ await "start a counter" counter <| \pid ->
+          await "increment it" (call pid Counter.Incr) <| \n ->
+          test "answers one" <| \_ ->
+            Expect.equal 1 n
+        , await "start it again, in the next scope" counter <| \pid ->
+          await "increment it" (call pid Counter.Incr) <| \n ->
+          test "answers one again: the first was stopped with its scope" <| \_ ->
+            Expect.equal 1 n
+        , perform "a mailbox" Test.Beam.mailbox <| \box ->
+          await "a counter" counter <| \pid ->
+          await "that tells the mailbox its count" (call pid (Counter.Tell (Test.Beam.pid box)) |> Task.andThen (\_ -> receiveCount box)) <| \count ->
+          test "which it receives" <| \_ ->
+            Expect.equal 0 count
+        , perform "a mailbox" Test.Beam.mailbox <| \box ->
+          await "a counter" counter <| \pid ->
+          awaitError "that tells it something that is not a count" (call pid (Counter.TellWrong (Test.Beam.pid box)) |> Task.andThen (\_ -> receiveCount box)) <| \why ->
+          test "which it refuses, saying what it was" <| \_ ->
+            Expect.equal True (String.contains "not a count" why)
+        , perform "a short wait" (Process.sleep 10) <| \_ ->
+          test "ends" <| \_ ->
+            Expect.pass
+        ]

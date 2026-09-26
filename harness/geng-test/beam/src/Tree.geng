@@ -1,0 +1,18 @@
+module Tree exposing (supervisor)
+
+{-| `suites.py`'s `geng-test-beam` fixture's tree (geng-lang
+`m2-beam-toptier.md` D461): a worker that says the tree is running, which the
+gate asks to see before the tests' results, since `geng test` starts an
+application with a tree before its first test.
+-}
+
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Console
+import Process
+import Task
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.worker "announce" (Console.write "the tree is running\n" |> Task.andThen (\_ -> Process.sleep 60000)) ]

@@ -117,7 +117,7 @@ which.
 | libraries | `erlang` rows to any Erlang module, checked at build (D413) [M] | no ETS, no ports, no NIF story beyond a row; no Hex; the glue hand-matches D367's shapes (`{err, E}`, `{pid, P}`) [M] |
 | types | **every value crossing from Erlang is checked against the declared type, in both directions** (D401, D419–D428): a bad term is a named boundary crash where it comes in [M] | the check costs time at every crossing (measured per shape in `m2-interop.md` §EI22) |
 | performance | unmeasured against the others: "no timing against the other three" [M] | `Int` is 32-bit by default (D2); a scheduler step costs 0.37 µs in the process dictionary (§BM19.1). *Measured 2026-09-23 (`m2-beam-toptier.md` §TT10): 4.5–7.3× Erlang's time on four workloads, where Elixir is 0.7–1.1× and Gleam 1.4–2.6× [M]* |
-| testing | on the BEAM, the corpus (`run.py`'s `geng-beam`, 111 programs) and 24 `corpus/interop` cases driven by Erlang [M] | **no test framework runs on the BEAM**: the ported suites run on node (`harness/suites.py`); `grid` has no unit tests; nothing like ExUnit's process-aware testing |
+| testing | on the BEAM, the corpus (`run.py`'s `geng-beam`, 111 programs) and 24 `corpus/interop` cases driven by Erlang [M] | **no test framework runs on the BEAM**: the ported suites run on node (`harness/suites.py`); `grid` has no unit tests; nothing like ExUnit's process-aware testing. *Closed 2026-09-25 (D459–D463, `m2-beam-toptier.md` §TT32–§TT36): five suites run on the BEAM as a gate, `geng test`, and task tests with a test's own supervisor and mailbox* |
 
 **What Geng lacks for production, in the order it would bite:**
 

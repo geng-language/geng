@@ -106,6 +106,10 @@ class Suite:
     # Source files a `beam` build must not see: they do not parse, and only a
     # node build, which reads what `main` imports, never meets them.
     beam_skip: list[str] = field(default_factory=list)
+    # Lines a `geng-test` run's output must have, each before the first result.
+    announced: list[str] = field(default_factory=list)
+    # Text a `geng-test` run's output must have anywhere.
+    said: list[str] = field(default_factory=list)
 
 
 # `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`
@@ -267,6 +271,40 @@ SUITES = [
     ),
 ]
 
+# `geng test` itself (D461, `m2-beam-toptier.md` §TT33): each fixture is a
+# project whose modules expose `tests` or `taskTests`, run by the command,
+# which finds them, writes the `main` and runs it. `Quiet` exposes `(..)` and
+# fails, so a run that picks it up fails too; on the BEAM the project has a
+# tree, whose worker announces itself before the first test's result, and its
+# task tests start servers and receive from them (D462, D463, §TT35). `failing`
+# is held to its failures: a run that fails ends with status 1, and says why.
+SUITES += [
+    Suite(
+        "geng-test-beam",
+        "harness/geng-test/beam",
+        [Run("geng test", {"passed": 8, "failed": 0})],
+        kind="geng-test",
+        announced=["the tree is running"],
+    ),
+    Suite(
+        "geng-test-node",
+        "harness/geng-test/node",
+        [Run("geng test", {"passed": 6, "failed": 0})],
+        kind="geng-test",
+    ),
+    Suite(
+        "geng-test-failing-beam",
+        "harness/geng-test/failing",
+        [Run("geng test", {"passed": 1, "failed": 3})],
+        kind="geng-test",
+        said=[
+            'The task failed: "the reason"',
+            "The task failed: it did not finish within 100 ms, and was stopped",
+            "The task failed: it succeeded with 1",
+        ],
+    ),
+]
+
 # Each suite marked `beam`, again, for the BEAM (D459).
 SUITES += [
     Suite(f"{s.name}-beam", s.project, s.runs, kind="beam", beam_skip=s.beam_skip)
@@ -330,10 +368,13 @@ def derive_beam(suite: Suite, work: Path) -> Path:
     for name, version, path in (
         ("beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "beam"),
         ("test-runner-beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "test-runner-beam"),
+        # `test-runner-beam`'s own dependency, which only [sources] can find.
+        ("test-tasks", None, REPO / "packages" / "test-tasks"),
     ):
         key = f'"github.com/geng-language/{name}"'
         if key not in text:
-            text = text.replace("[dependencies]\n", f'[dependencies]\n{key} = "{version}"\n', 1)
+            if version is not None:
+                text = text.replace("[dependencies]\n", f'[dependencies]\n{key} = "{version}"\n', 1)
             text = text.replace("[sources]\n", f'[sources]\n{key} = {{ path = "{path}" }}\n', 1)
     (out / "geng.toml").write_text(text)
     return out
@@ -431,6 +472,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{where} {module}: {wrong}")
     if not ok:
         return suite, ok, lines, time.monotonic() - start
+    if suite.kind == "geng-test":
+        return run_geng_test(suite, project, verbose, start)
     for run in suite.runs:
         exe = project / run.output if run.output else work / run.module
         exe.parent.mkdir(parents=True, exist_ok=True)
@@ -495,6 +538,38 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             ok = False
             why = "; ".join(f"{k}: expected {e}, got {g}" for k, (e, g) in wrong.items())
             lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why if why else ''})")
+            lines += ["    " + l for l in output.splitlines()[-40:]]
+        else:
+            lines.append(f"{run.module}: {shown}")
+            if verbose:
+                lines += ["    " + l for l in output.splitlines()]
+    return suite, ok, lines, time.monotonic() - start
+
+
+def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> tuple[Suite, bool, list[str], float]:
+    """A `geng-test` fixture: `geng test` in the project, which builds and runs
+    in one command, held to its count and to the lines it must announce first."""
+    lines: list[str] = []
+    ok = True
+    for run in suite.runs:
+        cmd = [str(DEVBOX_BIN / "node"), str(FORK / "app"), "test", *run.args]
+        if suite.name.endswith("-beam"):
+            cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", *cmd]
+        result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
+        output = result.stdout + result.stderr
+        found = counts("test-runner-node", output)
+        wrong = {k: (v, found.get(k)) for k, v in run.expected.items() if found.get(k) != v}
+        shown = ", ".join(f"{k} {found.get(k)}" for k in run.expected)
+        first = min((output.find(m) for m in ("TEST RUN", "\u2193 ", "\u2717 ") if m in output), default=len(output))
+        missing = [a for a in suite.announced if a not in output[:first]]
+        unsaid = [t for t in suite.said if t not in output]
+        status = 1 if run.expected.get("failed") else 0
+        if wrong or missing or unsaid or result.returncode != status:
+            ok = False
+            why = "; ".join(f"{k}: expected {e}, got {g}" for k, (e, g) in wrong.items())
+            why += "".join(f"; {a!r} not written before the results" for a in missing)
+            why += "".join(f"; {t!r} not written" for t in unsaid)
+            lines.append(f"{run.module}: {shown} (exit {result.returncode}{'; ' + why.lstrip('; ') if why else ''})")
             lines += ["    " + l for l in output.splitlines()[-40:]]
         else:
             lines.append(f"{run.module}: {shown}")

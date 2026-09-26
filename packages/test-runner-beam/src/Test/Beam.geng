@@ -1,0 +1,161 @@
+module Test.Beam exposing
+    ( Mailbox
+    , ReceiveError(..)
+    , StartError(..)
+    , mailbox
+    , pid
+    , receive
+    , start
+    )
+
+{-| What a [`Test.Task`](Test-Task) test on the BEAM does with processes
+(geng-lang `m2-beam-toptier.md` D462, §TT35.2): start one that is stopped when
+its test ends, and receive what one sends.
+
+Each `await` of a run by [`Test.Runner.Beam.runTasks`](Test-Runner-Beam#runTasks)
+and the tests under it are a scope with a supervisor of its own. What
+[`start`](#start) starts is its child, stopped with it when the scope ends, as
+ExUnit's `start_supervised` is:
+
+    await "a counter" (Test.Beam.start (Supervisor.server "counter" Counter.spec)) <| \counter ->
+        await "incremented" (Client.call counter Counter.Incr) <| \n ->
+            test "is one" <| \_ -> Expect.equal 1 n
+
+A test's own process drops what it is sent, as `main`'s does (D409), so a
+test that expects a message makes a [`Mailbox`](#Mailbox), hands its
+[`pid`](#pid) to what it tests, and [`receive`](#receive)s from it, as ExUnit's
+`assert_receive` does, with a deadline.
+
+@docs start, StartError
+@docs Mailbox, mailbox, pid, receive, ReceiveError
+
+-}
+
+import Beam.Process exposing (Pid)
+import Beam.Supervisor as Supervisor exposing (Child)
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Task.Context
+
+
+{-| The key of the task context where `runTasks` keeps the name of the scope's
+supervisor.
+-}
+scopeKey : String
+scopeKey =
+    "geng.test.supervisor"
+
+
+{-| Why [`start`](#start) did not start the child: it was not asked from inside
+a test that `runTasks` runs, or the supervisor refused it.
+-}
+type StartError
+    = NotInATest
+    | StartFailed Supervisor.StartError
+
+
+{-| Start a child under the scope's supervisor: it runs until the `await` it
+was started in, and the tests under that, have ended.
+-}
+start : Child -> Task StartError Pid
+start child =
+    Task.Context.get scopeKey
+        |> Task.andThen
+            (\scope ->
+                when scope is
+                    Nothing ->
+                        Task.fail NotInATest
+
+                    Just name ->
+                        Supervisor.startChild name child
+                            |> Task.mapError StartFailed
+            )
+
+
+{-| A process that keeps what it is sent for a test to receive, checked against
+`msg` as it is received. It ends with the scope it was made in.
+-}
+type Mailbox msg
+    = Mailbox { pid : Pid, messages : Source Handle }
+
+
+{-| A new mailbox, in the scope of the test that makes it.
+-}
+mailbox : Task Never (Mailbox msg)
+mailbox =
+    Task.Context.get scopeKey
+        |> Task.andThen
+            (\scope ->
+                Source.new
+                    |> Task.andThen
+                        (\messages ->
+                            mailboxExtern (Maybe.withDefault "" scope) messages
+                                |> Task.map (\p -> Mailbox { pid = p, messages = messages })
+                        )
+            )
+
+
+{-| The process to send a mailbox's messages to.
+-}
+pid : Mailbox msg -> Pid
+pid (Mailbox m) =
+    m.pid
+
+
+{-| Why [`receive`](#receive) has no message: none came before the deadline,
+or the one that came is not a `msg`, which says what it was.
+-}
+type ReceiveError
+    = TimedOut
+    | NotA String
+
+
+{-| The next message the mailbox was sent, waiting at most so many
+milliseconds for it.
+-}
+receive : Inbound msg => Int -> Mailbox msg -> Task ReceiveError msg
+receive ms (Mailbox m) =
+    Task.race
+        (Source.next m.messages |> Task.map Ok)
+        [ Process.sleep (toFloat (max 0 ms)) |> Task.map (\_ -> Err TimedOut) ]
+        |> Task.andThen
+            (\result ->
+                when result is
+                    Ok (Just message) ->
+                        checkedExtern (inbound "Test.Beam.receive's message") message Ok Err
+                            |> resultToTask
+                            |> Task.mapError NotA
+
+                    Ok Nothing ->
+                        Task.fail TimedOut
+
+                    Err why ->
+                        Task.fail why
+            )
+
+
+resultToTask : Result x a -> Task x a
+resultToTask result =
+    when result is
+        Ok value ->
+            Task.succeed value
+
+        Err error ->
+            Task.fail error
+
+
+-- EXTERNS
+
+
+@extern(erlang, "geng_test_runner_beam", "mailbox")
+mailboxExtern : String -> Source Handle -> Task x Pid
+
+
+{-| A check run so that its crash is answered: the check's place, what it was
+given and what it is not.
+-}
+@externPure(erlang, "geng_test_runner_beam", "checked")
+checkedExtern : (Handle -> msg) -> Handle -> (msg -> r) -> (String -> r) -> r

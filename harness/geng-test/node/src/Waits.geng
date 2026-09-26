@@ -1,0 +1,35 @@
+module Waits exposing (taskTests)
+
+{-| D463's task tests on node: an awaited value, an awaited error, and a task
+that cannot fail.
+-}
+
+import Expect
+import Process
+import Task exposing (Task)
+import Test.Task exposing (Test, await, awaitError, describe, perform, test)
+
+
+two : Task String Int
+two =
+    Task.succeed 2
+
+
+wrong : Task String Int
+wrong =
+    Task.fail "wrong"
+
+
+taskTests : Test
+taskTests =
+    describe "waits"
+        [ await "a value" two <| \n ->
+          test "is two" <| \_ ->
+            Expect.equal 2 n
+        , awaitError "an error" wrong <| \why ->
+          test "is shown" <| \_ ->
+            Expect.equal "wrong" why
+        , perform "a short wait" (Process.sleep 10) <| \_ ->
+          test "ends" <| \_ ->
+            Expect.pass
+        ]

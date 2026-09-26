@@ -1,0 +1,39 @@
+module Failures exposing (taskTests)
+
+{-| What D463's task tests say when they fail (geng-lang `m2-beam-toptier.md`
+§TT35.1): a task's error, a deadline passed, and an `awaitError` whose task
+succeeded, each written as its test ends. `suites.py` counts three failures and
+asks for each message.
+-}
+
+import Expect
+import Process
+import Task exposing (Task)
+import Test.Task exposing (Test, await, awaitError, describe, perform, test, within)
+
+
+reason : Task String Int
+reason =
+    Task.fail "the reason"
+
+
+one : Task String Int
+one =
+    Task.succeed 1
+
+
+taskTests : Test
+taskTests =
+    describe "failures"
+        [ await "a task that fails" reason <| \_ ->
+          test "is not made" <| \_ ->
+            Expect.pass
+        , within 100 <|
+            perform "a task past its deadline" (Process.sleep 5000) <| \_ ->
+            test "is not made" <| \_ ->
+                Expect.pass
+        , awaitError "a task that succeeds" one <| \_ ->
+          test "is not made" <| \_ ->
+            Expect.pass
+        , test "a test that passes" <| \_ -> Expect.pass
+        ]
