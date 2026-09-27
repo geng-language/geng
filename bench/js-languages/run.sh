@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# pre-m3-js.md §JS1: builds geng/ with the default passes and without `inline`,
+# pre-m3-js.md §JS1: builds geng/ with the default passes, which leave `inline`
+# out on JavaScript since D487 (§JS12), and again with it,
 # stock/ with published gren 0.6.6 and core 7.4.2, and times each workload
 # beside plain/ref.js. A round is (best wall time - best time of Base) / rounds,
 # so node's startup and building the text are not in it.
@@ -17,7 +18,7 @@ for w in "${workloads[@]}"; do
   (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
     node "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
   (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
-    GENG_CORE_PASSES=specialize,float,mutual,case,tailcall node "$app" make "$w" --output="noinline-$w" >/dev/null) || exit 1
+    GENG_CORE_PASSES=specialize,inline,float,mutual,case,tailcall node "$app" make "$w" --output="inline-$w" >/dev/null) || exit 1
   (cd "$here/stock" && env -u GREN_BIN -u GENG_BIN gren make "$w" --output="app-$w" >/dev/null) || exit 1
 done
 capped() { systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 "$@"; }
@@ -32,11 +33,11 @@ best() {
   echo "$b"
 }
 declare -A base
-cols=(geng noinline stock plain)
+cols=(geng inline stock plain)
 cmd() {
   case "$1" in
     geng) echo "node $here/geng/app-$2" ;;
-    noinline) echo "node $here/geng/noinline-$2" ;;
+    inline) echo "node $here/geng/inline-$2" ;;
     stock) echo "node $here/stock/app-$2" ;;
     plain) echo "node $here/plain/ref.js $2" ;;
   esac

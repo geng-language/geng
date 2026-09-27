@@ -5780,6 +5780,10 @@ BEAM-shaped that need not be. Each item starts as a survey where its shape is
 not obvious. The order below is the order to build in: the OTP application
 work first, since the rest stands on an application that owns its processes.
 
+*Every item below is built, and Gilbert closed M2 on 2026-09-27, with the
+pre-M3 gate's questions answered (D479–D487). The pre-M3 gate's open items are
+registrations to act on when a program shows them. None of them holds M3.*
+
 - [x] **A supervision tree declared in Geng** (D436, `m2-otp-app.md` §OA8),
       with **dynamic children**: a supervisor Geng code adds a child to and
       removes one from, which is `DynamicSupervisor` in Elixir and a
@@ -6111,7 +6115,7 @@ backend's work begins rather than inside it.
       `split`'s `js` row held by `accept/string-split-astral` (3.4× → 1.55×
       stock), flat constructors (`map_sum` 0.84× → 0.75× stock), and `emit`
       answering `'closed'` held by `accept/time-every-closed-source`.*
-- [ ] **The inliner still costs JavaScript 12% on the formatter**
+- [x] **The inliner still costs JavaScript 12% on the formatter**
       (`pre-m3-js.md` §JS7). With D483, `geng fmt --check` over 1.3 MB is
       4.63–4.69 s and the same build without `inline` 4.14–4.17. A bisect
       over the 1,462 candidates found no one of them responsible (every
@@ -6120,6 +6124,14 @@ backend's work begins rather than inside it.
       micro-benchmarks gain from it (`fib` 19 → 15 ms, `map_sum` 66 → 59). For
       Gilbert: keep it on JavaScript as it is, run it there only at a smaller
       size, or leave it to the BEAM. Measured 2026-09-26.
+      *Decided by Gilbert 2026-09-27 and built as D487 (§JS12): `inline` is
+      not among JavaScript's default passes; the BEAM keeps it. The formatter
+      is 4.17–4.19 s against 4.58–4.66 with it. `fib` pays: 1.4× stock, where
+      it was even. To look at again only with better benchmarks than four
+      micro-workloads and one program.*
+- [ ] **`fib` on JavaScript is 1.4× stock without the inliner** (`pre-m3-js.md`
+      §JS12): 19.1–19.3 ms a round against stock's 13.2–13.8. Why has not
+      been measured. Registered 2026-09-27.
 - [ ] **A `core` extern's result is checked like any other** (`pre-m3-js.md`
       §JS8). `split`'s `js` row answers through `_Extern_Array` and
       `_Extern_String`, a copy and an `isWellFormed` per piece: 2.4 ms of

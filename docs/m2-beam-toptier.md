@@ -634,7 +634,8 @@ taken together because either one alone leaves most of the chain.
 
 A fourth Core → Core pass, the second whole-program one, run after
 `Core.Pass.Specialize` and before the per-module `Case` and `TailCall`
-(`GENG_CORE_PASSES` names it `inline`; it is in the default list). What it
+(`GENG_CORE_PASSES` names it `inline`; it is in the default list, and since
+D487 not in JavaScript's, `pre-m3-js.md` §JS12). What it
 inlines is a top-level binding whose value is a lambda, whose optimized body is
 at most 24 nodes, that is in no recursive group of the whole program, and whose
 body is plain data and control: no lambda, `let rec`, join, witness or type

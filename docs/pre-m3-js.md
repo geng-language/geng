@@ -13,7 +13,8 @@ What it built:
 - **`bench/js-languages/`**: `bench/languages`' three pure workloads (`fib`,
   `map_sum`, `word_count`), plus `split` alone, on node, built by the fork with
   the default passes and without `inline`, by published gren 0.6.6 with
-  `gren-lang/core` 7.4.2, and written as plain JavaScript (§JS1);
+  `gren-lang/core` 7.4.2, and written as plain JavaScript (§JS1). Since D487
+  the default has no `inline` and the second build is the one with it (§JS12);
 - **`bench/js_string_cmp.js`** grown by two candidates and one workload (§JS3.2);
 - **`bench/js-languages/plain/flat-nodes.js`**, D443's question asked on
   JavaScript (§JS4).
@@ -323,6 +324,7 @@ inlines what the pass copies and does worse with the larger functions. The
 micro-benchmarks still gain (§JS11). The item is registered with these numbers
 rather than decided here: turning the inliner off on JavaScript trades `fib`'s
 and `map_sum`'s gains for the formatter's, and that is Gilbert's call.
+*Decided 2026-09-27: off on JavaScript, D487 (§JS12).*
 
 ## JS8 · D484: `String.split` on JavaScript
 
@@ -427,3 +429,64 @@ column keeps the float pass now:
 Source maps by default, §JS6's fourth question's other half, are registered for
 M7's review of the command (D439) and not changed.
 
+
+## JS12 · D487: no inliner on JavaScript
+
+**D487 · `inline` is not among JavaScript's default passes. The BEAM keeps it,
+and so do the targets not yet built, until their own measurements say
+otherwise. A `GENG_CORE_PASSES` list that names it still runs it on
+JavaScript.**
+
+Gilbert's decision, 2026-09-27, on §JS7's question. Keeping the inliner on
+JavaScript, even at a smaller size, would need benchmarks better than four
+micro-workloads and one real program, and those are not worth building now.
+What the evidence says is enough to choose:
+
+- the one real program, the compiler's own front end, is 12% slower with it;
+- the workloads it helps (`fib`, `map_sum`) are small hot loops, the one shape
+  V8 already inlines;
+- it was built for the BEAM (D442), where nothing else inlines across modules.
+
+It can be looked at again when there are better benchmarks.
+
+`Core.Pass.run` takes the target, and its `defaults` list for `Target.Js` is
+the others' less `inline`. `Core.Dump.corePasses` is now `Nothing` when the
+variable is unset, so a named list means the same on every target. D483's
+float pass, lambda-argument substitution and pipe fold stay on for JavaScript.
+The pipe fold is in `Core.Pass.Inline`, so it goes with the inliner, but
+without it the JS backend emits `x |> f a` as the call `f(a, x)`, as it always
+has.
+
+**Measured**, compiler at the commit that builds this, node v22.22.3:
+
+| | default passes (no `inline`) | with `inline` (as before) |
+|---|---|---|
+| front end bundle | 3,400,130 B | 4,161,759 B |
+| functions called in place (`}();`) | 564 | 2,595 |
+| `geng fmt --check`, the same 74 files, best of 5, twice | 4,172–4,188 ms | 4,579–4,663 ms |
+
+Both answer the same bytes, and the build with `inline` is byte-identical to
+the `app` it replaced. `bench/js-languages/run.sh 7`, twice, now builds its
+second column *with* `inline`:
+
+| workload | Geng | Geng with `inline` | stock Gren | plain JS | Geng ÷ stock, §JS11 → now |
+|---|---|---|---|---|---|
+| `fib 32` | 19.1–19.3 | 14.8–15.0 | 13.2–13.8 | 15.5–15.7 | 1.11 → 1.40 |
+| `map_sum 200000` | 66.6–66.8 | 58.1–58.5 | 78.0 | 13.6–13.8 | 0.75 → 0.85 |
+| `split` | 8.8 | 8.5–8.6 | 5.3–5.7 | 6.7–6.8 | 1.55 → 1.6 |
+| `word_count` | 121.6–121.8 | 125.1–125.4 | 103.3–104.0 | 14.2–14.3 | 1.20 → 1.17 |
+
+`fib` is the cost, as §JS7 said it would be: 1.4× stock, where it was even
+with it. Why stock's `fib` is faster than Geng's without the inliner has not
+been measured. It is registered with the inliner's item.
+
+**The goldens pin every pass.** `harness/core-golden.py` builds with the
+`geng-hs` target, which is `js`, so it now names all six passes
+(`ALL_PASSES`). `passed/` still pins what the inliner makes for the BEAM. The
+corpus on `geng-hs` holds JavaScript's pipeline, which is the same one less a
+pass.
+`harness/beam.py`'s link check compares its stage against `link/`, so its stage
+build names them too. Without that it failed on every case, because one side
+had inlined bindings and the other did not. `harness/wire/COVERAGE.txt`'s
+post-pass counts are what `js` reads now, with a tenth of the `prim` nodes and
+two fifths of the `let`s.

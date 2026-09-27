@@ -1054,7 +1054,8 @@ gated on byte-identical Core.
   a supervision tree, releases and upgrades, logging, configuration, a state
   machine, ETS, testing on the BEAM and a benchmark against Erlang, Elixir and
   Gleam (`beam-production.md`, `open-items.md` "M2 — a top-tier BEAM
-  target").*
+  target").* *Closed 2026-09-27: every item built, and the pre-M3 gate's
+  questions answered (D479–D487, `pre-m3-tail.md`, `pre-m3-js.md`).*
 - **M3 · Native.** Backend + GC + C ABI.
 - **M4 · Self-host the frontend**, incrementally, gated on byte-identical Core
   against the Haskell frontend per phase.

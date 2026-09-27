@@ -812,8 +812,11 @@ found no defect in `core`. It was 731 then and is **805** since §TS10 added 74
 tests for what the coverage survey found, which `harness/suites.py` holds it
 to.
 
-- **M2 · the BEAM — the backend and its interop half are built** (2026-09-18
-  to 2026-09-22, `m2-beam.md` and `m2-interop.md`).
+- **M2 · the BEAM — done**, closed 2026-09-27. The backend and its interop
+  half were built 2026-09-18 to 2026-09-22 (`m2-beam.md` and `m2-interop.md`),
+  the top-tier BEAM target by 2026-09-26 (D440), and the pre-M3 gate's
+  questions were answered by D479–D487. The last of those, D487, takes D442's
+  inliner off JavaScript's default passes (`pre-m3-js.md` §JS12).
 
 M2's work, in the order it was built:
 
@@ -857,7 +860,7 @@ What is left, and where it may run:
 | the `browser` package, and TEA as a library over `Source` (D271) | registered, not scheduled |
 | `protobuf` steps 7–8: user schemas with `import`, a conformance runner | registered |
 | publishing a first-party package; `core` in an install (D307) | registered |
-| **M3 · native C**, which the M1a spike already proved Core carries | next milestone |
+| **M3 · native C**, which the M1a spike already proved Core carries | next milestone, and M2 is closed |
 | **M7 · before the public release**: the `geng` command reviewed, the standard library reviewed as one large collection of packages, and operating-system strings readable as bytes (D439, `open-items.md` "M7") | after M6, before Geng is public |
 
 ### 4.2 · The numbers

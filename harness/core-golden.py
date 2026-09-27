@@ -39,6 +39,15 @@ moves the passes to a Geng program at M2, and that program has to produce what
 compile that writes the link. Only accept cases have it: a probe has no `main`,
 so nothing runs the passes over it.
 
+**It is every pass's output, the BEAM's list.** Since D487 a `js` build leaves
+`inline` out (`docs/pre-m3-js.md` §JS12), so the Core the two backends read
+differs by that pass. These builds are `geng-hs`'s, which is `js`,
+and they name `GENG_CORE_PASSES` in full (`run.py`'s `ALL_PASSES`) so that
+`passed/` still pins what the inliner makes. What `js` reads is that pipeline
+less one pass, and the corpus running green on `geng-hs` is what holds it.
+`beam.py`'s link check builds its stage the same way, since it compares
+against `link/`.
+
 The post-pass dependency modules are not one set, as the pre-pass ones are:
 specialization writes each copy into the module that declared the generic
 binding, so `core.Array` after the passes depends on what the program asked
@@ -183,6 +192,7 @@ class Runner:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
+        self.env["GENG_CORE_PASSES"] = harness.ALL_PASSES
         self.home = home
         self.env["GENG_HOME"] = str(harness.geng_home(home))
         if geng_bin:

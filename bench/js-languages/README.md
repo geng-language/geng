@@ -7,7 +7,7 @@ plus `split` alone, on node, and `docs/pre-m3-js.md` §JS1 reads it.
 
 | directory | what |
 |---|---|
-| `geng/` | the fork, built with the default passes and again without `inline` |
+| `geng/` | the fork, built with the default passes (no `inline` on JavaScript since D487) and again with `inline` |
 | `stock/` | published gren 0.6.6 and `gren-lang/core` 7.4.2, the peer: the same ordered-tree `Dict` and the same language, with the upstream kernel |
 | `plain/ref.js` | idiomatic JavaScript over `Map` and `String.prototype.split`: a ceiling, not a peer, since D444 keeps `Dict` ordered |
 | `plain/flat-nodes.js` | a red-black insert over a node that wraps a record (Geng's and stock's) against a flat one (§JS4) |

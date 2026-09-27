@@ -552,10 +552,12 @@ def link_one(ws, app: Path, case, timeout: int) -> tuple[str, str | None]:
     ws.stage(case)
     stage_dir = ws.dir / STAGE / "passed"
     shutil.rmtree(ws.dir / STAGE, ignore_errors=True)
+    # Every pass, as the golden's build names them: `geng-hs` is `js`, whose
+    # default leaves `inline` out since D487.
     built = ws.sh(
         ws.target.compile_cmd(case.entry_module, "app"),
         timeout,
-        {"GENG_STAGE_WRITE": f"passed:{STAGE}/passed"},
+        {"GENG_STAGE_WRITE": f"passed:{STAGE}/passed", "GENG_CORE_PASSES": harness.ALL_PASSES},
     )
     if built.returncode != 0:
         return case.name, "did not compile to a stage:\n" + harness.normalize(
