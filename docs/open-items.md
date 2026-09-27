@@ -6153,6 +6153,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       Boehm's configuration, D19's thread, C's flags, the toolchain, and the
       order of the executable, `os` and the embedding ABI. Surveyed
       2026-09-27; nothing is built until they are answered.
+      *Questions 6, 7 and 8 answered by Gilbert 2026-09-27 with the leanings:
+      D488 (Boehm's configuration), D489 (D19 as a thread with a guarded
+      stack, exit 1), D490 (the rules for emitted C) — §NA17. Seven open.*
 - [ ] **Core records two flexible variables with one name** (§NA3). A `let`
       of `{ a = Nothing, b = Nothing }` is `{ a : Maybe a, b : Maybe a }` in
       Core where the checker has `a` and `a1`: `keepName` in `Type/Type.hs`

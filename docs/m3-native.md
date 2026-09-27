@@ -1,6 +1,7 @@
 # M3 · The native survey
 
-Status: **survey, written 2026-09-27, before any backend code.** M2 closed the
+Status: **survey, written 2026-09-27, before any backend code; three of
+§NA15's questions decided the same day (D488–D490, §NA17).** M2 closed the
 same morning (D487). `DESIGN.md` names M3 in one line — "Backend + GC + C ABI"
 — and a great deal has been decided for it since M0: C through `Low` (D3, D4),
 Boehm behind one `geng_alloc()` (D5, D6, D47), a trampoline (D14), a stack guard
@@ -630,14 +631,15 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
 6. **Boehm's configuration** (§NA8): an atomic `geng_alloc`, the tag-padding
    packing, serial marking; interior pointers left on until `Low` can promise
    to keep base pointers. *Leaning: the first three now, interior pointers
-   measured again on real programs.*
+   measured again on real programs.* **Taken: D488 (§NA17).**
 7. **D19 as a thread with a big stack**, 1 GiB and a 1 MiB guard, exit 3 and a
    message in §E18's shape (§NA8)? *Leaning: yes; the size to be settled against
-   D331's floor with a corpus case.*
+   D331's floor with a corpus case.* **Taken: D489 (§NA17), with exit 1, as
+   every crash has, in place of the prototype's 3.**
 8. **C's flags and rules** (§NA9): unsigned arithmetic, not `-fwrapv`;
    `static inline` primitives; `-ffp-contract=off -fno-fast-math
    -fstack-clash-protection`; no `setlocale`; a UBSan build of the corpus as a
-   gate. *Leaning: all of them.*
+   gate. *Leaning: all of them.* **Taken: D490 (§NA17).**
 9. **The toolchain in `devbox.json`**: one C compiler, its libc and Boehm from
    nix together (§NA8)? And gcc or clang as the default? *Leaning: clang,
    which is quicker at `-O0` (1.2 against 2.8 s a 100k lines) and
@@ -673,3 +675,77 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
 9. **`os`**, a survey first.
 10. **The embedding ABI**, a survey first, with D19 on a host's thread
     prototyped before anything is built on it.
+
+## NA17 · The decisions, 2026-09-27
+
+Gilbert took §NA15's leanings on questions 6, 7 and 8 the same day. The other
+seven are open.
+
+### D488 · Boehm's configuration
+
+- **`geng_alloc` has an atomic twin**, `geng_alloc_atomic`, and `Low` calls it
+  for every object its representation says holds no heap pointer: a record or
+  constructor of scalars, a string, a `Bytes` block, an array of scalars, and
+  a closure whose environment captures only scalars (its code pointer is into
+  the text). It is a second call behind the same seam, so §4.3c's first
+  reversibility condition holds as it stands. Measured: 200M records 2.85 →
+  2.01 s (§NA8).
+- **`Low` packs a leading field of four bytes or fewer into the tag's
+  padding**, so `Cons Int` is 16 B where the spike made it 24. It is layout
+  inside `Low`, and it is what makes the next bullet worth asking again.
+- **Interior pointers stay on**, Boehm's default. Turning them off took the
+  list from 1.68 to 0.96 s with the packed layout, and makes correctness
+  depend on the C compiler never keeping only a derived pointer to a live
+  object, which emitted code cannot promise. To be measured again on real
+  programs once `Low` emits them, and turned off only if it holds there.
+- **Marking is serial**, Boehm's default for a program that starts no thread.
+  Parallel marking halved a tree's collections and made small frequent ones
+  2.5× slower. Revisited for a program with a large live heap.
+- **Heap growth is Boehm's own policy**; its knobs stay environment
+  variables, and nothing is tuned before a real program says what to tune.
+
+### D489 · D19 is a thread with a guarded stack
+
+- The runtime's `main` calls `GC_INIT()` and runs the program on **one thread
+  made by `GC_pthread_create`, with a 1 GiB stack and a 1 MiB guard page**,
+  and waits for it. Rejected: raising `RLIMIT_STACK` and re-executing, which
+  doubles startup and hands the 1 GiB limit to every process `Os.Process`
+  spawns. The thread is needed in any case, since Boehm aborts the first
+  allocation from a thread it does not know.
+- That thread installs its own `sigaltstack` and a `SIGSEGV`/`SIGBUS`
+  handler. A fault inside the guard is **stack exhaustion, a crash like any
+  other: exit 1** (P8, as `debug-todo` and `main-crash-exit-status` pin), with
+  its message on stderr written by `write(2)`. The prototype's exit 3 is not
+  kept. Any other fault is re-raised with the default action.
+- **The size is held by the corpus, not chosen here.** D331 makes depth a
+  resource limit above a floor, and a native twin of `main-crash-exit-status`
+  and a case that recurses ten million deep without a tail call are the floor
+  and the crash. The message's text is settled with those cases.
+- Frames larger than the guard are closed by `-fstack-clash-protection`
+  (D490). Handing back resident stack pages after a deep recursion
+  (`madvise`) waits for a program that needs it.
+- **An embedded library is outside this decision** (§NA11): it runs on the
+  host's thread, and D19 there is its own prototype in the embedding survey.
+
+### D490 · The rules for emitted C
+
+- **Arithmetic that wraps is written in the unsigned type and cast back**, not
+  left to `-fwrapv`: the same code at `-O2` in both compilers, and correct
+  whatever flags a user or an embedding build passes. Division and remainder
+  carry A3's guards for zero and `MIN / -1`; `shl` and `ushr` shift the
+  unsigned type.
+- **Primitives are `static inline` in the kernel's header.** The spike's
+  out-of-line calls make each `+` 5.8× slower.
+- **Every build passes `-ffp-contract=off -fno-fast-math
+  -fstack-clash-protection`**, explicitly, whatever the compiler and target.
+  Neither `-std=c11` nor the `FP_CONTRACT` pragma stops contraction in both
+  compilers, and fdlibm's bit-for-bit results (D331) depend on it. The target
+  is x86-64's SSE; a 32-bit x87 target is refused rather than approximated.
+- **The runtime never calls `setlocale`**, and parses floats with glibc's
+  `strtod`, which is correctly rounded in the `C` locale a program starts in.
+- **A UBSan build of the corpus is a gate** (`-fsanitize=undefined,
+  float-cast-overflow -fno-sanitize-recover=all`) from the day the `geng-c`
+  target runs a case.
+- **Not decided here:** the default optimization level and how the output is
+  cut into translation units (§NA10), both waiting on how much C the front
+  end makes, and the compiler (question 9).
