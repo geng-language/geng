@@ -1,0 +1,1113 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+data Case.$G2 a
+  | 0 Case.$G2$first$s0 Basics.Int
+  | 1 Case.$G2$second$s0 Basics.Int a
+
+data Case.$G3
+  | 0 Case.$G3$first$s0 Basics.Int
+  | 1 Case.$G3$second$s0 Basics.Int Basics.$I4
+
+data Case.$G4
+  | 0 Case.$G4$first$s0 Basics.Int
+  | 1 Case.$G4$second$s0 Basics.Int Basics.$P
+
+data Case.$G6
+  | 0 Case.$G6$inSpace$s0 Basics.Int Basics.Int Basics.Int
+  | 1 Case.$G6$inWord$s0 Basics.Int Basics.Int Basics.Int Basics.Int
+
+
+accumulate : (Basics.Int -> Basics.Int)
+accumulate =
+  \n ->
+    letrec
+      $g0 =
+        \$g0$i, $g0$0, $g0$1 ->
+          join
+            $t0 =
+              \$g0$i, $g0$0, $g0$1 ->
+                case
+                  $g0$i
+                of
+                  0i32 ->
+                    let
+                      acc =
+                        $g0$0
+                      k =
+                        $g0$1
+                    in
+                      let
+                        $m0 =
+                          prim i32_lt
+                            k
+                            n
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            jump $t0
+                              1i32
+                              prim i32_sub
+                                acc
+                                1i32
+                              prim i32_add
+                                k
+                                1i32
+                          Basics.False#1 ->
+                            acc
+
+                  _ ->
+                    let
+                      acc =
+                        $g0$0
+                      k =
+                        $g0$1
+                    in
+                      let
+                        $m1 =
+                          prim i32_lt
+                            k
+                            n
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            jump $t0
+                              0i32
+                              prim i32_add
+                                acc
+                                3i32
+                              prim i32_add
+                                k
+                                1i32
+                          Basics.False#1 ->
+                            acc
+
+
+          in
+            jump $t0
+              $g0$i
+              $g0$0
+              $g0$1
+    in
+      let
+        up$s0 =
+          \acc, k ->
+            app
+              $g0
+              1i32
+              acc
+              k
+      in
+        app
+          up$s0
+          0i32
+          0i32
+
+parity : (Basics.Int -> String.String)
+parity =
+  \n ->
+    letrec
+      $g1 =
+        \$g1$i, $g1$0 ->
+          join
+            $t0 =
+              \$g1$i, $g1$0 ->
+                case
+                  $g1$i
+                of
+                  0i32 ->
+                    let
+                      k =
+                        $g1$0
+                    in
+                      let
+                        $m0 =
+                          prim i32_eq
+                            k
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            jump $t0
+                              1i32
+                              prim i32_sub
+                                k
+                                1i32
+
+                  _ ->
+                    let
+                      k =
+                        $g1$0
+                    in
+                      let
+                        $m1 =
+                          prim i32_eq
+                            k
+                            0i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            jump $t0
+                              0i32
+                              prim i32_sub
+                                k
+                                1i32
+
+
+          in
+            jump $t0
+              $g1$i
+              $g1$0
+    in
+      let
+        isEven$s0 =
+          \k ->
+            app
+              $g1
+              0i32
+              k
+      in
+        let
+          $m2 =
+            app
+              isEven$s0
+              n
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              "even"
+            Basics.False#1 ->
+              "odd"
+
+
+pick : (a, a, Basics.Int -> a)
+pick =
+  \x, y, n ->
+    letrec
+      $g2 =
+        \$g2$c ->
+          join
+            $t0 =
+              \$g2$c ->
+                case
+                  $g2$c
+                of
+                  (Case.$G2$first$s0#0 _) ->
+                    case
+                      $g2$c
+                    of
+                      (Case.$G2$first$s0#0 k) ->
+                        let
+                          $m1 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              x
+                            Basics.False#1 ->
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      Case.$G2$second$s0#1
+                                        prim i32_sub
+                                          k
+                                          1i32
+                                        y
+                                  Basics.False#1 ->
+                                    x
+
+
+
+                  (Case.$G2$second$s0#1 _ _) ->
+                    case
+                      $g2$c
+                    of
+                      (Case.$G2$second$s0#1 k v) ->
+                        let
+                          $m3 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              v
+                            Basics.False#1 ->
+                              let
+                                $m2 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      Case.$G2$first$s0#0
+                                        prim i32_sub
+                                          k
+                                          1i32
+                                  Basics.False#1 ->
+                                    v
+
+
+
+
+          in
+            jump $t0
+              $g2$c
+    in
+      let
+        first$s0 =
+          \k ->
+            app
+              $g2
+              Case.$G2$first$s0#0
+                k
+      in
+        app
+          first$s0
+          n
+
+pick$kI4 : (Basics.$I4, Basics.$I4, Basics.Int -> Basics.$I4)
+pick$kI4 =
+  \x, y, n ->
+    letrec
+      $g3 =
+        \$g3$c ->
+          join
+            $t0 =
+              \$g3$c ->
+                case
+                  $g3$c
+                of
+                  (Case.$G3$first$s0#0 _) ->
+                    case
+                      $g3$c
+                    of
+                      (Case.$G3$first$s0#0 k) ->
+                        let
+                          $m1 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              x
+                            Basics.False#1 ->
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      Case.$G3$second$s0#1
+                                        prim i32_sub
+                                          k
+                                          1i32
+                                        y
+                                  Basics.False#1 ->
+                                    x
+
+
+
+                  (Case.$G3$second$s0#1 _ _) ->
+                    case
+                      $g3$c
+                    of
+                      (Case.$G3$second$s0#1 k v) ->
+                        let
+                          $m3 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              v
+                            Basics.False#1 ->
+                              let
+                                $m2 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      Case.$G3$first$s0#0
+                                        prim i32_sub
+                                          k
+                                          1i32
+                                  Basics.False#1 ->
+                                    v
+
+
+
+
+          in
+            jump $t0
+              $g3$c
+    in
+      let
+        first$s0 =
+          \k ->
+            app
+              $g3
+              Case.$G3$first$s0#0
+                k
+      in
+        app
+          first$s0
+          n
+
+pick$kP : (Basics.$P, Basics.$P, Basics.Int -> Basics.$P)
+pick$kP =
+  \x, y, n ->
+    letrec
+      $g4 =
+        \$g4$c ->
+          join
+            $t0 =
+              \$g4$c ->
+                case
+                  $g4$c
+                of
+                  (Case.$G4$first$s0#0 _) ->
+                    case
+                      $g4$c
+                    of
+                      (Case.$G4$first$s0#0 k) ->
+                        let
+                          $m1 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              x
+                            Basics.False#1 ->
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      Case.$G4$second$s0#1
+                                        prim i32_sub
+                                          k
+                                          1i32
+                                        y
+                                  Basics.False#1 ->
+                                    x
+
+
+
+                  (Case.$G4$second$s0#1 _ _) ->
+                    case
+                      $g4$c
+                    of
+                      (Case.$G4$second$s0#1 k v) ->
+                        let
+                          $m3 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              v
+                            Basics.False#1 ->
+                              let
+                                $m2 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      Case.$G4$first$s0#0
+                                        prim i32_sub
+                                          k
+                                          1i32
+                                  Basics.False#1 ->
+                                    v
+
+
+
+
+          in
+            jump $t0
+              $g4$c
+    in
+      let
+        first$s0 =
+          \k ->
+            app
+              $g4
+              Case.$G4$first$s0#0
+                k
+      in
+        app
+          first$s0
+          n
+
+stepped : (Basics.Int -> Basics.Int)
+stepped =
+  \n ->
+    let
+      step$s0 =
+        \k ->
+          prim i32_sub
+            k
+            1i32
+    in
+      letrec
+        $g5 =
+          \$g5$i, $g5$0 ->
+            join
+              $t0 =
+                \$g5$i, $g5$0 ->
+                  case
+                    $g5$i
+                  of
+                    0i32 ->
+                      let
+                        k =
+                          $g5$0
+                      in
+                        let
+                          $m1 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              0i32
+                            Basics.False#1 ->
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      1i32
+                                      app
+                                        step$s0
+                                        k
+                                  Basics.False#1 ->
+                                    0i32
+
+
+                    _ ->
+                      let
+                        k =
+                          $g5$0
+                      in
+                        let
+                          $m3 =
+                            prim i32_lt
+                              k
+                              0i32
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              1i32
+                            Basics.False#1 ->
+                              let
+                                $m2 =
+                                  prim i32_lt
+                                    0i32
+                                    k
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    jump $t0
+                                      0i32
+                                      app
+                                        step$s0
+                                        k
+                                  Basics.False#1 ->
+                                    1i32
+
+
+
+            in
+              jump $t0
+                $g5$i
+                $g5$0
+      in
+        let
+          ping$s0 =
+            \k ->
+              app
+                $g5
+                0i32
+                k
+        in
+          let
+            $n0 =
+              app
+                ping$s0
+                n
+            $n1 =
+              prim i32_mul
+                $n0
+                10i32
+            $n2 =
+              app
+                ping$s0
+                prim i32_add
+                  n
+                  1i32
+            both =
+              prim i32_add
+                $n1
+                $n2
+          in
+            both
+
+words : (Basics.Int -> Basics.Int)
+words =
+  \n ->
+    let
+      isSpace$s0 =
+        \i ->
+          let
+            $n1 =
+              prim i32_rem
+                i
+                5i32
+            $n2 =
+              let
+                $m0 =
+                  app
+                    Basics.signsDisagree
+                    $n1
+                    5i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    prim i32_add
+                      $n1
+                      5i32
+                  Basics.False#1 ->
+                    $n1
+
+          in
+            prim i32_eq
+              $n2
+              4i32
+    in
+      letrec
+        $g6 =
+          \$g6$c ->
+            join
+              $t0 =
+                \$g6$c ->
+                  case
+                    $g6$c
+                  of
+                    (Case.$G6$inSpace$s0#0 _ _ _) ->
+                      case
+                        $g6$c
+                      of
+                        (Case.$G6$inSpace$s0#0 i count longest) ->
+                          let
+                            $m2 =
+                              prim i32_lt
+                                i
+                                n
+                          in
+                            case
+                              $m2
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $m1 =
+                                    app
+                                      isSpace$s0
+                                      i
+                                in
+                                  case
+                                    $m1
+                                  of
+                                    Basics.True#0 ->
+                                      jump $t0
+                                        Case.$G6$inSpace$s0#0
+                                          prim i32_add
+                                            i
+                                            1i32
+                                          count
+                                          longest
+                                    Basics.False#1 ->
+                                      jump $t0
+                                        Case.$G6$inWord$s0#1
+                                          prim i32_add
+                                            i
+                                            1i32
+                                          prim i32_add
+                                            count
+                                            1i32
+                                          longest
+                                          1i32
+
+                              Basics.False#1 ->
+                                let
+                                  $n4 =
+                                    prim i32_mul
+                                      count
+                                      100i32
+                                in
+                                  prim i32_add
+                                    $n4
+                                    longest
+
+
+                    (Case.$G6$inWord$s0#1 _ _ _ _) ->
+                      case
+                        $g6$c
+                      of
+                        (Case.$G6$inWord$s0#1 i count longest length) ->
+                          let
+                            $m8 =
+                              prim i32_lt
+                                i
+                                n
+                          in
+                            case
+                              $m8
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $m5 =
+                                    app
+                                      isSpace$s0
+                                      i
+                                in
+                                  case
+                                    $m5
+                                  of
+                                    Basics.True#0 ->
+                                      jump $t0
+                                        Case.$G6$inSpace$s0#0
+                                          prim i32_add
+                                            i
+                                            1i32
+                                          count
+                                          let
+                                            $m4 =
+                                              let
+                                                $m3 =
+                                                  prim i32_lt
+                                                    longest
+                                                    length
+                                              in
+                                                case
+                                                  $m3
+                                                of
+                                                  Basics.True#0 ->
+                                                    Basics.False#1
+                                                  Basics.False#1 ->
+                                                    prim i32_lt
+                                                      length
+                                                      longest
+
+                                          in
+                                            case
+                                              $m4
+                                            of
+                                              Basics.True#0 ->
+                                                longest
+                                              Basics.False#1 ->
+                                                length
+
+                                    Basics.False#1 ->
+                                      jump $t0
+                                        Case.$G6$inWord$s0#1
+                                          prim i32_add
+                                            i
+                                            1i32
+                                          count
+                                          longest
+                                          prim i32_add
+                                            length
+                                            1i32
+
+                              Basics.False#1 ->
+                                let
+                                  $n7 =
+                                    prim i32_mul
+                                      count
+                                      100i32
+                                in
+                                  let
+                                    $n8 =
+                                      let
+                                        $m7 =
+                                          let
+                                            $m6 =
+                                              prim i32_lt
+                                                longest
+                                                length
+                                          in
+                                            case
+                                              $m6
+                                            of
+                                              Basics.True#0 ->
+                                                Basics.False#1
+                                              Basics.False#1 ->
+                                                prim i32_lt
+                                                  length
+                                                  longest
+
+                                      in
+                                        case
+                                          $m7
+                                        of
+                                          Basics.True#0 ->
+                                            longest
+                                          Basics.False#1 ->
+                                            length
+
+                                  in
+                                    prim i32_add
+                                      $n7
+                                      $n8
+
+
+
+            in
+              jump $t0
+                $g6$c
+      in
+        let
+          inSpace$s0 =
+            \i, count, longest ->
+              app
+                $g6
+                Case.$G6$inSpace$s0#0
+                  i
+                  count
+                  longest
+        in
+          app
+            inSpace$s0
+            0i32
+            0i32
+            0i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "parity 1000000"
+      .value =
+        app
+          Case.parity
+          1000000i32
+    record
+      .name =
+        "parity 1000001"
+      .value =
+        app
+          Case.parity
+          1000001i32
+    record
+      .name =
+        "accumulate 1000000"
+      .value =
+        let
+          $n0 =
+            app
+              Case.accumulate
+              1000000i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "accumulate 1000001"
+      .value =
+        let
+          $n2 =
+            app
+              Case.accumulate
+              1000001i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "words 1000000"
+      .value =
+        let
+          $n4 =
+            app
+              Case.words
+              1000000i32
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+    record
+      .name =
+        "words 13"
+      .value =
+        let
+          $n6 =
+            app
+              Case.words
+              13i32
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n6
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      String.intDigits
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n6
+
+    record
+      .name =
+        "pick String 1000001"
+      .value =
+        app
+          Case.pick$kP
+          "x"
+          "y"
+          1000001i32
+    record
+      .name =
+        "pick Int 1000000"
+      .value =
+        let
+          $n8 =
+            app
+              Case.pick$kI4
+              1i32
+              2i32
+              1000000i32
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n8
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      String.intDigits
+                      $n8
+                in
+                  prim str_append
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n8
+
+    record
+      .name =
+        "stepped 1000000"
+      .value =
+        let
+          $n10 =
+            app
+              Case.stepped
+              1000000i32
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n10
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      String.intDigits
+                      $n10
+                in
+                  prim str_append
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n10
+
+

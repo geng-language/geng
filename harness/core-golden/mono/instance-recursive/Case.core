@@ -1,0 +1,326 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+
+noInts : Array.Array Basics.Int
+noInts =
+  array
+
+show : (Basics.Order -> String.String)
+show =
+  \order ->
+    case
+      order
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+shown : (Array.Array (Array.Array Basics.Int) -> String.String)
+shown =
+  \arrays ->
+    let
+      $n6 =
+        prim arr_length
+          arrays
+      $n7 =
+        app
+          Array.mapHelp$kPP
+          \each ->
+            let
+              $n0 =
+                String.fromInt
+              $n1 =
+                prim arr_length
+                  each
+              $n2 =
+                app
+                  Array.mapHelp$kI4P
+                  $n0
+                  each
+                  0i32
+                  $n1
+                  prim tr_new
+                    $n1
+              $n3 =
+                prim tr_to_array
+                  $n2
+            in
+              app
+                String.join
+                ","
+                $n3
+          arrays
+          0i32
+          $n6
+          prim tr_new
+            $n6
+      $n8 =
+        prim tr_to_array
+          $n7
+    in
+      app
+        String.join
+        " | "
+        $n8
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        "LT"
+    record
+      .name =
+        "Array Int, differing"
+      .value =
+        let
+          $n0 =
+            array
+              1i32
+              2i32
+              3i32
+          $n1 =
+            array
+              1i32
+              3i32
+              3i32
+          $n2 =
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n0
+              $n1
+        in
+          case
+            $n2
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Array Int, equal"
+      .value =
+        let
+          $n3 =
+            array
+              1i32
+              2i32
+              3i32
+          $n4 =
+            array
+              1i32
+              2i32
+              3i32
+          $n5 =
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n3
+              $n4
+        in
+          case
+            $n5
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Array Int, a prefix sorts first"
+      .value =
+        let
+          $n6 =
+            array
+              1i32
+              2i32
+          $n7 =
+            array
+              1i32
+              2i32
+              3i32
+          $n8 =
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n6
+              $n7
+        in
+          case
+            $n8
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Array Int, empty"
+      .value =
+        let
+          $n9 =
+            Case.noInts
+          $n10 =
+            Case.noInts
+          $n11 =
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n9
+              $n10
+        in
+          case
+            $n11
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Array (Array Int)"
+      .value =
+        let
+          $n12 =
+            array
+              array
+                1i32
+              array
+                2i32
+          $n13 =
+            array
+              array
+                1i32
+              array
+                3i32
+          $n14 =
+            app
+              Array.compareFrom$s5ef47ad3
+              0i32
+              $n12
+              $n13
+        in
+          case
+            $n14
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Array (Array Int), equal"
+      .value =
+        let
+          $n15 =
+            array
+              array
+                1i32
+              array
+                2i32
+          $n16 =
+            array
+              array
+                1i32
+              array
+                2i32
+          $n17 =
+            app
+              Array.compareFrom$s5ef47ad3
+              0i32
+              $n15
+              $n16
+        in
+          case
+            $n17
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Array String"
+      .value =
+        let
+          $n18 =
+            array
+              "a"
+              "b"
+          $n19 =
+            array
+              "a"
+              "c"
+          $n20 =
+            app
+              Array.compareFrom$seae4ae9c
+              0i32
+              $n18
+              $n19
+        in
+          case
+            $n20
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "sort, at Array Int"
+      .value =
+        app
+          Case.shown
+          let
+            $n21 =
+              array
+                array
+                  2i32
+                array
+                  1i32
+                  0i32
+                array
+                  1i32
+          in
+            app
+              Array.sortWith$kP
+              Array.$i$Ord$Array$compare$s0de0cb89
+              $n21
+

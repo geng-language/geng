@@ -1,0 +1,275 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Random
+  4 String
+
+floats : (Random.Seed -> String.String)
+floats =
+  \seed0 ->
+    let
+      $n5 =
+        record
+          .out =
+            array
+          .seed =
+            seed0
+      $n6 =
+        array
+          1i32
+          2i32
+          3i32
+      $n7 =
+        app
+          Array.foldlHelp$kI4P
+          \$0, acc ->
+            let
+              $n0 =
+                app
+                  Random.float
+                  0.0f64
+                  1.0f64
+              $n1 =
+                access .seed
+                  acc
+              drawn =
+                case
+                  $n0
+                of
+                  (Random.Generator#0 $n2) ->
+                    app
+                      $n2
+                      $n1
+
+            in
+              record
+                .out =
+                  let
+                    $n3 =
+                      access .out
+                        acc
+                  in
+                    let
+                      $n4 =
+                        array
+                          app
+                            String.fromFloat
+                            access .value
+                              drawn
+                    in
+                      prim arr_append
+                        $n3
+                        $n4
+                .seed =
+                  access .seed
+                    drawn
+          $n5
+          $n6
+          0i32
+          prim arr_length
+            $n6
+      $n8 =
+        access .out
+          $n7
+    in
+      app
+        String.join
+        " "
+        $n8
+
+ints : (Random.Generator Basics.Int, Random.Seed -> String.String)
+ints =
+  \generator, seed0 ->
+    let
+      $n6 =
+        record
+          .out =
+            array
+          .seed =
+            seed0
+      $n7 =
+        array
+          1i32
+          2i32
+          3i32
+          4i32
+          5i32
+          6i32
+          7i32
+          8i32
+      $n8 =
+        app
+          Array.foldlHelp$kI4P
+          \$0, acc ->
+            let
+              $n0 =
+                access .seed
+                  acc
+              drawn =
+                case
+                  generator
+                of
+                  (Random.Generator#0 $n1) ->
+                    app
+                      $n1
+                      $n0
+
+            in
+              record
+                .out =
+                  let
+                    $n4 =
+                      access .out
+                        acc
+                  in
+                    let
+                      $n5 =
+                        array
+                          let
+                            $n2 =
+                              access .value
+                                drawn
+                          in
+                            let
+                              $m0 =
+                                prim i32_lt
+                                  $n2
+                                  0i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n3 =
+                                      app
+                                        String.intDigits
+                                        $n2
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n3
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n2
+
+                    in
+                      prim arr_append
+                        $n4
+                        $n5
+                .seed =
+                  access .seed
+                    drawn
+          $n6
+          $n7
+          0i32
+          prim arr_length
+            $n7
+      $n9 =
+        access .out
+          $n8
+    in
+      app
+        String.join
+        " "
+        $n9
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "d6 from seed 7"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            7u32
+    record
+      .name =
+        "d6 from seed 0"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            0u32
+    record
+      .name =
+        "d6 from a big seed"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            2147483647u32
+    record
+      .name =
+        "power-of-two range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            0i32
+            255i32
+          app
+            Random.initialSeed
+            42u32
+    record
+      .name =
+        "wide range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            -1000000i32
+            1000000i32
+          app
+            Random.initialSeed
+            11u32
+    record
+      .name =
+        "floats"
+      .value =
+        app
+          Case.floats
+          app
+            Random.initialSeed
+            3u32
+    record
+      .name =
+        "the whole Int range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            -2147483648i32
+            2147483647i32
+          app
+            Random.initialSeed
+            5u32
+

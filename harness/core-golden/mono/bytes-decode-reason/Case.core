@@ -1,0 +1,924 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Decode
+  5 Bytes.Encode
+  6 Bytes.Transient
+  7 Inspect
+  8 String
+  9 UInt8
+
+distance : Bytes.Decode.Decoder String.String
+distance =
+  let
+    $n3 =
+      Bytes.Decode.unsignedInt8
+  in
+    app
+      Bytes.Decode.andThen$kI1P
+      \tag ->
+        case
+          tag
+        of
+          0i32 ->
+            app
+              Bytes.Decode.map$kF8P
+              \$0 ->
+                "yards"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          1i32 ->
+            app
+              Bytes.Decode.map$kF8P
+              \$0 ->
+                "meters"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          _ ->
+            app
+              Bytes.Decode.failWith$kP
+              let
+                $n0 =
+                  prim u8_to_i32
+                    tag
+                $n2 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n0
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            app
+                              String.intDigits
+                              $n0
+                        in
+                          prim str_append
+                            "-"
+                            $n1
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n0
+
+              in
+                prim str_append
+                  "no distance has tag "
+                  $n2
+
+      $n3
+
+inSlice : forall a. (Inspect.Inspect a) => (Bytes.Decode.Decoder a, Bytes.Bytes -> String.String)
+inSlice =
+  \wit $w0 ->
+    \decoder, bytes ->
+      let
+        $m1 =
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.andThen
+              Bytes.Decode.bytes
+              app
+                Bytes.Decode.map
+                UInt8.toInt
+                Bytes.Decode.unsignedInt8
+            bytes
+      in
+        case
+          $m1
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $m1
+            of
+              (Maybe.Just#0 slice) ->
+                app
+                  witapp
+                    Inspect.$i$Inspect$Result$inspect
+                    record
+                      .inspect =
+                        \$el ->
+                          app
+                            Inspect.record
+                            array
+                              record
+                                .name =
+                                  "offset"
+                                .value =
+                                  let
+                                    $n0 =
+                                      access .offset
+                                        $el
+                                  in
+                                    let
+                                      $m0 =
+                                        prim i32_lt
+                                          $n0
+                                          0i32
+                                    in
+                                      case
+                                        $m0
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n1 =
+                                              app
+                                                String.intDigits
+                                                $n0
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n1
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n0
+
+                              record
+                                .name =
+                                  "reason"
+                                .value =
+                                  app
+                                    Inspect.$i$Inspect$String$inspect
+                                    access .reason
+                                      $el
+                      .inspectAnnotation =
+                        \$el ->
+                          Maybe.Nothing#1
+                    $w0
+                  app
+                    Bytes.Decode.decodeWithReason
+                    decoder
+                    slice
+
+          Maybe.Nothing#1 ->
+            "the slice did not decode"
+
+
+inSlice$s3b5e87e3 : (Bytes.Decode.Decoder Basics.Int, Bytes.Bytes -> String.String)
+inSlice$s3b5e87e3 =
+  \decoder, bytes ->
+    let
+      $m0 =
+        app
+          Bytes.Decode.decode$kP
+          let
+            $n0 =
+              app
+                Bytes.Decode.map$kI1I4
+                UInt8.toInt
+                Bytes.Decode.unsignedInt8
+          in
+            app
+              Bytes.Decode.andThen$kI4P
+              Bytes.Decode.bytes
+              $n0
+          bytes
+    in
+      case
+        $m0
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m0
+          of
+            (Maybe.Just#0 slice) ->
+              app
+                Inspect.$i$Inspect$Result$inspect$s011047ca
+                app
+                  Bytes.Decode.decodeWithReason$kI4
+                  decoder
+                  slice
+
+        Maybe.Nothing#1 ->
+          "the slice did not decode"
+
+
+inSlice$s7c9790f1 : (Bytes.Decode.Decoder Basics.UInt32, Bytes.Bytes -> String.String)
+inSlice$s7c9790f1 =
+  \decoder, bytes ->
+    let
+      $m0 =
+        app
+          Bytes.Decode.decode$kP
+          let
+            $n0 =
+              app
+                Bytes.Decode.map$kI1I4
+                UInt8.toInt
+                Bytes.Decode.unsignedInt8
+          in
+            app
+              Bytes.Decode.andThen$kI4P
+              Bytes.Decode.bytes
+              $n0
+          bytes
+    in
+      case
+        $m0
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m0
+          of
+            (Maybe.Just#0 slice) ->
+              app
+                Inspect.$i$Inspect$Result$inspect$s12ebbc4e
+                app
+                  Bytes.Decode.decodeWithReason$kI4
+                  decoder
+                  slice
+
+        Maybe.Nothing#1 ->
+          "the slice did not decode"
+
+
+input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
+input =
+  \ints ->
+    let
+      $n0 =
+        Bytes.Encode.unsignedInt8
+      $n1 =
+        prim arr_length
+          ints
+      $n2 =
+        app
+          Array.mapHelp$kI1P
+          $n0
+          ints
+          0i32
+          $n1
+          prim tr_new
+            $n1
+      $n3 =
+        prim tr_to_array
+          $n2
+      $n4 =
+        Bytes.Encode.Seq#8
+          record
+            .items =
+              $n3
+            .width =
+              app
+                Bytes.Encode.getLengths
+                0i32
+                $n3
+    in
+      let
+        $n8 =
+          app
+            Bytes.Encode.write
+            $n4
+            let
+              $n7 =
+                case
+                  $n4
+                of
+                  (Bytes.Encode.Seq#8 _) ->
+                    case
+                      $n4
+                    of
+                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
+                        $n5
+
+
+            in
+              prim bt_new
+                $n7
+            0i32
+      in
+        prim bt_to_bytes
+          $n8
+
+untilZero : Bytes.Decode.Decoder Basics.Int
+untilZero =
+  Bytes.Decode.Decoder#0
+    app
+      Bytes.Decode.loopHelp$kI4I4
+      0i32
+      \count ->
+        let
+          $n4 =
+            Bytes.Decode.unsignedInt8
+        in
+          app
+            Bytes.Decode.andThen$kI1P
+            \b ->
+              let
+                $n0 =
+                  prim u8_to_i32
+                    b
+                $n1 =
+                  prim u8_to_i32
+                    0i32
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n0
+                      $n1
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      app
+                        Bytes.Decode.succeed$kP
+                        Bytes.Decode.Done#1
+                          count
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          prim u8_to_i32
+                            b
+                        $n3 =
+                          prim u8_to_i32
+                            255i32
+                      in
+                        let
+                          $m0 =
+                            prim i32_eq
+                              $n2
+                              $n3
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              app
+                                Bytes.Decode.failWith$kP
+                                "0xFF before the zero"
+                            Basics.False#1 ->
+                              app
+                                Bytes.Decode.succeed$kP
+                                Bytes.Decode.Loop#0
+                                  prim i32_add
+                                    count
+                                    1i32
+
+
+            $n4
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a success"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s29817d5f
+          app
+            Bytes.Decode.decodeWithReason$kI2
+            app
+              Bytes.Decode.unsignedInt16
+              Bytes.BE#1
+            app
+              Case.input
+              array
+                0i32
+                7i32
+    record
+      .name =
+        "failWith before any read"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s011047ca
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            let
+              $n0 =
+                app
+                  Bytes.Decode.failWith$kU
+                  "nothing read"
+            in
+              app
+                Bytes.Decode.map$kUI4
+                \$0 ->
+                  0i32
+                $n0
+            Bytes.empty
+    record
+      .name =
+        "failWith after a read"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s011047ca
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            app
+              Bytes.Decode.map2$kI1I4I4
+              \$0, s ->
+                s
+              Bytes.Decode.unsignedInt8
+              let
+                $n2 =
+                  app
+                    Bytes.Decode.failWith$kU
+                    "after one byte"
+              in
+                app
+                  Bytes.Decode.map$kUI4
+                  \$0 ->
+                    0i32
+                  $n2
+            app
+              Case.input
+              array
+                1i32
+                2i32
+    record
+      .name =
+        "failWith inside andThen"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s7c06262d
+          app
+            Bytes.Decode.decodeWithReason$kP
+            Case.distance
+            app
+              Case.input
+              array
+                7i32
+                63i32
+                192i32
+                0i32
+                0i32
+    record
+      .name =
+        "the known tag"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s7c06262d
+          app
+            Bytes.Decode.decodeWithReason$kP
+            Case.distance
+            app
+              Case.input
+              array
+                1i32
+                63i32
+                192i32
+                0i32
+                0i32
+    record
+      .name =
+        "failWith three bytes in, two andThens deep"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s011047ca
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            let
+              $n4 =
+                app
+                  Bytes.Decode.unsignedInt16
+                  Bytes.BE#1
+              $n9 =
+                app
+                  Bytes.Decode.andThen$kI2I1
+                  \$0 ->
+                    Bytes.Decode.unsignedInt8
+                  $n4
+              $n11 =
+                app
+                  Bytes.Decode.andThen$kI1U
+                  \b ->
+                    app
+                      Bytes.Decode.failWith$kU
+                      let
+                        $n6 =
+                          prim u8_to_i32
+                            b
+                        $n8 =
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $n6
+                                0i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n7 =
+                                    app
+                                      String.intDigits
+                                      $n6
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n7
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n6
+
+                      in
+                        prim str_append
+                          "then "
+                          $n8
+                  $n9
+            in
+              app
+                Bytes.Decode.map$kUI4
+                \$0 ->
+                  0i32
+                $n11
+            app
+              Case.input
+              array
+                0i32
+                1i32
+                2i32
+                3i32
+    record
+      .name =
+        "failWith inside a loop"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s011047ca
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            Case.untilZero
+            app
+              Case.input
+              array
+                1i32
+                2i32
+                255i32
+                0i32
+    record
+      .name =
+        "the loop, to its zero"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s011047ca
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            Case.untilZero
+            app
+              Case.input
+              array
+                1i32
+                2i32
+                3i32
+                0i32
+                255i32
+    record
+      .name =
+        "the input ended: four bytes wanted, two there"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s12ebbc4e
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            app
+              Bytes.Decode.unsignedInt32
+              Bytes.BE#1
+            app
+              Case.input
+              array
+                7i32
+                0i32
+    record
+      .name =
+        "the input ended: four bytes wanted at 1, two there"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s12ebbc4e
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            app
+              Bytes.Decode.map2$kI1I4I4
+              \$0, n ->
+                n
+              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.LE#0
+            app
+              Case.input
+              array
+                1i32
+                2i32
+                3i32
+    record
+      .name =
+        "the input ended: bytes 5 of two"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$sa261afb2
+          app
+            Bytes.Decode.decodeWithReason$kP
+            app
+              Bytes.Decode.bytes
+              5i32
+            app
+              Case.input
+              array
+                1i32
+                2i32
+    record
+      .name =
+        "the input ended: nothing there"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s1c95371a
+          app
+            Bytes.Decode.decodeWithReason$kI1
+            Bytes.Decode.unsignedInt8
+            Bytes.empty
+    record
+      .name =
+        "fail"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s011047ca
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            app
+              Bytes.Decode.map2$kI1I4I4
+              \$0, s ->
+                s
+              Bytes.Decode.unsignedInt8
+              let
+                $n13 =
+                  Bytes.Decode.fail$kU
+              in
+                app
+                  Bytes.Decode.map$kUI4
+                  \$0 ->
+                    0i32
+                  $n13
+            app
+              Case.input
+              array
+                1i32
+    record
+      .name =
+        "a string that is not UTF-8, at its first byte"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s7c06262d
+          app
+            Bytes.Decode.decodeWithReason$kP
+            let
+              $n15 =
+                app
+                  Bytes.Decode.map$kI1I4
+                  UInt8.toInt
+                  Bytes.Decode.unsignedInt8
+            in
+              app
+                Bytes.Decode.andThen$kI4P
+                Bytes.Decode.string
+                $n15
+            app
+              Case.input
+              array
+                2i32
+                97i32
+                255i32
+    record
+      .name =
+        "a string that is"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s7c06262d
+          app
+            Bytes.Decode.decodeWithReason$kP
+            let
+              $n17 =
+                app
+                  Bytes.Decode.map$kI1I4
+                  UInt8.toInt
+                  Bytes.Decode.unsignedInt8
+            in
+              app
+                Bytes.Decode.andThen$kI4P
+                Bytes.Decode.string
+                $n17
+            app
+              Case.input
+              array
+                2i32
+                97i32
+                98i32
+    record
+      .name =
+        "bytes of a negative length"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$s011047ca
+          app
+            Bytes.Decode.decodeWithReason$kI4
+            app
+              Bytes.Decode.map2$kI1PI4
+              \$0, b ->
+                app
+                  Bytes.length
+                  b
+              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.bytes
+                -1i32
+            app
+              Case.input
+              array
+                1i32
+                2i32
+    record
+      .name =
+        "a slice counts from its own start"
+      .value =
+        let
+          $n21 =
+            app
+              Bytes.Decode.map2$kI1I4I4
+              \$0, s ->
+                s
+              Bytes.Decode.unsignedInt8
+              let
+                $n19 =
+                  app
+                    Bytes.Decode.failWith$kU
+                    "in the slice"
+              in
+                app
+                  Bytes.Decode.map$kUI4
+                  \$0 ->
+                    0i32
+                  $n19
+        in
+          let
+            $n22 =
+              app
+                Case.input
+                array
+                  3i32
+                  10i32
+                  20i32
+                  30i32
+                  40i32
+          in
+            let
+              $m1 =
+                app
+                  Bytes.Decode.decode$kP
+                  let
+                    $n23 =
+                      app
+                        Bytes.Decode.map$kI1I4
+                        UInt8.toInt
+                        Bytes.Decode.unsignedInt8
+                  in
+                    app
+                      Bytes.Decode.andThen$kI4P
+                      Bytes.Decode.bytes
+                      $n23
+                  $n22
+            in
+              case
+                $m1
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $m1
+                  of
+                    (Maybe.Just#0 $n24) ->
+                      app
+                        Inspect.$i$Inspect$Result$inspect$s011047ca
+                        app
+                          Bytes.Decode.decodeWithReason$kI4
+                          $n21
+                          $n24
+
+                Maybe.Nothing#1 ->
+                  "the slice did not decode"
+
+    record
+      .name =
+        "a slice ends at its own end"
+      .value =
+        let
+          $n25 =
+            app
+              Bytes.Decode.unsignedInt32
+              Bytes.BE#1
+        in
+          let
+            $n26 =
+              app
+                Case.input
+                array
+                  3i32
+                  10i32
+                  20i32
+                  30i32
+                  40i32
+          in
+            let
+              $m2 =
+                app
+                  Bytes.Decode.decode$kP
+                  let
+                    $n27 =
+                      app
+                        Bytes.Decode.map$kI1I4
+                        UInt8.toInt
+                        Bytes.Decode.unsignedInt8
+                  in
+                    app
+                      Bytes.Decode.andThen$kI4P
+                      Bytes.Decode.bytes
+                      $n27
+                  $n26
+            in
+              case
+                $m2
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $m2
+                  of
+                    (Maybe.Just#0 $n28) ->
+                      app
+                        Inspect.$i$Inspect$Result$inspect$s12ebbc4e
+                        app
+                          Bytes.Decode.decodeWithReason$kI4
+                          $n25
+                          $n28
+
+                Maybe.Nothing#1 ->
+                  "the slice did not decode"
+
+    record
+      .name =
+        "decode, after failWith"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+          app
+            Bytes.Decode.decode$kP
+            Case.distance
+            app
+              Case.input
+              array
+                7i32
+                63i32
+                192i32
+                0i32
+                0i32
+    record
+      .name =
+        "decode, after the input ended"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+          app
+            Bytes.Decode.decode$kI4
+            app
+              Bytes.Decode.unsignedInt32
+              Bytes.BE#1
+            app
+              Case.input
+              array
+                7i32
+                0i32
+    record
+      .name =
+        "decode, a string that is not UTF-8"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+          app
+            Bytes.Decode.decode$kP
+            app
+              Bytes.Decode.string
+              1i32
+            app
+              Case.input
+              array
+                255i32
+

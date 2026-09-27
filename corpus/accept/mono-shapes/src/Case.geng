@@ -1,0 +1,105 @@
+module Case exposing (results)
+
+{-| D492: a polymorphic definition used at many types is one copy per *shape*.
+
+`same` is used here at one type of every shape `Core.Pass.Mono` knows: the
+four-byte scalars (`Int`, `Char`, `Bool` and an enum, which is its tag), the
+eight-byte one, the narrow ones, both floats, the empty record, and pointers of
+every kind (a string, a record, a `Maybe`, an array, a function). The
+pointers are one copy, `same$kP`, however many types they are. `pair` has two
+variables and is keyed by both. `relabel` is row-polymorphic, and its row is
+keyed by the record's layout, so the two records it is given are two copies.
+`wrap` is a local that generalizes, used at two shapes, and is two copies
+bound where it was. `Nothing` in `unused` is a variable nothing determines,
+which is `{}` (D493).
+
+What the program prints is the same on every target; what holds the copies is
+the case's Core after native's passes, pinned with its types
+(`harness/core-golden/mono/mono-shapes`).
+-}
+
+import Float32
+import Int16
+import Int64
+import UInt8
+
+
+type Colour
+    = Red
+    | Green
+    | Blue
+
+
+same : a -> a
+same x =
+    x
+
+
+pair : a -> b -> { first : a, second : b }
+pair x y =
+    { first = x, second = y }
+
+
+relabel : { r | label : String } -> { r | label : String }
+relabel record =
+    { record | label = record.label ++ "!" }
+
+
+colourName : Colour -> String
+colourName colour =
+    when colour is
+        Red ->
+            "Red"
+
+        Green ->
+            "Green"
+
+        Blue ->
+            "Blue"
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        wrap x =
+            [ x, x ]
+
+        unused =
+            same Nothing
+
+        counted =
+            relabel { label = "counted", count = 3 }
+
+        flagged =
+            relabel { label = "flagged", flag = True }
+    in
+    [ { name = "Int", value = String.fromInt (same 1) }
+    , { name = "Char", value = String.fromChar (same 'c') }
+    , { name = "Bool", value = if same True then "True" else "False" }
+    , { name = "Colour", value = colourName (same Green) }
+    , { name = "Int64", value = String.fromInt64 (same (Int64.fromInt 64)) }
+    , { name = "UInt8", value = String.fromInt (UInt8.toInt (same (UInt8.fromInt 8))) }
+    , { name = "Int16", value = String.fromInt (Int16.toInt (same (Int16.fromInt 16))) }
+    , { name = "Float", value = String.fromFloat (same 1.5) }
+    , { name = "Float32", value = String.fromFloat32 (same (Float32.fromFloat 2.5)) }
+    , { name = "{}", value = when same {} is
+            {} ->
+                "empty"
+      }
+    , { name = "String", value = same "text" }
+    , { name = "record", value = (same { name = "named" }).name }
+    , { name = "Maybe", value = Maybe.withDefault "none" (same (Just "some")) }
+    , { name = "Array", value = String.fromInt (Array.length (same [ 1, 2, 3 ])) }
+    , { name = "function", value = String.fromInt ((same (\n -> n + 1)) 41) }
+    , { name = "pair", value = String.fromInt (pair 1 "one").first ++ (pair 'x' "two").second }
+    , { name = "row, count", value = counted.label ++ " " ++ String.fromInt counted.count }
+    , { name = "row, flag", value = flagged.label ++ (if flagged.flag then " on" else " off") }
+    , { name = "local", value = String.fromInt (Array.length (wrap 1)) ++ String.join "" (wrap "w") }
+    , { name = "undetermined", value = when unused is
+            Nothing ->
+                "Nothing"
+
+            Just _ ->
+                "Just"
+      }
+    ]

@@ -1,0 +1,199 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      $n0 =
+        app
+          Process.sleep
+          5000.0f64
+      $n2 =
+        app
+          Task.onError$kUPP
+          Basics.never$kP
+          $n0
+      blocked$kU =
+        app
+          Task.andThen$kUUP
+          \$0 ->
+            app
+              Task.fail$kUP
+              "unreached: the block expired"
+          $n2
+    in
+      let
+        holding$kU =
+          \name ->
+            app
+              Task.bracket$kUUP
+              app
+                Task.succeed$kUP
+                record
+              \$0 ->
+                app
+                  write
+                  prim str_append
+                    "released "
+                    name
+              \$0 ->
+                blocked$kU
+      in
+        let
+          say$kP =
+            \text ->
+              let
+                $n4 =
+                  app
+                    write
+                    text
+              in
+                app
+                  Task.onError$kUPP
+                  Basics.never$kP
+                  $n4
+        in
+          let
+            caught$kU =
+              \task ->
+                let
+                  $n7 =
+                    app
+                      Task.map$kUUP
+                      \$0 ->
+                        record
+                      task
+                  $n9 =
+                    app
+                      Task.onError$kUPP
+                      \error ->
+                        app
+                          say$kP
+                          prim str_append
+                            "caught: "
+                            error
+                      $n7
+                in
+                  app
+                    Task.onError$kUPP
+                    Basics.never$kP
+                    $n9
+          in
+            let
+              alone =
+                app
+                  caught$kU
+                  app
+                    Task.race$kUP
+                    app
+                      say$kP
+                      "the only task"
+                    array
+            in
+              let
+                section =
+                  \name, task ->
+                    let
+                      $n11 =
+                        app
+                          write
+                          prim str_append
+                            "-- "
+                            name
+                    in
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          task
+                        $n11
+              in
+                let
+                  $n13 =
+                    app
+                      Process.sleep
+                      0.0f64
+                  yield$kP =
+                    app
+                      Task.onError$kUPP
+                      Basics.never$kP
+                      $n13
+                in
+                  let
+                    deadlineWins =
+                      app
+                        caught$kU
+                        app
+                          Task.race$kUP
+                          app
+                            holding$kU
+                            "the work"
+                          array
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  Task.fail$kUP
+                                  "the deadline"
+                              yield$kP
+                  in
+                    let
+                      workWins =
+                        app
+                          caught$kU
+                          let
+                            $n17 =
+                              app
+                                Task.race$kUP
+                                app
+                                  Task.andThen$kUUP
+                                  \$0 ->
+                                    app
+                                      say$kP
+                                      "the work's answer"
+                                  yield$kP
+                                array
+                                  app
+                                    holding$kU
+                                    "the loser"
+                          in
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  say$kP
+                                  "race answered"
+                              $n17
+                    in
+                      let
+                        $n19 =
+                          app
+                            section
+                            "the deadline wins"
+                            deadlineWins
+                        $n21 =
+                          app
+                            Task.andThen$kUUP
+                            \$0 ->
+                              app
+                                section
+                                "the work wins"
+                                workWins
+                            $n19
+                      in
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              section
+                              "one task"
+                              alone
+                          $n21
+

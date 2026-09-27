@@ -1,0 +1,451 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+  3 Time
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "2025 round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          1735689600000i64
+    record
+      .name =
+        "2038 round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          2147483648000i64
+    record
+      .name =
+        "1938 round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          -1000000000000i64
+    record
+      .name =
+        "the epoch round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          0i64
+    record
+      .name =
+        "2025 is a year"
+      .value =
+        let
+          $n8 =
+            Time.utc
+          $n9 =
+            Time.Posix#0
+              1735689600000i64
+          $n12 =
+            access .year
+              app
+                Time.toCivil
+                case
+                  $n8
+                of
+                  (Time.Zone#0 { eras = $n10, offset = $n11 }) ->
+                    app
+                      Time.toAdjustedMinutesHelp
+                      $n11
+                      app
+                        Time.minutesSinceEpoch
+                        $n9
+                      $n10
+
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n12
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n13 =
+                    app
+                      String.intDigits
+                      $n12
+                in
+                  prim str_append
+                    "-"
+                    $n13
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n12
+
+    record
+      .name =
+        "2025 is a day"
+      .value =
+        let
+          $n14 =
+            Time.utc
+          $n15 =
+            Time.Posix#0
+              1735689600000i64
+          $n18 =
+            access .day
+              app
+                Time.toCivil
+                case
+                  $n14
+                of
+                  (Time.Zone#0 { eras = $n16, offset = $n17 }) ->
+                    app
+                      Time.toAdjustedMinutesHelp
+                      $n17
+                      app
+                        Time.minutesSinceEpoch
+                        $n15
+                      $n16
+
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n18
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n19 =
+                    app
+                      String.intDigits
+                      $n18
+                in
+                  prim str_append
+                    "-"
+                    $n19
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n18
+
+    record
+      .name =
+        "2025 is a weekday"
+      .value =
+        let
+          $n20 =
+            app
+              Time.toWeekday
+              Time.utc
+              Time.Posix#0
+                1735689600000i64
+        in
+          case
+            $n20
+          of
+            Time.Mon#0 ->
+              "Mon"
+            Time.Tue#1 ->
+              "Tue"
+            Time.Wed#2 ->
+              "Wed"
+            Time.Thu#3 ->
+              "Thu"
+            Time.Fri#4 ->
+              "Fri"
+            Time.Sat#5 ->
+              "Sat"
+            Time.Sun#6 ->
+              "Sun"
+
+    record
+      .name =
+        "past 2038 is a year"
+      .value =
+        let
+          $n21 =
+            Time.utc
+          $n22 =
+            Time.Posix#0
+              2147483648000i64
+          $n25 =
+            access .year
+              app
+                Time.toCivil
+                case
+                  $n21
+                of
+                  (Time.Zone#0 { eras = $n23, offset = $n24 }) ->
+                    app
+                      Time.toAdjustedMinutesHelp
+                      $n24
+                      app
+                        Time.minutesSinceEpoch
+                        $n22
+                      $n23
+
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n25
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n26 =
+                    app
+                      String.intDigits
+                      $n25
+                in
+                  prim str_append
+                    "-"
+                    $n26
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n25
+
+    record
+      .name =
+        "past 2038 has an hour"
+      .value =
+        let
+          $n27 =
+            app
+              Time.toHour
+              Time.utc
+              Time.Posix#0
+                2147483648000i64
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n27
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n28 =
+                    app
+                      String.intDigits
+                      $n27
+                in
+                  prim str_append
+                    "-"
+                    $n28
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n27
+
+    record
+      .name =
+        "past 2038 has a second"
+      .value =
+        let
+          $n29 =
+            app
+              Time.toSecond
+              Time.utc
+              Time.Posix#0
+                2147483648000i64
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n29
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n30 =
+                    app
+                      String.intDigits
+                      $n29
+                in
+                  prim str_append
+                    "-"
+                    $n30
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n29
+
+    record
+      .name =
+        "before 1970 is a year"
+      .value =
+        let
+          $n31 =
+            Time.utc
+          $n32 =
+            Time.Posix#0
+              -1000000000000i64
+          $n35 =
+            access .year
+              app
+                Time.toCivil
+                case
+                  $n31
+                of
+                  (Time.Zone#0 { eras = $n33, offset = $n34 }) ->
+                    app
+                      Time.toAdjustedMinutesHelp
+                      $n34
+                      app
+                        Time.minutesSinceEpoch
+                        $n32
+                      $n33
+
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n35
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n36 =
+                    app
+                      String.intDigits
+                      $n35
+                in
+                  prim str_append
+                    "-"
+                    $n36
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n35
+
+    record
+      .name =
+        "before 1970 has a second"
+      .value =
+        let
+          $n37 =
+            app
+              Time.toSecond
+              Time.utc
+              Time.Posix#0
+                -1000000000000i64
+        in
+          let
+            $m6 =
+              prim i32_lt
+                $n37
+                0i32
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                let
+                  $n38 =
+                    app
+                      String.intDigits
+                      $n37
+                in
+                  prim str_append
+                    "-"
+                    $n38
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n37
+
+    record
+      .name =
+        "millis within the second"
+      .value =
+        let
+          $n39 =
+            app
+              Time.toMillis
+              Time.utc
+              Time.Posix#0
+                1735689600123i64
+        in
+          let
+            $m7 =
+              prim i32_lt
+                $n39
+                0i32
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n40 =
+                    app
+                      String.intDigits
+                      $n39
+                in
+                  prim str_append
+                    "-"
+                    $n40
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n39
+
+
+weekday : (Time.Weekday -> String.String)
+weekday =
+  \day ->
+    case
+      day
+    of
+      Time.Mon#0 ->
+        "Mon"
+      Time.Tue#1 ->
+        "Tue"
+      Time.Wed#2 ->
+        "Wed"
+      Time.Thu#3 ->
+        "Thu"
+      Time.Fri#4 ->
+        "Fri"
+      Time.Sat#5 ->
+        "Sat"
+      Time.Sun#6 ->
+        "Sun"
+
+

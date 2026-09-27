@@ -1,0 +1,993 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+  4 String
+
+data Case.Shape
+  | 0 Case.Circle Basics.Float
+  | 1 Case.Square { label : String.String, side : Basics.Float }
+  | 2 Case.Dot
+
+
+derived instance Basics.Eq Case.Shape
+  eq =
+    Case.$i$Eq$Shape$eq
+
+derived instance Basics.Ord Case.Shape
+  compare =
+    Case.$i$Ord$Shape$compare
+
+derived instance Inspect.Inspect Case.Shape
+  inspect =
+    Case.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Shape$inspectAnnotation
+
+
+extern pure out : (a -> Extern.Handle)
+  js "Terms" "out"
+  erlang "inbound_terms" "out"
+
+
+$i$Eq$Shape$eq : (Case.Shape, Case.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Circle#0 _) ->
+        case
+          $0
+        of
+          (Case.Circle#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Circle#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Circle#0 $r0) ->
+                    let
+                      $n0 =
+                        prim f64_eq
+                          $l0
+                          $r0
+                    in
+                      let
+                        $n1 =
+                          prim f64_isnan
+                            $l0
+                        $n2 =
+                          prim f64_isnan
+                            $r0
+                        $n3 =
+                          case
+                            $n1
+                          of
+                            Basics.True#0 ->
+                              $n2
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                      in
+                        case
+                          $n0
+                        of
+                          Basics.True#0 ->
+                            Basics.True#0
+                          Basics.False#1 ->
+                            $n3
+
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Square#1 _) ->
+        case
+          $0
+        of
+          (Case.Square#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Square#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Square#1 $r0) ->
+                    let
+                      $n4 =
+                        access .label
+                          $l0
+                      $n5 =
+                        access .label
+                          $r0
+                    in
+                      let
+                        $m0 =
+                          prim str_eq
+                            $n4
+                            $n5
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n6 =
+                                access .side
+                                  $l0
+                            in
+                              let
+                                $n7 =
+                                  access .side
+                                    $r0
+                              in
+                                let
+                                  $n8 =
+                                    prim f64_eq
+                                      $n6
+                                      $n7
+                                in
+                                  let
+                                    $n9 =
+                                      prim f64_isnan
+                                        $n6
+                                    $n10 =
+                                      prim f64_isnan
+                                        $n7
+                                    $n11 =
+                                      case
+                                        $n9
+                                      of
+                                        Basics.True#0 ->
+                                          $n10
+                                        Basics.False#1 ->
+                                          Basics.False#1
+
+                                  in
+                                    case
+                                      $n8
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.True#0
+                                      Basics.False#1 ->
+                                        $n11
+
+                          Basics.False#1 ->
+                            Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+      Case.Dot#2 ->
+        case
+          $1
+        of
+          Case.Dot#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Case.$i$Eq$Shape$eq
+
+$i$Inspect$Shape$inspect : (Case.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Circle#0 _) ->
+        case
+          $0
+        of
+          (Case.Circle#0 $c0) ->
+            let
+              $n0 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.$i$Inspect$Float$inspect
+                      $c0
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $m0 =
+                    prim i32_eq
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "Circle"
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          app
+                            String.join
+                            " "
+                            $n0
+                        $n3 =
+                          prim str_append
+                            " "
+                            $n2
+                      in
+                        prim str_append
+                          "Circle"
+                          $n3
+
+
+      (Case.Square#1 _) ->
+        case
+          $0
+        of
+          (Case.Square#1 $c0) ->
+            let
+              $n4 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "label"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$String$inspect
+                              access .label
+                                $c0
+                        record
+                          .name =
+                            "side"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$Float$inspect
+                              access .side
+                                $c0
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n5
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Square"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
+                          prim str_append
+                            " "
+                            $n6
+                      in
+                        prim str_append
+                          "Square"
+                          $n7
+
+
+      Case.Dot#2 ->
+        let
+          $n8 =
+            array
+        in
+          let
+            $n9 =
+              prim arr_length
+                $n8
+          in
+            let
+              $m2 =
+                prim i32_eq
+                  $n9
+                  0i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  "Dot"
+                Basics.False#1 ->
+                  let
+                    $n10 =
+                      app
+                        String.join
+                        " "
+                        $n8
+                    $n11 =
+                      prim str_append
+                        " "
+                        $n10
+                  in
+                    prim str_append
+                      "Dot"
+                      $n11
+
+
+
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Shape : { inspect : (Case.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Case.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Shape$inspectAnnotation
+
+$i$Ord$Shape$compare : (Case.Shape, Case.Shape -> Basics.Order)
+$i$Ord$Shape$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Circle#0 _) ->
+        case
+          $0
+        of
+          (Case.Circle#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Circle#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Circle#0 $r0) ->
+                    let
+                      $m4 =
+                        prim f64_isnan
+                          $l0
+                    in
+                      case
+                        $m4
+                      of
+                        Basics.True#0 ->
+                          let
+                            $m0 =
+                              prim f64_isnan
+                                $r0
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.EQ#1
+                              Basics.False#1 ->
+                                Basics.GT#2
+
+                        Basics.False#1 ->
+                          let
+                            $m3 =
+                              prim f64_isnan
+                                $r0
+                          in
+                            case
+                              $m3
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m2 =
+                                    prim f64_lt
+                                      $l0
+                                      $r0
+                                in
+                                  case
+                                    $m2
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.LT#0
+                                    Basics.False#1 ->
+                                      let
+                                        $m1 =
+                                          prim f64_lt
+                                            $r0
+                                            $l0
+                                      in
+                                        case
+                                          $m1
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.GT#2
+                                          Basics.False#1 ->
+                                            Basics.EQ#1
+
+
+
+
+
+              _ ->
+                Basics.LT#0
+
+
+      (Case.Square#1 _) ->
+        case
+          $0
+        of
+          (Case.Square#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Square#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Square#1 $r0) ->
+                    let
+                      $n0 =
+                        access .label
+                          $l0
+                      $n1 =
+                        access .label
+                          $r0
+                      $n2 =
+                        prim str_cmp
+                          $n0
+                          $n1
+                    in
+                      let
+                        $m13 =
+                          let
+                            $m7 =
+                              prim i32_lt
+                                $n2
+                                0i32
+                          in
+                            case
+                              $m7
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m6 =
+                                    let
+                                      $m5 =
+                                        prim i32_lt
+                                          $n2
+                                          0i32
+                                    in
+                                      case
+                                        $m5
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.False#1
+                                        Basics.False#1 ->
+                                          prim i32_lt
+                                            0i32
+                                            $n2
+
+                                in
+                                  case
+                                    $m6
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+                      in
+                        case
+                          $m13
+                        of
+                          Basics.EQ#1 ->
+                            let
+                              $n3 =
+                                access .side
+                                  $l0
+                            in
+                              let
+                                $n4 =
+                                  access .side
+                                    $r0
+                              in
+                                let
+                                  $m12 =
+                                    prim f64_isnan
+                                      $n3
+                                in
+                                  case
+                                    $m12
+                                  of
+                                    Basics.True#0 ->
+                                      let
+                                        $m8 =
+                                          prim f64_isnan
+                                            $n4
+                                      in
+                                        case
+                                          $m8
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.EQ#1
+                                          Basics.False#1 ->
+                                            Basics.GT#2
+
+                                    Basics.False#1 ->
+                                      let
+                                        $m11 =
+                                          prim f64_isnan
+                                            $n4
+                                      in
+                                        case
+                                          $m11
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.LT#0
+                                          Basics.False#1 ->
+                                            let
+                                              $m10 =
+                                                prim f64_lt
+                                                  $n3
+                                                  $n4
+                                            in
+                                              case
+                                                $m10
+                                              of
+                                                Basics.True#0 ->
+                                                  Basics.LT#0
+                                                Basics.False#1 ->
+                                                  let
+                                                    $m9 =
+                                                      prim f64_lt
+                                                        $n4
+                                                        $n3
+                                                  in
+                                                    case
+                                                      $m9
+                                                    of
+                                                      Basics.True#0 ->
+                                                        Basics.GT#2
+                                                      Basics.False#1 ->
+                                                        Basics.EQ#1
+
+
+
+
+                          _ ->
+                            case
+                              $m13
+                            of
+                              $o ->
+                                $o
+
+
+
+              (Case.Circle#0 _) ->
+                Basics.GT#2
+              _ ->
+                Basics.LT#0
+
+
+      Case.Dot#2 ->
+        case
+          $1
+        of
+          Case.Dot#2 ->
+            Basics.EQ#1
+          (Case.Circle#0 _) ->
+            Basics.GT#2
+          (Case.Square#1 _) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Shape : { compare : (Case.Shape, Case.Shape -> Basics.Order) }
+$i$Ord$Shape =
+  record
+    .compare =
+      Case.$i$Ord$Shape$compare
+
+maybeOf : forall a. (Inbound.Inbound a) => (Extern.Handle -> Maybe.Maybe a)
+maybeOf =
+  \wit $w2 ->
+    app
+      access .inbound
+        record
+          .inbound =
+            app
+              Inbound.check
+              access .inbound
+                $w2
+      "Case.maybeOf"
+
+maybeOf$sc2798fa2 : (Extern.Handle -> Maybe.Maybe Basics.Int)
+maybeOf$sc2798fa2 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            Inbound.check
+    "Case.maybeOf"
+
+maybeOf$sfc2cd336 : (Extern.Handle -> Maybe.Maybe { x : Basics.Int, y : Basics.Int })
+maybeOf$sfc2cd336 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            Inbound.check
+    "Case.maybeOf"
+
+pairOf : forall a. (Inbound.Inbound a) => (Extern.Handle -> { first : a, rest : Array.Array a })
+pairOf =
+  \wit $w0 ->
+    app
+      access .inbound
+        record
+          .inbound =
+            app
+              Inbound.check
+              access .inbound
+                $w0
+      "Case.pairOf"
+
+pairOf$s24e820b5 : (Extern.Handle -> { first : Maybe.Maybe Basics.Int, rest : Array.Array (Maybe.Maybe Basics.Int) })
+pairOf$s24e820b5 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            access .inbound
+              record
+                .inbound =
+                  app
+                    Inbound.check
+                    Inbound.check
+    "Case.pairOf"
+
+pairOf$s643eb746 : (Extern.Handle -> { first : String.String, rest : Array.Array String.String })
+pairOf$s643eb746 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            Inbound.check
+    "Case.pairOf"
+
+pairOfMaybes : forall a. (Inbound.Inbound a) => (Extern.Handle -> { first : Maybe.Maybe a, rest : Array.Array (Maybe.Maybe a) })
+pairOfMaybes =
+  \wit $w1 ->
+    witapp
+      Case.pairOf
+      record
+        .inbound =
+          app
+            Inbound.check
+            access .inbound
+              $w1
+
+pairOfMaybes$s4cc8cb43 : (Extern.Handle -> { first : Maybe.Maybe Basics.Int, rest : Array.Array (Maybe.Maybe Basics.Int) })
+pairOfMaybes$s4cc8cb43 =
+  Case.pairOf$s24e820b5
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    int =
+      app
+        Inbound.check
+        "Case.int"
+        app
+          Case.out
+          7i32
+  in
+    let
+      maybeInt =
+        app
+          Case.maybeOf$sc2798fa2
+          app
+            Case.out
+            Maybe.Just#0
+              5i32
+    in
+      let
+        maybePoint =
+          app
+            Case.maybeOf$sfc2cd336
+            app
+              Case.out
+              Maybe.Nothing#1
+      in
+        let
+          maybes =
+            app
+              Case.pairOfMaybes$s4cc8cb43
+              app
+                Case.out
+                record
+                  .first =
+                    Maybe.Just#0
+                      1i32
+                  .rest =
+                    array
+                      Maybe.Nothing#1
+                      Maybe.Just#0
+                        3i32
+        in
+          let
+            pair =
+              app
+                Case.pairOf$s643eb746
+                app
+                  Case.out
+                  record
+                    .first =
+                      "a"
+                    .rest =
+                      array
+                        "b"
+                        "c"
+          in
+            let
+              point =
+                app
+                  Inbound.check
+                  "Case.point"
+                  app
+                    Case.out
+                    record
+                      .x =
+                        1i32
+                      .y =
+                        2i32
+            in
+              let
+                shapes =
+                  app
+                    Inbound.check
+                    "Case.shapes"
+                    app
+                      Case.out
+                      array
+                        Case.Circle#0
+                          1.5f64
+                        Case.Square#1
+                          record
+                            .label =
+                              "s"
+                            .side =
+                              2.0f64
+                        Case.Dot#2
+              in
+                let
+                  text =
+                    app
+                      Inbound.check
+                      "Case.text"
+                      app
+                        Case.out
+                        "héllo"
+                in
+                  array
+                    record
+                      .name =
+                        "Int"
+                      .value =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              int
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n0 =
+                                  app
+                                    String.intDigits
+                                    int
+                              in
+                                prim str_append
+                                  "-"
+                                  $n0
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  int
+
+                    record
+                      .name =
+                        "String"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$String$inspect
+                          text
+                    record
+                      .name =
+                        "Point"
+                      .value =
+                        app
+                          Inspect.record
+                          array
+                            record
+                              .name =
+                                "x"
+                              .value =
+                                let
+                                  $n5 =
+                                    access .x
+                                      point
+                                in
+                                  let
+                                    $m1 =
+                                      prim i32_lt
+                                        $n5
+                                        0i32
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n6 =
+                                            app
+                                              String.intDigits
+                                              $n5
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n6
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n5
+
+                            record
+                              .name =
+                                "y"
+                              .value =
+                                let
+                                  $n7 =
+                                    access .y
+                                      point
+                                in
+                                  let
+                                    $m2 =
+                                      prim i32_lt
+                                        $n7
+                                        0i32
+                                  in
+                                    case
+                                      $m2
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n8 =
+                                            app
+                                              String.intDigits
+                                              $n7
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n8
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n7
+
+                    record
+                      .name =
+                        "Array Shape"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$sc32b70e3
+                          shapes
+                    record
+                      .name =
+                        "maybeOf at Int"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s74b18397
+                          maybeInt
+                    record
+                      .name =
+                        "maybeOf at Point"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s6ba5ec38
+                          maybePoint
+                    record
+                      .name =
+                        "pairOf at String"
+                      .value =
+                        app
+                          Inspect.record
+                          array
+                            record
+                              .name =
+                                "first"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$String$inspect
+                                  access .first
+                                    pair
+                            record
+                              .name =
+                                "rest"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$Array$inspect$s1793c5fe
+                                  access .rest
+                                    pair
+                    record
+                      .name =
+                        "pairOfMaybes at Int"
+                      .value =
+                        app
+                          Inspect.record
+                          array
+                            record
+                              .name =
+                                "first"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$Maybe$inspect$s74b18397
+                                  access .first
+                                    maybes
+                            record
+                              .name =
+                                "rest"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$Array$inspect$s21818e1e
+                                  access .rest
+                                    maybes
+

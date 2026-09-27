@@ -1,0 +1,177 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 FileSystem.Path
+  2 String
+
+parts : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> String.String)
+parts =
+  \path ->
+    let
+      $n7 =
+        access .root
+          path
+    in
+      let
+        $n4 =
+          app
+            String.join
+            ","
+            access .directory
+              path
+        $n1 =
+          access .filename
+            path
+        $n0 =
+          access .extension
+            path
+        $n2 =
+          prim str_append
+            "|"
+            $n0
+        $n3 =
+          prim str_append
+            $n1
+            $n2
+        $n5 =
+          prim str_append
+            "|"
+            $n3
+        $n6 =
+          prim str_append
+            $n4
+            $n5
+        $n8 =
+          prim str_append
+            "|"
+            $n6
+      in
+        prim str_append
+          $n7
+          $n8
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "posix, absolute"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromPosixString
+            "/home/me/file.md"
+    record
+      .name =
+        "posix, leading ./"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromPosixString
+            "./a/b.txt"
+    record
+      .name =
+        "posix, empty"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromPosixString
+            ""
+    record
+      .name =
+        "posix, .. and a dot file"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromPosixString
+            "a/../b/.hidden"
+    record
+      .name =
+        "posix, two extensions"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromPosixString
+            "/x/y.tar.gz"
+    record
+      .name =
+        "posix, trailing slash"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromPosixString
+            "dir/"
+    record
+      .name =
+        "win32, a drive"
+      .value =
+        app
+          Case.parts
+          app
+            FileSystem.Path.fromWin32String
+            "C:\Users\me\doc.txt"
+    record
+      .name =
+        "win32 read, posix written"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          app
+            FileSystem.Path.fromWin32String
+            "C:\a\b.c"
+    record
+      .name =
+        "posix read, win32 written"
+      .value =
+        app
+          FileSystem.Path.toWin32String
+          app
+            FileSystem.Path.fromPosixString
+            "/a/b.c"
+    record
+      .name =
+        "the empty path, posix"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          FileSystem.Path.empty
+    record
+      .name =
+        "the empty path, win32"
+      .value =
+        app
+          FileSystem.Path.toWin32String
+          FileSystem.Path.empty
+    record
+      .name =
+        "prepend and append"
+      .value =
+        app
+          FileSystem.Path.toPosixString
+          let
+            $n0 =
+              app
+                FileSystem.Path.fromPosixString
+                "c.d"
+          in
+            let
+              $n1 =
+                app
+                  FileSystem.Path.fromPosixString
+                  "/a/b"
+            in
+              app
+                FileSystem.Path.prepend
+                $n1
+                $n0
+

@@ -1,0 +1,205 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+describe : ({ host : String.String, port : Basics.Int } -> String.String)
+describe =
+  \$0 ->
+    case
+      $0
+    of
+      { host = host, port = port } ->
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  port
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        port
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      port
+
+          $n2 =
+            prim str_append
+              ":"
+              $n1
+        in
+          prim str_append
+            host
+            $n2
+
+
+endpoint : { host : String.String, port : Basics.Int }
+endpoint =
+  record
+    .host =
+      "localhost"
+    .port =
+      443i32
+
+nextPort : (Basics.Int -> Basics.Int)
+nextPort =
+  \base ->
+    let
+      port =
+        prim i32_add
+          base
+          1i32
+    in
+      port
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a value another module exposes"
+      .value =
+        app
+          String.intDigits
+          -8080i32
+    record
+      .name =
+        "an argument"
+      .value =
+        app
+          String.intDigits
+          -9000i32
+    record
+      .name =
+        "a record field"
+      .value =
+        let
+          $n2 =
+            access .port
+              Case.endpoint
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "a record update"
+      .value =
+        let
+          $n4 =
+            access .port
+              update
+                Case.endpoint
+                .port =
+                  8443i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+    record
+      .name =
+        "a record pattern"
+      .value =
+        app
+          Case.describe
+          Case.endpoint
+    record
+      .name =
+        "a let binding"
+      .value =
+        app
+          String.intDigits
+          -8081i32
+
+withPort : (Basics.Int -> String.String)
+withPort =
+  \port ->
+    let
+      $m0 =
+        prim i32_lt
+          port
+          0i32
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          let
+            $n0 =
+              app
+                String.intDigits
+                port
+          in
+            prim str_append
+              "-"
+              $n0
+        Basics.False#1 ->
+          app
+            String.intDigits
+            prim i32_neg
+              port
+
+

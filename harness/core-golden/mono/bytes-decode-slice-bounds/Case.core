@@ -1,0 +1,627 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Decode
+  5 Bytes.Encode
+  6 Bytes.Transient
+  7 Maybe
+  8 String
+  9 UInt8
+
+buffer : Bytes.Bytes
+buffer =
+  let
+    $n0 =
+      Bytes.Encode.unsignedInt8
+    $n1 =
+      array
+        3i32
+        10i32
+        20i32
+        30i32
+        2i32
+        40i32
+        50i32
+    $n2 =
+      prim arr_length
+        $n1
+    $n3 =
+      app
+        Array.mapHelp$kI1P
+        $n0
+        $n1
+        0i32
+        $n2
+        prim tr_new
+          $n2
+    $n4 =
+      prim tr_to_array
+        $n3
+    $n5 =
+      Bytes.Encode.Seq#8
+        record
+          .items =
+            $n4
+          .width =
+            app
+              Bytes.Encode.getLengths
+              0i32
+              $n4
+  in
+    let
+      $n9 =
+        app
+          Bytes.Encode.write
+          $n5
+          let
+            $n8 =
+              case
+                $n5
+              of
+                (Bytes.Encode.Seq#8 _) ->
+                  case
+                    $n5
+                  of
+                    (Bytes.Encode.Seq#8 { width = $n6 }) ->
+                      $n6
+
+
+          in
+            prim bt_new
+              $n8
+          0i32
+    in
+      prim bt_to_bytes
+        $n9
+
+body : Bytes.Bytes
+body =
+  let
+    $n2 =
+      app
+        Bytes.Decode.decode$kP
+        let
+          $n0 =
+            app
+              Bytes.Decode.map$kI1I4
+              UInt8.toInt
+              Bytes.Decode.unsignedInt8
+        in
+          app
+            Bytes.Decode.andThen$kI4P
+            Bytes.Decode.bytes
+            $n0
+        Case.buffer
+  in
+    let
+      $n4 =
+        Bytes.empty
+    in
+      case
+        $n2
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $n2
+          of
+            (Maybe.Just#0 $n5) ->
+              $n5
+
+        Maybe.Nothing#1 ->
+          $n4
+
+
+ints : (Bytes.Bytes -> String.String)
+ints =
+  \bytes ->
+    let
+      $n10 =
+        app
+          Bytes.Decode.decode$kP
+          let
+            $n4 =
+              array
+          in
+            Bytes.Decode.Decoder#0
+              app
+                Bytes.Decode.loopHelp$kPP
+                $n4
+                \acc ->
+                  let
+                    $n0 =
+                      prim arr_length
+                        acc
+                    $n1 =
+                      app
+                        Bytes.length
+                        bytes
+                  in
+                    let
+                      $m0 =
+                        prim i32_eq
+                          $n0
+                          $n1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Bytes.Decode.succeed$kP
+                            Bytes.Decode.Done#1
+                              acc
+                        Basics.False#1 ->
+                          app
+                            Bytes.Decode.map$kI1P
+                            \b ->
+                              Bytes.Decode.Loop#0
+                                let
+                                  $n2 =
+                                    prim u8_to_i32
+                                      b
+                                in
+                                  let
+                                    $n3 =
+                                      array
+                                        $n2
+                                  in
+                                    prim arr_append
+                                      acc
+                                      $n3
+                            Bytes.Decode.unsignedInt8
+
+          bytes
+      $n18 =
+        case
+          $n10
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n10
+            of
+              (Maybe.Just#0 $n12) ->
+                Maybe.Just#0
+                  let
+                    $n16 =
+                      app
+                        String.join
+                        ", "
+                        let
+                          $n13 =
+                            String.fromInt
+                        in
+                          let
+                            $n14 =
+                              prim arr_length
+                                $n12
+                          in
+                            let
+                              $n15 =
+                                app
+                                  Array.mapHelp$kI4P
+                                  $n13
+                                  $n12
+                                  0i32
+                                  $n14
+                                  prim tr_new
+                                    $n14
+                            in
+                              prim tr_to_array
+                                $n15
+                    $n17 =
+                      prim str_append
+                        $n16
+                        "]"
+                  in
+                    prim str_append
+                      "["
+                      $n17
+
+          Maybe.Nothing#1 ->
+            Maybe.Nothing#1
+
+    in
+      case
+        $n18
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $n18
+          of
+            (Maybe.Just#0 $n20) ->
+              $n20
+
+        Maybe.Nothing#1 ->
+          "?"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the body"
+      .value =
+        app
+          Case.ints
+          Case.body
+    record
+      .name =
+        "bytes 3"
+      .value =
+        let
+          $n0 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.bytes
+                3i32
+              Case.body
+        in
+          case
+            $n0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n0
+              of
+                (Maybe.Just#0 $n1) ->
+                  let
+                    $n2 =
+                      app
+                        Case.ints
+                        $n1
+                  in
+                    prim str_append
+                      "Just "
+                      $n2
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes 4"
+      .value =
+        let
+          $n3 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.bytes
+                4i32
+              Case.body
+        in
+          case
+            $n3
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n3
+              of
+                (Maybe.Just#0 $n4) ->
+                  let
+                    $n5 =
+                      app
+                        Case.ints
+                        $n4
+                  in
+                    prim str_append
+                      "Just "
+                      $n5
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes 5"
+      .value =
+        let
+          $n6 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.bytes
+                5i32
+              Case.body
+        in
+          case
+            $n6
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n6
+              of
+                (Maybe.Just#0 $n7) ->
+                  let
+                    $n8 =
+                      app
+                        Case.ints
+                        $n7
+                  in
+                    prim str_append
+                      "Just "
+                      $n8
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes 2, then bytes 2"
+      .value =
+        let
+          $n9 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.map2$kPPP
+                \$0, b ->
+                  b
+                app
+                  Bytes.Decode.bytes
+                  2i32
+                app
+                  Bytes.Decode.bytes
+                  2i32
+              Case.body
+        in
+          case
+            $n9
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n9
+              of
+                (Maybe.Just#0 $n10) ->
+                  let
+                    $n11 =
+                      app
+                        Case.ints
+                        $n10
+                  in
+                    prim str_append
+                      "Just "
+                      $n11
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes 3, then bytes 0"
+      .value =
+        let
+          $n12 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.map2$kPPP
+                \$0, b ->
+                  b
+                app
+                  Bytes.Decode.bytes
+                  3i32
+                app
+                  Bytes.Decode.bytes
+                  0i32
+              Case.body
+        in
+          case
+            $n12
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n12
+              of
+                (Maybe.Just#0 $n13) ->
+                  let
+                    $n14 =
+                      app
+                        Case.ints
+                        $n13
+                  in
+                    prim str_append
+                      "Just "
+                      $n14
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes -1"
+      .value =
+        let
+          $n15 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.bytes
+                -1i32
+              Case.body
+        in
+          case
+            $n15
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n15
+              of
+                (Maybe.Just#0 $n16) ->
+                  let
+                    $n17 =
+                      app
+                        Case.ints
+                        $n16
+                  in
+                    prim str_append
+                      "Just "
+                      $n17
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "unsignedInt8, four times"
+      .value =
+        let
+          $n18 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.map4$kI1I1I1I1P
+                \$0, $1, $2, $3 ->
+                  Bytes.empty
+                Bytes.Decode.unsignedInt8
+                Bytes.Decode.unsignedInt8
+                Bytes.Decode.unsignedInt8
+                Bytes.Decode.unsignedInt8
+              Case.body
+        in
+          case
+            $n18
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n18
+              of
+                (Maybe.Just#0 $n19) ->
+                  let
+                    $n20 =
+                      app
+                        Case.ints
+                        $n19
+                  in
+                    prim str_append
+                      "Just "
+                      $n20
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "string 4"
+      .value =
+        let
+          $n21 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.map$kPP
+                Bytes.fromString
+                app
+                  Bytes.Decode.string
+                  4i32
+              Case.body
+        in
+          case
+            $n21
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n21
+              of
+                (Maybe.Just#0 $n22) ->
+                  let
+                    $n23 =
+                      app
+                        Case.ints
+                        $n22
+                  in
+                    prim str_append
+                      "Just "
+                      $n23
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "a slice of the slice, then bytes 2"
+      .value =
+        let
+          $n24 =
+            app
+              Bytes.Decode.decode$kP
+              app
+                Bytes.Decode.bytes
+                1i32
+              Case.body
+          $n25 =
+            app
+              Maybe.andThen$kPP
+              app
+                Bytes.Decode.decode$kP
+                app
+                  Bytes.Decode.bytes
+                  2i32
+          $n26 =
+            app
+              $n25
+              $n24
+        in
+          case
+            $n26
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n26
+              of
+                (Maybe.Just#0 $n27) ->
+                  let
+                    $n28 =
+                      app
+                        Case.ints
+                        $n27
+                  in
+                    prim str_append
+                      "Just "
+                      $n28
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "the buffer is unchanged"
+      .value =
+        app
+          Case.ints
+          Case.buffer
+
+show : (Maybe.Maybe Bytes.Bytes -> String.String)
+show =
+  \result ->
+    case
+      result
+    of
+      (Maybe.Just#0 _) ->
+        case
+          result
+        of
+          (Maybe.Just#0 bytes) ->
+            let
+              $n0 =
+                app
+                  Case.ints
+                  bytes
+            in
+              prim str_append
+                "Just "
+                $n0
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+

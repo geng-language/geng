@@ -1,0 +1,653 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+  4 String
+  5 Time
+
+data Case.Entry
+  | 0 Case.File { name : String.String, size : Basics.Int64 }
+  | 1 Case.Missing String.String
+
+
+derived instance Basics.Eq Case.Entry
+  eq =
+    Case.$i$Eq$Entry$eq
+
+derived instance Basics.Ord Case.Entry
+  compare =
+    Case.$i$Ord$Entry$compare
+
+derived instance Inspect.Inspect Case.Entry
+  inspect =
+    Case.$i$Inspect$Entry$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Entry$inspectAnnotation
+
+
+extern pure lookupWith : ((String.String, Basics.Int64 -> entry), (String.String -> entry), String.String -> entry)
+  js "Constructed" "lookup"
+
+extern nowWith : ((Basics.Int64 -> posix) -> Task.Internal.Task x posix)
+  js "Constructed" "nowWith"
+
+
+$i$Eq$Entry$eq : (Case.Entry, Case.Entry -> Basics.Bool)
+$i$Eq$Entry$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.File#0 _) ->
+        case
+          $0
+        of
+          (Case.File#0 $l0) ->
+            case
+              $1
+            of
+              (Case.File#0 _) ->
+                case
+                  $1
+                of
+                  (Case.File#0 $r0) ->
+                    let
+                      $n0 =
+                        access .name
+                          $l0
+                      $n1 =
+                        access .name
+                          $r0
+                    in
+                      let
+                        $m0 =
+                          prim str_eq
+                            $n0
+                            $n1
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n2 =
+                                access .size
+                                  $l0
+                            in
+                              let
+                                $n3 =
+                                  access .size
+                                    $r0
+                              in
+                                prim i64_eq
+                                  $n2
+                                  $n3
+                          Basics.False#1 ->
+                            Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Missing#1 _) ->
+        case
+          $0
+        of
+          (Case.Missing#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Missing#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Missing#1 $r0) ->
+                    prim str_eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Entry : { eq : (Case.Entry, Case.Entry -> Basics.Bool) }
+$i$Eq$Entry =
+  record
+    .eq =
+      Case.$i$Eq$Entry$eq
+
+$i$Inspect$Entry$inspect : (Case.Entry -> String.String)
+$i$Inspect$Entry$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.File#0 _) ->
+        case
+          $0
+        of
+          (Case.File#0 $c0) ->
+            let
+              $n0 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "name"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$String$inspect
+                              access .name
+                                $c0
+                        record
+                          .name =
+                            "size"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$Int64$inspect
+                              access .size
+                                $c0
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $m0 =
+                    prim i32_eq
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "File"
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          app
+                            String.join
+                            " "
+                            $n0
+                        $n3 =
+                          prim str_append
+                            " "
+                            $n2
+                      in
+                        prim str_append
+                          "File"
+                          $n3
+
+
+      (Case.Missing#1 _) ->
+        case
+          $0
+        of
+          (Case.Missing#1 $c0) ->
+            let
+              $n4 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.$i$Inspect$String$inspect
+                      $c0
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n5
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Missing"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
+                          prim str_append
+                            " "
+                            $n6
+                      in
+                        prim str_append
+                          "Missing"
+                          $n7
+
+
+
+
+$i$Inspect$Entry$inspectAnnotation : (Inspect.Proxy Case.Entry -> Maybe.Maybe String.String)
+$i$Inspect$Entry$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Entry : { inspect : (Case.Entry -> String.String), inspectAnnotation : (Inspect.Proxy Case.Entry -> Maybe.Maybe String.String) }
+$i$Inspect$Entry =
+  record
+    .inspect =
+      Case.$i$Inspect$Entry$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Entry$inspectAnnotation
+
+$i$Ord$Entry$compare : (Case.Entry, Case.Entry -> Basics.Order)
+$i$Ord$Entry$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.File#0 _) ->
+        case
+          $0
+        of
+          (Case.File#0 $l0) ->
+            case
+              $1
+            of
+              (Case.File#0 _) ->
+                case
+                  $1
+                of
+                  (Case.File#0 $r0) ->
+                    let
+                      $n0 =
+                        access .name
+                          $l0
+                      $n1 =
+                        access .name
+                          $r0
+                      $n2 =
+                        prim str_cmp
+                          $n0
+                          $n1
+                    in
+                      let
+                        $m5 =
+                          let
+                            $m2 =
+                              prim i32_lt
+                                $n2
+                                0i32
+                          in
+                            case
+                              $m2
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m1 =
+                                    let
+                                      $m0 =
+                                        prim i32_lt
+                                          $n2
+                                          0i32
+                                    in
+                                      case
+                                        $m0
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.False#1
+                                        Basics.False#1 ->
+                                          prim i32_lt
+                                            0i32
+                                            $n2
+
+                                in
+                                  case
+                                    $m1
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+                      in
+                        case
+                          $m5
+                        of
+                          Basics.EQ#1 ->
+                            let
+                              $n3 =
+                                access .size
+                                  $l0
+                            in
+                              let
+                                $n4 =
+                                  access .size
+                                    $r0
+                              in
+                                let
+                                  $m4 =
+                                    prim i64_lt
+                                      $n3
+                                      $n4
+                                in
+                                  case
+                                    $m4
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.LT#0
+                                    Basics.False#1 ->
+                                      let
+                                        $m3 =
+                                          prim i64_lt
+                                            $n4
+                                            $n3
+                                      in
+                                        case
+                                          $m3
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.GT#2
+                                          Basics.False#1 ->
+                                            Basics.EQ#1
+
+
+                          _ ->
+                            case
+                              $m5
+                            of
+                              $o ->
+                                $o
+
+
+
+              _ ->
+                Basics.LT#0
+
+
+      (Case.Missing#1 _) ->
+        case
+          $0
+        of
+          (Case.Missing#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Missing#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Missing#1 $r0) ->
+                    let
+                      $n5 =
+                        prim str_cmp
+                          $l0
+                          $r0
+                    in
+                      let
+                        $m8 =
+                          prim i32_lt
+                            $n5
+                            0i32
+                      in
+                        case
+                          $m8
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m7 =
+                                let
+                                  $m6 =
+                                    prim i32_lt
+                                      $n5
+                                      0i32
+                                in
+                                  case
+                                    $m6
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      prim i32_lt
+                                        0i32
+                                        $n5
+
+                            in
+                              case
+                                $m7
+                              of
+                                Basics.True#0 ->
+                                  Basics.GT#2
+                                Basics.False#1 ->
+                                  Basics.EQ#1
+
+
+
+              (Case.File#0 _) ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Entry : { compare : (Case.Entry, Case.Entry -> Basics.Order) }
+$i$Ord$Entry =
+  record
+    .compare =
+      Case.$i$Ord$Entry$compare
+
+describe : (Case.Entry -> String.String)
+describe =
+  \entry ->
+    case
+      entry
+    of
+      (Case.File#0 _) ->
+        case
+          entry
+        of
+          (Case.File#0 { name = name, size = size }) ->
+            let
+              $n0 =
+                app
+                  Inspect.$i$Inspect$Int64$inspect
+                  size
+              $n1 =
+                prim str_append
+                  $n0
+                  " bytes"
+              $n2 =
+                prim str_append
+                  " of "
+                  $n1
+              $n3 =
+                prim str_append
+                  name
+                  $n2
+            in
+              prim str_append
+                "a file named "
+                $n3
+
+      (Case.Missing#1 _) ->
+        case
+          entry
+        of
+          (Case.Missing#1 name) ->
+            prim str_append
+              "nothing named "
+              name
+
+
+
+lookup : (String.String -> Case.Entry)
+lookup =
+  app
+    Case.lookupWith
+    \name, size ->
+      Case.File#0
+        record
+          .name =
+            name
+          .size =
+            size
+    \$0 ->
+      Case.Missing#1
+        $0
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      $n16 =
+        app
+          write
+          let
+            $n0 =
+              app
+                Case.lookup
+                "here"
+          in
+            case
+              $n0
+            of
+              (Case.File#0 _) ->
+                case
+                  $n0
+                of
+                  (Case.File#0 { name = $n1, size = $n2 }) ->
+                    let
+                      $n3 =
+                        app
+                          Inspect.$i$Inspect$Int64$inspect
+                          $n2
+                      $n4 =
+                        prim str_append
+                          $n3
+                          " bytes"
+                      $n5 =
+                        prim str_append
+                          " of "
+                          $n4
+                      $n6 =
+                        prim str_append
+                          $n1
+                          $n5
+                    in
+                      prim str_append
+                        "a file named "
+                        $n6
+
+              (Case.Missing#1 _) ->
+                case
+                  $n0
+                of
+                  (Case.Missing#1 $n7) ->
+                    prim str_append
+                      "nothing named "
+                      $n7
+
+
+      $n18 =
+        app
+          Task.andThen$kUUP
+          \$0 ->
+            app
+              write
+              let
+                $n8 =
+                  app
+                    Case.lookup
+                    "gone"
+              in
+                case
+                  $n8
+                of
+                  (Case.File#0 _) ->
+                    case
+                      $n8
+                    of
+                      (Case.File#0 { name = $n9, size = $n10 }) ->
+                        let
+                          $n11 =
+                            app
+                              Inspect.$i$Inspect$Int64$inspect
+                              $n10
+                          $n12 =
+                            prim str_append
+                              $n11
+                              " bytes"
+                          $n13 =
+                            prim str_append
+                              " of "
+                              $n12
+                          $n14 =
+                            prim str_append
+                              $n9
+                              $n13
+                        in
+                          prim str_append
+                            "a file named "
+                            $n14
+
+                  (Case.Missing#1 _) ->
+                    case
+                      $n8
+                    of
+                      (Case.Missing#1 $n15) ->
+                        prim str_append
+                          "nothing named "
+                          $n15
+
+
+          $n16
+      $n22 =
+        app
+          Task.andThen$kUPP
+          \$0 ->
+            app
+              Case.nowWith
+              Time.millisToPosix
+          $n18
+    in
+      app
+        Task.andThen$kPUP
+        \posix ->
+          app
+            write
+            let
+              $n21 =
+                app
+                  Inspect.$i$Inspect$Int64$inspect
+                  case
+                    posix
+                  of
+                    (Time.Posix#0 $n20) ->
+                      $n20
+
+            in
+              prim str_append
+                "now: "
+                $n21
+        $n22
+

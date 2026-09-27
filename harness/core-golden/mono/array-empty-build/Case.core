@@ -1,0 +1,225 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 String
+
+shape : (Array.Array Basics.Int -> String.String)
+shape =
+  \array ->
+    let
+      $n0 =
+        prim arr_length
+          array
+      $n7 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
+                    $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
+
+    in
+      let
+        $n5 =
+          app
+            String.join
+            ","
+            let
+              $n2 =
+                String.fromInt
+            in
+              let
+                $n3 =
+                  prim arr_length
+                    array
+              in
+                let
+                  $n4 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n2
+                      array
+                      0i32
+                      $n3
+                      prim tr_new
+                        $n3
+                in
+                  prim tr_to_array
+                    $n4
+        $n6 =
+          prim str_append
+            $n5
+            "]"
+        $n8 =
+          prim str_append
+            " ["
+            $n6
+      in
+        prim str_append
+          $n7
+          $n8
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "initialize -5"
+      .value =
+        app
+          Case.shape
+          array
+    record
+      .name =
+        "initialize -1"
+      .value =
+        app
+          Case.shape
+          array
+    record
+      .name =
+        "initialize 0"
+      .value =
+        app
+          Case.shape
+          array
+    record
+      .name =
+        "initialize 3"
+      .value =
+        app
+          Case.shape
+          let
+            $n6 =
+              Basics.identity$kI4
+          in
+            let
+              $n8 =
+                app
+                  Array.initializeHelp$kI4
+                  $n6
+                  5i32
+                  0i32
+                  3i32
+                  prim tr_new
+                    3i32
+            in
+              prim tr_to_array
+                $n8
+    record
+      .name =
+        "repeat -1"
+      .value =
+        app
+          Case.shape
+          app
+            Array.repeat$kI4
+            -1i32
+            7i32
+    record
+      .name =
+        "repeat 0"
+      .value =
+        app
+          Case.shape
+          app
+            Array.repeat$kI4
+            0i32
+            7i32
+    record
+      .name =
+        "repeat 3"
+      .value =
+        app
+          Case.shape
+          app
+            Array.repeat$kI4
+            3i32
+            7i32
+    record
+      .name =
+        "range 6 3"
+      .value =
+        app
+          Case.shape
+          app
+            Array.range
+            6i32
+            3i32
+    record
+      .name =
+        "slice 2 1"
+      .value =
+        app
+          Case.shape
+          app
+            Array.slice$kI4
+            2i32
+            1i32
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "takeFirst -1"
+      .value =
+        app
+          Case.shape
+          let
+            $n9 =
+              array
+                1i32
+                2i32
+                3i32
+          in
+            app
+              Array.slice$kI4
+              0i32
+              -1i32
+              $n9
+    record
+      .name =
+        "dropFirst 5"
+      .value =
+        app
+          Case.shape
+          let
+            $n10 =
+              array
+                1i32
+                2i32
+                3i32
+          in
+            app
+              Array.slice$kI4
+              5i32
+              prim arr_length
+                $n10
+              $n10
+

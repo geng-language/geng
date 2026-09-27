@@ -1,0 +1,897 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Char
+  3 String
+  4 String.Parser
+  5 String.Parser.Advanced
+
+isAstral : (Char.Char -> Basics.Bool)
+isAstral =
+  \c ->
+    let
+      $n0 =
+        prim char_to_i32
+          c
+    in
+      let
+        $m0 =
+          prim i32_lt
+            $n0
+            65536i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            Basics.False#1
+          Basics.False#1 ->
+            Basics.True#0
+
+
+offsetAfter : (String.Parser.Advanced.Parser {  } String.Parser.Problem a, String.String -> String.String)
+offsetAfter =
+  \parser, src ->
+    let
+      $n0 =
+        String.fromInt
+    in
+      let
+        $n1 =
+          app
+            String.Parser.run
+            app
+              String.Parser.keep
+              String.Parser.getOffset
+              app
+                String.Parser.skip
+                parser
+                app
+                  String.Parser.succeed
+                  Basics.identity
+            src
+      in
+        case
+          $n1
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n1
+            of
+              (Result.Ok#0 $n2) ->
+                let
+                  $n3 =
+                    app
+                      $n0
+                      $n2
+                in
+                  prim str_append
+                    "Ok "
+                    $n3
+
+          (Result.Err#1 _) ->
+            "Err"
+
+
+offsetAfter$kU : (String.Parser.Advanced.Parser {  } String.Parser.Problem {  }, String.String -> String.String)
+offsetAfter$kU =
+  \parser, src ->
+    let
+      $n4 =
+        String.fromInt
+    in
+      let
+        $n5 =
+          app
+            String.Parser.run$kI4
+            let
+              $n0 =
+                app
+                  String.Parser.succeed$kP
+                  Basics.identity$kI4
+              $n2 =
+                app
+                  String.Parser.skip$kUP
+                  parser
+                  $n0
+            in
+              app
+                String.Parser.keep$kI4I4
+                String.Parser.getOffset
+                $n2
+            src
+      in
+        case
+          $n5
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n5
+            of
+              (Result.Ok#0 $n6) ->
+                let
+                  $n7 =
+                    app
+                      $n4
+                      $n6
+                in
+                  prim str_append
+                    "Ok "
+                    $n7
+
+          (Result.Err#1 _) ->
+            "Err"
+
+
+position : ({ col : Basics.Int, row : Basics.Int } -> String.String)
+position =
+  \$0 ->
+    case
+      $0
+    of
+      { col = col, row = row } ->
+        let
+          $n3 =
+            let
+              $m0 =
+                prim i32_lt
+                  row
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        row
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      row
+
+        in
+          let
+            $n2 =
+              let
+                $m1 =
+                  prim i32_lt
+                    col
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        app
+                          String.intDigits
+                          col
+                    in
+                      prim str_append
+                        "-"
+                        $n1
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        col
+
+            $n4 =
+              prim str_append
+                ":"
+                $n2
+          in
+            prim str_append
+              $n3
+              $n4
+
+
+positionAfter : (String.Parser.Advanced.Parser {  } String.Parser.Problem a, String.String -> String.String)
+positionAfter =
+  \parser, src ->
+    let
+      $n0 =
+        Case.position
+    in
+      let
+        $n1 =
+          app
+            String.Parser.run
+            app
+              String.Parser.keep
+              String.Parser.getPosition
+              app
+                String.Parser.skip
+                parser
+                app
+                  String.Parser.succeed
+                  Basics.identity
+            src
+      in
+        case
+          $n1
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n1
+            of
+              (Result.Ok#0 $n2) ->
+                let
+                  $n3 =
+                    app
+                      $n0
+                      $n2
+                in
+                  prim str_append
+                    "Ok "
+                    $n3
+
+          (Result.Err#1 _) ->
+            "Err"
+
+
+positionAfter$kU : (String.Parser.Advanced.Parser {  } String.Parser.Problem {  }, String.String -> String.String)
+positionAfter$kU =
+  \parser, src ->
+    let
+      $n4 =
+        Case.position
+    in
+      let
+        $n5 =
+          app
+            String.Parser.run$kP
+            let
+              $n0 =
+                app
+                  String.Parser.succeed$kP
+                  Basics.identity$kP
+              $n2 =
+                app
+                  String.Parser.skip$kUP
+                  parser
+                  $n0
+            in
+              app
+                String.Parser.keep$kPP
+                String.Parser.getPosition
+                $n2
+            src
+      in
+        case
+          $n5
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n5
+            of
+              (Result.Ok#0 $n6) ->
+                let
+                  $n7 =
+                    app
+                      $n4
+                      $n6
+                in
+                  prim str_append
+                    "Ok "
+                    $n7
+
+          (Result.Err#1 _) ->
+            "Err"
+
+
+quoted : (String.String -> String.String)
+quoted =
+  \s ->
+    let
+      $n0 =
+        prim str_append
+          s
+          """
+    in
+      prim str_append
+        """
+        $n0
+
+chomped : (String.Parser.Advanced.Parser {  } String.Parser.Problem a, String.String -> String.String)
+chomped =
+  \parser, src ->
+    let
+      $n0 =
+        Case.quoted
+    in
+      let
+        $n1 =
+          app
+            String.Parser.run
+            app
+              String.Parser.getChompedString
+              parser
+            src
+      in
+        case
+          $n1
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n1
+            of
+              (Result.Ok#0 $n2) ->
+                let
+                  $n3 =
+                    app
+                      $n0
+                      $n2
+                in
+                  prim str_append
+                    "Ok "
+                    $n3
+
+          (Result.Err#1 _) ->
+            "Err"
+
+
+chomped$kU : (String.Parser.Advanced.Parser {  } String.Parser.Problem {  }, String.String -> String.String)
+chomped$kU =
+  \parser, src ->
+    let
+      $n0 =
+        Case.quoted
+    in
+      let
+        $n1 =
+          app
+            String.Parser.run$kP
+            app
+              String.Parser.getChompedString$kU
+              parser
+            src
+      in
+        case
+          $n1
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n1
+            of
+              (Result.Ok#0 $n2) ->
+                let
+                  $n3 =
+                    app
+                      $n0
+                      $n2
+                in
+                  prim str_append
+                    "Ok "
+                    $n3
+
+          (Result.Err#1 _) ->
+            "Err"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "chompWhile an astral character"
+      .value =
+        let
+          $n0 =
+            app
+              String.Parser.chompWhile
+              Case.isAstral
+        in
+          let
+            $n1 =
+              Case.quoted
+          in
+            let
+              $n2 =
+                app
+                  String.Parser.run$kP
+                  app
+                    String.Parser.getChompedString$kU
+                    $n0
+                  "😀😀b"
+            in
+              case
+                $n2
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $n2
+                  of
+                    (Result.Ok#0 $n3) ->
+                      let
+                        $n4 =
+                          app
+                            $n1
+                            $n3
+                      in
+                        prim str_append
+                          "Ok "
+                          $n4
+
+                (Result.Err#1 _) ->
+                  "Err"
+
+    record
+      .name =
+        "chompIf the codepoint U+1F600"
+      .value =
+        let
+          $n6 =
+            app
+              String.Parser.Advanced.chompIf$kUP
+              \c ->
+                let
+                  $n5 =
+                    prim char_to_i32
+                      c
+                in
+                  prim i32_eq
+                    $n5
+                    128512i32
+              String.Parser.UnexpectedChar#5
+        in
+          let
+            $n7 =
+              Case.quoted
+          in
+            let
+              $n8 =
+                app
+                  String.Parser.run$kP
+                  app
+                    String.Parser.getChompedString$kU
+                    $n6
+                  "😀b"
+            in
+              case
+                $n8
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $n8
+                  of
+                    (Result.Ok#0 $n9) ->
+                      let
+                        $n10 =
+                          app
+                            $n7
+                            $n9
+                      in
+                        prim str_append
+                          "Ok "
+                          $n10
+
+                (Result.Err#1 _) ->
+                  "Err"
+
+    record
+      .name =
+        "chompIf its lead surrogate 0xD83D"
+      .value =
+        let
+          $n12 =
+            app
+              String.Parser.Advanced.chompIf$kUP
+              \c ->
+                let
+                  $n11 =
+                    prim char_to_i32
+                      c
+                in
+                  prim i32_eq
+                    $n11
+                    55357i32
+              String.Parser.UnexpectedChar#5
+        in
+          let
+            $n13 =
+              Case.quoted
+          in
+            let
+              $n14 =
+                app
+                  String.Parser.run$kP
+                  app
+                    String.Parser.getChompedString$kU
+                    $n12
+                  "😀b"
+            in
+              case
+                $n14
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $n14
+                  of
+                    (Result.Ok#0 $n15) ->
+                      let
+                        $n16 =
+                          app
+                            $n13
+                            $n15
+                      in
+                        prim str_append
+                          "Ok "
+                          $n16
+
+                (Result.Err#1 _) ->
+                  "Err"
+
+    record
+      .name =
+        "variable starting with an astral letter"
+      .value =
+        let
+          $n18 =
+            Case.quoted
+        in
+          let
+            $n19 =
+              app
+                String.Parser.run$kP
+                let
+                  $n17 =
+                    record
+                      .inner =
+                        Char.isAlpha
+                      .start =
+                        Case.isAstral
+                in
+                  app
+                    String.Parser.Advanced.variable$kUP
+                    record
+                      .expecting =
+                        String.Parser.ExpectingVariable#2
+                      .inner =
+                        access .inner
+                          $n17
+                      .start =
+                        access .start
+                          $n17
+                "𝐚bc = 1"
+          in
+            case
+              $n19
+            of
+              (Result.Ok#0 _) ->
+                case
+                  $n19
+                of
+                  (Result.Ok#0 $n20) ->
+                    let
+                      $n21 =
+                        app
+                          $n18
+                          $n20
+                    in
+                      prim str_append
+                        "Ok "
+                        $n21
+
+              (Result.Err#1 _) ->
+                "Err"
+
+    record
+      .name =
+        "chompWhile anything, across an astral character"
+      .value =
+        let
+          $n22 =
+            app
+              String.Parser.chompWhile
+              \$0 ->
+                Basics.True#0
+        in
+          let
+            $n23 =
+              Case.quoted
+          in
+            let
+              $n24 =
+                app
+                  String.Parser.run$kP
+                  app
+                    String.Parser.getChompedString$kU
+                    $n22
+                  "a😀b"
+            in
+              case
+                $n24
+              of
+                (Result.Ok#0 _) ->
+                  case
+                    $n24
+                  of
+                    (Result.Ok#0 $n25) ->
+                      let
+                        $n26 =
+                          app
+                            $n23
+                            $n25
+                      in
+                        prim str_append
+                          "Ok "
+                          $n26
+
+                (Result.Err#1 _) ->
+                  "Err"
+
+    record
+      .name =
+        "offset after chompIf of 😀"
+      .value =
+        app
+          Case.offsetAfter$kU
+          app
+            String.Parser.Advanced.chompIf$kUP
+            \$0 ->
+              Basics.True#0
+            String.Parser.UnexpectedChar#5
+          "😀b"
+    record
+      .name =
+        "offset after token 😀a"
+      .value =
+        app
+          Case.offsetAfter$kU
+          app
+            String.Parser.Advanced.token$kUP
+            "😀a"
+            String.Parser.Expecting#0
+              "😀a"
+          "😀ab"
+    record
+      .name =
+        "offset after chompUntil b"
+      .value =
+        app
+          Case.offsetAfter$kU
+          app
+            String.Parser.Advanced.chompUntil$kUP
+            "b"
+            String.Parser.Expecting#0
+              "b"
+          "😀😀b"
+    record
+      .name =
+        "end after one astral character"
+      .value =
+        let
+          $n29 =
+            app
+              String.Parser.run$kU
+              let
+                $n27 =
+                  app
+                    String.Parser.Advanced.chompIf$kUP
+                    \$0 ->
+                      Basics.True#0
+                    String.Parser.UnexpectedChar#5
+              in
+                app
+                  String.Parser.skip$kUU
+                  String.Parser.end
+                  $n27
+              "😀"
+        in
+          case
+            $n29
+          of
+            (Result.Ok#0 _) ->
+              prim str_append
+                "Ok "
+                "{}"
+            (Result.Err#1 _) ->
+              "Err"
+
+    record
+      .name =
+        "position after chompIf of 😀"
+      .value =
+        app
+          Case.positionAfter$kU
+          app
+            String.Parser.Advanced.chompIf$kUP
+            \$0 ->
+              Basics.True#0
+            String.Parser.UnexpectedChar#5
+          "😀b"
+    record
+      .name =
+        "position after token 😀"
+      .value =
+        app
+          Case.positionAfter$kU
+          app
+            String.Parser.Advanced.token$kUP
+            "😀"
+            String.Parser.Expecting#0
+              "😀"
+          "😀b"
+    record
+      .name =
+        "position after chompUntil b"
+      .value =
+        app
+          Case.positionAfter$kU
+          app
+            String.Parser.Advanced.chompUntil$kUP
+            "b"
+            String.Parser.Expecting#0
+              "b"
+          "😀😀b"
+    record
+      .name =
+        "position after a line comment with 😀 in it"
+      .value =
+        app
+          Case.positionAfter$kU
+          let
+            $n32 =
+              String.Parser.Expecting#0
+                "--"
+          in
+            app
+              String.Parser.Advanced.skip$kUUUP
+              app
+                String.Parser.Advanced.chompUntilEndOr$kUP
+                "
+"
+              app
+                String.Parser.Advanced.token$kUP
+                "--"
+                $n32
+          "-- 😀
+x"
+    record
+      .name =
+        "chompUntilEndOr to the end, one line"
+      .value =
+        app
+          Case.positionAfter$kU
+          app
+            String.Parser.chompUntilEndOr
+            "X"
+          "abc"
+    record
+      .name =
+        "chompUntilEndOr to the end, over a newline"
+      .value =
+        app
+          Case.positionAfter$kU
+          app
+            String.Parser.chompUntilEndOr
+            "X"
+          "a
+bc"
+    record
+      .name =
+        "chompUntilEndOr to a match, over a newline"
+      .value =
+        app
+          Case.positionAfter$kU
+          app
+            String.Parser.chompUntilEndOr
+            "X"
+          "a
+bcX"
+
+showResult : ((a -> String.String), Result.Result e a -> String.String)
+showResult =
+  \show, result ->
+    case
+      result
+    of
+      (Result.Ok#0 _) ->
+        case
+          result
+        of
+          (Result.Ok#0 a) ->
+            let
+              $n0 =
+                app
+                  show
+                  a
+            in
+              prim str_append
+                "Ok "
+                $n0
+
+      (Result.Err#1 _) ->
+        "Err"
+
+
+showResult$kI4P : ((Basics.$I4 -> String.String), Result.Result Basics.$P Basics.$I4 -> String.String)
+showResult$kI4P =
+  \show, result ->
+    case
+      result
+    of
+      (Result.Ok#0 _) ->
+        case
+          result
+        of
+          (Result.Ok#0 a) ->
+            let
+              $n0 =
+                app
+                  show
+                  a
+            in
+              prim str_append
+                "Ok "
+                $n0
+
+      (Result.Err#1 _) ->
+        "Err"
+
+
+showResult$kPP : ((Basics.$P -> String.String), Result.Result Basics.$P Basics.$P -> String.String)
+showResult$kPP =
+  \show, result ->
+    case
+      result
+    of
+      (Result.Ok#0 _) ->
+        case
+          result
+        of
+          (Result.Ok#0 a) ->
+            let
+              $n0 =
+                app
+                  show
+                  a
+            in
+              prim str_append
+                "Ok "
+                $n0
+
+      (Result.Err#1 _) ->
+        "Err"
+
+
+showResult$kUP : (({  } -> String.String), Result.Result Basics.$P {  } -> String.String)
+showResult$kUP =
+  \show, result ->
+    case
+      result
+    of
+      (Result.Ok#0 _) ->
+        case
+          result
+        of
+          (Result.Ok#0 a) ->
+            let
+              $n0 =
+                app
+                  show
+                  a
+            in
+              prim str_append
+                "Ok "
+                $n0
+
+      (Result.Err#1 _) ->
+        "Err"
+
+

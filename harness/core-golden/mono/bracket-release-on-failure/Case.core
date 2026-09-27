@@ -1,0 +1,222 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      say$kP =
+        \text ->
+          let
+            $n0 =
+              app
+                write
+                text
+          in
+            app
+              Task.onError$kUPP
+              Basics.never$kP
+              $n0
+    in
+      let
+        caught$kU =
+          \task ->
+            let
+              $n3 =
+                app
+                  Task.map$kUUP
+                  \$0 ->
+                    record
+                  task
+              $n5 =
+                app
+                  Task.onError$kUPP
+                  \error ->
+                    app
+                      say$kP
+                      prim str_append
+                        "caught: "
+                        error
+                  $n3
+            in
+              app
+                Task.onError$kUPP
+                Basics.never$kP
+                $n5
+      in
+        let
+          acquireFails =
+            app
+              caught$kU
+              app
+                Task.bracket$kUUP
+                let
+                  $n7 =
+                    app
+                      say$kP
+                      "acquiring"
+                in
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        Task.fail$kUP
+                        "acquire failed"
+                    $n7
+                \$0 ->
+                  app
+                    write
+                    "unreachable: nothing was acquired"
+                \$0 ->
+                  app
+                    say$kP
+                    "unreachable: nothing was acquired"
+        in
+          let
+            cleansUp =
+              app
+                caught$kU
+                app
+                  Task.finally$kUP
+                  app
+                    write
+                    "cleanup"
+                  let
+                    $n9 =
+                      app
+                        say$kP
+                        "body"
+                  in
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          Task.fail$kUP
+                          "still the body's error"
+                      $n9
+          in
+            let
+              fails =
+                app
+                  caught$kU
+                  let
+                    $n13 =
+                      app
+                        Task.bracket$kUUP
+                        app
+                          say$kP
+                          "acquire"
+                        \$0 ->
+                          app
+                            write
+                            "release"
+                        \$0 ->
+                          let
+                            $n11 =
+                              app
+                                say$kP
+                                "use"
+                          in
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  Task.fail$kUP
+                                  "the body's error"
+                              $n11
+                  in
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          say$kP
+                          "unreachable: the body failed"
+                      $n13
+            in
+              let
+                section =
+                  \name, task ->
+                    let
+                      $n15 =
+                        app
+                          write
+                          prim str_append
+                            "-- "
+                            name
+                    in
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          task
+                        $n15
+              in
+                let
+                  $n17 =
+                    app
+                      Task.bracket$kUUP
+                      app
+                        say$kP
+                        "acquire"
+                      \$0 ->
+                        app
+                          write
+                          "release"
+                      \$0 ->
+                        app
+                          say$kP
+                          "use"
+                  $n19 =
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          say$kP
+                          "the body's value"
+                      $n17
+                  succeeds =
+                    app
+                      Task.onError$kUPP
+                      Basics.never$kP
+                      $n19
+                in
+                  let
+                    $n21 =
+                      app
+                        section
+                        "success"
+                        succeeds
+                    $n23 =
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            section
+                            "failure"
+                            fails
+                        $n21
+                    $n25 =
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            section
+                            "finally"
+                            cleansUp
+                        $n23
+                  in
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          section
+                          "acquire fails"
+                          acquireFails
+                      $n25
+

@@ -24,6 +24,9 @@ What it holds, under `harness/core-golden/`:
     deps.sha256                   a digest per dependency module's Core
     passed/<case>/<Module>.core   an accept case's own modules after Core.Pass
     passed/deps.sha256            the dependency modules after Core.Pass, per case
+    mono/<case>/<Module>.core     the same after native's passes, monomorphization
+                                  among them (D491)
+    mono/deps.sha256              their dependency modules, per case
 
 The corpus cases come along because they are the programs the project already
 believes in; the probes exist because the interesting orders — a record's
@@ -38,6 +41,16 @@ moves the passes to a Geng program at M2, and that program has to produce what
 `Core.Pass` does byte for byte, so its output is pinned too, from the same
 compile that writes the link. Only accept cases have it: a probe has no `main`,
 so nothing runs the passes over it.
+
+**`mono/` is what native's passes make** (`docs/m3-native.md` §NA19). There
+is no native backend yet, and `Core.Pass.Mono` is not among any other target's
+passes, so a third compile of each accept case names `run.py`'s
+`NATIVE_PASSES` with `GENG_MONO_STRICT=1`, and pins what comes out as
+`passed/` is pinned. A copy is named by the shapes it was made for
+(`map$kPP`), so the untyped dump shows which copies a program asked for; a
+case that says `"core-types"` shows their types too. The copies of `core`'s
+definitions live in `core`'s modules, so `mono/deps.sha256` is per case, as
+`passed/deps.sha256` is.
 
 **A case can ask for its types.** The dump leaves every node's type out, and
 JavaScript and the BEAM erase them, so a type Core records wrongly is seen by
@@ -238,14 +251,29 @@ class Runner:
         way `run.py` does, and asks for an output file.
         """
         self.stage(item)
+        root = self.stage_runner(item)
+        self.run(root, dump, program, output="app", link=link, prims=prims, passed=passed)
+
+    def compile_mono(self, item: Item, passed: Path) -> None:
+        """The same program through native's passes (`run.py`'s `NATIVE_PASSES`),
+        for `mono/`: what `Core.Pass.Mono` makes of it, with `GENG_MONO_STRICT`
+        on, so that a program the pass leaves a type variable in fails here as
+        it fails `geng-hs-mono` (`docs/m3-native.md` §NA19)."""
+        self.stage(item)
+        root = self.stage_runner(item)
+        extra = {"GENG_CORE_PASSES": self.harness.NATIVE_PASSES, "GENG_MONO_STRICT": "1"}
+        self.run(root, None, output="app", passed=passed, extra=extra)
+
+    def stage_runner(self, item: Item) -> str:
+        """The module to build: the harness's runner around the case, or the
+        case itself when it is about `main` and declares its own
+        (`m1b-source.md` §SO12)."""
         if item.shape == "main":
-            # A case about `main` declares its own (`m1b-source.md` §SO12).
-            self.run(item.root, dump, program, output="app", link=link, prims=prims, passed=passed)
-            return
+            return item.root
         runner = self.dir / "src" / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
         (runner / "Runner.geng").write_text(self.harness.runner_source(item.shape, item.meta))
-        self.run("Harness.Runner", dump, program, output="app", link=link, prims=prims, passed=passed)
+        return "Harness.Runner"
 
     def stage(self, item: Item) -> None:
         # A case whose point is its types says so, and its own modules are
@@ -290,8 +318,10 @@ class Runner:
         link: Path | None = None,
         prims: Path | None = None,
         passed: Path | None = None,
+        extra: dict[str, str] | None = None,
     ) -> None:
         env = dict(self.env)
+        env.update(extra or {})
         if self.typed:
             env["GENG_DUMP_TYPES"] = self.typed
         if passed is not None:
@@ -382,6 +412,7 @@ def check_modules(golden_dir: Path, modules: dict[str, bytes], update: bool) -> 
 
 
 PASSED_DEPS = GOLDEN / "passed" / "deps.sha256"
+MONO_DEPS = GOLDEN / "mono" / "deps.sha256"
 EVERY_OTHER = "*"
 
 
@@ -523,6 +554,8 @@ class Compiled:
     error: str | None = None
     passed_own: dict[str, bytes] = field(default_factory=dict)
     passed_deps: dict[str, bytes] = field(default_factory=dict)
+    mono_own: dict[str, bytes] = field(default_factory=dict)
+    mono_deps: dict[str, bytes] = field(default_factory=dict)
 
 
 @dataclass
@@ -558,10 +591,20 @@ class Worker:
         link: bytes | None = None
         p_own: dict[str, bytes] = {}
         p_deps: dict[str, bytes] = {}
+        m_own: dict[str, bytes] = {}
+        m_deps: dict[str, bytes] = {}
         if item.kind == "accept" and not args.no_program:
             detail, link, p_own, p_deps = check_program(self.first, item, tmp, n)
             if detail:
                 return Compiled(own, deps, link, f"[ FAIL ] {item.id}  ({detail})")
+            mono_dir = tmp / f"y{n}"
+            try:
+                self.first.compile_mono(item, mono_dir)
+            except RuntimeError as err:
+                return Compiled(own, deps, link, f"[ FAIL ] {item.id}  (native's passes)\n{indent(str(err))}")
+            m_own, m_deps = split(mono_dir) if mono_dir.is_dir() else ({}, {})
+            if not m_own:
+                return Compiled(own, deps, link, f"[ FAIL ] {item.id}  (no monomorphized Core was written)")
 
         if self.second is not None:
             twice = tmp / f"b{n}"
@@ -583,7 +626,7 @@ class Worker:
                     own, deps, link,
                     f"[ FAIL ] {item.id}  (not deterministic: {', '.join(unstable[:5])})",
                 )
-        return Compiled(own, deps, link, passed_own=p_own, passed_deps=p_deps)
+        return Compiled(own, deps, link, passed_own=p_own, passed_deps=p_deps, mono_own=m_own, mono_deps=m_deps)
 
 
 def main() -> int:
@@ -661,6 +704,7 @@ def main() -> int:
     deps_seen: dict[str, bytes] = {}
     deps_owner = ""
     passed_seen: dict[str, dict[str, str]] = {}
+    mono_seen: dict[str, dict[str, str]] = {}
     failures: list[str] = []
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -715,6 +759,12 @@ def main() -> int:
                         for b in check_modules(GOLDEN / "passed" / item.name, done.passed_own, args.update)
                     ]
                     passed_seen[item.name] = {k: digest(v) for k, v in done.passed_deps.items()}
+                if done.mono_own:
+                    bad += [
+                        "monomorphized, " + b
+                        for b in check_modules(GOLDEN / "mono" / item.name, done.mono_own, args.update)
+                    ]
+                    mono_seen[item.name] = {k: digest(v) for k, v in done.mono_deps.items()}
 
                 if bad:
                     failures.append(item.id)
@@ -741,37 +791,44 @@ def main() -> int:
         else:
             print(f"[  ok  ] deps.sha256  ({len(deps_seen)} modules)")
 
-    if passed_seen:
-        # Held to the cases this run compiled, so that `-f` checks a slice of
-        # the manifest and `--update -f` rewrites only that slice of it.
-        every = [i.name for i in collect(harness) if i.kind == "accept"]
-        recorded = (
-            parse_passed_deps(PASSED_DEPS.read_text(), every) if PASSED_DEPS.is_file() else {}
-        )
-        name = "passed/deps.sha256"
-        if args.update:
-            merged = {c: recorded[c] for c in every if c in recorded}
-            merged.update(passed_seen)
-            PASSED_DEPS.parent.mkdir(parents=True, exist_ok=True)
-            PASSED_DEPS.write_text(render_passed_deps(merged))
-            print(f"[update] {name}  ({len(passed_seen)} case(s))")
-        elif not recorded:
-            failures.append(name)
-            print(f"[ FAIL ] {name}  (missing; run --update)")
-        else:
-            want = render_passed_deps({c: recorded[c] for c in passed_seen})
-            got = render_passed_deps(passed_seen)
-            if want != got:
-                failures.append(name)
-                print(f"[ FAIL ] {name}")
-                print(indent(diff(want.encode(), got.encode(), str(PASSED_DEPS), "emitted")))
-            else:
-                print(f"[  ok  ] {name}  ({len(passed_seen)} case(s))")
+    for manifest, seen in [(PASSED_DEPS, passed_seen), (MONO_DEPS, mono_seen)]:
+        if seen:
+            failures += check_case_deps(harness, manifest, seen, args.update)
 
     print()
     verb = "updated" if args.update else "checked"
     print(f"{len(items)} item(s) {verb}" + (f", {len(failures)} failing" if failures else ""))
     return 1 if failures else 0
+
+
+def check_case_deps(harness, manifest: Path, seen: dict[str, dict[str, str]], update: bool) -> list[str]:
+    """A per-case dependency manifest (`passed/deps.sha256`, `mono/deps.sha256`)
+    against what this run compiled.
+
+    Held to the cases this run compiled, so that `-f` checks a slice of the
+    manifest and `--update -f` rewrites only that slice of it.
+    """
+    every = [i.name for i in collect(harness) if i.kind == "accept"]
+    recorded = parse_passed_deps(manifest.read_text(), every) if manifest.is_file() else {}
+    name = f"{manifest.parent.name}/{manifest.name}"
+    if update:
+        merged = {c: recorded[c] for c in every if c in recorded}
+        merged.update(seen)
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(render_passed_deps(merged))
+        print(f"[update] {name}  ({len(seen)} case(s))")
+        return []
+    if not recorded:
+        print(f"[ FAIL ] {name}  (missing; run --update)")
+        return [name]
+    want = render_passed_deps({c: recorded[c] for c in seen})
+    got = render_passed_deps(seen)
+    if want != got:
+        print(f"[ FAIL ] {name}")
+        print(indent(diff(want.encode(), got.encode(), str(manifest), "emitted")))
+        return [name]
+    print(f"[  ok  ] {name}  ({len(seen)} case(s))")
+    return []
 
 
 def indent(text: str) -> str:

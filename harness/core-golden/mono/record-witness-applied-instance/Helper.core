@@ -1,0 +1,949 @@
+module Helper
+
+-- exports
+  Helper.paired
+  Helper.pairedTwice
+  Helper.samePaired
+
+-- files
+  0 Helper
+  1 Array
+  2 Basics
+  3 Inspect
+  4 Maybe
+  5 String
+
+sameAfter : forall a. (Basics.Eq a) => (Basics.Int, a, a -> Basics.Bool)
+sameAfter =
+  \wit $w1 ->
+    \n, x, y ->
+      let
+        $m1 =
+          prim i32_lt
+            n
+            0i32
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            app
+              access .eq
+                $w1
+              x
+              y
+          Basics.False#1 ->
+            let
+              $m0 =
+                prim i32_lt
+                  0i32
+                  n
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      Helper.sameAfter
+                      $w1
+                    prim i32_sub
+                      n
+                      1i32
+                    x
+                    y
+                Basics.False#1 ->
+                  app
+                    access .eq
+                      $w1
+                    x
+                    y
+
+
+
+sameAfter$s410a0bb9 : (Basics.Int, { first : Maybe.Maybe Basics.Int, second : Basics.Int }, { first : Maybe.Maybe Basics.Int, second : Basics.Int } -> Basics.Bool)
+sameAfter$s410a0bb9 =
+  \n, x, y ->
+    join
+      $t0 =
+        \n, x, y ->
+          let
+            $m3 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n6 =
+                    access .first
+                      x
+                  $n7 =
+                    access .first
+                      y
+                in
+                  let
+                    $m2 =
+                      case
+                        $n6
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $n6
+                          of
+                            (Maybe.Just#0 $n8) ->
+                              case
+                                $n7
+                              of
+                                (Maybe.Just#0 _) ->
+                                  case
+                                    $n7
+                                  of
+                                    (Maybe.Just#0 $n9) ->
+                                      prim i32_eq
+                                        $n8
+                                        $n9
+
+                                _ ->
+                                  Basics.False#1
+
+
+                        Maybe.Nothing#1 ->
+                          case
+                            $n7
+                          of
+                            Maybe.Nothing#1 ->
+                              Basics.True#0
+                            _ ->
+                              Basics.False#1
+
+
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n10 =
+                            access .second
+                              x
+                        in
+                          let
+                            $n11 =
+                              access .second
+                                y
+                          in
+                            prim i32_eq
+                              $n10
+                              $n11
+                      Basics.False#1 ->
+                        Basics.False#1
+
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  x
+                  y
+
+    in
+      jump $t0
+        n
+        x
+        y
+
+sameAfter$sadd75d1e : (Basics.Int, { first : Array.Array Basics.Int, second : String.String }, { first : Array.Array Basics.Int, second : String.String } -> Basics.Bool)
+sameAfter$sadd75d1e =
+  \n, x, y ->
+    join
+      $t0 =
+        \n, x, y ->
+          let
+            $m4 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n6 =
+                    access .first
+                      x
+                  $n7 =
+                    access .first
+                      y
+                  $n8 =
+                    prim arr_length
+                      $n6
+                  $n9 =
+                    prim arr_length
+                      $n7
+                in
+                  let
+                    $m3 =
+                      let
+                        $m2 =
+                          prim i32_eq
+                            $n8
+                            $n9
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            app
+                              Array.eqFrom$s33d80685
+                              0i32
+                              $n6
+                              $n7
+                          Basics.False#1 ->
+                            Basics.False#1
+
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n10 =
+                            access .second
+                              x
+                        in
+                          let
+                            $n11 =
+                              access .second
+                                y
+                          in
+                            prim str_eq
+                              $n10
+                              $n11
+                      Basics.False#1 ->
+                        Basics.False#1
+
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  x
+                  y
+
+    in
+      jump $t0
+        n
+        x
+        y
+
+samePaired : forall a b. (Basics.Eq a, Basics.Eq b) => (a, b, a, b -> Basics.Bool)
+samePaired =
+  \wit $w2, $w3 ->
+    \x1, y1, x2, y2 ->
+      app
+        witapp
+          Helper.sameAfter
+          record
+            .eq =
+              \$el, $er ->
+                let
+                  $m0 =
+                    app
+                      access .eq
+                        $w2
+                      access .first
+                        $el
+                      access .first
+                        $er
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      app
+                        access .eq
+                          $w3
+                        access .second
+                          $el
+                        access .second
+                          $er
+                    Basics.False#1 ->
+                      Basics.False#1
+
+        3i32
+        record
+          .first =
+            x1
+          .second =
+            y1
+        record
+          .first =
+            x2
+          .second =
+            y2
+
+samePaired$s084ed8d9 : (Array.Array Basics.Int, String.String, Array.Array Basics.Int, String.String -> Basics.Bool)
+samePaired$s084ed8d9 =
+  \x1, y1, x2, y2 ->
+    app
+      Helper.sameAfter$sadd75d1e
+      3i32
+      record
+        .first =
+          x1
+        .second =
+          y1
+      record
+        .first =
+          x2
+        .second =
+          y2
+
+samePaired$s360c4ea0 : (Maybe.Maybe Basics.Int, Basics.Int, Maybe.Maybe Basics.Int, Basics.Int -> Basics.Bool)
+samePaired$s360c4ea0 =
+  \x1, y1, x2, y2 ->
+    app
+      Helper.sameAfter$s410a0bb9
+      3i32
+      record
+        .first =
+          x1
+        .second =
+          y1
+      record
+        .first =
+          x2
+        .second =
+          y2
+
+shownAfter : forall a. (Inspect.Inspect a) => (Basics.Int, a -> String.String)
+shownAfter =
+  \wit $w0 ->
+    \n, x ->
+      let
+        $m1 =
+          prim i32_lt
+            n
+            0i32
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            app
+              access .inspect
+                $w0
+              x
+          Basics.False#1 ->
+            let
+              $m0 =
+                prim i32_lt
+                  0i32
+                  n
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      Helper.shownAfter
+                      $w0
+                    prim i32_sub
+                      n
+                      1i32
+                    x
+                Basics.False#1 ->
+                  app
+                    access .inspect
+                      $w0
+                    x
+
+
+
+paired : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (a, b -> String.String)
+paired =
+  \wit $w4, $w5 ->
+    \x, y ->
+      app
+        witapp
+          Helper.shownAfter
+          record
+            .inspect =
+              \$el ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        app
+                          access .inspect
+                            $w4
+                          access .first
+                            $el
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        app
+                          access .inspect
+                            $w5
+                          access .second
+                            $el
+            .inspectAnnotation =
+              \$el ->
+                Maybe.Nothing#1
+        3i32
+        record
+          .first =
+            x
+          .second =
+            y
+
+pairedTwice : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (a, b -> String.String)
+pairedTwice =
+  \wit $w6, $w7 ->
+    \x, y ->
+      app
+        witapp
+          Helper.paired
+          record
+            .inspect =
+              \$el ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        app
+                          access .inspect
+                            $w6
+                          access .first
+                            $el
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        app
+                          access .inspect
+                            $w7
+                          access .second
+                            $el
+            .inspectAnnotation =
+              \$el ->
+                Maybe.Nothing#1
+          $w7
+        record
+          .first =
+            x
+          .second =
+            y
+        y
+
+shownAfter$s033f4564 : (Basics.Int, { first : { first : Maybe.Maybe Basics.Int, second : Basics.Int }, second : Basics.Int } -> String.String)
+shownAfter$s033f4564 =
+  \n, x ->
+    join
+      $t0 =
+        \n, x ->
+          let
+            $m4 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        let
+                          $n7 =
+                            access .first
+                              x
+                        in
+                          app
+                            Inspect.record
+                            array
+                              record
+                                .name =
+                                  "first"
+                                .value =
+                                  app
+                                    Inspect.$i$Inspect$Maybe$inspect$s74b18397
+                                    access .first
+                                      $n7
+                              record
+                                .name =
+                                  "second"
+                                .value =
+                                  let
+                                    $n8 =
+                                      access .second
+                                        $n7
+                                  in
+                                    let
+                                      $m2 =
+                                        prim i32_lt
+                                          $n8
+                                          0i32
+                                    in
+                                      case
+                                        $m2
+                                      of
+                                        Basics.True#0 ->
+                                          let
+                                            $n9 =
+                                              app
+                                                String.intDigits
+                                                $n8
+                                          in
+                                            prim str_append
+                                              "-"
+                                              $n9
+                                        Basics.False#1 ->
+                                          app
+                                            String.intDigits
+                                            prim i32_neg
+                                              $n8
+
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        let
+                          $n10 =
+                            access .second
+                              x
+                        in
+                          let
+                            $m3 =
+                              prim i32_lt
+                                $n10
+                                0i32
+                          in
+                            case
+                              $m3
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n11 =
+                                    app
+                                      String.intDigits
+                                      $n10
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n11
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n10
+
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  x
+
+    in
+      jump $t0
+        n
+        x
+
+paired$sd0a5966a : ({ first : Maybe.Maybe Basics.Int, second : Basics.Int }, Basics.Int -> String.String)
+paired$sd0a5966a =
+  \x, y ->
+    app
+      Helper.shownAfter$s033f4564
+      3i32
+      record
+        .first =
+          x
+        .second =
+          y
+
+pairedTwice$se4220b19 : (Maybe.Maybe Basics.Int, Basics.Int -> String.String)
+pairedTwice$se4220b19 =
+  \x, y ->
+    let
+      $n0 =
+        record
+          .first =
+            x
+          .second =
+            y
+    in
+      app
+        Helper.shownAfter$s033f4564
+        3i32
+        record
+          .first =
+            $n0
+          .second =
+            y
+
+shownAfter$s08292a04 : (Basics.Int, { first : Maybe.Maybe Basics.Int, second : Basics.Int } -> String.String)
+shownAfter$s08292a04 =
+  \n, x ->
+    join
+      $t0 =
+        \n, x ->
+          let
+            $m3 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s74b18397
+                          access .first
+                            x
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        let
+                          $n2 =
+                            access .second
+                              x
+                        in
+                          let
+                            $m2 =
+                              prim i32_lt
+                                $n2
+                                0i32
+                          in
+                            case
+                              $m2
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n3 =
+                                    app
+                                      String.intDigits
+                                      $n2
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n3
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n2
+
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  x
+
+    in
+      jump $t0
+        n
+        x
+
+paired$s72e35fbd : (Maybe.Maybe Basics.Int, Basics.Int -> String.String)
+paired$s72e35fbd =
+  \x, y ->
+    app
+      Helper.shownAfter$s08292a04
+      3i32
+      record
+        .first =
+          x
+        .second =
+          y
+
+shownAfter$s220ad832 : (Basics.Int, { first : Maybe.Maybe (Array.Array Char.Char), second : Maybe.Maybe String.String } -> String.String)
+shownAfter$s220ad832 =
+  \n, x ->
+    join
+      $t0 =
+        \n, x ->
+          let
+            $m2 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s0da134f7
+                          access .first
+                            x
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+                          access .second
+                            x
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  x
+
+    in
+      jump $t0
+        n
+        x
+
+paired$sf778a2cd : (Maybe.Maybe (Array.Array Char.Char), Maybe.Maybe String.String -> String.String)
+paired$sf778a2cd =
+  \x, y ->
+    app
+      Helper.shownAfter$s220ad832
+      3i32
+      record
+        .first =
+          x
+        .second =
+          y
+
+shownAfter$s99425cd2 : (Basics.Int, { first : Array.Array Basics.Int, second : String.String } -> String.String)
+shownAfter$s99425cd2 =
+  \n, x ->
+    join
+      $t0 =
+        \n, x ->
+          let
+            $m2 =
+              let
+                $m1 =
+                  prim i32_lt
+                    n
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    let
+                      $m0 =
+                        prim i32_lt
+                          0i32
+                          n
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$s481937b7
+                          access .first
+                            x
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$String$inspect
+                          access .second
+                            x
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  x
+
+    in
+      jump $t0
+        n
+        x
+
+paired$sde215f26 : (Array.Array Basics.Int, String.String -> String.String)
+paired$sde215f26 =
+  \x, y ->
+    app
+      Helper.shownAfter$s99425cd2
+      3i32
+      record
+        .first =
+          x
+        .second =
+          y
+

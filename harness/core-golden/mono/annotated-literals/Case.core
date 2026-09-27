@@ -1,0 +1,468 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Float32
+  4 Inspect
+  5 Int64
+  6 String
+
+annotatedRows : Array.Array { name : String.String, value : String.String }
+annotatedRows =
+  array
+    record
+      .name =
+        "Int64 maxValue, annotated"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          9223372036854775807i64
+    record
+      .name =
+        "Int64 maxValue, under a signature"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          9223372036854775807i64
+    record
+      .name =
+        "Int64 negative"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          -42i64
+    record
+      .name =
+        "Int64 zero"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          0i64
+    record
+      .name =
+        "UInt32 maxValue, annotated"
+      .value =
+        let
+          $n0 =
+            app
+              String.fromUInt32
+              4294967295u32
+        in
+          let
+            $n1 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n2 =
+              prim str_append
+                " : "
+                $n1
+            $n3 =
+              prim str_append
+                $n0
+                $n2
+          in
+            prim str_append
+              "("
+              $n3
+    record
+      .name =
+        "UInt32 maxValue, under a signature"
+      .value =
+        let
+          $n4 =
+            app
+              String.fromUInt32
+              4294967295u32
+        in
+          let
+            $n5 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n6 =
+              prim str_append
+                " : "
+                $n5
+            $n7 =
+              prim str_append
+                $n4
+                $n6
+          in
+            prim str_append
+              "("
+              $n7
+    record
+      .name =
+        "UInt64 maxValue, annotated"
+      .value =
+        let
+          $n8 =
+            app
+              String.fromUInt64
+              18446744073709551615u64
+        in
+          let
+            $n9 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n10 =
+              prim str_append
+                " : "
+                $n9
+            $n11 =
+              prim str_append
+                $n8
+                $n10
+          in
+            prim str_append
+              "("
+              $n11
+    record
+      .name =
+        "UInt64 zero"
+      .value =
+        let
+          $n12 =
+            app
+              String.fromUInt64
+              0u64
+        in
+          let
+            $n13 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n14 =
+              prim str_append
+                " : "
+                $n13
+            $n15 =
+              prim str_append
+                $n12
+                $n14
+          in
+            prim str_append
+              "("
+              $n15
+    record
+      .name =
+        "a bare literal still defaults to Int"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "UInt32 arithmetic with no signature anywhere"
+      .value =
+        let
+          $n17 =
+            app
+              String.fromUInt32
+              105032704u32
+        in
+          let
+            $n18 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n19 =
+              prim str_append
+                " : "
+                $n18
+            $n20 =
+              prim str_append
+                $n17
+                $n19
+          in
+            prim str_append
+              "("
+              $n20
+    record
+      .name =
+        "Int64 in an argument position"
+      .value =
+        let
+          $n21 =
+            prim i64_to_i32
+              42i64
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n21
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n22 =
+                    app
+                      String.intDigits
+                      $n21
+                in
+                  prim str_append
+                    "-"
+                    $n22
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n21
+
+    record
+      .name =
+        "Int64 in an array, each element annotated"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s4caf42f8
+          array
+            1i64
+            2i64
+            3i64
+
+classify : (Basics.Int64 -> String.String)
+classify =
+  \n ->
+    case
+      n
+    of
+      42i64 ->
+        "forty-two"
+      7i64 ->
+        "seven"
+      _ ->
+        "other"
+
+
+classifyInt : (Basics.Int -> String.String)
+classifyInt =
+  \n ->
+    case
+      n
+    of
+      42i32 ->
+        "forty-two"
+      _ ->
+        "other"
+
+
+floatRows : Array.Array { name : String.String, value : String.String }
+floatRows =
+  array
+    record
+      .name =
+        "Float32 one and a half"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          1.5f32
+    record
+      .name =
+        "Float32 from an integer literal"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          42.0f32
+    record
+      .name =
+        "Float32 narrows at compile time"
+      .value =
+        app
+          String.fromFloat
+          prim f32_to_f64
+            0.1f32
+    record
+      .name =
+        "Float32 with an exponent"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          1.5000001e10f32
+    record
+      .name =
+        "Float32 negative"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          prim f32_neg
+            2.25f32
+    record
+      .name =
+        "a bare float literal still defaults to Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          0.1f64
+
+hexRows : Array.Array { name : String.String, value : String.String }
+hexRows =
+  array
+    record
+      .name =
+        "hex UInt32"
+      .value =
+        let
+          $n0 =
+            app
+              String.fromUInt32
+              255u32
+        in
+          let
+            $n1 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n2 =
+              prim str_append
+                " : "
+                $n1
+            $n3 =
+              prim str_append
+                $n0
+                $n2
+          in
+            prim str_append
+              "("
+              $n3
+    record
+      .name =
+        "hex Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          11259375i64
+    record
+      .name =
+        "hex UInt64 mask"
+      .value =
+        let
+          $n4 =
+            app
+              String.fromUInt64
+              18446744073709551615u64
+        in
+          let
+            $n5 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n6 =
+              prim str_append
+                " : "
+                $n5
+            $n7 =
+              prim str_append
+                $n4
+                $n6
+          in
+            prim str_append
+              "("
+              $n7
+    record
+      .name =
+        "0xFFf32 is the hex number 0xFFF32"
+      .value =
+        app
+          String.intDigits
+          -1048370i32
+
+mask : (Basics.UInt64 -> String.String)
+mask =
+  \n ->
+    case
+      n
+    of
+      18446744073709551615u64 ->
+        "all ones"
+      0u64 ->
+        "zero"
+      _ ->
+        "something else"
+
+
+maxInt64 : Basics.Int64
+maxInt64 =
+  9223372036854775807i64
+
+maxUInt32 : Basics.UInt32
+maxUInt32 =
+  4294967295u32
+
+patternRows : Array.Array { name : String.String, value : String.String }
+patternRows =
+  array
+    record
+      .name =
+        "pattern, bare literal at Int64"
+      .value =
+        "forty-two"
+    record
+      .name =
+        "pattern, a second literal at Int64"
+      .value =
+        "seven"
+    record
+      .name =
+        "pattern, neither"
+      .value =
+        "other"
+    record
+      .name =
+        "pattern, a UInt64 no Int can hold"
+      .value =
+        "all ones"
+    record
+      .name =
+        "pattern, the same width at zero"
+      .value =
+        "zero"
+    record
+      .name =
+        "pattern, still Int where nothing says otherwise"
+      .value =
+        "forty-two"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n4 =
+      Case.annotatedRows
+  in
+    let
+      $n2 =
+        Case.hexRows
+      $n0 =
+        Case.floatRows
+      $n1 =
+        Case.patternRows
+      $n3 =
+        prim arr_append
+          $n0
+          $n1
+      $n5 =
+        prim arr_append
+          $n2
+          $n3
+    in
+      prim arr_append
+        $n4
+        $n5
+
+showFloat32 : (Basics.Float32 -> String.String)
+showFloat32 =
+  \f ->
+    app
+      String.fromFloat
+      prim f32_to_f64
+        f
+

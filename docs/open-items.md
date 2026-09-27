@@ -6176,6 +6176,28 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       interpretation and two sleep through waits they should cancel. To be
       amended when §NA15's fifth question is answered.
       *Amended 2026-09-27 by D495 in DESIGN.md's D18, P7 and §N7.4.*
+- [x] **§NA16 step 2: `Core.Pass.Mono`**, shape-keyed, `{}` for what nothing
+      determines, pinned by `core-golden.py`, with a strict flag.
+      *Built 2026-09-27 (§NA19, D498): native's default passes; `run.py`'s
+      `geng-hs-mono` runs the corpus through it on node with
+      `GENG_MONO_STRICT=1`, `core-golden.py`'s `mono/` pins it, and
+      `accept/mono-shapes` holds a copy per shape with its types. The suites
+      pass through it (31 of 31), and the front end is 1.14× its bindings and
+      1.057× its bundle, and still compiles itself byte for byte.*
+- [ ] **`Low` calls a closure at the arity its type says** (§NA19). After
+      monomorphization, as before it, polymorphic code can call a closure
+      with fewer arguments than the closure takes (`apR` at `b = String ->
+      Int` calls with one and is handed one that takes two, C3's collapse), or
+      more. The C backend needs an apply for an unknown closure that handles
+      either, as OCaml's `caml_applyN` does. §NA16 step 4's.
+- [ ] **A generalizing `let` of a value is built once per copy** (§NA19).
+      Pure, so only a cost, and `Debug.log` inside one prints once per copy.
+      Not measured; revisit if a program shows it.
+- [ ] **`Mono.shapeOf` and `Low`'s layout are one rule in two places**
+      (D498). `Mono.provided` makes `String`, `Task`, `Source`, `Process.Id`
+      and the transients pointers; if the native runtime makes `Process.Id` an
+      integer, or `Low` unboxes a one-field datatype, `shapeOf` moves with it.
+      To be settled as `Low` is ported (§NA16 step 4).
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

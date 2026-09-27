@@ -1,0 +1,298 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 String
+
+isEmpty : (Array.Array Basics.Int -> Basics.Bool)
+isEmpty =
+  \array ->
+    let
+      $n0 =
+        prim arr_length
+          array
+    in
+      prim i32_eq
+        $n0
+        0i32
+
+showBool : (Basics.Bool -> String.String)
+showBool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "T"
+      Basics.False#1 ->
+        "F"
+
+
+table : ((Basics.Bool, Basics.Bool -> Basics.Bool) -> String.String)
+table =
+  \f ->
+    let
+      $n0 =
+        array
+          app
+            f
+            Basics.True#0
+            Basics.True#0
+          app
+            f
+            Basics.True#0
+            Basics.False#1
+          app
+            f
+            Basics.False#1
+            Basics.True#0
+          app
+            f
+            Basics.False#1
+            Basics.False#1
+      $n2 =
+        Case.showBool
+      $n3 =
+        prim arr_length
+          $n0
+      $n4 =
+        app
+          Array.mapHelp$kI4P
+          $n2
+          $n0
+          0i32
+          $n3
+          prim tr_new
+            $n3
+      $n5 =
+        prim tr_to_array
+          $n4
+    in
+      app
+        String.join
+        ""
+        $n5
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "False && todo"
+      .value =
+        "F"
+    record
+      .name =
+        "True || todo"
+      .value =
+        "T"
+    record
+      .name =
+        "nested"
+      .value =
+        "T"
+    record
+      .name =
+        "decided by a call"
+      .value =
+        let
+          $n0 =
+            array
+          $n1 =
+            prim arr_length
+              $n0
+          $n2 =
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.True#0
+                Basics.False#1 ->
+                  crash todo "TODO in module `Case` on line 35"
+                    "a call on the left"
+
+        in
+          case
+            $n2
+          of
+            Basics.True#0 ->
+              "T"
+            Basics.False#1 ->
+              "F"
+
+    record
+      .name =
+        "&& table"
+      .value =
+        app
+          Case.table
+          \a, b ->
+            case
+              a
+            of
+              Basics.True#0 ->
+                b
+              Basics.False#1 ->
+                Basics.False#1
+
+    record
+      .name =
+        "|| table"
+      .value =
+        app
+          Case.table
+          \a, b ->
+            case
+              a
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                b
+
+    record
+      .name =
+        "(&&) table"
+      .value =
+        app
+          Case.table
+          Basics.and
+    record
+      .name =
+        "(||) table"
+      .value =
+        app
+          Case.table
+          Basics.or
+    record
+      .name =
+        "xor table"
+      .value =
+        app
+          Case.table
+          Basics.xor
+    record
+      .name =
+        "not"
+      .value =
+        let
+          $n3 =
+            prim str_append
+              " "
+              "T"
+        in
+          prim str_append
+            "F"
+            $n3
+    record
+      .name =
+        "(&&) as a value"
+      .value =
+        let
+          $n4 =
+            Basics.and
+          $n5 =
+            array
+              Basics.True#0
+              Basics.True#0
+              Basics.False#1
+          $n6 =
+            app
+              Array.foldlHelp$kI4I4
+              $n4
+              Basics.True#0
+              $n5
+              0i32
+              prim arr_length
+                $n5
+        in
+          case
+            $n6
+          of
+            Basics.True#0 ->
+              "T"
+            Basics.False#1 ->
+              "F"
+
+    record
+      .name =
+        "(||) as a value"
+      .value =
+        let
+          $n7 =
+            Basics.or
+          $n8 =
+            array
+              Basics.False#1
+              Basics.True#0
+              Basics.False#1
+          $n9 =
+            app
+              Array.foldlHelp$kI4I4
+              $n7
+              Basics.False#1
+              $n8
+              0i32
+              prim arr_length
+                $n8
+        in
+          case
+            $n9
+          of
+            Basics.True#0 ->
+              "T"
+            Basics.False#1 ->
+              "F"
+
+    record
+      .name =
+        "toFloat, halved"
+      .value =
+        let
+          $n13 =
+            app
+              String.fromFloat
+              let
+                $n10 =
+                  app
+                    Basics.toFloat
+                    7i32
+              in
+                prim f64_div
+                  $n10
+                  2.0f64
+        in
+          let
+            $n12 =
+              app
+                String.fromFloat
+                let
+                  $n11 =
+                    app
+                      Basics.toFloat
+                      -2147483647i32
+                in
+                  prim f64_div
+                    $n11
+                    2.0f64
+            $n14 =
+              prim str_append
+                " "
+                $n12
+          in
+            prim str_append
+              $n13
+              $n14
+

@@ -2,7 +2,7 @@
 
 Status: **survey, written 2026-09-27, before any backend code; every one of
 §NA15's questions decided the same day (D488–D497, §NA17); §NA16's first
-step built the same day (§NA18).** M2 closed the
+two steps built the same day (§NA18, §NA19).** M2 closed the
 same morning (D487). `DESIGN.md` names M3 in one line — "Backend + GC + C ABI"
 — and a great deal has been decided for it since M0: C through `Low` (D3, D4),
 Boehm behind one `geng_alloc()` (D5, D6, D47), a trampoline (D14), a stack guard
@@ -658,7 +658,7 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
 2. **`Core.Pass.Mono`**, shape-keyed, for the `c` target, with `{}` for what
    nothing determines; `core-golden.py` pins its output for the corpus, and a
    strict flag says no reachable binding has a type variable, as
-   `GENG_SPECIALIZE_STRICT` does for witnesses.
+   `GENG_SPECIALIZE_STRICT` does for witnesses. *Built 2026-09-27 (§NA19).*
 3. **The `c` target** in the fork's table and the front end, stopping at the
    passed stage (`m2-seam.md`), and `devbox.json`'s C toolchain.
 4. **`packages/c-backend`: `Low`**, ported from the spike and widened to
@@ -877,3 +877,132 @@ name. Renaming is module-wide, not scoped to a definition, so a flexible
 variable avoids every signature's names; that costs a digit in a message and
 nothing else, and scoping it would need the definition each node sits in,
 which the naming walk does not have.
+
+## NA19 · Step 2 built: `Core.Pass.Mono`, shape-keyed (D491–D493, D498)
+
+Built 2026-09-27, compiler `3f33014d`: `compiler/src/Core/Pass/Mono.hs`, in native's
+default passes and nobody else's.
+
+What it does is §NA3's walk with the writing added. Every closed top-level
+binding, and every `main`, is walked where it is; a use of a polymorphic global
+is matched against the global's type, each variable is read as a shape (a row
+variable as its record's layout), and the use becomes a reference to the copy
+for those shapes, which is made in turn. A `let` binding whose type is still
+open under the copy's substitution is copied the same way, per key its uses ask
+for, and bound where it was; one nothing uses is dropped. What is still open in
+any node once every substitution is applied is `{}` (D493), a row variable
+closes its record, and a quantifier goes. So after the pass no binding a
+program reaches has a type variable in it, which `GENG_MONO_STRICT=1` checks on
+the linked program as `GENG_SPECIALIZE_STRICT` checks witnesses. It runs after
+`specialize`, whose per-type copies are what makes shapes enough (D492), and
+before `inline`, so that what the inliner copies is monomorphic already.
+
+### D498 · How a shape is written in Core
+
+- **A copy's variables become shape types**: `Basics.$I1`, `$I2`, `$I4`, `$I8`,
+  `$F4`, `$F8` and `$P`, names no source can write since `$` cannot appear in
+  one; `{}` for `U`; and for a row, the closed record of its fields at their
+  shape types. So `Array.map` at `Array Token` and at `Array { name : String }`
+  is one binding, `map$kPP`, whose types say `Array $P`.
+- **A copy is named by its key**: the binding's name, `$k`, and each variable's
+  shape in sorted order (`pair$kI4P`); a row is `R` and eight hex digits of its
+  layout. Each code is self-delimiting, and the name is a function of the key
+  alone, as D456 made the specializer's. `$m` was the first choice and is
+  `Core.Pass.Case`'s prefix already.
+- **A type in a monomorphic program is concrete or a shape, and the backend
+  lays both out by one rule**: a scalar by its width, an enum by its tag, a
+  datatype by the shapes of its arguments, a record by its fields' names and
+  shapes, anything else a pointer. A reference to a copy keeps the concrete
+  type it was used at, so `Maybe Token` at a use and `Maybe $P` in the copy
+  meet, and they are one layout by that rule. `Mono.shapeOf` is the rule's half
+  in the fork, and `Low`'s layout has to agree with it: were `Low` to unbox a
+  one-constructor, one-field datatype, its shape would stop being `P` here too.
+
+Decided in the building, not asked: it is the representation D492 left open,
+and the C backend is the first reader it has.
+
+### What it found on the way
+
+- **`core`'s runtime types look like enums.** `String`, `Task`, `Source`,
+  `Process.Id` and the two transients are declared with a constructor nothing
+  builds (`type String = String -- NOTE: The compiler provides the real
+  implementation`), so "every constructor has no field" made each of them
+  `I4`: `record-nothing-fields`' second copy came out `defaults$kUI4` where it
+  is `defaults$kUP`, and `Maybe.withDefault`'s `I4` copy was inlined at a
+  string. JavaScript erases types, so the corpus ran green on it; the pinned
+  types are what showed it. `Mono.provided` names them, each a pointer.
+  `Process.Id` is one because the BEAM's is a pid and JavaScript's an object;
+  if the native runtime makes it an integer, it moves to `I4` here with it.
+- **An unannotated `main` is polymorphic.** `accept/main-exit-status`'s is
+  `Task x {}`, so it had a variable, was taken for a generic definition, was
+  never walked, and the strict check named it. A `main` is a root nothing
+  instantiates, so its variables are ones nothing determines, and it is walked
+  where it is with them `{}`.
+- **A local annotation's variables are the signature's.** In `both : a -> …`,
+  a local `f : a -> a` is the outer `a`, rigid (`f 1` is a type error), so one
+  name is one variable within a definition and substituting by name is
+  right; a local `f : b -> b` used at `Int` and at `v : a` is `f$kI4` and
+  `f$kP` inside `both$kP`. Checked on a probe, not pinned.
+
+### How it is held
+
+- **`run.py`'s `geng-hs-mono`** runs the corpus on node with native's pass list
+  (`NATIVE_PASSES`) and `GENG_MONO_STRICT=1`. JavaScript does not need the
+  copies, but it runs them, so every copy, name and rewritten reference is held
+  to what the program answered before the pass, and a program the pass leaves a
+  variable in does not build.
+- **`core-golden.py`'s `mono/`** pins every accept case's own modules after
+  native's passes, and `mono/deps.sha256` their dependencies per case, as
+  `passed/` is pinned. A copy's name says its shapes, so the untyped dump
+  shows which copies a program asked for.
+- **`accept/mono-shapes`** uses `same : a -> a` at one type of every shape —
+  `Int`, `Char`, `Bool`, an enum, `Int64`, `UInt8`, `Int16`, `Float`,
+  `Float32`, `{}`, a string, a record, a `Maybe`, an array and a function —
+  a two-variable `pair`, a row-polymorphic `relabel` at two layouts, a
+  generalizing local at two shapes, and a `Nothing` nothing determines, and is
+  `"core-types"`, so `mono/mono-shapes` pins each copy with its types:
+  `same$kI1` … `same$kU` (eight, the pointers one), `pair$kI4P`, two
+  `relabel$kR…`, `wrap$kI4` and `wrap$kP`.
+
+### Measured
+
+- **The suites.** `suites.py` with native's passes and `GENG_MONO_STRICT=1` in
+  its environment: **31 of 31 pass at their counts**, node and BEAM, `core`'s
+  806 and `core-integration`'s 1,022 among them (a measurement, not a gate).
+- **The front end** (`Main`, as `build_front_end.sh` builds it), with and
+  without `mono`:
+
+  | | without | with | × |
+  |---|---:|---:|---:|
+  | bindings emitted, `specialize` alone | 3,015 | 3,428 | 1.14 |
+  | bundle, `specialize` alone | 3,389,857 B | 3,721,495 B | 1.10 |
+  | bindings emitted, every pass | 2,146 | 2,440 | 1.14 |
+  | bundle, every pass | 4,161,759 B | 4,398,113 B | 1.057 |
+  | build, every pass | 10.1 s | 11.5 s | |
+  | the build's peak memory | 570–585 MB | 772–775 MB | |
+
+  §NA3's census predicted 3,427 shape-keyed copies from 3,059 definitions
+  reached, 1.12×, and 1.06× the code; the pass makes 3,428 bindings where the
+  linker keeps 3,015 without it. The census counts definitions reached and the
+  linker bindings kept, which is why the two denominators differ by 44.
+- **The front end monomorphized is still the compiler.** Built with native's
+  passes, it compiles `Main` to a bundle byte-identical to the one the ordinary
+  front end compiles.
+
+### What it leaves for the backend
+
+- **A closure is called at the arity its type says, which need not be the arity
+  it was built with.** `apR : a, (a -> b) -> b` at `b = String -> Int` calls
+  its function with one argument and gets a closure back, and the closure it is
+  handed may take two (C3 collapses `Int -> (String -> Int)`). That was true of
+  polymorphic code before this pass and is not made by it, but it is `Low`'s
+  now: a call through an unknown closure needs an apply that handles the
+  closure taking more or fewer arguments than the call gives, as OCaml's
+  `caml_applyN` does. Registered.
+- **A generalizing `let` of a value is evaluated once per copy.** A `let` bound
+  to a record of two `Nothing`s used at two shapes is two records built. It is
+  pure, so only the time is the program's; `Debug.log` in one would print
+  twice. Not measured, since no program the corpus has does much of it.
+- **A library's generic exports have no copies.** The pass is not told the
+  roots and copies only what a closed binding reaches, which is a program's
+  whole world and not an embedded library's. That is §NA11's survey's.

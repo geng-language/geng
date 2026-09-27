@@ -1,0 +1,773 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Decode
+  5 Bytes.Encode
+  6 Bytes.Transient
+  7 Crypto
+  8 Maybe
+  9 String
+  10 Task
+  11 UInt8
+
+ed25519Short : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+ed25519Short =
+  \context ->
+    let
+      $n0 =
+        app
+          Crypto.importEd25519PublicKeyFromRaw
+          context
+          app
+            Bytes.fromString
+            "short"
+      $n2 =
+        app
+          Task.map$kPPI4
+          \$0 ->
+            "imports"
+          $n0
+    in
+      app
+        Task.onError$kPI4P
+        \e ->
+          app
+            Task.succeed$kPP
+            case
+              e
+            of
+              Crypto.ImportEd25519KeyError#0 ->
+                "ImportEd25519KeyError"
+              Crypto.ImportEd25519KeyNotSupported#1 ->
+                "ImportEd25519KeyNotSupported"
+
+        $n2
+
+fromHex : (Basics.Int, String.String -> Bytes.Bytes)
+fromHex =
+  \count, digits ->
+    let
+      $n16 =
+        app
+          Array.range
+          0i32
+          prim i32_sub
+            count
+            1i32
+      $n18 =
+        prim arr_length
+          $n16
+      $n19 =
+        app
+          Array.mapHelp$kI4P
+          \i ->
+            let
+              $n1 =
+                app
+                  String.slice
+                  prim i32_mul
+                    2i32
+                    i
+                  let
+                    $n0 =
+                      prim i32_mul
+                        2i32
+                        i
+                  in
+                    prim i32_add
+                      $n0
+                      1i32
+                  digits
+              $n2 =
+                prim str_find
+                  "0123456789abcdef"
+                  $n1
+                  0i32
+              $n3 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n2
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Maybe.Nothing#1
+                    Basics.False#1 ->
+                      Maybe.Just#0
+                        prim str_offset_to_index
+                          "0123456789abcdef"
+                          $n2
+
+              $n5 =
+                case
+                  $n3
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n3
+                    of
+                      (Maybe.Just#0 $n4) ->
+                        $n4
+
+                  Maybe.Nothing#1 ->
+                    0i32
+
+              $n12 =
+                prim i32_mul
+                  $n5
+                  16i32
+              $n8 =
+                app
+                  String.slice
+                  let
+                    $n6 =
+                      prim i32_mul
+                        2i32
+                        i
+                  in
+                    prim i32_add
+                      $n6
+                      1i32
+                  let
+                    $n7 =
+                      prim i32_mul
+                        2i32
+                        i
+                  in
+                    prim i32_add
+                      $n7
+                      2i32
+                  digits
+              $n9 =
+                prim str_find
+                  "0123456789abcdef"
+                  $n8
+                  0i32
+              $n10 =
+                let
+                  $m1 =
+                    prim i32_lt
+                      $n9
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      Maybe.Nothing#1
+                    Basics.False#1 ->
+                      Maybe.Just#0
+                        prim str_offset_to_index
+                          "0123456789abcdef"
+                          $n9
+
+              $n13 =
+                case
+                  $n10
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n10
+                    of
+                      (Maybe.Just#0 $n11) ->
+                        $n11
+
+                  Maybe.Nothing#1 ->
+                    0i32
+
+              $n14 =
+                prim i32_add
+                  $n12
+                  $n13
+              $n15 =
+                prim i32_to_u8
+                  $n14
+            in
+              Bytes.Encode.U8#3
+                prim u8_to_i32
+                  $n15
+          $n16
+          0i32
+          $n18
+          prim tr_new
+            $n18
+      $n20 =
+        prim tr_to_array
+          $n19
+      $n22 =
+        Bytes.Encode.Seq#8
+          record
+            .items =
+              $n20
+            .width =
+              app
+                Bytes.Encode.getLengths
+                0i32
+                $n20
+    in
+      let
+        $n27 =
+          app
+            Bytes.Encode.write
+            $n22
+            let
+              $n26 =
+                case
+                  $n22
+                of
+                  (Bytes.Encode.Seq#8 _) ->
+                    case
+                      $n22
+                    of
+                      (Bytes.Encode.Seq#8 { width = $n24 }) ->
+                        $n24
+
+
+            in
+              prim bt_new
+                $n26
+            0i32
+      in
+        prim bt_to_bytes
+          $n27
+
+hex : (Bytes.Bytes -> String.String)
+hex =
+  \bytes ->
+    let
+      $n10 =
+        app
+          Bytes.Decode.decode$kP
+          let
+            $n9 =
+              record
+                .acc =
+                  ""
+                .left =
+                  app
+                    Bytes.length
+                    bytes
+          in
+            Bytes.Decode.Decoder#0
+              app
+                Bytes.Decode.loopHelp$kPP
+                $n9
+                \$0 ->
+                  case
+                    $0
+                  of
+                    { acc = acc, left = left } ->
+                      let
+                        $m0 =
+                          prim i32_eq
+                            left
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            app
+                              Bytes.Decode.succeed$kP
+                              Bytes.Decode.Done#1
+                                acc
+                          Basics.False#1 ->
+                            let
+                              $n7 =
+                                app
+                                  Bytes.Decode.map$kI1I4
+                                  UInt8.toInt
+                                  Bytes.Decode.unsignedInt8
+                            in
+                              app
+                                Bytes.Decode.map$kI4P
+                                \n ->
+                                  Bytes.Decode.Loop#0
+                                    record
+                                      .acc =
+                                        let
+                                          $n0 =
+                                            prim i32_div
+                                              n
+                                              16i32
+                                          $n4 =
+                                            app
+                                              String.slice
+                                              $n0
+                                              prim i32_add
+                                                $n0
+                                                1i32
+                                              "0123456789abcdef"
+                                          $n1 =
+                                            prim i32_div
+                                              n
+                                              16i32
+                                          $n2 =
+                                            prim i32_mul
+                                              $n1
+                                              16i32
+                                          $n3 =
+                                            prim i32_sub
+                                              n
+                                              $n2
+                                          $n5 =
+                                            app
+                                              String.slice
+                                              $n3
+                                              prim i32_add
+                                                $n3
+                                                1i32
+                                              "0123456789abcdef"
+                                          $n6 =
+                                            prim str_append
+                                              $n4
+                                              $n5
+                                        in
+                                          prim str_append
+                                            acc
+                                            $n6
+                                      .left =
+                                        prim i32_sub
+                                          left
+                                          1i32
+                                $n7
+
+
+          bytes
+    in
+      case
+        $n10
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $n10
+          of
+            (Maybe.Just#0 $n12) ->
+              $n12
+
+        Maybe.Nothing#1 ->
+          "?"
+
+
+ed25519 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+ed25519 =
+  \context ->
+    let
+      $n0 =
+        app
+          Crypto.importEd25519PrivateKeyFromPkcs8
+          context
+          Crypto.CanBeExtracted#0
+          app
+            Case.fromHex
+            48i32
+            prim str_append
+              "302e020100300506032b657004220420"
+              "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+      $n2 =
+        app
+          Task.onError$kPI4P
+          app
+            Basics.composeL$kI4PP
+            Task.fail$kPP
+            \$0 ->
+              "import the private key"
+      $n3 =
+        app
+          $n2
+          $n0
+      $n18 =
+        app
+          Task.andThen$kPPP
+          \key ->
+            app
+              Crypto.signWithEd25519$kP
+              key
+              Bytes.empty
+          $n3
+    in
+      app
+        Task.andThen$kPPP
+        \signature ->
+          let
+            $n5 =
+              app
+                Crypto.importEd25519PublicKeyFromRaw
+                context
+                app
+                  Case.fromHex
+                  32i32
+                  "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+            $n7 =
+              app
+                Task.onError$kPI4P
+                app
+                  Basics.composeL$kI4PP
+                  Task.fail$kPP
+                  \$0 ->
+                    "import the public key"
+            $n12 =
+              app
+                $n7
+                $n5
+            $n16 =
+              app
+                Task.andThen$kPPP
+                \public ->
+                  let
+                    $n8 =
+                      app
+                        Crypto.verifyWithEd25519
+                        public
+                        signature
+                        Bytes.empty
+                    $n10 =
+                      app
+                        Task.map$kPPU
+                        \$0 ->
+                          "verifies"
+                        $n8
+                  in
+                    app
+                      Task.onError$kPUP
+                      \$0 ->
+                        app
+                          Task.succeed$kPP
+                          "does not verify"
+                      $n10
+                $n12
+          in
+            app
+              Task.map$kPPP
+              \verified ->
+                let
+                  $n14 =
+                    app
+                      Case.hex
+                      signature
+                in
+                  let
+                    $n15 =
+                      prim str_append
+                        ", "
+                        verified
+                  in
+                    prim str_append
+                      $n14
+                      $n15
+              $n16
+        $n18
+
+hexDigit : (Basics.Int -> String.String)
+hexDigit =
+  \n ->
+    app
+      String.slice
+      n
+      prim i32_add
+        n
+        1i32
+      "0123456789abcdef"
+
+hexValue : (String.String -> Basics.Int)
+hexValue =
+  \digit ->
+    let
+      $n0 =
+        prim str_find
+          "0123456789abcdef"
+          digit
+          0i32
+      $n1 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "0123456789abcdef"
+                  $n0
+
+    in
+      case
+        $n1
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $n1
+          of
+            (Maybe.Just#0 $n3) ->
+              $n3
+
+        Maybe.Nothing#1 ->
+          0i32
+
+
+pbkdf2Error : (Crypto.Pbkdf2DeriveBitsError -> String.String)
+pbkdf2Error =
+  \e ->
+    case
+      e
+    of
+      Crypto.Pbkdf2DeriveBitsErrorSaltTooShort#0 ->
+        "Pbkdf2DeriveBitsErrorSaltTooShort"
+      Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid#1 ->
+        "Pbkdf2DeriveBitsErrorIterationsInvalid"
+      Crypto.Pbkdf2DeriveBitsErrorInvalidLength#2 ->
+        "Pbkdf2DeriveBitsErrorInvalidLength"
+      Crypto.Pbkdf2DeriveBitsError#3 ->
+        "Pbkdf2DeriveBitsError"
+
+
+pbkdf2 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+pbkdf2 =
+  \context ->
+    let
+      $n0 =
+        app
+          Bytes.fromString
+          "password"
+      $n1 =
+        app
+          Crypto.hostImportPbkdf2Key$kI4
+          $n0
+          array
+            "deriveBits"
+      $n3 =
+        app
+          Task.onError$kPI4P
+          app
+            Basics.composeL$kI4PP
+            Task.fail$kPP
+            \$0 ->
+              "import"
+      $n19 =
+        app
+          $n3
+          $n1
+    in
+      app
+        Task.andThen$kPPP
+        \key ->
+          let
+            $n4 =
+              app
+                Crypto.deriveBitsWithPbkdf2
+                record
+                  .hash =
+                    Crypto.Sha256#0
+                  .iterations =
+                    600000i32
+                  .salt =
+                    app
+                      Bytes.fromString
+                      "0123456789abcdef"
+                Maybe.Just#0
+                  128i32
+                key
+            $n6 =
+              Case.pbkdf2Error
+            $n7 =
+              app
+                Task.onError$kPI4P
+                app
+                  Basics.composeL$kI4PP
+                  Task.fail$kPP
+                  $n6
+            $n17 =
+              app
+                $n7
+                $n4
+          in
+            app
+              Task.andThen$kPPP
+              \bits ->
+                let
+                  $n8 =
+                    app
+                      Crypto.deriveBitsWithPbkdf2
+                      record
+                        .hash =
+                          Crypto.Sha256#0
+                        .iterations =
+                          1000i32
+                        .salt =
+                          app
+                            Bytes.fromString
+                            "0123456789abcdef"
+                      Maybe.Nothing#1
+                      key
+                  $n10 =
+                    app
+                      Task.map$kPPI4
+                      \$0 ->
+                        "derived"
+                      $n8
+                  $n15 =
+                    app
+                      Task.onError$kPI4P
+                      \e ->
+                        app
+                          Task.succeed$kPP
+                          case
+                            e
+                          of
+                            Crypto.Pbkdf2DeriveBitsErrorSaltTooShort#0 ->
+                              "Pbkdf2DeriveBitsErrorSaltTooShort"
+                            Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid#1 ->
+                              "Pbkdf2DeriveBitsErrorIterationsInvalid"
+                            Crypto.Pbkdf2DeriveBitsErrorInvalidLength#2 ->
+                              "Pbkdf2DeriveBitsErrorInvalidLength"
+                            Crypto.Pbkdf2DeriveBitsError#3 ->
+                              "Pbkdf2DeriveBitsError"
+
+                      $n10
+                in
+                  app
+                    Task.map$kPPP
+                    \few ->
+                      let
+                        $n12 =
+                          app
+                            Case.hex
+                            bits
+                        $n13 =
+                          prim str_append
+                            ", 1000 iterations: "
+                            few
+                        $n14 =
+                          prim str_append
+                            $n12
+                            $n13
+                      in
+                        prim str_append
+                          "600000 iterations: "
+                          $n14
+                    $n15
+              $n17
+        $n19
+
+row : (String.String, Task.Internal.Task String.String String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    let
+      $n3 =
+        app
+          Task.map$kPPP
+          \answer ->
+            let
+              $n0 =
+                prim str_append
+                  ": "
+                  answer
+            in
+              prim str_append
+                name
+                $n0
+          task
+    in
+      app
+        Task.onError$kPPP
+        \err ->
+          app
+            Task.succeed$kPP
+            let
+              $n2 =
+                prim str_append
+                  ": fails, "
+                  err
+            in
+              prim str_append
+                name
+                $n2
+        $n3
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      $n0 =
+        Crypto.getSecureContext
+      $n2 =
+        app
+          Task.andThen$kI4PU
+          \context ->
+            app
+              Task.succeed$kPU
+              array
+                app
+                  Case.row
+                  "Ed25519, RFC 8032 test 1"
+                  app
+                    Case.ed25519
+                    context
+                app
+                  Case.row
+                  "Ed25519, a short public key"
+                  app
+                    Case.ed25519Short
+                    context
+                app
+                  Case.row
+                  "PBKDF2-SHA-256"
+                  app
+                    Case.pbkdf2
+                    context
+          $n0
+      $n7 =
+        app
+          Task.onError$kPUP
+          \$0 ->
+            app
+              Task.succeed$kPP
+              array
+                app
+                  Task.succeed$kPP
+                  "no secure context"
+          $n2
+    in
+      app
+        Task.andThen$kPUP
+        \tasks ->
+          let
+            $n6 =
+              app
+                Task.succeed$kUP
+                record
+          in
+            app
+              Array.foldlHelp$kPP
+              \task, acc ->
+                app
+                  Task.andThen$kUUP
+                  \$0 ->
+                    app
+                      Task.andThen$kPUP
+                      write
+                      task
+                  acc
+              $n6
+              tasks
+              0i32
+              prim arr_length
+                tasks
+        $n7
+

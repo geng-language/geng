@@ -142,6 +142,11 @@ FORK_NODE_NAME = "github.com/geng-language/node"
 # is what the inliner makes for the BEAM.
 ALL_PASSES = "specialize,inline,float,mutual,case,tailcall"
 
+# Native's list (D491): every pass, with `mono` after `specialize`. There is no
+# native backend yet, so `geng-hs-mono` runs it on node, and `core-golden.py`
+# pins what it makes (`docs/m3-native.md` §NA19).
+NATIVE_PASSES = "specialize,mono,inline,float,mutual,case,tailcall"
+
 BEAM_PLATFORM = REPO / "packages" / "beam"
 BEAM_PLATFORM_NAME = "github.com/geng-language/beam"
 
@@ -788,6 +793,33 @@ class GengSpecialize(GengHaskell):
         return e
 
 
+class GengMono(GengHaskell):
+    """The fork with native's passes, monomorphization among them, run on node.
+
+    `Core.Pass.Mono` is the native target's (D491, `docs/m3-native.md` §NA19):
+    every type variable a program reaches is copied away, one copy per
+    definition and per the shape of each variable (D492), and what nothing
+    determines is `{}` (D493). There is no native backend to run the result
+    yet, and JavaScript does not need it, but JavaScript runs it: the copies,
+    their names and every rewritten reference are a program that has to answer
+    what the program did before the pass. So this is native's pass list on
+    `geng-hs`'s backend, and `GENG_MONO_STRICT=1` refuses a linked program in
+    which a reachable binding still has a type variable, which makes the
+    corpus the standing measure that the pass leaves none.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-mono"
+        self.description = "the geng fork, native's passes (monomorphized by shape) -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CORE_PASSES"] = NATIVE_PASSES
+        e["GENG_MONO_STRICT"] = "1"
+        return e
+
+
 class GengWire(GengHaskell):
     """The fork with every module put through the Core wire format.
 
@@ -1098,6 +1130,7 @@ TARGETS: dict[str, Target] = {
         GengHaskell(),
         GengNoPasses(),
         GengSpecialize(),
+        GengMono(),
         GengWire(),
         GengBodies(),
         GengStaged(),

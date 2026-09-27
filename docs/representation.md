@@ -68,7 +68,10 @@ actually asked. The risk stays accepted rather than closed.
 *Set for native 2026-09-27 by D492 (`m3-native.md` §NA3, §NA17): whole-program
 monomorphization keyed by each type argument's **shape** — its size and register
 class, pointers apart, row variables by layout — rather than by type. The
-front end is 1.06× its code that way, against 2.67× copied per type.*
+front end is 1.06× its code that way, against 2.67× copied per type.* *Built
+2026-09-27 as `Core.Pass.Mono` (`m3-native.md` §NA19, D498): a copy's variables
+are shape types, `Basics.$I4` and the rest, and the backend lays a concrete type
+and its shape out alike.*
 
 ## R2 · Value representation per backend — **DECIDED**
 

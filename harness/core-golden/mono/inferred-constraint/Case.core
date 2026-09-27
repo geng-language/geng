@@ -1,0 +1,516 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Set
+  5 String
+
+firstOver : Basics.Int
+firstOver =
+  let
+    $n3 =
+      record
+        .found =
+          -1i32
+        .i =
+          0i32
+    $n4 =
+      array
+        4i32
+        5i32
+        9i32
+        2i32
+    $n6 =
+      app
+        Array.foldlHelp$kI4P
+        \item, acc ->
+          let
+            $n0 =
+              access .found
+                acc
+          in
+            let
+              $m2 =
+                let
+                  $m1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n0
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      prim i32_lt
+                        item
+                        6i32
+
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  update
+                    acc
+                    .i =
+                      let
+                        $n1 =
+                          access .i
+                            acc
+                      in
+                        prim i32_add
+                          $n1
+                          1i32
+                Basics.False#1 ->
+                  record
+                    .found =
+                      access .i
+                        acc
+                    .i =
+                      let
+                        $n2 =
+                          access .i
+                            acc
+                      in
+                        prim i32_add
+                          $n2
+                          1i32
+
+        $n3
+        $n4
+        0i32
+        prim arr_length
+          $n4
+  in
+    let
+      $n7 =
+        access .found
+          $n6
+    in
+      let
+        $m3 =
+          prim i32_lt
+            $n7
+            0i32
+      in
+        case
+          $m3
+        of
+          Basics.True#0 ->
+            access .i
+              $n6
+          Basics.False#1 ->
+            access .found
+              $n6
+
+
+show : (Array.Array Basics.Int -> String.String)
+show =
+  \items ->
+    app
+      String.join
+      ","
+      let
+        $n0 =
+          String.fromInt
+      in
+        let
+          $n1 =
+            prim arr_length
+              items
+        in
+          let
+            $n2 =
+              app
+                Array.mapHelp$kI4P
+                $n0
+                items
+                0i32
+                $n1
+                prim tr_new
+                  $n1
+          in
+            prim tr_to_array
+              $n2
+
+showFloats : (Array.Array Basics.Float -> String.String)
+showFloats =
+  \items ->
+    app
+      String.join
+      ","
+      let
+        $n0 =
+          String.fromFloat
+      in
+        let
+          $n1 =
+            prim arr_length
+              items
+        in
+          let
+            $n2 =
+              app
+                Array.mapHelp$kF8P
+                $n0
+                items
+                0i32
+                $n1
+                prim tr_new
+                  $n1
+          in
+            prim tr_to_array
+              $n2
+
+sorted : Array.Array Basics.Int
+sorted =
+  let
+    $n0 =
+      array
+        3i32
+        1i32
+        2i32
+    $n1 =
+      Set.set$s2518dbb5
+    $n2 =
+      Set.empty$kI4
+    $n3 =
+      app
+        Array.foldlHelp$kI4P
+        $n1
+        $n2
+        $n0
+        0i32
+        prim arr_length
+          $n0
+  in
+    case
+      $n3
+    of
+      (Set.Set_gren_builtin#0 $n4) ->
+        app
+          Dict.keys$kI4U
+          $n4
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "inferred, at Int"
+      .value =
+        let
+          $n0 =
+            app
+              Helper.countDown$se8d75cb3
+              4i32
+        in
+          app
+            String.join
+            ","
+            let
+              $n1 =
+                String.fromInt
+            in
+              let
+                $n2 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $n3 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n1
+                      $n0
+                      0i32
+                      $n2
+                      prim tr_new
+                        $n2
+                in
+                  prim tr_to_array
+                    $n3
+    record
+      .name =
+        "inferred, at Float"
+      .value =
+        let
+          $n4 =
+            app
+              Helper.countDown$s26e8b11b
+              2.5f64
+        in
+          app
+            String.join
+            ","
+            let
+              $n5 =
+                String.fromFloat
+            in
+              let
+                $n6 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $n7 =
+                    app
+                      Array.mapHelp$kF8P
+                      $n5
+                      $n4
+                      0i32
+                      $n6
+                      prim tr_new
+                        $n6
+                in
+                  prim tr_to_array
+                    $n7
+    record
+      .name =
+        "inferred, one deep"
+      .value =
+        let
+          $n8 =
+            app
+              Helper.countDown$se8d75cb3
+              1i32
+        in
+          app
+            String.join
+            ","
+            let
+              $n9 =
+                String.fromInt
+            in
+              let
+                $n10 =
+                  prim arr_length
+                    $n8
+              in
+                let
+                  $n11 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n9
+                      $n8
+                      0i32
+                      $n10
+                      prim tr_new
+                        $n10
+                in
+                  prim tr_to_array
+                    $n11
+    record
+      .name =
+        "inferred inside a let"
+      .value =
+        let
+          $n12 =
+            app
+              Helper.atLeastOne$s23d4a5ed
+              array
+                3i32
+                1i32
+                2i32
+        in
+          app
+            String.join
+            ","
+            let
+              $n13 =
+                String.fromInt
+            in
+              let
+                $n14 =
+                  prim arr_length
+                    $n12
+              in
+                let
+                  $n15 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n13
+                      $n12
+                      0i32
+                      $n14
+                      prim tr_new
+                        $n14
+                in
+                  prim tr_to_array
+                    $n15
+    record
+      .name =
+        "and at another type"
+      .value =
+        let
+          $n16 =
+            app
+              Helper.atLeastOne$s4c9f1efb
+              array
+                0.5f64
+                2.5f64
+        in
+          app
+            String.join
+            ","
+            let
+              $n17 =
+                String.fromFloat
+            in
+              let
+                $n18 =
+                  prim arr_length
+                    $n16
+              in
+                let
+                  $n19 =
+                    app
+                      Array.mapHelp$kF8P
+                      $n17
+                      $n16
+                      0i32
+                      $n18
+                      prim tr_new
+                        $n18
+                in
+                  prim tr_to_array
+                    $n19
+    record
+      .name =
+        "a value takes the default"
+      .value =
+        let
+          $n20 =
+            Case.sorted
+        in
+          app
+            String.join
+            ","
+            let
+              $n21 =
+                String.fromInt
+            in
+              let
+                $n22 =
+                  prim arr_length
+                    $n20
+              in
+                let
+                  $n23 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n21
+                      $n20
+                      0i32
+                      $n22
+                      prim tr_new
+                        $n22
+                in
+                  prim tr_to_array
+                    $n23
+    record
+      .name =
+        "a value pinned by its use"
+      .value =
+        let
+          $n24 =
+            Case.firstOver
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n24
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n25 =
+                    app
+                      String.intDigits
+                      $n24
+                in
+                  prim str_append
+                    "-"
+                    $n25
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n24
+
+    record
+      .name =
+        "and the use agrees"
+      .value =
+        let
+          $n26 =
+            Case.firstOver
+          $n27 =
+            array
+              5i32
+              6i32
+              7i32
+          $n28 =
+            app
+              Array.slice$kI4
+              $n26
+              prim arr_length
+                $n27
+              $n27
+        in
+          app
+            String.join
+            ","
+            let
+              $n29 =
+                String.fromInt
+            in
+              let
+                $n30 =
+                  prim arr_length
+                    $n28
+              in
+                let
+                  $n31 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n29
+                      $n28
+                      0i32
+                      $n30
+                      prim tr_new
+                        $n30
+                in
+                  prim tr_to_array
+                    $n31
+    record
+      .name =
+        "a closed constraint takes it too"
+      .value =
+        app
+          String.intDigits
+          -1i32
+

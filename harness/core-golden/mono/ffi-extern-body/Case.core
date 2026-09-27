@@ -1,0 +1,320 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+extern pure double : (Basics.Int -> Basics.Int)
+  js "Body" "double"
+  body
+
+extern later : (String.String -> Task.Internal.Task x String.String)
+  js "Body" "later"
+  body
+
+extern pure path : (Basics.Int -> String.String)
+  js "Body" "path"
+  body
+
+extern pure sumTo : (Basics.Int -> Basics.Int)
+  c "geng_sum_to"
+  body
+
+extern pure triple : (Basics.Int -> Basics.Int)
+  erlang "body" "triple"
+  body
+
+extern pure twice : (Basics.Int -> Basics.Int)
+  js "Body" "twice"
+  body
+
+
+double : (Basics.Int -> Basics.Int)
+double =
+  \n ->
+    prim i32_mul
+      n
+      2i32
+
+later : (String.String -> Task.Internal.Task x String.String)
+later =
+  \s ->
+    app
+      Task.succeed
+      s
+
+path : (Basics.Int -> String.String)
+path =
+  \$0 ->
+    "geng"
+
+triple : (Basics.Int -> Basics.Int)
+triple =
+  \n ->
+    prim i32_mul
+      n
+      3i32
+
+sumTo : (Basics.Int -> Basics.Int)
+sumTo =
+  \n ->
+    let
+      $m1 =
+        prim i32_lt
+          n
+          0i32
+    in
+      case
+        $m1
+      of
+        Basics.True#0 ->
+          0i32
+        Basics.False#1 ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      Case.triple
+                      n
+                in
+                  let
+                    $n3 =
+                      app
+                        Case.sumTo
+                        prim i32_sub
+                          n
+                          1i32
+                  in
+                    prim i32_add
+                      $n2
+                      $n3
+              Basics.False#1 ->
+                0i32
+
+
+
+twice : (Basics.Int -> Basics.Int)
+twice =
+  \n ->
+    app
+      Case.double
+      app
+        Case.double
+        n
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      $n6 =
+        app
+          write
+          let
+            $n0 =
+              app
+                Case.double
+                21i32
+            $n2 =
+              let
+                $m0 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
+                        app
+                          String.intDigits
+                          $n0
+                    in
+                      prim str_append
+                        "-"
+                        $n1
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n0
+
+          in
+            prim str_append
+              "double 21 = "
+              $n2
+      $n11 =
+        app
+          Task.andThen$kUUP
+          \$0 ->
+            app
+              write
+              let
+                $n3 =
+                  app
+                    Case.triple
+                    5i32
+                $n5 =
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n3
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n4 =
+                            app
+                              String.intDigits
+                              $n3
+                        in
+                          prim str_append
+                            "-"
+                            $n4
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n3
+
+              in
+                prim str_append
+                  "triple 5 = "
+                  $n5
+          $n6
+      $n16 =
+        app
+          Task.andThen$kUUP
+          \$0 ->
+            app
+              write
+              let
+                $n8 =
+                  app
+                    Case.sumTo
+                    4i32
+                $n10 =
+                  let
+                    $m2 =
+                      prim i32_lt
+                        $n8
+                        0i32
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n9 =
+                            app
+                              String.intDigits
+                              $n8
+                        in
+                          prim str_append
+                            "-"
+                            $n9
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n8
+
+              in
+                prim str_append
+                  "sumTo 4 = "
+                  $n10
+          $n11
+      $n18 =
+        app
+          Task.andThen$kUUP
+          \$0 ->
+            app
+              write
+              let
+                $n13 =
+                  app
+                    Case.twice
+                    5i32
+                $n15 =
+                  let
+                    $m3 =
+                      prim i32_lt
+                        $n13
+                        0i32
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n14 =
+                            app
+                              String.intDigits
+                              $n13
+                        in
+                          prim str_append
+                            "-"
+                            $n14
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n13
+
+              in
+                prim str_append
+                  "twice 5 = "
+                  $n15
+          $n16
+      $n20 =
+        app
+          Task.andThen$kUPP
+          \$0 ->
+            app
+              Case.later
+              "done"
+          $n18
+      $n23 =
+        app
+          Task.andThen$kPUP
+          \s ->
+            app
+              write
+              prim str_append
+                "later = "
+                s
+          $n20
+    in
+      app
+        Task.andThen$kUUP
+        \$0 ->
+          app
+            write
+            let
+              $n22 =
+                app
+                  Case.path
+                  0i32
+            in
+              prim str_append
+                "path = "
+                $n22
+        $n23
+

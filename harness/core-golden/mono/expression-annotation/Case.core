@@ -1,0 +1,345 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+  4 String
+
+anyArray : Array.Array Basics.Int
+anyArray =
+  array
+
+double : forall a. (Basics.Num a) => (a -> a)
+double =
+  \wit $w0 ->
+    \x ->
+      app
+        access .add
+          $w0
+        x
+        x
+
+double$s0cf2bb52 : (Basics.UInt64 -> Basics.UInt64)
+double$s0cf2bb52 =
+  \x ->
+    prim u64_add
+      x
+      x
+
+double$sb88dc0fc : (Basics.UInt32 -> Basics.UInt32)
+double$sb88dc0fc =
+  \x ->
+    prim u32_add
+      x
+      x
+
+double$sc5560dcb : (Basics.Int -> Basics.Int)
+double$sc5560dcb =
+  \x ->
+    prim i32_add
+      x
+      x
+
+keep : (a -> a)
+keep =
+  \x ->
+    x
+
+keep$kI8 : (Basics.$I8 -> Basics.$I8)
+keep$kI8 =
+  \x ->
+    x
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          42i64
+    record
+      .name =
+        "Int64 past Int"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          9223372036854775807i64
+    record
+      .name =
+        "UInt32 past Int"
+      .value =
+        let
+          $n0 =
+            app
+              String.fromUInt32
+              4294967295u32
+        in
+          let
+            $n1 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n2 =
+              prim str_append
+                " : "
+                $n1
+            $n3 =
+              prim str_append
+                $n0
+                $n2
+          in
+            prim str_append
+              "("
+              $n3
+    record
+      .name =
+        "UInt64 from hex"
+      .value =
+        let
+          $n4 =
+            app
+              String.fromUInt64
+              18446744073709551615u64
+        in
+          let
+            $n5 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n6 =
+              prim str_append
+                " : "
+                $n5
+            $n7 =
+              prim str_append
+                $n4
+                $n6
+          in
+            prim str_append
+              "("
+              $n7
+    record
+      .name =
+        "Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          0.1f32
+    record
+      .name =
+        "Float32 from an integer literal"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          42.0f32
+    record
+      .name =
+        "Int8, sign inside"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          -128i32
+    record
+      .name =
+        "Int8, sign outside"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          -128i32
+    record
+      .name =
+        "UInt16"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt16$inspect
+          65535i32
+    record
+      .name =
+        "a generic call, annotated"
+      .value =
+        let
+          $n8 =
+            app
+              String.fromUInt32
+              82u32
+        in
+          let
+            $n9 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n10 =
+              prim str_append
+                " : "
+                $n9
+            $n11 =
+              prim str_append
+                $n8
+                $n10
+          in
+            prim str_append
+              "("
+              $n11
+    record
+      .name =
+        "a generic call's argument, annotated"
+      .value =
+        let
+          $n12 =
+            app
+              String.fromUInt64
+              82u64
+        in
+          let
+            $n13 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n14 =
+              prim str_append
+                " : "
+                $n13
+            $n15 =
+              prim str_append
+                $n12
+                $n14
+          in
+            prim str_append
+              "("
+              $n15
+    record
+      .name =
+        "the same call, not annotated"
+      .value =
+        app
+          String.intDigits
+          -82i32
+    record
+      .name =
+        "an empty array"
+      .value =
+        let
+          $n17 =
+            array
+          $n18 =
+            prim arr_length
+              $n17
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n18
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n19 =
+                    app
+                      String.intDigits
+                      $n18
+                in
+                  prim str_append
+                    "-"
+                    $n19
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n18
+
+    record
+      .name =
+        "a lambda"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          42i64
+    record
+      .name =
+        "a field of an annotated record"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt8$inspect
+          200i32
+    record
+      .name =
+        "a variable the signature binds"
+      .value =
+        let
+          $n20 =
+            app
+              String.fromUInt64
+              7u64
+        in
+          let
+            $n21 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n22 =
+              prim str_append
+                " : "
+                $n21
+            $n23 =
+              prim str_append
+                $n20
+                $n22
+          in
+            prim str_append
+              "("
+              $n23
+    record
+      .name =
+        "a variable of the annotation's own"
+      .value =
+        let
+          $n24 =
+            Case.anyArray
+          $n25 =
+            prim arr_length
+              $n24
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n25
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n26 =
+                    app
+                      String.intDigits
+                      $n25
+                in
+                  prim str_append
+                    "-"
+                    $n26
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n25
+
+    record
+      .name =
+        "across lines"
+      .value =
+        app
+          Inspect.$i$Inspect$Int16$inspect
+          7i32
+

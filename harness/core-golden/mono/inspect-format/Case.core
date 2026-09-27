@@ -1,0 +1,1163 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Dict
+  4 Inspect
+  5 Set
+  6 String
+
+data Case.Shape
+  | 0 Case.Dot
+  | 1 Case.Line { a : Basics.Int, b : Basics.Int }
+
+data Case.Tree
+  | 0 Case.Leaf
+  | 1 Case.Node Case.Tree
+
+
+derived instance Basics.Eq Case.Tree
+  eq =
+    Case.$i$Eq$Tree$eq
+
+derived instance Basics.Ord Case.Tree
+  compare =
+    Case.$i$Ord$Tree$compare
+
+derived instance Inspect.Inspect Case.Shape
+  inspect =
+    Case.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Shape$inspectAnnotation
+
+derived instance Inspect.Inspect Case.Tree
+  inspect =
+    Case.$i$Inspect$Tree$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Tree$inspectAnnotation
+
+
+$i$Eq$Tree$eq : (Case.Tree, Case.Tree -> Basics.Bool)
+$i$Eq$Tree$eq =
+  \$0, $1 ->
+    join
+      $t0 =
+        \$0, $1 ->
+          case
+            $0
+          of
+            Case.Leaf#0 ->
+              case
+                $1
+              of
+                Case.Leaf#0 ->
+                  Basics.True#0
+                _ ->
+                  Basics.False#1
+
+            (Case.Node#1 _) ->
+              case
+                $0
+              of
+                (Case.Node#1 $l0) ->
+                  case
+                    $1
+                  of
+                    (Case.Node#1 _) ->
+                      case
+                        $1
+                      of
+                        (Case.Node#1 $r0) ->
+                          jump $t0
+                            $l0
+                            $r0
+
+                    _ ->
+                      Basics.False#1
+
+
+
+    in
+      jump $t0
+        $0
+        $1
+
+$i$Eq$Tree : { eq : (Case.Tree, Case.Tree -> Basics.Bool) }
+$i$Eq$Tree =
+  record
+    .eq =
+      Case.$i$Eq$Tree$eq
+
+$i$Inspect$Shape$inspect : (Case.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        let
+          $n0 =
+            array
+        in
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "Dot"
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        $n0
+                    $n3 =
+                      prim str_append
+                        " "
+                        $n2
+                  in
+                    prim str_append
+                      "Dot"
+                      $n3
+
+      (Case.Line#1 _) ->
+        case
+          $0
+        of
+          (Case.Line#1 $c0) ->
+            let
+              $n8 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "a"
+                          .value =
+                            let
+                              $n4 =
+                                access .a
+                                  $c0
+                            in
+                              let
+                                $m1 =
+                                  prim i32_lt
+                                    $n4
+                                    0i32
+                              in
+                                case
+                                  $m1
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n5 =
+                                        app
+                                          String.intDigits
+                                          $n4
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n5
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n4
+
+                        record
+                          .name =
+                            "b"
+                          .value =
+                            let
+                              $n6 =
+                                access .b
+                                  $c0
+                            in
+                              let
+                                $m2 =
+                                  prim i32_lt
+                                    $n6
+                                    0i32
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n7 =
+                                        app
+                                          String.intDigits
+                                          $n6
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n7
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n6
+
+            in
+              let
+                $n9 =
+                  prim arr_length
+                    $n8
+              in
+                let
+                  $m3 =
+                    prim i32_eq
+                      $n9
+                      0i32
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      "Line"
+                    Basics.False#1 ->
+                      let
+                        $n10 =
+                          app
+                            String.join
+                            " "
+                            $n8
+                        $n11 =
+                          prim str_append
+                            " "
+                            $n10
+                      in
+                        prim str_append
+                          "Line"
+                          $n11
+
+
+
+
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Shape : { inspect : (Case.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Case.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Shape$inspectAnnotation
+
+$i$Inspect$Tree$inspect : (Case.Tree -> String.String)
+$i$Inspect$Tree$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Leaf#0 ->
+        let
+          $n0 =
+            array
+        in
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "Leaf"
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        $n0
+                    $n3 =
+                      prim str_append
+                        " "
+                        $n2
+                  in
+                    prim str_append
+                      "Leaf"
+                      $n3
+
+      (Case.Node#1 _) ->
+        case
+          $0
+        of
+          (Case.Node#1 $c0) ->
+            let
+              $n4 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Case.$i$Inspect$Tree$inspect
+                      $c0
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n5
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Node"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
+                          prim str_append
+                            " "
+                            $n6
+                      in
+                        prim str_append
+                          "Node"
+                          $n7
+
+
+
+
+$i$Inspect$Tree$inspectAnnotation : (Inspect.Proxy Case.Tree -> Maybe.Maybe String.String)
+$i$Inspect$Tree$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Tree : { inspect : (Case.Tree -> String.String), inspectAnnotation : (Inspect.Proxy Case.Tree -> Maybe.Maybe String.String) }
+$i$Inspect$Tree =
+  record
+    .inspect =
+      Case.$i$Inspect$Tree$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Tree$inspectAnnotation
+
+$i$Ord$Tree$compare : (Case.Tree, Case.Tree -> Basics.Order)
+$i$Ord$Tree$compare =
+  \$0, $1 ->
+    join
+      $t0 =
+        \$0, $1 ->
+          case
+            $0
+          of
+            Case.Leaf#0 ->
+              case
+                $1
+              of
+                Case.Leaf#0 ->
+                  Basics.EQ#1
+                _ ->
+                  Basics.LT#0
+
+            (Case.Node#1 _) ->
+              case
+                $0
+              of
+                (Case.Node#1 $l0) ->
+                  case
+                    $1
+                  of
+                    (Case.Node#1 _) ->
+                      case
+                        $1
+                      of
+                        (Case.Node#1 $r0) ->
+                          jump $t0
+                            $l0
+                            $r0
+
+                    Case.Leaf#0 ->
+                      Basics.GT#2
+
+
+
+    in
+      jump $t0
+        $0
+        $1
+
+$i$Ord$Tree : { compare : (Case.Tree, Case.Tree -> Basics.Order) }
+$i$Ord$Tree =
+  record
+    .compare =
+      Case.$i$Ord$Tree$compare
+
+noEntries : Dict.Dict String.String Basics.Int
+noEntries =
+  Dict.RBEmpty_gren_builtin#1
+
+noMembers : Set.Set Basics.Int
+noMembers =
+  Set.empty$kI4
+
+noNumber : Maybe.Maybe Basics.Int
+noNumber =
+  Maybe.Nothing#1
+
+noNumbers : Array.Array Basics.Int
+noNumbers =
+  array
+
+okOne : Result.Result String.String Basics.Int
+okOne =
+  Result.Ok#0
+    1i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "Int, negative"
+      .value =
+        let
+          $n2 =
+            app
+              String.intDigits
+              -42i32
+        in
+          prim str_append
+            "-"
+            $n2
+    record
+      .name =
+        "Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          42i64
+    record
+      .name =
+        "Int64, negative"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          -42i64
+    record
+      .name =
+        "UInt32"
+      .value =
+        let
+          $n3 =
+            app
+              String.fromUInt32
+              42u32
+        in
+          let
+            $n4 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n5 =
+              prim str_append
+                " : "
+                $n4
+            $n6 =
+              prim str_append
+                $n3
+                $n5
+          in
+            prim str_append
+              "("
+              $n6
+    record
+      .name =
+        "UInt64"
+      .value =
+        let
+          $n7 =
+            app
+              String.fromUInt64
+              42u64
+        in
+          let
+            $n8 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n9 =
+              prim str_append
+                " : "
+                $n8
+            $n10 =
+              prim str_append
+                $n7
+                $n9
+          in
+            prim str_append
+              "("
+              $n10
+    record
+      .name =
+        "Int8"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          -128i32
+    record
+      .name =
+        "UInt8"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt8$inspect
+          255i32
+    record
+      .name =
+        "Int16"
+      .value =
+        app
+          Inspect.$i$Inspect$Int16$inspect
+          -32768i32
+    record
+      .name =
+        "UInt16"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt16$inspect
+          65535i32
+    record
+      .name =
+        "Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          1.5f64
+    record
+      .name =
+        "Float, whole"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          1.0f64
+    record
+      .name =
+        "Float, negative"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          prim f64_neg
+            2.25f64
+    record
+      .name =
+        "Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          1.5f32
+    record
+      .name =
+        "Float32, whole"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          42.0f32
+    record
+      .name =
+        "Float32, negative"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          prim f32_neg
+            2.25f32
+    record
+      .name =
+        "Bool, True"
+      .value =
+        "True"
+    record
+      .name =
+        "Bool, False"
+      .value =
+        "False"
+    record
+      .name =
+        "Char"
+      .value =
+        let
+          $n11 =
+            app
+              Inspect.escape
+              char#39
+              char#97
+          $n12 =
+            prim str_append
+              $n11
+              "'"
+        in
+          prim str_append
+            "'"
+            $n12
+    record
+      .name =
+        "Char, newline"
+      .value =
+        let
+          $n13 =
+            app
+              Inspect.escape
+              char#39
+              char#10
+          $n14 =
+            prim str_append
+              $n13
+              "'"
+        in
+          prim str_append
+            "'"
+            $n14
+    record
+      .name =
+        "Char, backslash"
+      .value =
+        let
+          $n15 =
+            app
+              Inspect.escape
+              char#39
+              char#92
+          $n16 =
+            prim str_append
+              $n15
+              "'"
+        in
+          prim str_append
+            "'"
+            $n16
+    record
+      .name =
+        "Char, its own quote"
+      .value =
+        let
+          $n17 =
+            app
+              Inspect.escape
+              char#39
+              char#39
+          $n18 =
+            prim str_append
+              $n17
+              "'"
+        in
+          prim str_append
+            "'"
+            $n18
+    record
+      .name =
+        "Char, the other quote"
+      .value =
+        let
+          $n19 =
+            app
+              Inspect.escape
+              char#39
+              char#34
+          $n20 =
+            prim str_append
+              $n19
+              "'"
+        in
+          prim str_append
+            "'"
+            $n20
+    record
+      .name =
+        "Char, non-printable"
+      .value =
+        let
+          $n21 =
+            app
+              Inspect.escape
+              char#39
+              char#1
+          $n22 =
+            prim str_append
+              $n21
+              "'"
+        in
+          prim str_append
+            "'"
+            $n22
+    record
+      .name =
+        "Char, delete"
+      .value =
+        let
+          $n23 =
+            app
+              Inspect.escape
+              char#39
+              char#127
+          $n24 =
+            prim str_append
+              $n23
+              "'"
+        in
+          prim str_append
+            "'"
+            $n24
+    record
+      .name =
+        "Char, astral"
+      .value =
+        let
+          $n25 =
+            app
+              Inspect.escape
+              char#39
+              char#128512
+          $n26 =
+            prim str_append
+              $n25
+              "'"
+        in
+          prim str_append
+            "'"
+            $n26
+    record
+      .name =
+        "String"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "hi"
+    record
+      .name =
+        "String, empty"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          ""
+    record
+      .name =
+        "String, escapes"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "a\b"c
+d	e"
+    record
+      .name =
+        "String, the other quote"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "it's"
+    record
+      .name =
+        "String, non-printable"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          ""
+    record
+      .name =
+        "Float, nan"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          prim f64_div
+            0.0f64
+            0.0f64
+    record
+      .name =
+        "Float, infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          prim f64_div
+            1.0f64
+            0.0f64
+    record
+      .name =
+        "Float, -infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          let
+            $n27 =
+              prim f64_neg
+                1.0f64
+          in
+            prim f64_div
+              $n27
+              0.0f64
+    record
+      .name =
+        "Float, zero"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          0.0f64
+    record
+      .name =
+        "Float, negative zero"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          prim f64_neg
+            0.0f64
+    record
+      .name =
+        "record, alphabetical"
+      .value =
+        app
+          Inspect.record
+          array
+            record
+              .name =
+                "x"
+              .value =
+                app
+                  String.intDigits
+                  -1i32
+            record
+              .name =
+                "y"
+              .value =
+                app
+                  String.intDigits
+                  -2i32
+    record
+      .name =
+        "record, empty"
+      .value =
+        app
+          Inspect.record
+          array
+    record
+      .name =
+        "record, mixed"
+      .value =
+        app
+          Inspect.record
+          array
+            record
+              .name =
+                "name"
+              .value =
+                app
+                  Inspect.$i$Inspect$String$inspect
+                  "a"
+            record
+              .name =
+                "size"
+              .value =
+                app
+                  String.intDigits
+                  -1i32
+    record
+      .name =
+        "constructor, no payload"
+      .value =
+        app
+          Case.$i$Inspect$Shape$inspect
+          Case.Dot#0
+    record
+      .name =
+        "constructor, record payload"
+      .value =
+        app
+          Case.$i$Inspect$Shape$inspect
+          Case.Line#1
+            record
+              .a =
+                1i32
+              .b =
+                2i32
+    record
+      .name =
+        "constructor, derived without asking"
+      .value =
+        app
+          Case.$i$Inspect$Tree$inspect
+          Case.Leaf#0
+    record
+      .name =
+        "constructor, one payload"
+      .value =
+        app
+          Case.$i$Inspect$Tree$inspect
+          Case.Node#1
+            Case.Leaf#0
+    record
+      .name =
+        "constructor, nested is parenthesized"
+      .value =
+        app
+          Case.$i$Inspect$Tree$inspect
+          Case.Node#1
+            Case.Node#1
+              Case.Leaf#0
+    record
+      .name =
+        "Maybe, nothing"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$s74b18397
+          Maybe.Nothing#1
+    record
+      .name =
+        "Maybe, just"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$s74b18397
+          Maybe.Just#0
+            1i32
+    record
+      .name =
+        "Maybe, nested"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$s0355433e
+          Maybe.Just#0
+            Maybe.Just#0
+              1i32
+    record
+      .name =
+        "Result"
+      .value =
+        app
+          Inspect.$i$Inspect$Result$inspect$sbf96a16a
+          Case.okOne
+    record
+      .name =
+        "Order"
+      .value =
+        "LT"
+    record
+      .name =
+        "Array"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s481937b7
+          array
+            1i32
+            2i32
+            3i32
+    record
+      .name =
+        "Array, empty"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s481937b7
+          Case.noNumbers
+    record
+      .name =
+        "Array of constructors is not parenthesized"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s73eeb525
+          array
+            Case.Node#1
+              Case.Leaf#0
+            Case.Leaf#0
+    record
+      .name =
+        "Array of strings"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s1793c5fe
+          array
+            "a b"
+            "c"
+    record
+      .name =
+        "Dict"
+      .value =
+        app
+          Dict.$i$Inspect$Dict$inspect$sa695c16e
+          let
+            $n43 =
+              Dict.RBNode_gren_builtin#0
+                record
+                  .color =
+                    Dict.Black#1
+                  .key =
+                    "a"
+                  .left =
+                    Dict.RBEmpty_gren_builtin#1
+                  .right =
+                    Dict.RBEmpty_gren_builtin#1
+                  .value =
+                    1i32
+          in
+            let
+              $m0 =
+                app
+                  Dict.setHelp$s373c4baf$kI4
+                  "b"
+                  2i32
+                  $n43
+            in
+              join
+                $j1 =
+                  case
+                    $m0
+                  of
+                    $n48 ->
+                      $n48
+
+              in
+                case
+                  $m0
+                of
+                  (Dict.RBNode_gren_builtin#0 $m2) ->
+                    case
+                      $m2
+                    of
+                      { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                        case
+                          $m3
+                        of
+                          Dict.Red#0 ->
+                            case
+                              $m0
+                            of
+                              (Dict.RBNode_gren_builtin#0 { key = $n44, left = $n45, right = $n46, value = $n47 }) ->
+                                Dict.RBNode_gren_builtin#0
+                                  record
+                                    .color =
+                                      Dict.Black#1
+                                    .key =
+                                      $n44
+                                    .left =
+                                      $n45
+                                    .right =
+                                      $n46
+                                    .value =
+                                      $n47
+
+                          _ ->
+                            jump $j1
+
+
+                  _ ->
+                    jump $j1
+
+    record
+      .name =
+        "Dict, empty"
+      .value =
+        app
+          Dict.$i$Inspect$Dict$inspect$sa695c16e
+          Dict.RBEmpty_gren_builtin#1
+    record
+      .name =
+        "Set"
+      .value =
+        app
+          Set.$i$Inspect$Set$inspect$s1ac32b26
+          let
+            $n49 =
+              array
+                2i32
+                1i32
+          in
+            let
+              $n50 =
+                Set.set$s2518dbb5
+            in
+              let
+                $n51 =
+                  Set.empty$kI4
+              in
+                app
+                  Array.foldlHelp$kI4P
+                  $n50
+                  $n51
+                  $n49
+                  0i32
+                  prim arr_length
+                    $n49
+    record
+      .name =
+        "Set, empty"
+      .value =
+        app
+          Set.$i$Inspect$Set$inspect$s1ac32b26
+          Case.noMembers
+    record
+      .name =
+        "a Dict inside a constructor"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$s0c52e30b
+          Maybe.Just#0
+            Dict.RBNode_gren_builtin#0
+              record
+                .color =
+                  Dict.Black#1
+                .key =
+                  "a"
+                .left =
+                  Dict.RBEmpty_gren_builtin#1
+                .right =
+                  Dict.RBEmpty_gren_builtin#1
+                .value =
+                  1i32
+    record
+      .name =
+        "a string with a space is not parenthesized"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$sd0a3702e
+          Maybe.Just#0
+            "a b"
+    record
+      .name =
+        "a record inside a constructor"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$sfaf705e8
+          Maybe.Just#0
+            record
+              .x =
+                1i32
+

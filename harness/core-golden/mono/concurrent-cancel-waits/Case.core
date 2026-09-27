@@ -1,0 +1,251 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      $n0 =
+        app
+          Process.sleep
+          5000.0f64
+      blocked$kP =
+        app
+          Task.onError$kUPP
+          Basics.never$kP
+          $n0
+    in
+      let
+        held$kU =
+          \name, body ->
+            app
+              Task.bracket$kUUP
+              app
+                Task.succeed$kUP
+                record
+              \$0 ->
+                app
+                  write
+                  prim str_append
+                    "released "
+                    name
+              \$0 ->
+                body
+      in
+        let
+          say$kP =
+            \text ->
+              let
+                $n2 =
+                  app
+                    write
+                    text
+              in
+                app
+                  Task.onError$kUPP
+                  Basics.never$kP
+                  $n2
+        in
+          let
+            caught$kU =
+              \task ->
+                let
+                  $n5 =
+                    app
+                      Task.map$kUUP
+                      \$0 ->
+                        record
+                      task
+                  $n7 =
+                    app
+                      Task.onError$kUPP
+                      \error ->
+                        app
+                          say$kP
+                          prim str_append
+                            "caught: "
+                            error
+                      $n5
+                in
+                  app
+                    Task.onError$kUPP
+                    Basics.never$kP
+                    $n7
+            caught$kP =
+              \task ->
+                let
+                  $n10 =
+                    app
+                      Task.map$kPUP
+                      \$0 ->
+                        record
+                      task
+                  $n12 =
+                    app
+                      Task.onError$kUPP
+                      \error ->
+                        app
+                          say$kP
+                          prim str_append
+                            "caught: "
+                            error
+                      $n10
+                in
+                  app
+                    Task.onError$kUPP
+                    Basics.never$kP
+                    $n12
+          in
+            let
+              section =
+                \name, task ->
+                  let
+                    $n14 =
+                      app
+                        write
+                        prim str_append
+                          "-- "
+                          name
+                  in
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        task
+                      $n14
+            in
+              let
+                uncancelled =
+                  app
+                    caught$kU
+                    let
+                      $n16 =
+                        app
+                          Task.concurrent$kUP
+                          array
+                            app
+                              held$kU
+                              "the only child"
+                              app
+                                say$kP
+                                "used"
+                    in
+                      app
+                        Task.andThen$kPUP
+                        \$0 ->
+                          app
+                            say$kP
+                            "concurrent answered"
+                        $n16
+              in
+                let
+                  $n18 =
+                    app
+                      Process.sleep
+                      0.0f64
+                  yield$kP =
+                    app
+                      Task.onError$kUPP
+                      Basics.never$kP
+                      $n18
+                in
+                  let
+                    cancelled =
+                      app
+                        caught$kP
+                        app
+                          Task.concurrent$kUP
+                          array
+                            app
+                              Task.bracket$kUUP
+                              app
+                                Task.succeed$kUP
+                                record
+                              \$0 ->
+                                let
+                                  $n20 =
+                                    app
+                                      write
+                                      "released, first line"
+                                in
+                                  app
+                                    Task.andThen$kUUP
+                                    \$0 ->
+                                      app
+                                        write
+                                        "released, second line"
+                                    $n20
+                              \$0 ->
+                                blocked$kP
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  Task.fail$kUP
+                                  "the sibling's error"
+                              yield$kP
+                  in
+                    let
+                      nested =
+                        app
+                          caught$kP
+                          app
+                            Task.concurrent$kUP
+                            array
+                              app
+                                held$kU
+                                "outer"
+                                let
+                                  $n23 =
+                                    app
+                                      Task.concurrent$kUP
+                                      array
+                                        app
+                                          held$kU
+                                          "inner"
+                                          blocked$kP
+                                in
+                                  app
+                                    Task.map$kPUP
+                                    \$0 ->
+                                      record
+                                    $n23
+                              app
+                                Task.andThen$kUUP
+                                \$0 ->
+                                  app
+                                    Task.fail$kUP
+                                    "from the top"
+                                yield$kP
+                    in
+                      let
+                        $n26 =
+                          app
+                            section
+                            "no cancellation"
+                            uncancelled
+                        $n28 =
+                          app
+                            Task.andThen$kUUP
+                            \$0 ->
+                              app
+                                section
+                                "cancelled sibling"
+                                cancelled
+                            $n26
+                      in
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              section
+                              "nested scope"
+                              nested
+                          $n28
+

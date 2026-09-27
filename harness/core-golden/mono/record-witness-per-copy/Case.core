@@ -1,0 +1,165 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Helper
+  3 Inspect
+  4 String
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        app
+          Inspect.record
+          array
+            record
+              .name =
+                "v"
+              .value =
+                app
+                  String.intDigits
+                  -1i32
+    record
+      .name =
+        "String"
+      .value =
+        app
+          Inspect.record
+          array
+            record
+              .name =
+                "v"
+              .value =
+                app
+                  Inspect.$i$Inspect$String$inspect
+                  "one"
+    record
+      .name =
+        "Char"
+      .value =
+        app
+          Inspect.record
+          array
+            record
+              .name =
+                "v"
+              .value =
+                let
+                  $n3 =
+                    app
+                      Inspect.escape
+                      char#39
+                      char#99
+                  $n4 =
+                    prim str_append
+                      $n3
+                      "'"
+                in
+                  prim str_append
+                    "'"
+                    $n4
+    record
+      .name =
+        "Pair"
+      .value =
+        let
+          $n5 =
+            Helper.Pair#0
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
+        in
+          app
+            Inspect.record
+            array
+              record
+                .name =
+                  "v"
+                .value =
+                  app
+                    Helper.$i$Inspect$Pair$inspect
+                    $n5
+    record
+      .name =
+        "nested, Int"
+      .value =
+        app
+          Helper.boxedTwice$sf92c16bf
+          2i32
+    record
+      .name =
+        "nested, String"
+      .value =
+        app
+          Helper.boxedTwice$s78f358c3
+          "two"
+    record
+      .name =
+        "Eq, Int"
+      .value =
+        "True"
+    record
+      .name =
+        "Eq, String"
+      .value =
+        "False"
+    record
+      .name =
+        "Eq, Pair"
+      .value =
+        let
+          $n10 =
+            Helper.Pair#0
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
+          $n11 =
+            Helper.Pair#0
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
+          $n12 =
+            app
+              Helper.same$s863160fa
+              record
+                .v =
+                  $n10
+              record
+                .v =
+                  $n11
+        in
+          case
+            $n12
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+

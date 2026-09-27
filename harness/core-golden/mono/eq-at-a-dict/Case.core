@@ -1,0 +1,3095 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Dict
+  4 Inspect
+  5 Maybe
+  6 Set
+  7 String
+
+data Case.Env
+  | 0 Case.Inherit
+  | 1 Case.Merge (Dict.Dict Basics.Int String.String)
+
+
+derived instance Basics.Eq Case.Env
+  eq =
+    Case.$i$Eq$Env$eq
+
+derived instance Inspect.Inspect Case.Env
+  inspect =
+    Case.$i$Inspect$Env$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Env$inspectAnnotation
+
+
+$i$Eq$Env$eq : (Case.Env, Case.Env -> Basics.Bool)
+$i$Eq$Env$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Inherit#0 ->
+        case
+          $1
+        of
+          Case.Inherit#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Case.Merge#1 _) ->
+        case
+          $0
+        of
+          (Case.Merge#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Merge#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Merge#1 $r0) ->
+                    app
+                      Dict.$i$Eq$Dict$eq$s3d1fe814
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Env : { eq : (Case.Env, Case.Env -> Basics.Bool) }
+$i$Eq$Env =
+  record
+    .eq =
+      Case.$i$Eq$Env$eq
+
+$i$Inspect$Env$inspect : (Case.Env -> String.String)
+$i$Inspect$Env$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Inherit#0 ->
+        let
+          $n0 =
+            array
+        in
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "Inherit"
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        $n0
+                    $n3 =
+                      prim str_append
+                        " "
+                        $n2
+                  in
+                    prim str_append
+                      "Inherit"
+                      $n3
+
+      (Case.Merge#1 _) ->
+        case
+          $0
+        of
+          (Case.Merge#1 $c0) ->
+            let
+              $n4 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Dict.$i$Inspect$Dict$inspect$sf75ae0c7
+                      $c0
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n5
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Merge"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
+                          prim str_append
+                            " "
+                            $n6
+                      in
+                        prim str_append
+                          "Merge"
+                          $n7
+
+
+
+
+$i$Inspect$Env$inspectAnnotation : (Inspect.Proxy Case.Env -> Maybe.Maybe String.String)
+$i$Inspect$Env$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Env : { inspect : (Case.Env -> String.String), inspectAnnotation : (Inspect.Proxy Case.Env -> Maybe.Maybe String.String) }
+$i$Inspect$Env =
+  record
+    .inspect =
+      Case.$i$Inspect$Env$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Env$inspectAnnotation
+
+ascending : Dict.Dict Basics.Int String.String
+ascending =
+  let
+    $n6 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$s62f97623$kP
+            1i32
+            "a"
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n5 ->
+                $n5
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n1
+                              .left =
+                                $n2
+                              .right =
+                                $n3
+                              .value =
+                                $n4
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+    $n13 =
+      let
+        $m8 =
+          app
+            Dict.setHelp$s62f97623$kP
+            2i32
+            "b"
+            $n6
+      in
+        join
+          $j9 =
+            case
+              $m8
+            of
+              $n12 ->
+                $n12
+
+        in
+          case
+            $m8
+          of
+            (Dict.RBNode_gren_builtin#0 $m10) ->
+              case
+                $m10
+              of
+                { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                  case
+                    $m11
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m8
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n8, left = $n9, right = $n10, value = $n11 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n8
+                              .left =
+                                $n9
+                              .right =
+                                $n10
+                              .value =
+                                $n11
+
+                    _ ->
+                      jump $j9
+
+
+            _ ->
+              jump $j9
+
+    $n20 =
+      let
+        $m16 =
+          app
+            Dict.setHelp$s62f97623$kP
+            3i32
+            "c"
+            $n13
+      in
+        join
+          $j17 =
+            case
+              $m16
+            of
+              $n19 ->
+                $n19
+
+        in
+          case
+            $m16
+          of
+            (Dict.RBNode_gren_builtin#0 $m18) ->
+              case
+                $m18
+              of
+                { color = $m19, key = $m20, left = $m21, right = $m22, value = $m23 } ->
+                  case
+                    $m19
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m16
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n15, left = $n16, right = $n17, value = $n18 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n15
+                              .left =
+                                $n16
+                              .right =
+                                $n17
+                              .value =
+                                $n18
+
+                    _ ->
+                      jump $j17
+
+
+            _ ->
+              jump $j17
+
+    $n27 =
+      let
+        $m24 =
+          app
+            Dict.setHelp$s62f97623$kP
+            4i32
+            "d"
+            $n20
+      in
+        join
+          $j25 =
+            case
+              $m24
+            of
+              $n26 ->
+                $n26
+
+        in
+          case
+            $m24
+          of
+            (Dict.RBNode_gren_builtin#0 $m26) ->
+              case
+                $m26
+              of
+                { color = $m27, key = $m28, left = $m29, right = $m30, value = $m31 } ->
+                  case
+                    $m27
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m24
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n22, left = $n23, right = $n24, value = $n25 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n22
+                              .left =
+                                $n23
+                              .right =
+                                $n24
+                              .value =
+                                $n25
+
+                    _ ->
+                      jump $j25
+
+
+            _ ->
+              jump $j25
+
+    $n34 =
+      let
+        $m32 =
+          app
+            Dict.setHelp$s62f97623$kP
+            5i32
+            "e"
+            $n27
+      in
+        join
+          $j33 =
+            case
+              $m32
+            of
+              $n33 ->
+                $n33
+
+        in
+          case
+            $m32
+          of
+            (Dict.RBNode_gren_builtin#0 $m34) ->
+              case
+                $m34
+              of
+                { color = $m35, key = $m36, left = $m37, right = $m38, value = $m39 } ->
+                  case
+                    $m35
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m32
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n29, left = $n30, right = $n31, value = $n32 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n29
+                              .left =
+                                $n30
+                              .right =
+                                $n31
+                              .value =
+                                $n32
+
+                    _ ->
+                      jump $j33
+
+
+            _ ->
+              jump $j33
+
+    $n41 =
+      let
+        $m40 =
+          app
+            Dict.setHelp$s62f97623$kP
+            6i32
+            "f"
+            $n34
+      in
+        join
+          $j41 =
+            case
+              $m40
+            of
+              $n40 ->
+                $n40
+
+        in
+          case
+            $m40
+          of
+            (Dict.RBNode_gren_builtin#0 $m42) ->
+              case
+                $m42
+              of
+                { color = $m43, key = $m44, left = $m45, right = $m46, value = $m47 } ->
+                  case
+                    $m43
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m40
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n36, left = $n37, right = $n38, value = $n39 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n36
+                              .left =
+                                $n37
+                              .right =
+                                $n38
+                              .value =
+                                $n39
+
+                    _ ->
+                      jump $j41
+
+
+            _ ->
+              jump $j41
+
+    $n48 =
+      let
+        $m48 =
+          app
+            Dict.setHelp$s62f97623$kP
+            7i32
+            "g"
+            $n41
+      in
+        join
+          $j49 =
+            case
+              $m48
+            of
+              $n47 ->
+                $n47
+
+        in
+          case
+            $m48
+          of
+            (Dict.RBNode_gren_builtin#0 $m50) ->
+              case
+                $m50
+              of
+                { color = $m51, key = $m52, left = $m53, right = $m54, value = $m55 } ->
+                  case
+                    $m51
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m48
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n43, left = $n44, right = $n45, value = $n46 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n43
+                              .left =
+                                $n44
+                              .right =
+                                $n45
+                              .value =
+                                $n46
+
+                    _ ->
+                      jump $j49
+
+
+            _ ->
+              jump $j49
+
+  in
+    let
+      $m56 =
+        app
+          Dict.setHelp$s62f97623$kP
+          8i32
+          "h"
+          $n48
+    in
+      join
+        $j57 =
+          case
+            $m56
+          of
+            $n54 ->
+              $n54
+
+      in
+        case
+          $m56
+        of
+          (Dict.RBNode_gren_builtin#0 $m58) ->
+            case
+              $m58
+            of
+              { color = $m59, key = $m60, left = $m61, right = $m62, value = $m63 } ->
+                case
+                  $m59
+                of
+                  Dict.Red#0 ->
+                    case
+                      $m56
+                    of
+                      (Dict.RBNode_gren_builtin#0 { key = $n50, left = $n51, right = $n52, value = $n53 }) ->
+                        Dict.RBNode_gren_builtin#0
+                          record
+                            .color =
+                              Dict.Black#1
+                            .key =
+                              $n50
+                            .left =
+                              $n51
+                            .right =
+                              $n52
+                            .value =
+                              $n53
+
+                  _ ->
+                    jump $j57
+
+
+          _ ->
+            jump $j57
+
+
+descending : Dict.Dict Basics.Int String.String
+descending =
+  let
+    $n6 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$s62f97623$kP
+            8i32
+            "h"
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n5 ->
+                $n5
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n1
+                              .left =
+                                $n2
+                              .right =
+                                $n3
+                              .value =
+                                $n4
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+    $n13 =
+      let
+        $m8 =
+          app
+            Dict.setHelp$s62f97623$kP
+            7i32
+            "g"
+            $n6
+      in
+        join
+          $j9 =
+            case
+              $m8
+            of
+              $n12 ->
+                $n12
+
+        in
+          case
+            $m8
+          of
+            (Dict.RBNode_gren_builtin#0 $m10) ->
+              case
+                $m10
+              of
+                { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                  case
+                    $m11
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m8
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n8, left = $n9, right = $n10, value = $n11 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n8
+                              .left =
+                                $n9
+                              .right =
+                                $n10
+                              .value =
+                                $n11
+
+                    _ ->
+                      jump $j9
+
+
+            _ ->
+              jump $j9
+
+    $n20 =
+      let
+        $m16 =
+          app
+            Dict.setHelp$s62f97623$kP
+            6i32
+            "f"
+            $n13
+      in
+        join
+          $j17 =
+            case
+              $m16
+            of
+              $n19 ->
+                $n19
+
+        in
+          case
+            $m16
+          of
+            (Dict.RBNode_gren_builtin#0 $m18) ->
+              case
+                $m18
+              of
+                { color = $m19, key = $m20, left = $m21, right = $m22, value = $m23 } ->
+                  case
+                    $m19
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m16
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n15, left = $n16, right = $n17, value = $n18 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n15
+                              .left =
+                                $n16
+                              .right =
+                                $n17
+                              .value =
+                                $n18
+
+                    _ ->
+                      jump $j17
+
+
+            _ ->
+              jump $j17
+
+    $n27 =
+      let
+        $m24 =
+          app
+            Dict.setHelp$s62f97623$kP
+            5i32
+            "e"
+            $n20
+      in
+        join
+          $j25 =
+            case
+              $m24
+            of
+              $n26 ->
+                $n26
+
+        in
+          case
+            $m24
+          of
+            (Dict.RBNode_gren_builtin#0 $m26) ->
+              case
+                $m26
+              of
+                { color = $m27, key = $m28, left = $m29, right = $m30, value = $m31 } ->
+                  case
+                    $m27
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m24
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n22, left = $n23, right = $n24, value = $n25 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n22
+                              .left =
+                                $n23
+                              .right =
+                                $n24
+                              .value =
+                                $n25
+
+                    _ ->
+                      jump $j25
+
+
+            _ ->
+              jump $j25
+
+    $n34 =
+      let
+        $m32 =
+          app
+            Dict.setHelp$s62f97623$kP
+            4i32
+            "d"
+            $n27
+      in
+        join
+          $j33 =
+            case
+              $m32
+            of
+              $n33 ->
+                $n33
+
+        in
+          case
+            $m32
+          of
+            (Dict.RBNode_gren_builtin#0 $m34) ->
+              case
+                $m34
+              of
+                { color = $m35, key = $m36, left = $m37, right = $m38, value = $m39 } ->
+                  case
+                    $m35
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m32
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n29, left = $n30, right = $n31, value = $n32 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n29
+                              .left =
+                                $n30
+                              .right =
+                                $n31
+                              .value =
+                                $n32
+
+                    _ ->
+                      jump $j33
+
+
+            _ ->
+              jump $j33
+
+    $n41 =
+      let
+        $m40 =
+          app
+            Dict.setHelp$s62f97623$kP
+            3i32
+            "c"
+            $n34
+      in
+        join
+          $j41 =
+            case
+              $m40
+            of
+              $n40 ->
+                $n40
+
+        in
+          case
+            $m40
+          of
+            (Dict.RBNode_gren_builtin#0 $m42) ->
+              case
+                $m42
+              of
+                { color = $m43, key = $m44, left = $m45, right = $m46, value = $m47 } ->
+                  case
+                    $m43
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m40
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n36, left = $n37, right = $n38, value = $n39 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n36
+                              .left =
+                                $n37
+                              .right =
+                                $n38
+                              .value =
+                                $n39
+
+                    _ ->
+                      jump $j41
+
+
+            _ ->
+              jump $j41
+
+    $n48 =
+      let
+        $m48 =
+          app
+            Dict.setHelp$s62f97623$kP
+            2i32
+            "b"
+            $n41
+      in
+        join
+          $j49 =
+            case
+              $m48
+            of
+              $n47 ->
+                $n47
+
+        in
+          case
+            $m48
+          of
+            (Dict.RBNode_gren_builtin#0 $m50) ->
+              case
+                $m50
+              of
+                { color = $m51, key = $m52, left = $m53, right = $m54, value = $m55 } ->
+                  case
+                    $m51
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m48
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n43, left = $n44, right = $n45, value = $n46 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n43
+                              .left =
+                                $n44
+                              .right =
+                                $n45
+                              .value =
+                                $n46
+
+                    _ ->
+                      jump $j49
+
+
+            _ ->
+              jump $j49
+
+  in
+    let
+      $m56 =
+        app
+          Dict.setHelp$s62f97623$kP
+          1i32
+          "a"
+          $n48
+    in
+      join
+        $j57 =
+          case
+            $m56
+          of
+            $n54 ->
+              $n54
+
+      in
+        case
+          $m56
+        of
+          (Dict.RBNode_gren_builtin#0 $m58) ->
+            case
+              $m58
+            of
+              { color = $m59, key = $m60, left = $m61, right = $m62, value = $m63 } ->
+                case
+                  $m59
+                of
+                  Dict.Red#0 ->
+                    case
+                      $m56
+                    of
+                      (Dict.RBNode_gren_builtin#0 { key = $n50, left = $n51, right = $n52, value = $n53 }) ->
+                        Dict.RBNode_gren_builtin#0
+                          record
+                            .color =
+                              Dict.Black#1
+                            .key =
+                              $n50
+                            .left =
+                              $n51
+                            .right =
+                              $n52
+                            .value =
+                              $n53
+
+                  _ ->
+                    jump $j57
+
+
+          _ ->
+            jump $j57
+
+
+emptied : Dict.Dict Basics.Int String.String
+emptied =
+  let
+    $n0 =
+      Dict.remove$s17220b9d$kP
+  in
+    let
+      $n1 =
+        Case.ascending
+    in
+      let
+        $n2 =
+          array
+            1i32
+            2i32
+            3i32
+            4i32
+            5i32
+            6i32
+            7i32
+            8i32
+      in
+        app
+          Array.foldlHelp$kI4P
+          $n0
+          $n1
+          $n2
+          0i32
+          prim arr_length
+            $n2
+
+emptiedSet : Set.Set Basics.Int
+emptiedSet =
+  let
+    $n1 =
+      Set.Set_gren_builtin#0
+        let
+          $n0 =
+            record
+        in
+          Dict.RBNode_gren_builtin#0
+            record
+              .color =
+                Dict.Black#1
+              .key =
+                1i32
+              .left =
+                Dict.RBEmpty_gren_builtin#1
+              .right =
+                Dict.RBEmpty_gren_builtin#1
+              .value =
+                $n0
+  in
+    case
+      $n1
+    of
+      (Set.Set_gren_builtin#0 $n2) ->
+        Set.Set_gren_builtin#0
+          let
+            $m0 =
+              app
+                Dict.removeHelp$s47c47a40$kU
+                1i32
+                $n2
+          in
+            join
+              $j1 =
+                case
+                  $m0
+                of
+                  $n7 ->
+                    $n7
+
+            in
+              case
+                $m0
+              of
+                (Dict.RBNode_gren_builtin#0 $m2) ->
+                  case
+                    $m2
+                  of
+                    { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                      case
+                        $m3
+                      of
+                        Dict.Red#0 ->
+                          case
+                            $m0
+                          of
+                            (Dict.RBNode_gren_builtin#0 { key = $n3, left = $n4, right = $n5, value = $n6 }) ->
+                              Dict.RBNode_gren_builtin#0
+                                record
+                                  .color =
+                                    Dict.Black#1
+                                  .key =
+                                    $n3
+                                  .left =
+                                    $n4
+                                  .right =
+                                    $n5
+                                  .value =
+                                    $n6
+
+                        _ ->
+                          jump $j1
+
+
+                _ ->
+                  jump $j1
+
+
+
+keyChanged : Dict.Dict Basics.Int String.String
+keyChanged =
+  let
+    $n0 =
+      Case.descending
+    $n7 =
+      let
+        $m0 =
+          app
+            Dict.removeHelp$s47c47a40$kP
+            5i32
+            $n0
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n6 ->
+                $n6
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n2, left = $n3, right = $n4, value = $n5 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n2
+                              .left =
+                                $n3
+                              .right =
+                                $n4
+                              .value =
+                                $n5
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+  in
+    let
+      $m8 =
+        app
+          Dict.setHelp$s62f97623$kP
+          9i32
+          "e"
+          $n7
+    in
+      join
+        $j9 =
+          case
+            $m8
+          of
+            $n13 ->
+              $n13
+
+      in
+        case
+          $m8
+        of
+          (Dict.RBNode_gren_builtin#0 $m10) ->
+            case
+              $m10
+            of
+              { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                case
+                  $m11
+                of
+                  Dict.Red#0 ->
+                    case
+                      $m8
+                    of
+                      (Dict.RBNode_gren_builtin#0 { key = $n9, left = $n10, right = $n11, value = $n12 }) ->
+                        Dict.RBNode_gren_builtin#0
+                          record
+                            .color =
+                              Dict.Black#1
+                            .key =
+                              $n9
+                            .left =
+                              $n10
+                            .right =
+                              $n11
+                            .value =
+                              $n12
+
+                  _ ->
+                    jump $j9
+
+
+          _ ->
+            jump $j9
+
+
+recordsDown : Dict.Dict String.String { size : Basics.Int, tag : String.String }
+recordsDown =
+  let
+    $n0 =
+      app
+        Dict.set$s9bb42c8f$kP
+        "two"
+        record
+          .size =
+            2i32
+          .tag =
+            "b"
+    $n1 =
+      app
+        $n0
+        Dict.RBEmpty_gren_builtin#1
+  in
+    let
+      $n2 =
+        app
+          Dict.set$s9bb42c8f$kP
+          "one"
+          record
+            .size =
+              1i32
+            .tag =
+              "a"
+    in
+      app
+        $n2
+        $n1
+
+recordsOff : Dict.Dict String.String { size : Basics.Int, tag : String.String }
+recordsOff =
+  let
+    $n0 =
+      record
+        .size =
+          1i32
+        .tag =
+          "z"
+  in
+    let
+      $n1 =
+        Case.recordsDown
+    in
+      let
+        $m0 =
+          app
+            Dict.setHelp$s373c4baf$kP
+            "one"
+            $n0
+            $n1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n6 ->
+                $n6
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n2, left = $n3, right = $n4, value = $n5 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n2
+                              .left =
+                                $n3
+                              .right =
+                                $n4
+                              .value =
+                                $n5
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+
+recordsUp : Dict.Dict String.String { size : Basics.Int, tag : String.String }
+recordsUp =
+  let
+    $n0 =
+      app
+        Dict.set$s9bb42c8f$kP
+        "one"
+        record
+          .size =
+            1i32
+          .tag =
+            "a"
+    $n1 =
+      app
+        $n0
+        Dict.RBEmpty_gren_builtin#1
+  in
+    let
+      $n2 =
+        app
+          Dict.set$s9bb42c8f$kP
+          "two"
+          record
+            .size =
+              2i32
+            .tag =
+              "b"
+    in
+      app
+        $n2
+        $n1
+
+setDown : Set.Set Basics.Int
+setDown =
+  let
+    $n0 =
+      Set.set$s2518dbb5
+  in
+    let
+      $n1 =
+        Set.empty$kI4
+    in
+      let
+        $n2 =
+          array
+            8i32
+            7i32
+            6i32
+            5i32
+            4i32
+            3i32
+            2i32
+            1i32
+      in
+        app
+          Array.foldlHelp$kI4P
+          $n0
+          $n1
+          $n2
+          0i32
+          prim arr_length
+            $n2
+
+setUp : Set.Set Basics.Int
+setUp =
+  let
+    $n0 =
+      Set.set$s2518dbb5
+  in
+    let
+      $n1 =
+        Set.empty$kI4
+    in
+      let
+        $n2 =
+          array
+            1i32
+            2i32
+            3i32
+            4i32
+            5i32
+            6i32
+            7i32
+            8i32
+      in
+        app
+          Array.foldlHelp$kI4P
+          $n0
+          $n1
+          $n2
+          0i32
+          prim arr_length
+            $n2
+
+small : Dict.Dict Basics.Int String.String
+small =
+  let
+    $n6 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$s62f97623$kP
+            1i32
+            "a"
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n5 ->
+                $n5
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n1
+                              .left =
+                                $n2
+                              .right =
+                                $n3
+                              .value =
+                                $n4
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+    $n13 =
+      let
+        $m8 =
+          app
+            Dict.setHelp$s62f97623$kP
+            2i32
+            "b"
+            $n6
+      in
+        join
+          $j9 =
+            case
+              $m8
+            of
+              $n12 ->
+                $n12
+
+        in
+          case
+            $m8
+          of
+            (Dict.RBNode_gren_builtin#0 $m10) ->
+              case
+                $m10
+              of
+                { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                  case
+                    $m11
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m8
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n8, left = $n9, right = $n10, value = $n11 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n8
+                              .left =
+                                $n9
+                              .right =
+                                $n10
+                              .value =
+                                $n11
+
+                    _ ->
+                      jump $j9
+
+
+            _ ->
+              jump $j9
+
+    $n20 =
+      let
+        $m16 =
+          app
+            Dict.setHelp$s62f97623$kP
+            3i32
+            "c"
+            $n13
+      in
+        join
+          $j17 =
+            case
+              $m16
+            of
+              $n19 ->
+                $n19
+
+        in
+          case
+            $m16
+          of
+            (Dict.RBNode_gren_builtin#0 $m18) ->
+              case
+                $m18
+              of
+                { color = $m19, key = $m20, left = $m21, right = $m22, value = $m23 } ->
+                  case
+                    $m19
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m16
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n15, left = $n16, right = $n17, value = $n18 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n15
+                              .left =
+                                $n16
+                              .right =
+                                $n17
+                              .value =
+                                $n18
+
+                    _ ->
+                      jump $j17
+
+
+            _ ->
+              jump $j17
+
+    $n27 =
+      let
+        $m24 =
+          app
+            Dict.setHelp$s62f97623$kP
+            5i32
+            "e"
+            $n20
+      in
+        join
+          $j25 =
+            case
+              $m24
+            of
+              $n26 ->
+                $n26
+
+        in
+          case
+            $m24
+          of
+            (Dict.RBNode_gren_builtin#0 $m26) ->
+              case
+                $m26
+              of
+                { color = $m27, key = $m28, left = $m29, right = $m30, value = $m31 } ->
+                  case
+                    $m27
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m24
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n22, left = $n23, right = $n24, value = $n25 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n22
+                              .left =
+                                $n23
+                              .right =
+                                $n24
+                              .value =
+                                $n25
+
+                    _ ->
+                      jump $j25
+
+
+            _ ->
+              jump $j25
+
+    $n34 =
+      let
+        $m32 =
+          app
+            Dict.setHelp$s62f97623$kP
+            6i32
+            "f"
+            $n27
+      in
+        join
+          $j33 =
+            case
+              $m32
+            of
+              $n33 ->
+                $n33
+
+        in
+          case
+            $m32
+          of
+            (Dict.RBNode_gren_builtin#0 $m34) ->
+              case
+                $m34
+              of
+                { color = $m35, key = $m36, left = $m37, right = $m38, value = $m39 } ->
+                  case
+                    $m35
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m32
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n29, left = $n30, right = $n31, value = $n32 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n29
+                              .left =
+                                $n30
+                              .right =
+                                $n31
+                              .value =
+                                $n32
+
+                    _ ->
+                      jump $j33
+
+
+            _ ->
+              jump $j33
+
+    $n41 =
+      let
+        $m40 =
+          app
+            Dict.setHelp$s62f97623$kP
+            7i32
+            "g"
+            $n34
+      in
+        join
+          $j41 =
+            case
+              $m40
+            of
+              $n40 ->
+                $n40
+
+        in
+          case
+            $m40
+          of
+            (Dict.RBNode_gren_builtin#0 $m42) ->
+              case
+                $m42
+              of
+                { color = $m43, key = $m44, left = $m45, right = $m46, value = $m47 } ->
+                  case
+                    $m43
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m40
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n36, left = $n37, right = $n38, value = $n39 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n36
+                              .left =
+                                $n37
+                              .right =
+                                $n38
+                              .value =
+                                $n39
+
+                    _ ->
+                      jump $j41
+
+
+            _ ->
+              jump $j41
+
+  in
+    let
+      $m48 =
+        app
+          Dict.setHelp$s62f97623$kP
+          8i32
+          "h"
+          $n41
+    in
+      join
+        $j49 =
+          case
+            $m48
+          of
+            $n47 ->
+              $n47
+
+      in
+        case
+          $m48
+        of
+          (Dict.RBNode_gren_builtin#0 $m50) ->
+            case
+              $m50
+            of
+              { color = $m51, key = $m52, left = $m53, right = $m54, value = $m55 } ->
+                case
+                  $m51
+                of
+                  Dict.Red#0 ->
+                    case
+                      $m48
+                    of
+                      (Dict.RBNode_gren_builtin#0 { key = $n43, left = $n44, right = $n45, value = $n46 }) ->
+                        Dict.RBNode_gren_builtin#0
+                          record
+                            .color =
+                              Dict.Black#1
+                            .key =
+                              $n43
+                            .left =
+                              $n44
+                            .right =
+                              $n45
+                            .value =
+                              $n46
+
+                  _ ->
+                    jump $j49
+
+
+          _ ->
+            jump $j49
+
+
+nestedDown : Dict.Dict String.String (Dict.Dict Basics.Int String.String)
+nestedDown =
+  let
+    $n1 =
+      Case.small
+    $n7 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$s373c4baf$kP
+            "y"
+            $n1
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n6 ->
+                $n6
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n2, left = $n3, right = $n4, value = $n5 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n2
+                              .left =
+                                $n3
+                              .right =
+                                $n4
+                              .value =
+                                $n5
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+  in
+    let
+      $n9 =
+        Case.descending
+    in
+      let
+        $m8 =
+          app
+            Dict.setHelp$s373c4baf$kP
+            "x"
+            $n9
+            $n7
+      in
+        join
+          $j9 =
+            case
+              $m8
+            of
+              $n14 ->
+                $n14
+
+        in
+          case
+            $m8
+          of
+            (Dict.RBNode_gren_builtin#0 $m10) ->
+              case
+                $m10
+              of
+                { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                  case
+                    $m11
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m8
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n10, left = $n11, right = $n12, value = $n13 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n10
+                              .left =
+                                $n11
+                              .right =
+                                $n12
+                              .value =
+                                $n13
+
+                    _ ->
+                      jump $j9
+
+
+            _ ->
+              jump $j9
+
+
+nestedOff : Dict.Dict String.String (Dict.Dict Basics.Int String.String)
+nestedOff =
+  let
+    $n0 =
+      Case.ascending
+  in
+    let
+      $n1 =
+        Case.nestedDown
+    in
+      let
+        $m0 =
+          app
+            Dict.setHelp$s373c4baf$kP
+            "y"
+            $n0
+            $n1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n6 ->
+                $n6
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n2, left = $n3, right = $n4, value = $n5 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n2
+                              .left =
+                                $n3
+                              .right =
+                                $n4
+                              .value =
+                                $n5
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+
+nestedUp : Dict.Dict String.String (Dict.Dict Basics.Int String.String)
+nestedUp =
+  let
+    $n1 =
+      Case.ascending
+    $n7 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$s373c4baf$kP
+            "x"
+            $n1
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n6 ->
+                $n6
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n2, left = $n3, right = $n4, value = $n5 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n2
+                              .left =
+                                $n3
+                              .right =
+                                $n4
+                              .value =
+                                $n5
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+  in
+    let
+      $n9 =
+        Case.small
+    in
+      let
+        $m8 =
+          app
+            Dict.setHelp$s373c4baf$kP
+            "y"
+            $n9
+            $n7
+      in
+        join
+          $j9 =
+            case
+              $m8
+            of
+              $n14 ->
+                $n14
+
+        in
+          case
+            $m8
+          of
+            (Dict.RBNode_gren_builtin#0 $m10) ->
+              case
+                $m10
+              of
+                { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                  case
+                    $m11
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m8
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n10, left = $n11, right = $n12, value = $n13 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n10
+                              .left =
+                                $n11
+                              .right =
+                                $n12
+                              .value =
+                                $n13
+
+                    _ ->
+                      jump $j9
+
+
+            _ ->
+              jump $j9
+
+
+valueChanged : Dict.Dict Basics.Int String.String
+valueChanged =
+  let
+    $n0 =
+      Case.descending
+  in
+    let
+      $m0 =
+        app
+          Dict.setHelp$s62f97623$kP
+          5i32
+          "E"
+          $n0
+    in
+      join
+        $j1 =
+          case
+            $m0
+          of
+            $n5 ->
+              $n5
+
+      in
+        case
+          $m0
+        of
+          (Dict.RBNode_gren_builtin#0 $m2) ->
+            case
+              $m2
+            of
+              { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                case
+                  $m3
+                of
+                  Dict.Red#0 ->
+                    case
+                      $m0
+                    of
+                      (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                        Dict.RBNode_gren_builtin#0
+                          record
+                            .color =
+                              Dict.Black#1
+                            .key =
+                              $n1
+                            .left =
+                              $n2
+                            .right =
+                              $n3
+                            .value =
+                              $n4
+
+                  _ ->
+                    jump $j1
+
+
+          _ ->
+            jump $j1
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Dict, insertion orders reversed"
+      .value =
+        let
+          $n0 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Case.ascending
+              Case.descending
+        in
+          case
+            $n0
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Set, insertion orders reversed"
+      .value =
+        let
+          $n1 =
+            app
+              Set.$i$Eq$Set$eq$s38e5f2d9
+              Case.setUp
+              Case.setDown
+        in
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict, a value differs"
+      .value =
+        let
+          $n2 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Case.ascending
+              Case.valueChanged
+        in
+          case
+            $n2
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict, a key differs"
+      .value =
+        let
+          $n3 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Case.ascending
+              Case.keyChanged
+        in
+          case
+            $n3
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict, one key short"
+      .value =
+        let
+          $n10 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Case.ascending
+              let
+                $n4 =
+                  Case.ascending
+              in
+                let
+                  $m0 =
+                    app
+                      Dict.removeHelp$s47c47a40$kP
+                      4i32
+                      $n4
+                in
+                  join
+                    $j1 =
+                      case
+                        $m0
+                      of
+                        $n9 ->
+                          $n9
+
+                  in
+                    case
+                      $m0
+                    of
+                      (Dict.RBNode_gren_builtin#0 $m2) ->
+                        case
+                          $m2
+                        of
+                          { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                            case
+                              $m3
+                            of
+                              Dict.Red#0 ->
+                                case
+                                  $m0
+                                of
+                                  (Dict.RBNode_gren_builtin#0 { key = $n5, left = $n6, right = $n7, value = $n8 }) ->
+                                    Dict.RBNode_gren_builtin#0
+                                      record
+                                        .color =
+                                          Dict.Black#1
+                                        .key =
+                                          $n5
+                                        .left =
+                                          $n6
+                                        .right =
+                                          $n7
+                                        .value =
+                                          $n8
+
+                              _ ->
+                                jump $j1
+
+
+                      _ ->
+                        jump $j1
+
+        in
+          case
+            $n10
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict, empty against full"
+      .value =
+        let
+          $n11 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Dict.RBEmpty_gren_builtin#1
+              Case.ascending
+        in
+          case
+            $n11
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict, two empties"
+      .value =
+        let
+          $n12 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Dict.RBEmpty_gren_builtin#1
+              Case.emptied
+        in
+          case
+            $n12
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Set, a member differs"
+      .value =
+        let
+          $n21 =
+            app
+              Set.$i$Eq$Set$eq$s38e5f2d9
+              Case.setUp
+              let
+                $n13 =
+                  Case.setUp
+              in
+                case
+                  $n13
+                of
+                  (Set.Set_gren_builtin#0 $n14) ->
+                    Set.Set_gren_builtin#0
+                      let
+                        $n15 =
+                          record
+                      in
+                        let
+                          $m8 =
+                            app
+                              Dict.setHelp$s62f97623$kU
+                              99i32
+                              $n15
+                              $n14
+                        in
+                          join
+                            $j9 =
+                              case
+                                $m8
+                              of
+                                $n20 ->
+                                  $n20
+
+                          in
+                            case
+                              $m8
+                            of
+                              (Dict.RBNode_gren_builtin#0 $m10) ->
+                                case
+                                  $m10
+                                of
+                                  { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                                    case
+                                      $m11
+                                    of
+                                      Dict.Red#0 ->
+                                        case
+                                          $m8
+                                        of
+                                          (Dict.RBNode_gren_builtin#0 { key = $n16, left = $n17, right = $n18, value = $n19 }) ->
+                                            Dict.RBNode_gren_builtin#0
+                                              record
+                                                .color =
+                                                  Dict.Black#1
+                                                .key =
+                                                  $n16
+                                                .left =
+                                                  $n17
+                                                .right =
+                                                  $n18
+                                                .value =
+                                                  $n19
+
+                                      _ ->
+                                        jump $j9
+
+
+                              _ ->
+                                jump $j9
+
+
+        in
+          case
+            $n21
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Set, two empties"
+      .value =
+        let
+          $n22 =
+            app
+              Set.$i$Eq$Set$eq$s38e5f2d9
+              Set.empty$kI4
+              Case.emptiedSet
+        in
+          case
+            $n22
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict, removed down to a shape nothing else has"
+      .value =
+        let
+          $n29 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Case.small
+              let
+                $n23 =
+                  Case.ascending
+              in
+                let
+                  $m16 =
+                    app
+                      Dict.removeHelp$s47c47a40$kP
+                      4i32
+                      $n23
+                in
+                  join
+                    $j17 =
+                      case
+                        $m16
+                      of
+                        $n28 ->
+                          $n28
+
+                  in
+                    case
+                      $m16
+                    of
+                      (Dict.RBNode_gren_builtin#0 $m18) ->
+                        case
+                          $m18
+                        of
+                          { color = $m19, key = $m20, left = $m21, right = $m22, value = $m23 } ->
+                            case
+                              $m19
+                            of
+                              Dict.Red#0 ->
+                                case
+                                  $m16
+                                of
+                                  (Dict.RBNode_gren_builtin#0 { key = $n24, left = $n25, right = $n26, value = $n27 }) ->
+                                    Dict.RBNode_gren_builtin#0
+                                      record
+                                        .color =
+                                          Dict.Black#1
+                                        .key =
+                                          $n24
+                                        .left =
+                                          $n25
+                                        .right =
+                                          $n26
+                                        .value =
+                                          $n27
+
+                              _ ->
+                                jump $j17
+
+
+                      _ ->
+                        jump $j17
+
+        in
+          case
+            $n29
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict, a key set twice"
+      .value =
+        let
+          $n36 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              Case.ascending
+              let
+                $n30 =
+                  Case.ascending
+              in
+                let
+                  $m24 =
+                    app
+                      Dict.setHelp$s62f97623$kP
+                      4i32
+                      "d"
+                      $n30
+                in
+                  join
+                    $j25 =
+                      case
+                        $m24
+                      of
+                        $n35 ->
+                          $n35
+
+                  in
+                    case
+                      $m24
+                    of
+                      (Dict.RBNode_gren_builtin#0 $m26) ->
+                        case
+                          $m26
+                        of
+                          { color = $m27, key = $m28, left = $m29, right = $m30, value = $m31 } ->
+                            case
+                              $m27
+                            of
+                              Dict.Red#0 ->
+                                case
+                                  $m24
+                                of
+                                  (Dict.RBNode_gren_builtin#0 { key = $n31, left = $n32, right = $n33, value = $n34 }) ->
+                                    Dict.RBNode_gren_builtin#0
+                                      record
+                                        .color =
+                                          Dict.Black#1
+                                        .key =
+                                          $n31
+                                        .left =
+                                          $n32
+                                        .right =
+                                          $n33
+                                        .value =
+                                          $n34
+
+                              _ ->
+                                jump $j25
+
+
+                      _ ->
+                        jump $j25
+
+        in
+          case
+            $n36
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict of Dict, orders reversed at both levels"
+      .value =
+        let
+          $n37 =
+            app
+              Dict.$i$Eq$Dict$eq$sbc3eeb41
+              Case.nestedUp
+              Case.nestedDown
+        in
+          case
+            $n37
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict of Dict, an inner value differs"
+      .value =
+        let
+          $n38 =
+            app
+              Dict.$i$Eq$Dict$eq$sbc3eeb41
+              Case.nestedUp
+              Case.nestedOff
+        in
+          case
+            $n38
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict in an Array"
+      .value =
+        let
+          $n39 =
+            array
+              Case.ascending
+          $n40 =
+            array
+              Case.descending
+          $n41 =
+            prim arr_length
+              $n39
+          $n42 =
+            prim arr_length
+              $n40
+          $n43 =
+            let
+              $m32 =
+                prim i32_eq
+                  $n41
+                  $n42
+            in
+              case
+                $m32
+              of
+                Basics.True#0 ->
+                  app
+                    Array.eqFrom$s9947ce3d
+                    0i32
+                    $n39
+                    $n40
+                Basics.False#1 ->
+                  Basics.False#1
+
+        in
+          case
+            $n43
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict in a Maybe"
+      .value =
+        let
+          $n44 =
+            Maybe.Just#0
+              Case.ascending
+          $n45 =
+            Maybe.Just#0
+              Case.descending
+          $n48 =
+            case
+              $n44
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $n44
+                of
+                  (Maybe.Just#0 $n46) ->
+                    case
+                      $n45
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $n45
+                        of
+                          (Maybe.Just#0 $n47) ->
+                            app
+                              Dict.$i$Eq$Dict$eq$s3d1fe814
+                              $n46
+                              $n47
+
+                      _ ->
+                        Basics.False#1
+
+
+
+        in
+          case
+            $n48
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict of records"
+      .value =
+        let
+          $n49 =
+            app
+              Dict.$i$Eq$Dict$eq$s08118808
+              Case.recordsUp
+              Case.recordsDown
+        in
+          case
+            $n49
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Dict of records, a field differs"
+      .value =
+        let
+          $n50 =
+            app
+              Dict.$i$Eq$Dict$eq$s08118808
+              Case.recordsUp
+              Case.recordsOff
+        in
+          case
+            $n50
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Custom type with a Dict field"
+      .value =
+        let
+          $n51 =
+            Case.Merge#1
+              Case.ascending
+          $n52 =
+            Case.Merge#1
+              Case.descending
+          $n55 =
+            case
+              $n51
+            of
+              (Case.Merge#1 _) ->
+                case
+                  $n51
+                of
+                  (Case.Merge#1 $n53) ->
+                    case
+                      $n52
+                    of
+                      (Case.Merge#1 _) ->
+                        case
+                          $n52
+                        of
+                          (Case.Merge#1 $n54) ->
+                            app
+                              Dict.$i$Eq$Dict$eq$s3d1fe814
+                              $n53
+                              $n54
+
+                      _ ->
+                        Basics.False#1
+
+
+
+        in
+          case
+            $n55
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Custom type with a Dict field, different constructors"
+      .value =
+        "False"
+    record
+      .name =
+        "Custom type with a Dict field, contents differ"
+      .value =
+        let
+          $n59 =
+            Case.Merge#1
+              Case.ascending
+          $n60 =
+            Case.Merge#1
+              Case.small
+          $n63 =
+            case
+              $n59
+            of
+              (Case.Merge#1 _) ->
+                case
+                  $n59
+                of
+                  (Case.Merge#1 $n61) ->
+                    case
+                      $n60
+                    of
+                      (Case.Merge#1 _) ->
+                        case
+                          $n60
+                        of
+                          (Case.Merge#1 $n62) ->
+                            app
+                              Dict.$i$Eq$Dict$eq$s3d1fe814
+                              $n61
+                              $n62
+
+                      _ ->
+                        Basics.False#1
+
+
+
+        in
+          case
+            $n63
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "Record with a Set field"
+      .value =
+        let
+          $n64 =
+            record
+              .members =
+                Case.setUp
+          $n65 =
+            record
+              .members =
+                Case.setDown
+          $n66 =
+            app
+              Set.$i$Eq$Set$eq$s38e5f2d9
+              access .members
+                $n64
+              access .members
+                $n65
+        in
+          case
+            $n66
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "/= at a Dict"
+      .value =
+        let
+          $n67 =
+            Case.ascending
+          $n68 =
+            Case.descending
+          $n69 =
+            app
+              Dict.$i$Eq$Dict$eq$s3d1fe814
+              $n67
+              $n68
+          $n70 =
+            case
+              $n69
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                Basics.True#0
+
+        in
+          case
+            $n70
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "/= at a Set"
+      .value =
+        let
+          $n79 =
+            Case.setUp
+          $n71 =
+            Case.setUp
+          $n80 =
+            case
+              $n71
+            of
+              (Set.Set_gren_builtin#0 $n72) ->
+                Set.Set_gren_builtin#0
+                  let
+                    $n73 =
+                      record
+                  in
+                    let
+                      $m33 =
+                        app
+                          Dict.setHelp$s62f97623$kU
+                          99i32
+                          $n73
+                          $n72
+                    in
+                      join
+                        $j34 =
+                          case
+                            $m33
+                          of
+                            $n78 ->
+                              $n78
+
+                      in
+                        case
+                          $m33
+                        of
+                          (Dict.RBNode_gren_builtin#0 $m35) ->
+                            case
+                              $m35
+                            of
+                              { color = $m36, key = $m37, left = $m38, right = $m39, value = $m40 } ->
+                                case
+                                  $m36
+                                of
+                                  Dict.Red#0 ->
+                                    case
+                                      $m33
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 { key = $n74, left = $n75, right = $n76, value = $n77 }) ->
+                                        Dict.RBNode_gren_builtin#0
+                                          record
+                                            .color =
+                                              Dict.Black#1
+                                            .key =
+                                              $n74
+                                            .left =
+                                              $n75
+                                            .right =
+                                              $n76
+                                            .value =
+                                              $n77
+
+                                  _ ->
+                                    jump $j34
+
+
+                          _ ->
+                            jump $j34
+
+
+          $n81 =
+            app
+              Set.$i$Eq$Set$eq$s38e5f2d9
+              $n79
+              $n80
+          $n82 =
+            case
+              $n81
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                Basics.True#0
+
+        in
+          case
+            $n82
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \answer ->
+    case
+      answer
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+

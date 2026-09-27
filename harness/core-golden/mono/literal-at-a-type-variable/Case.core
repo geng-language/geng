@@ -1,0 +1,934 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Float32
+  5 Inspect
+  6 String
+
+bumpAll : forall a. (Basics.Num a) => (Array.Array a -> Array.Array a)
+bumpAll =
+  \wit $w10 ->
+    \values ->
+      let
+        $n0 =
+          prim arr_length
+            values
+      in
+        let
+          $n1 =
+            app
+              Array.mapHelp
+              \v ->
+                app
+                  access .add
+                    $w10
+                  v
+                  app
+                    access .fromInt
+                      $w10
+                    10i32
+              values
+              0i32
+              $n0
+              prim tr_new
+                $n0
+        in
+          prim tr_to_array
+            $n1
+
+bumpAll$s8985f045 : (Array.Array Basics.UInt64 -> Array.Array Basics.UInt64)
+bumpAll$s8985f045 =
+  \values ->
+    let
+      $n0 =
+        prim arr_length
+          values
+    in
+      let
+        $n1 =
+          app
+            Array.mapHelp$kI8I8
+            \v ->
+              prim u64_add
+                v
+                10u64
+            values
+            0i32
+            $n0
+            prim tr_new
+              $n0
+      in
+        prim tr_to_array
+          $n1
+
+double : forall a. (Basics.Num a) => (a -> a)
+double =
+  \wit $w9 ->
+    \x ->
+      app
+        access .add
+          $w9
+        x
+        app
+          access .fromInt
+            $w9
+          1i32
+
+double$s0cf2bb52 : (Basics.UInt64 -> Basics.UInt64)
+double$s0cf2bb52 =
+  \x ->
+    prim u64_add
+      x
+      1u64
+
+double$s77bf9361 : (Basics.Int64 -> Basics.Int64)
+double$s77bf9361 =
+  \x ->
+    prim i64_add
+      x
+      1i64
+
+double$sb5061209 : (Basics.Float -> Basics.Float)
+double$sb5061209 =
+  \x ->
+    prim f64_add
+      x
+      1.0f64
+
+double$sb88dc0fc : (Basics.UInt32 -> Basics.UInt32)
+double$sb88dc0fc =
+  \x ->
+    prim u32_add
+      x
+      1u32
+
+double$sc5560dcb : (Basics.Int -> Basics.Int)
+double$sc5560dcb =
+  \x ->
+    prim i32_add
+      x
+      1i32
+
+double$sca84bd67 : (Basics.Float32 -> Basics.Float32)
+double$sca84bd67 =
+  \x ->
+    prim f32_add
+      x
+      1.0f32
+
+inc : forall number. (Basics.Num number) => (number -> number)
+inc =
+  \wit $w8 ->
+    \x ->
+      app
+        access .add
+          $w8
+        x
+        app
+          access .fromInt
+            $w8
+          1i32
+
+inc$s4c2ff089 : (Basics.UInt64 -> Basics.UInt64)
+inc$s4c2ff089 =
+  \x ->
+    prim u64_add
+      x
+      1u64
+
+isOne : forall a. (Basics.Eq a, Basics.Num a) => (a -> Basics.Bool)
+isOne =
+  \wit $w6, $w7 ->
+    \x ->
+      app
+        access .eq
+          $w6
+        x
+        app
+          access .fromInt
+            $w7
+          1i32
+
+isOne$s19a625dd : (Basics.Float32 -> Basics.Bool)
+isOne$s19a625dd =
+  \x ->
+    let
+      $n0 =
+        prim f32_eq
+          x
+          1.0f32
+    in
+      let
+        $n1 =
+          prim f32_isnan
+            x
+        $n2 =
+          prim f32_isnan
+            1.0f32
+        $n3 =
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              $n2
+            Basics.False#1 ->
+              Basics.False#1
+
+      in
+        case
+          $n0
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            $n3
+
+
+isOne$s90a0e2ef : (Basics.Int64 -> Basics.Bool)
+isOne$s90a0e2ef =
+  \x ->
+    prim i64_eq
+      x
+      1i64
+
+isOne$sc465f1ce : (Basics.UInt64 -> Basics.Bool)
+isOne$sc465f1ce =
+  \x ->
+    prim u64_eq
+      x
+      1u64
+
+isTenth : forall a. (Basics.Eq a, Basics.Fractional a) => (a -> Basics.Bool)
+isTenth =
+  \wit $w4, $w5 ->
+    \x ->
+      app
+        access .eq
+          $w4
+        x
+        app
+          access .fromFloat
+            $w5
+          0.1f64
+
+isTenth$s434bda28 : (Basics.Float -> Basics.Bool)
+isTenth$s434bda28 =
+  \x ->
+    let
+      $n0 =
+        prim f64_eq
+          x
+          0.1f64
+    in
+      let
+        $n1 =
+          prim f64_isnan
+            x
+        $n2 =
+          prim f64_isnan
+            0.1f64
+        $n3 =
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              $n2
+            Basics.False#1 ->
+              Basics.False#1
+
+      in
+        case
+          $n0
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            $n3
+
+
+isTenth$sfcb94fd9 : (Basics.Float32 -> Basics.Bool)
+isTenth$sfcb94fd9 =
+  \x ->
+    let
+      $n0 =
+        prim f32_eq
+          x
+          0.1f32
+    in
+      let
+        $n1 =
+          prim f32_isnan
+            x
+        $n2 =
+          prim f32_isnan
+            0.1f32
+        $n3 =
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              $n2
+            Basics.False#1 ->
+              Basics.False#1
+
+      in
+        case
+          $n0
+        of
+          Basics.True#0 ->
+            Basics.True#0
+          Basics.False#1 ->
+            $n3
+
+
+minusOne : forall a. (Basics.Num a) => (a -> a)
+minusOne =
+  \wit $w3 ->
+    \x ->
+      app
+        access .add
+          $w3
+        x
+        app
+          access .fromInt
+            $w3
+          -1i32
+
+minusOne$s3e5cc8cc : (Basics.UInt64 -> Basics.UInt64)
+minusOne$s3e5cc8cc =
+  \x ->
+    prim u64_add
+      x
+      18446744073709551615u64
+
+minusOne$s40acb917 : (Basics.UInt32 -> Basics.UInt32)
+minusOne$s40acb917 =
+  \x ->
+    prim u32_add
+      x
+      4294967295u32
+
+minusOne$sac03c57f : (Basics.Int64 -> Basics.Int64)
+minusOne$sac03c57f =
+  \x ->
+    prim i64_add
+      x
+      -1i64
+
+nan : Basics.Float
+nan =
+  prim f64_div
+    0.0f64
+    0.0f64
+
+pickOr : (Basics.Bool, Basics.Int64 -> Basics.Int64)
+pickOr =
+  \flag, n ->
+    let
+      numberFor$s0 =
+        \ok, v ->
+          case
+            ok
+          of
+            Basics.True#0 ->
+              v
+            Basics.False#1 ->
+              0i64
+
+    in
+      let
+        $n0 =
+          app
+            numberFor$s0
+            flag
+            n
+      in
+        let
+          $n1 =
+            app
+              numberFor$s0
+              case
+                flag
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  Basics.True#0
+
+              n
+        in
+          prim i64_add
+            $n0
+            $n1
+
+plusBig : forall a. (Basics.Num a) => (a -> a)
+plusBig =
+  \wit $w1 ->
+    \x ->
+      app
+        access .add
+          $w1
+        x
+        app
+          access .fromInt
+            $w1
+          16777217i32
+
+plusBig$s365a6412 : (Basics.Float32 -> Basics.Float32)
+plusBig$s365a6412 =
+  \x ->
+    prim f32_add
+      x
+      1.6777216e7f32
+
+plusMinInt : forall a. (Basics.Num a) => (a -> a)
+plusMinInt =
+  \wit $w0 ->
+    \x ->
+      app
+        access .add
+          $w0
+        x
+        app
+          access .fromInt
+            $w0
+          -2147483648i32
+
+plusMinInt$s5fb7e9c1 : (Basics.Int64 -> Basics.Int64)
+plusMinInt$s5fb7e9c1 =
+  \x ->
+    prim i64_add
+      x
+      -2147483648i64
+
+plusMinInt$s9cfe6869 : (Basics.Float -> Basics.Float)
+plusMinInt$s9cfe6869 =
+  \x ->
+    prim f64_add
+      x
+      -2.147483648e9f64
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "double at Int"
+      .value =
+        app
+          String.intDigits
+          -42i32
+    record
+      .name =
+        "double at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          42i64
+    record
+      .name =
+        "double at UInt32"
+      .value =
+        let
+          $n1 =
+            app
+              String.fromUInt32
+              42u32
+        in
+          let
+            $n2 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n3 =
+              prim str_append
+                " : "
+                $n2
+            $n4 =
+              prim str_append
+                $n1
+                $n3
+          in
+            prim str_append
+              "("
+              $n4
+    record
+      .name =
+        "double at UInt64"
+      .value =
+        let
+          $n5 =
+            app
+              String.fromUInt64
+              42u64
+        in
+          let
+            $n6 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n7 =
+              prim str_append
+                " : "
+                $n6
+            $n8 =
+              prim str_append
+                $n5
+                $n7
+          in
+            prim str_append
+              "("
+              $n8
+    record
+      .name =
+        "double at Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          prim f64_add
+            1.5f64
+            1.0f64
+    record
+      .name =
+        "double at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          prim f32_add
+            1.5f32
+            1.0f32
+    record
+      .name =
+        "isOne at Int64"
+      .value =
+        "True"
+    record
+      .name =
+        "isOne at UInt64"
+      .value =
+        "True"
+    record
+      .name =
+        "isOne at Float32"
+      .value =
+        let
+          $n9 =
+            prim f32_eq
+              1.0f32
+              1.0f32
+          $n10 =
+            prim f32_isnan
+              1.0f32
+          $n11 =
+            prim f32_isnan
+              1.0f32
+          $n12 =
+            case
+              $n10
+            of
+              Basics.True#0 ->
+                $n11
+              Basics.False#1 ->
+                Basics.False#1
+
+          $n13 =
+            case
+              $n9
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n12
+
+        in
+          case
+            $n13
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "an inferred context, at UInt64"
+      .value =
+        let
+          $n14 =
+            app
+              String.fromUInt64
+              42u64
+        in
+          let
+            $n15 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n16 =
+              prim str_append
+                " : "
+                $n15
+            $n17 =
+              prim str_append
+                $n14
+                $n16
+          in
+            prim str_append
+              "("
+              $n17
+    record
+      .name =
+        "a lambda, at UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$sdfe1f977
+          app
+            Case.bumpAll$s8985f045
+            array
+              1u64
+              2u64
+    record
+      .name =
+        "a local function, at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.pickOr
+            Basics.True#0
+            5i64
+    record
+      .name =
+        "-1 at UInt32"
+      .value =
+        let
+          $n18 =
+            app
+              String.fromUInt32
+              4294967295u32
+        in
+          let
+            $n19 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n20 =
+              prim str_append
+                " : "
+                $n19
+            $n21 =
+              prim str_append
+                $n18
+                $n20
+          in
+            prim str_append
+              "("
+              $n21
+    record
+      .name =
+        "-1 at UInt64"
+      .value =
+        let
+          $n22 =
+            app
+              String.fromUInt64
+              18446744073709551615u64
+        in
+          let
+            $n23 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n24 =
+              prim str_append
+                " : "
+                $n23
+            $n25 =
+              prim str_append
+                $n22
+                $n24
+          in
+            prim str_append
+              "("
+              $n25
+    record
+      .name =
+        "-1 at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          -1i64
+    record
+      .name =
+        "minInt at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          -2147483648i64
+    record
+      .name =
+        "minInt at Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          prim f64_add
+            0.0f64
+            -2.147483648e9f64
+    record
+      .name =
+        "16777217 at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          prim f32_add
+            0.0f32
+            1.6777216e7f32
+    record
+      .name =
+        "the same, written at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          1.6777216e7f32
+    record
+      .name =
+        "0.1 at Float32 is the single"
+      .value =
+        let
+          $n26 =
+            prim f64_to_f32
+              0.1f64
+          $n27 =
+            prim f32_eq
+              $n26
+              0.1f32
+          $n28 =
+            prim f32_isnan
+              $n26
+          $n29 =
+            prim f32_isnan
+              0.1f32
+          $n30 =
+            case
+              $n28
+            of
+              Basics.True#0 ->
+                $n29
+              Basics.False#1 ->
+                Basics.False#1
+
+          $n31 =
+            case
+              $n27
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n30
+
+        in
+          case
+            $n31
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "0.1 at Float"
+      .value =
+        let
+          $n32 =
+            prim f64_eq
+              0.1f64
+              0.1f64
+          $n33 =
+            prim f64_isnan
+              0.1f64
+          $n34 =
+            prim f64_isnan
+              0.1f64
+          $n35 =
+            case
+              $n33
+            of
+              Basics.True#0 ->
+                $n34
+              Basics.False#1 ->
+                Basics.False#1
+
+          $n36 =
+            case
+              $n32
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n35
+
+        in
+          case
+            $n36
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "abs -0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Math.abs$s5096b697
+            prim f64_neg
+              0.0f64
+    record
+      .name =
+        "abs 0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Math.abs$s5096b697
+            0.0f64
+    record
+      .name =
+        "abs -0.0 at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            Math.abs$s535cc8cc
+            let
+              $n37 =
+                prim f64_neg
+                  0.0f64
+            in
+              prim f64_to_f32
+                $n37
+    record
+      .name =
+        "abs -infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Math.abs$s5096b697
+            prim f64_div
+              -1.0f64
+              0.0f64
+    record
+      .name =
+        "abs nan is nan"
+      .value =
+        let
+          $n38 =
+            app
+              Math.abs$s5096b697
+              Case.nan
+          $n39 =
+            prim f64_isnan
+              $n38
+        in
+          case
+            $n39
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "abs -5"
+      .value =
+        app
+          String.intDigits
+          -5i32
+    record
+      .name =
+        "abs minInt"
+      .value =
+        let
+          $n42 =
+            app
+              String.intDigits
+              -2147483648i32
+        in
+          prim str_append
+            "-"
+            $n42
+    record
+      .name =
+        "abs at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          5i64
+    record
+      .name =
+        "abs UInt64 max"
+      .value =
+        let
+          $n43 =
+            app
+              String.fromUInt64
+              18446744073709551615u64
+        in
+          let
+            $n44 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n45 =
+              prim str_append
+                " : "
+                $n44
+            $n46 =
+              prim str_append
+                $n43
+                $n45
+          in
+            prim str_append
+              "("
+              $n46
+    record
+      .name =
+        "abs (0 : UInt32)"
+      .value =
+        let
+          $n47 =
+            app
+              String.fromUInt32
+              0u32
+        in
+          let
+            $n48 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n49 =
+              prim str_append
+                " : "
+                $n48
+            $n50 =
+              prim str_append
+                $n47
+                $n49
+          in
+            prim str_append
+              "("
+              $n50
+

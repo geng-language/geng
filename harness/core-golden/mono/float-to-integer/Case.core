@@ -1,0 +1,2166 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Float32
+  4 Int64
+  5 Math
+  6 String
+  7 UInt32
+  8 UInt64
+
+digitsInt64 : (Basics.Int64 -> String.String)
+digitsInt64 =
+  \n ->
+    let
+      $n0 =
+        prim i64_rem
+          n
+          10i64
+      $n1 =
+        prim i64_neg
+          $n0
+      $n2 =
+        let
+          $m2 =
+            let
+              $m0 =
+                prim i64_lt
+                  $n1
+                  2147483647i64
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim i64_lt
+                    2147483647i64
+                    $n1
+
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $m1 =
+                  prim i64_lt
+                    $n1
+                    -2147483648i64
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    -2147483648i32
+                  Basics.False#1 ->
+                    prim i64_to_i32
+                      $n1
+
+
+      digit =
+        let
+          $m3 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
+                    $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
+
+    in
+      let
+        quotient =
+          prim i64_div
+            n
+            10i64
+      in
+        let
+          $m4 =
+            prim i64_eq
+              quotient
+              0i64
+        in
+          case
+            $m4
+          of
+            Basics.True#0 ->
+              digit
+            Basics.False#1 ->
+              let
+                $n4 =
+                  app
+                    Case.digitsInt64
+                    quotient
+              in
+                prim str_append
+                  $n4
+                  digit
+
+
+int64Rows : Array.Array { name : String.String, value : String.String }
+int64Rows =
+  array
+    record
+      .name =
+        "Int64.truncate 1.0e18"
+      .value =
+        let
+          $n0 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_trunc
+                1.0e18f64
+        in
+          let
+            $m0 =
+              prim i64_lt
+                $n0
+                0i64
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      Case.digitsInt64
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n0
+
+    record
+      .name =
+        "Int64.floor -1.5"
+      .value =
+        let
+          $n2 =
+            prim f64_neg
+              1.5f64
+          $n3 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_floor
+                $n2
+        in
+          let
+            $m1 =
+              prim i64_lt
+                $n3
+                0i64
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      Case.digitsInt64
+                      $n3
+                in
+                  prim str_append
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n3
+
+    record
+      .name =
+        "Int64.round -1.5"
+      .value =
+        let
+          $n5 =
+            prim f64_neg
+              1.5f64
+          $n6 =
+            app
+              Int64.fromIntegralFloat
+              app
+                Int64.roundFloat
+                $n5
+        in
+          let
+            $m2 =
+              prim i64_lt
+                $n6
+                0i64
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      Case.digitsInt64
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n6
+
+    record
+      .name =
+        "Int64.truncate 9223372036854774784.0"
+      .value =
+        let
+          $n8 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_trunc
+                9.223372036854775e18f64
+        in
+          let
+            $m3 =
+              prim i64_lt
+                $n8
+                0i64
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      Case.digitsInt64
+                      $n8
+                in
+                  prim str_append
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n8
+
+    record
+      .name =
+        "Int64.truncate 9223372036854775808.0"
+      .value =
+        let
+          $n10 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_trunc
+                9.223372036854776e18f64
+        in
+          let
+            $m4 =
+              prim i64_lt
+                $n10
+                0i64
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      Case.digitsInt64
+                      $n10
+                in
+                  prim str_append
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n10
+
+    record
+      .name =
+        "Int64.truncate -9223372036854775808.0"
+      .value =
+        let
+          $n12 =
+            prim f64_neg
+              9.223372036854776e18f64
+          $n13 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_trunc
+                $n12
+        in
+          let
+            $m5 =
+              prim i64_lt
+                $n13
+                0i64
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n14 =
+                    app
+                      Case.digitsInt64
+                      $n13
+                in
+                  prim str_append
+                    "-"
+                    $n14
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n13
+
+    record
+      .name =
+        "Int64.truncate -9223372036854777856.0"
+      .value =
+        let
+          $n15 =
+            prim f64_neg
+              9.223372036854778e18f64
+          $n16 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_trunc
+                $n15
+        in
+          let
+            $m6 =
+              prim i64_lt
+                $n16
+                0i64
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                let
+                  $n17 =
+                    app
+                      Case.digitsInt64
+                      $n16
+                in
+                  prim str_append
+                    "-"
+                    $n17
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n16
+
+    record
+      .name =
+        "Int64.ceiling 1.0e30"
+      .value =
+        let
+          $n18 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_ceil
+                1.0e30f64
+        in
+          let
+            $m7 =
+              prim i64_lt
+                $n18
+                0i64
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n19 =
+                    app
+                      Case.digitsInt64
+                      $n18
+                in
+                  prim str_append
+                    "-"
+                    $n19
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n18
+
+    record
+      .name =
+        "Int64.floor -1.0e30"
+      .value =
+        let
+          $n20 =
+            prim f64_neg
+              1.0e30f64
+          $n21 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_floor
+                $n20
+        in
+          let
+            $m8 =
+              prim i64_lt
+                $n21
+                0i64
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $n22 =
+                    app
+                      Case.digitsInt64
+                      $n21
+                in
+                  prim str_append
+                    "-"
+                    $n22
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n21
+
+
+intBoundRows : Array.Array { name : String.String, value : String.String }
+intBoundRows =
+  array
+    record
+      .name =
+        "Math.truncate 2147483647.0"
+      .value =
+        let
+          $n0 =
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                2.147483647e9f64
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "Math.round 2147483647.5"
+      .value =
+        let
+          $n2 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                2.1474836475e9f64
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "Math.truncate 2147483647.5"
+      .value =
+        let
+          $n4 =
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                2.1474836475e9f64
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+    record
+      .name =
+        "Math.truncate 2147483648.0"
+      .value =
+        let
+          $n6 =
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                2.147483648e9f64
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n6
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      String.intDigits
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n6
+
+    record
+      .name =
+        "Math.truncate -2147483648.0"
+      .value =
+        let
+          $n8 =
+            prim f64_neg
+              2.147483648e9f64
+          $n9 =
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                $n8
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n9
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n10 =
+                    app
+                      String.intDigits
+                      $n9
+                in
+                  prim str_append
+                    "-"
+                    $n10
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n9
+
+    record
+      .name =
+        "Math.truncate -2147483649.0"
+      .value =
+        let
+          $n11 =
+            prim f64_neg
+              2.147483649e9f64
+          $n12 =
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                $n11
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n12
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n13 =
+                    app
+                      String.intDigits
+                      $n12
+                in
+                  prim str_append
+                    "-"
+                    $n13
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n12
+
+    record
+      .name =
+        "Math.ceiling 1.0e30"
+      .value =
+        let
+          $n14 =
+            app
+              Math.fromIntegralFloat
+              prim f64_ceil
+                1.0e30f64
+        in
+          let
+            $m6 =
+              prim i32_lt
+                $n14
+                0i32
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                let
+                  $n15 =
+                    app
+                      String.intDigits
+                      $n14
+                in
+                  prim str_append
+                    "-"
+                    $n15
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n14
+
+    record
+      .name =
+        "Math.floor -1.0e30"
+      .value =
+        let
+          $n16 =
+            prim f64_neg
+              1.0e30f64
+          $n17 =
+            app
+              Math.fromIntegralFloat
+              prim f64_floor
+                $n16
+        in
+          let
+            $m7 =
+              prim i32_lt
+                $n17
+                0i32
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n18 =
+                    app
+                      String.intDigits
+                      $n17
+                in
+                  prim str_append
+                    "-"
+                    $n18
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n17
+
+
+justUnderAHalf : Basics.Float
+justUnderAHalf =
+  0.49999999999999994f64
+
+negativeInfinity : Basics.Float
+negativeInfinity =
+  prim f64_div
+    -1.0f64
+    0.0f64
+
+notANumber : Basics.Float
+notANumber =
+  prim f64_div
+    0.0f64
+    0.0f64
+
+positiveInfinity : Basics.Float
+positiveInfinity =
+  prim f64_div
+    1.0f64
+    0.0f64
+
+showInt : (Basics.Int -> String.String)
+showInt =
+  \n ->
+    let
+      $m0 =
+        prim i32_lt
+          n
+          0i32
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          let
+            $n0 =
+              app
+                String.intDigits
+                n
+          in
+            prim str_append
+              "-"
+              $n0
+        Basics.False#1 ->
+          app
+            String.intDigits
+            prim i32_neg
+              n
+
+
+showInt64 : (Basics.Int64 -> String.String)
+showInt64 =
+  \n ->
+    let
+      $m0 =
+        prim i64_lt
+          n
+          0i64
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          let
+            $n0 =
+              app
+                Case.digitsInt64
+                n
+          in
+            prim str_append
+              "-"
+              $n0
+        Basics.False#1 ->
+          app
+            Case.digitsInt64
+            prim i64_neg
+              n
+
+
+showUInt32 : (Basics.UInt32 -> String.String)
+showUInt32 =
+  \n ->
+    let
+      $n0 =
+        prim u32_rem
+          n
+          10u32
+      $n1 =
+        let
+          $m1 =
+            let
+              $m0 =
+                prim u32_lt
+                  $n0
+                  2147483647u32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u32_lt
+                    2147483647u32
+                    $n0
+
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              prim u32_as_i32
+                $n0
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n1
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  app
+                    String.intDigits
+                    $n1
+              in
+                prim str_append
+                  "-"
+                  $n2
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n1
+
+    in
+      let
+        quotient =
+          prim u32_div
+            n
+            10u32
+      in
+        let
+          $m3 =
+            prim u32_eq
+              quotient
+              0u32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              digit
+            Basics.False#1 ->
+              let
+                $n3 =
+                  app
+                    Case.showUInt32
+                    quotient
+              in
+                prim str_append
+                  $n3
+                  digit
+
+
+showUInt64 : (Basics.UInt64 -> String.String)
+showUInt64 =
+  \n ->
+    let
+      $n0 =
+        prim u64_rem
+          n
+          10u64
+      $n2 =
+        let
+          $m1 =
+            let
+              $m0 =
+                prim u64_lt
+                  $n0
+                  2147483647u64
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u64_lt
+                    2147483647u64
+                    $n0
+
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $n1 =
+                  prim u64_to_u32
+                    $n0
+              in
+                prim u32_as_i32
+                  $n1
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
+                    $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
+
+    in
+      let
+        quotient =
+          prim u64_div
+            n
+            10u64
+      in
+        let
+          $m3 =
+            prim u64_eq
+              quotient
+              0u64
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              digit
+            Basics.False#1 ->
+              let
+                $n4 =
+                  app
+                    Case.showUInt64
+                    quotient
+              in
+                prim str_append
+                  $n4
+                  digit
+
+
+halfwayRows : Array.Array { name : String.String, value : String.String }
+halfwayRows =
+  array
+    record
+      .name =
+        "Math.round 0.49999999999999994"
+      .value =
+        let
+          $n0 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                0.49999999999999994f64
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "Int64.round 0.49999999999999994"
+      .value =
+        let
+          $n2 =
+            app
+              Int64.fromIntegralFloat
+              app
+                Int64.roundFloat
+                0.49999999999999994f64
+        in
+          let
+            $m1 =
+              prim i64_lt
+                $n2
+                0i64
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      Case.digitsInt64
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n2
+
+    record
+      .name =
+        "UInt32.round 0.49999999999999994"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.round
+            0.49999999999999994f64
+    record
+      .name =
+        "UInt64.round 0.49999999999999994"
+      .value =
+        app
+          Case.showUInt64
+          app
+            UInt64.fromFloatBelow
+            Int64.round
+            0.49999999999999994f64
+    record
+      .name =
+        "Math.round 0.5"
+      .value =
+        let
+          $n4 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                0.5f64
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+
+nonFiniteRows : Array.Array { name : String.String, value : String.String }
+nonFiniteRows =
+  array
+    record
+      .name =
+        "Math.round NaN"
+      .value =
+        let
+          $n0 =
+            Case.notANumber
+          $n1 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                $n0
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n1
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n2 =
+                    app
+                      String.intDigits
+                      $n1
+                in
+                  prim str_append
+                    "-"
+                    $n2
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n1
+
+    record
+      .name =
+        "Math.floor Infinity"
+      .value =
+        let
+          $n3 =
+            Case.positiveInfinity
+          $n4 =
+            app
+              Math.fromIntegralFloat
+              prim f64_floor
+                $n3
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+    record
+      .name =
+        "Math.ceiling -Infinity"
+      .value =
+        let
+          $n6 =
+            Case.negativeInfinity
+          $n7 =
+            app
+              Math.fromIntegralFloat
+              prim f64_ceil
+                $n6
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n7
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n8 =
+                    app
+                      String.intDigits
+                      $n7
+                in
+                  prim str_append
+                    "-"
+                    $n8
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n7
+
+    record
+      .name =
+        "Int64.round NaN"
+      .value =
+        let
+          $n9 =
+            Case.notANumber
+          $n10 =
+            app
+              Int64.fromIntegralFloat
+              app
+                Int64.roundFloat
+                $n9
+        in
+          let
+            $m3 =
+              prim i64_lt
+                $n10
+                0i64
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      Case.digitsInt64
+                      $n10
+                in
+                  prim str_append
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n10
+
+    record
+      .name =
+        "Int64.floor Infinity"
+      .value =
+        let
+          $n12 =
+            Case.positiveInfinity
+          $n13 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_floor
+                $n12
+        in
+          let
+            $m4 =
+              prim i64_lt
+                $n13
+                0i64
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n14 =
+                    app
+                      Case.digitsInt64
+                      $n13
+                in
+                  prim str_append
+                    "-"
+                    $n14
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n13
+
+    record
+      .name =
+        "Int64.ceiling -Infinity"
+      .value =
+        let
+          $n15 =
+            Case.negativeInfinity
+          $n16 =
+            app
+              Int64.fromIntegralFloat
+              prim f64_ceil
+                $n15
+        in
+          let
+            $m5 =
+              prim i64_lt
+                $n16
+                0i64
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n17 =
+                    app
+                      Case.digitsInt64
+                      $n16
+                in
+                  prim str_append
+                    "-"
+                    $n17
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n16
+
+    record
+      .name =
+        "UInt32.round NaN"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.round
+            Case.notANumber
+    record
+      .name =
+        "UInt32.floor Infinity"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.floor
+            Case.positiveInfinity
+    record
+      .name =
+        "UInt32.ceiling -Infinity"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.ceiling
+            Case.negativeInfinity
+    record
+      .name =
+        "UInt64.round NaN"
+      .value =
+        app
+          Case.showUInt64
+          let
+            $n18 =
+              Case.notANumber
+          in
+            app
+              UInt64.fromFloatBelow
+              Int64.round
+              $n18
+    record
+      .name =
+        "UInt64.floor Infinity"
+      .value =
+        app
+          Case.showUInt64
+          let
+            $n19 =
+              Case.positiveInfinity
+          in
+            app
+              UInt64.fromFloatBelow
+              Int64.floor
+              $n19
+    record
+      .name =
+        "UInt64.ceiling -Infinity"
+      .value =
+        app
+          Case.showUInt64
+          let
+            $n20 =
+              Case.negativeInfinity
+          in
+            app
+              UInt64.fromFloatBelow
+              Int64.ceiling
+              $n20
+
+signRows : Array.Array { name : String.String, value : String.String }
+signRows =
+  array
+    record
+      .name =
+        "Math.round 1.5"
+      .value =
+        let
+          $n0 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                1.5f64
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "Math.round 2.5"
+      .value =
+        let
+          $n2 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                2.5f64
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "Math.round -1.5"
+      .value =
+        let
+          $n4 =
+            prim f64_neg
+              1.5f64
+          $n5 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                $n4
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n5
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n6 =
+                    app
+                      String.intDigits
+                      $n5
+                in
+                  prim str_append
+                    "-"
+                    $n6
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n5
+
+    record
+      .name =
+        "Math.round -2.5"
+      .value =
+        let
+          $n7 =
+            prim f64_neg
+              2.5f64
+          $n8 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                $n7
+        in
+          let
+            $m3 =
+              prim i32_lt
+                $n8
+                0i32
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n9 =
+                    app
+                      String.intDigits
+                      $n8
+                in
+                  prim str_append
+                    "-"
+                    $n9
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n8
+
+    record
+      .name =
+        "Math.floor 1.8"
+      .value =
+        let
+          $n10 =
+            app
+              Math.fromIntegralFloat
+              prim f64_floor
+                1.8f64
+        in
+          let
+            $m4 =
+              prim i32_lt
+                $n10
+                0i32
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n11 =
+                    app
+                      String.intDigits
+                      $n10
+                in
+                  prim str_append
+                    "-"
+                    $n11
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n10
+
+    record
+      .name =
+        "Math.floor -1.2"
+      .value =
+        let
+          $n12 =
+            prim f64_neg
+              1.2f64
+          $n13 =
+            app
+              Math.fromIntegralFloat
+              prim f64_floor
+                $n12
+        in
+          let
+            $m5 =
+              prim i32_lt
+                $n13
+                0i32
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n14 =
+                    app
+                      String.intDigits
+                      $n13
+                in
+                  prim str_append
+                    "-"
+                    $n14
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n13
+
+    record
+      .name =
+        "Math.ceiling 1.2"
+      .value =
+        let
+          $n15 =
+            app
+              Math.fromIntegralFloat
+              prim f64_ceil
+                1.2f64
+        in
+          let
+            $m6 =
+              prim i32_lt
+                $n15
+                0i32
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                let
+                  $n16 =
+                    app
+                      String.intDigits
+                      $n15
+                in
+                  prim str_append
+                    "-"
+                    $n16
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n15
+
+    record
+      .name =
+        "Math.ceiling -1.2"
+      .value =
+        let
+          $n17 =
+            prim f64_neg
+              1.2f64
+          $n18 =
+            app
+              Math.fromIntegralFloat
+              prim f64_ceil
+                $n17
+        in
+          let
+            $m7 =
+              prim i32_lt
+                $n18
+                0i32
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n19 =
+                    app
+                      String.intDigits
+                      $n18
+                in
+                  prim str_append
+                    "-"
+                    $n19
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n18
+
+    record
+      .name =
+        "Math.truncate 1.8"
+      .value =
+        let
+          $n20 =
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                1.8f64
+        in
+          let
+            $m8 =
+              prim i32_lt
+                $n20
+                0i32
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $n21 =
+                    app
+                      String.intDigits
+                      $n20
+                in
+                  prim str_append
+                    "-"
+                    $n21
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n20
+
+    record
+      .name =
+        "Math.truncate -1.2"
+      .value =
+        let
+          $n22 =
+            prim f64_neg
+              1.2f64
+          $n23 =
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                $n22
+        in
+          let
+            $m9 =
+              prim i32_lt
+                $n23
+                0i32
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                let
+                  $n24 =
+                    app
+                      String.intDigits
+                      $n23
+                in
+                  prim str_append
+                    "-"
+                    $n24
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n23
+
+
+ten32 : Basics.UInt32
+ten32 =
+  10u32
+
+ten64 : Basics.Int64
+ten64 =
+  10i64
+
+ten64u : Basics.UInt64
+ten64u =
+  10u64
+
+uint32Rows : Array.Array { name : String.String, value : String.String }
+uint32Rows =
+  array
+    record
+      .name =
+        "UInt32.truncate 4294967295.0"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.truncate
+            4.294967295e9f64
+    record
+      .name =
+        "UInt32.truncate 4294967296.0"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.truncate
+            4.294967296e9f64
+    record
+      .name =
+        "UInt32.round 2147483648.5"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.round
+            2.1474836485e9f64
+    record
+      .name =
+        "UInt32.floor -0.5"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.floor
+            prim f64_neg
+              0.5f64
+    record
+      .name =
+        "UInt32.ceiling -0.5"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.ceiling
+            prim f64_neg
+              0.5f64
+    record
+      .name =
+        "UInt32.truncate -1.0e30"
+      .value =
+        app
+          Case.showUInt32
+          app
+            UInt32.truncate
+            prim f64_neg
+              1.0e30f64
+
+uint64Rows : Array.Array { name : String.String, value : String.String }
+uint64Rows =
+  array
+    record
+      .name =
+        "UInt64.round 1.5"
+      .value =
+        app
+          Case.showUInt64
+          app
+            UInt64.fromFloatBelow
+            Int64.round
+            1.5f64
+    record
+      .name =
+        "UInt64.floor -1.5"
+      .value =
+        app
+          Case.showUInt64
+          let
+            $n0 =
+              prim f64_neg
+                1.5f64
+          in
+            app
+              UInt64.fromFloatBelow
+              Int64.floor
+              $n0
+    record
+      .name =
+        "UInt64.truncate 1.0e19"
+      .value =
+        app
+          Case.showUInt64
+          app
+            UInt64.fromFloatBelow
+            Int64.truncate
+            1.0e19f64
+    record
+      .name =
+        "UInt64.truncate 9223372036854775808.0"
+      .value =
+        app
+          Case.showUInt64
+          app
+            UInt64.fromFloatBelow
+            Int64.truncate
+            9.223372036854776e18f64
+    record
+      .name =
+        "UInt64.truncate 18446744073709549568.0"
+      .value =
+        app
+          Case.showUInt64
+          app
+            UInt64.fromFloatBelow
+            Int64.truncate
+            1.844674407370955e19f64
+    record
+      .name =
+        "UInt64.truncate 18446744073709551616.0"
+      .value =
+        app
+          Case.showUInt64
+          app
+            UInt64.fromFloatBelow
+            Int64.truncate
+            1.8446744073709552e19f64
+    record
+      .name =
+        "UInt64.round 18446744073709549568.0"
+      .value =
+        app
+          Case.showUInt64
+          app
+            UInt64.fromFloatBelow
+            Int64.round
+            1.844674407370955e19f64
+
+widenedRows : Array.Array { name : String.String, value : String.String }
+widenedRows =
+  array
+    record
+      .name =
+        "Math.round (Float32.toFloat (Float32.fromFloat 2.5))"
+      .value =
+        let
+          $n0 =
+            prim f64_to_f32
+              2.5f64
+          $n1 =
+            prim f32_to_f64
+              $n0
+          $n2 =
+            app
+              Math.fromIntegralFloat
+              app
+                Math.roundFloat
+                $n1
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "Int64.round (Float32.toFloat (Float32.fromFloat 16777217.0))"
+      .value =
+        let
+          $n4 =
+            prim f64_to_f32
+              1.6777217e7f64
+          $n5 =
+            prim f32_to_f64
+              $n4
+          $n6 =
+            app
+              Int64.fromIntegralFloat
+              app
+                Int64.roundFloat
+                $n5
+        in
+          let
+            $m1 =
+              prim i64_lt
+                $n6
+                0i64
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      Case.digitsInt64
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n6
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n12 =
+      Case.signRows
+  in
+    let
+      $n10 =
+        Case.halfwayRows
+      $n8 =
+        Case.intBoundRows
+      $n6 =
+        Case.int64Rows
+      $n4 =
+        Case.uint32Rows
+      $n2 =
+        Case.uint64Rows
+      $n0 =
+        Case.nonFiniteRows
+      $n1 =
+        Case.widenedRows
+      $n3 =
+        prim arr_append
+          $n0
+          $n1
+      $n5 =
+        prim arr_append
+          $n2
+          $n3
+      $n7 =
+        prim arr_append
+          $n4
+          $n5
+      $n9 =
+        prim arr_append
+          $n6
+          $n7
+      $n11 =
+        prim arr_append
+          $n8
+          $n9
+      $n13 =
+        prim arr_append
+          $n10
+          $n11
+    in
+      prim arr_append
+        $n12
+        $n13
+
+zero32 : Basics.UInt32
+zero32 =
+  0u32
+
+zero64 : Basics.Int64
+zero64 =
+  0i64
+
+zero64u : Basics.UInt64
+zero64u =
+  0u64
+

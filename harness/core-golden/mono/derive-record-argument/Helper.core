@@ -1,0 +1,781 @@
+module Helper
+
+-- files
+  0 Helper
+  1 Array
+  2 Basics
+  3 Inspect
+  4 Maybe
+  5 String
+
+data Helper.Piece
+  | 0 Helper.Spaces String.String
+  | 1 Helper.Break { comment : Maybe.Maybe { text : String.String }, newline : Basics.Bool }
+
+data Helper.Row
+  | 0 Helper.Row (Array.Array { key : String.String, value : Basics.Int })
+  | 1 Helper.Nested (Maybe.Maybe { outer : { inner : Basics.Int } })
+
+
+derived instance Basics.Eq Helper.Piece
+  eq =
+    Helper.$i$Eq$Piece$eq
+
+derived instance Basics.Eq Helper.Row
+  eq =
+    Helper.$i$Eq$Row$eq
+
+derived instance Basics.Ord Helper.Piece
+  compare =
+    Helper.$i$Ord$Piece$compare
+
+derived instance Basics.Ord Helper.Row
+  compare =
+    Helper.$i$Ord$Row$compare
+
+derived instance Inspect.Inspect Helper.Piece
+  inspect =
+    Helper.$i$Inspect$Piece$inspect
+  inspectAnnotation =
+    Helper.$i$Inspect$Piece$inspectAnnotation
+
+derived instance Inspect.Inspect Helper.Row
+  inspect =
+    Helper.$i$Inspect$Row$inspect
+  inspectAnnotation =
+    Helper.$i$Inspect$Row$inspectAnnotation
+
+
+$i$Eq$Piece$eq : (Helper.Piece, Helper.Piece -> Basics.Bool)
+$i$Eq$Piece$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Spaces#0 _) ->
+        case
+          $0
+        of
+          (Helper.Spaces#0 $l0) ->
+            case
+              $1
+            of
+              (Helper.Spaces#0 _) ->
+                case
+                  $1
+                of
+                  (Helper.Spaces#0 $r0) ->
+                    prim str_eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+      (Helper.Break#1 _) ->
+        case
+          $0
+        of
+          (Helper.Break#1 $l0) ->
+            case
+              $1
+            of
+              (Helper.Break#1 _) ->
+                case
+                  $1
+                of
+                  (Helper.Break#1 $r0) ->
+                    let
+                      $n0 =
+                        access .comment
+                          $l0
+                      $n1 =
+                        access .comment
+                          $r0
+                    in
+                      let
+                        $m0 =
+                          case
+                            $n0
+                          of
+                            (Maybe.Just#0 _) ->
+                              case
+                                $n0
+                              of
+                                (Maybe.Just#0 $n2) ->
+                                  case
+                                    $n1
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        $n1
+                                      of
+                                        (Maybe.Just#0 $n3) ->
+                                          let
+                                            $n4 =
+                                              access .text
+                                                $n2
+                                          in
+                                            let
+                                              $n5 =
+                                                access .text
+                                                  $n3
+                                            in
+                                              prim str_eq
+                                                $n4
+                                                $n5
+
+                                    _ ->
+                                      Basics.False#1
+
+
+                            Maybe.Nothing#1 ->
+                              case
+                                $n1
+                              of
+                                Maybe.Nothing#1 ->
+                                  Basics.True#0
+                                _ ->
+                                  Basics.False#1
+
+
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n6 =
+                                access .newline
+                                  $l0
+                            in
+                              let
+                                $n7 =
+                                  access .newline
+                                    $r0
+                              in
+                                case
+                                  $n6
+                                of
+                                  Basics.True#0 ->
+                                    $n7
+                                  Basics.False#1 ->
+                                    case
+                                      $n7
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        Basics.True#0
+
+
+                          Basics.False#1 ->
+                            Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Piece : { eq : (Helper.Piece, Helper.Piece -> Basics.Bool) }
+$i$Eq$Piece =
+  record
+    .eq =
+      Helper.$i$Eq$Piece$eq
+
+$i$Eq$Row$eq : (Helper.Row, Helper.Row -> Basics.Bool)
+$i$Eq$Row$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Row#0 _) ->
+        case
+          $0
+        of
+          (Helper.Row#0 $l0) ->
+            case
+              $1
+            of
+              (Helper.Row#0 _) ->
+                case
+                  $1
+                of
+                  (Helper.Row#0 $r0) ->
+                    let
+                      $n0 =
+                        prim arr_length
+                          $l0
+                      $n1 =
+                        prim arr_length
+                          $r0
+                    in
+                      let
+                        $m0 =
+                          prim i32_eq
+                            $n0
+                            $n1
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            app
+                              Array.eqFrom$s6b5ab6a5
+                              0i32
+                              $l0
+                              $r0
+                          Basics.False#1 ->
+                            Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+      (Helper.Nested#1 _) ->
+        case
+          $0
+        of
+          (Helper.Nested#1 $l0) ->
+            case
+              $1
+            of
+              (Helper.Nested#1 _) ->
+                case
+                  $1
+                of
+                  (Helper.Nested#1 $r0) ->
+                    case
+                      $l0
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $l0
+                        of
+                          (Maybe.Just#0 $n2) ->
+                            case
+                              $r0
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $r0
+                                of
+                                  (Maybe.Just#0 $n3) ->
+                                    let
+                                      $n4 =
+                                        access .outer
+                                          $n2
+                                    in
+                                      let
+                                        $n5 =
+                                          access .outer
+                                            $n3
+                                      in
+                                        let
+                                          $n6 =
+                                            access .inner
+                                              $n4
+                                        in
+                                          let
+                                            $n7 =
+                                              access .inner
+                                                $n5
+                                          in
+                                            prim i32_eq
+                                              $n6
+                                              $n7
+
+                              _ ->
+                                Basics.False#1
+
+
+                      Maybe.Nothing#1 ->
+                        case
+                          $r0
+                        of
+                          Maybe.Nothing#1 ->
+                            Basics.True#0
+                          _ ->
+                            Basics.False#1
+
+
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Row : { eq : (Helper.Row, Helper.Row -> Basics.Bool) }
+$i$Eq$Row =
+  record
+    .eq =
+      Helper.$i$Eq$Row$eq
+
+$i$Inspect$Piece$inspect : (Helper.Piece -> String.String)
+$i$Inspect$Piece$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Spaces#0 _) ->
+        case
+          $0
+        of
+          (Helper.Spaces#0 $c0) ->
+            let
+              $n0 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.$i$Inspect$String$inspect
+                      $c0
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $m0 =
+                    prim i32_eq
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "Spaces"
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          app
+                            String.join
+                            " "
+                            $n0
+                        $n3 =
+                          prim str_append
+                            " "
+                            $n2
+                      in
+                        prim str_append
+                          "Spaces"
+                          $n3
+
+
+      (Helper.Break#1 _) ->
+        case
+          $0
+        of
+          (Helper.Break#1 $c0) ->
+            let
+              $n5 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "comment"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$Maybe$inspect$sc9eb135a
+                              access .comment
+                                $c0
+                        record
+                          .name =
+                            "newline"
+                          .value =
+                            let
+                              $n4 =
+                                access .newline
+                                  $c0
+                            in
+                              case
+                                $n4
+                              of
+                                Basics.True#0 ->
+                                  "True"
+                                Basics.False#1 ->
+                                  "False"
+
+            in
+              let
+                $n6 =
+                  prim arr_length
+                    $n5
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n6
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Break"
+                    Basics.False#1 ->
+                      let
+                        $n7 =
+                          app
+                            String.join
+                            " "
+                            $n5
+                        $n8 =
+                          prim str_append
+                            " "
+                            $n7
+                      in
+                        prim str_append
+                          "Break"
+                          $n8
+
+
+
+
+$i$Inspect$Piece$inspectAnnotation : (Inspect.Proxy Helper.Piece -> Maybe.Maybe String.String)
+$i$Inspect$Piece$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Piece : { inspect : (Helper.Piece -> String.String), inspectAnnotation : (Inspect.Proxy Helper.Piece -> Maybe.Maybe String.String) }
+$i$Inspect$Piece =
+  record
+    .inspect =
+      Helper.$i$Inspect$Piece$inspect
+    .inspectAnnotation =
+      Helper.$i$Inspect$Piece$inspectAnnotation
+
+$i$Inspect$Row$inspect : (Helper.Row -> String.String)
+$i$Inspect$Row$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Row#0 _) ->
+        case
+          $0
+        of
+          (Helper.Row#0 $c0) ->
+            let
+              $n0 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.$i$Inspect$Array$inspect$se0dfaae2
+                      $c0
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $m0 =
+                    prim i32_eq
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "Row"
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          app
+                            String.join
+                            " "
+                            $n0
+                        $n3 =
+                          prim str_append
+                            " "
+                            $n2
+                      in
+                        prim str_append
+                          "Row"
+                          $n3
+
+
+      (Helper.Nested#1 _) ->
+        case
+          $0
+        of
+          (Helper.Nested#1 $c0) ->
+            let
+              $n4 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.$i$Inspect$Maybe$inspect$s171ab611
+                      $c0
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n5
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Nested"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
+                          prim str_append
+                            " "
+                            $n6
+                      in
+                        prim str_append
+                          "Nested"
+                          $n7
+
+
+
+
+$i$Inspect$Row$inspectAnnotation : (Inspect.Proxy Helper.Row -> Maybe.Maybe String.String)
+$i$Inspect$Row$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Row : { inspect : (Helper.Row -> String.String), inspectAnnotation : (Inspect.Proxy Helper.Row -> Maybe.Maybe String.String) }
+$i$Inspect$Row =
+  record
+    .inspect =
+      Helper.$i$Inspect$Row$inspect
+    .inspectAnnotation =
+      Helper.$i$Inspect$Row$inspectAnnotation
+
+$i$Ord$Piece$compare : (Helper.Piece, Helper.Piece -> Basics.Order)
+$i$Ord$Piece$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Spaces#0 _) ->
+        case
+          $0
+        of
+          (Helper.Spaces#0 $l0) ->
+            case
+              $1
+            of
+              (Helper.Spaces#0 _) ->
+                case
+                  $1
+                of
+                  (Helper.Spaces#0 $r0) ->
+                    let
+                      $n0 =
+                        prim str_cmp
+                          $l0
+                          $r0
+                    in
+                      let
+                        $m2 =
+                          prim i32_lt
+                            $n0
+                            0i32
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            Basics.LT#0
+                          Basics.False#1 ->
+                            let
+                              $m1 =
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      $n0
+                                      0i32
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      prim i32_lt
+                                        0i32
+                                        $n0
+
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  Basics.GT#2
+                                Basics.False#1 ->
+                                  Basics.EQ#1
+
+
+
+              _ ->
+                Basics.LT#0
+
+
+      (Helper.Break#1 _) ->
+        case
+          $0
+        of
+          (Helper.Break#1 $l0) ->
+            case
+              $1
+            of
+              (Helper.Break#1 _) ->
+                case
+                  $1
+                of
+                  (Helper.Break#1 $r0) ->
+                    let
+                      $m3 =
+                        app
+                          Maybe.$i$Ord$Maybe$compare$sc2bec0a3
+                          access .comment
+                            $l0
+                          access .comment
+                            $r0
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.EQ#1 ->
+                          let
+                            $n1 =
+                              access .newline
+                                $l0
+                          in
+                            let
+                              $n2 =
+                                access .newline
+                                  $r0
+                            in
+                              case
+                                $n1
+                              of
+                                Basics.True#0 ->
+                                  case
+                                    $n2
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.EQ#1
+                                    Basics.False#1 ->
+                                      Basics.GT#2
+
+                                Basics.False#1 ->
+                                  case
+                                    $n2
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.LT#0
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+                        _ ->
+                          case
+                            $m3
+                          of
+                            $o ->
+                              $o
+
+
+
+              (Helper.Spaces#0 _) ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Piece : { compare : (Helper.Piece, Helper.Piece -> Basics.Order) }
+$i$Ord$Piece =
+  record
+    .compare =
+      Helper.$i$Ord$Piece$compare
+
+$i$Ord$Row$compare : (Helper.Row, Helper.Row -> Basics.Order)
+$i$Ord$Row$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Row#0 _) ->
+        case
+          $0
+        of
+          (Helper.Row#0 $l0) ->
+            case
+              $1
+            of
+              (Helper.Row#0 _) ->
+                case
+                  $1
+                of
+                  (Helper.Row#0 $r0) ->
+                    app
+                      Array.compareFrom$s8e4becd2
+                      0i32
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.LT#0
+
+
+      (Helper.Nested#1 _) ->
+        case
+          $0
+        of
+          (Helper.Nested#1 $l0) ->
+            case
+              $1
+            of
+              (Helper.Nested#1 _) ->
+                case
+                  $1
+                of
+                  (Helper.Nested#1 $r0) ->
+                    app
+                      Maybe.$i$Ord$Maybe$compare$sdae3d5db
+                      $l0
+                      $r0
+
+              (Helper.Row#0 _) ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Row : { compare : (Helper.Row, Helper.Row -> Basics.Order) }
+$i$Ord$Row =
+  record
+    .compare =
+      Helper.$i$Ord$Row$compare
+

@@ -1,0 +1,2063 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 FileSystem
+  5 FileSystem.Path
+  6 Inspect
+  7 Maybe
+  8 Source
+  9 String
+  10 Task
+
+data Case.Event
+  | 0 Case.Top FileSystem.WatchEvent
+  | 1 Case.Deep FileSystem.WatchEvent
+
+
+derived instance Basics.Eq Case.Event
+  eq =
+    Case.$i$Eq$Event$eq
+
+derived instance Basics.Ord Case.Event
+  compare =
+    Case.$i$Ord$Event$compare
+
+derived instance Inspect.Inspect Case.Event
+  inspect =
+    Case.$i$Inspect$Event$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Event$inspectAnnotation
+
+
+$i$Eq$Event$eq : (Case.Event, Case.Event -> Basics.Bool)
+$i$Eq$Event$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Top#0 _) ->
+        case
+          $0
+        of
+          (Case.Top#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Top#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Top#0 $r0) ->
+                    case
+                      $l0
+                    of
+                      (FileSystem.Changed#0 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Changed#0 $n0) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Changed#0 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Changed#0 $n1) ->
+                                    app
+                                      Maybe.$i$Eq$Maybe$eq$s76390856
+                                      $n0
+                                      $n1
+
+                              _ ->
+                                Basics.False#1
+
+
+                      (FileSystem.Moved#1 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Moved#1 $n2) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Moved#1 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Moved#1 $n3) ->
+                                    app
+                                      Maybe.$i$Eq$Maybe$eq$s76390856
+                                      $n2
+                                      $n3
+
+                              _ ->
+                                Basics.False#1
+
+
+
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Deep#1 _) ->
+        case
+          $0
+        of
+          (Case.Deep#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Deep#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Deep#1 $r0) ->
+                    case
+                      $l0
+                    of
+                      (FileSystem.Changed#0 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Changed#0 $n4) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Changed#0 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Changed#0 $n5) ->
+                                    app
+                                      Maybe.$i$Eq$Maybe$eq$s76390856
+                                      $n4
+                                      $n5
+
+                              _ ->
+                                Basics.False#1
+
+
+                      (FileSystem.Moved#1 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Moved#1 $n6) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Moved#1 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Moved#1 $n7) ->
+                                    app
+                                      Maybe.$i$Eq$Maybe$eq$s76390856
+                                      $n6
+                                      $n7
+
+                              _ ->
+                                Basics.False#1
+
+
+
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Event : { eq : (Case.Event, Case.Event -> Basics.Bool) }
+$i$Eq$Event =
+  record
+    .eq =
+      Case.$i$Eq$Event$eq
+
+$i$Inspect$Event$inspect : (Case.Event -> String.String)
+$i$Inspect$Event$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Top#0 _) ->
+        case
+          $0
+        of
+          (Case.Top#0 $c0) ->
+            let
+              $n0 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      FileSystem.$i$Inspect$WatchEvent$inspect
+                      $c0
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $m0 =
+                    prim i32_eq
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "Top"
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          app
+                            String.join
+                            " "
+                            $n0
+                        $n3 =
+                          prim str_append
+                            " "
+                            $n2
+                      in
+                        prim str_append
+                          "Top"
+                          $n3
+
+
+      (Case.Deep#1 _) ->
+        case
+          $0
+        of
+          (Case.Deep#1 $c0) ->
+            let
+              $n4 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      FileSystem.$i$Inspect$WatchEvent$inspect
+                      $c0
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n5
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Deep"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
+                          prim str_append
+                            " "
+                            $n6
+                      in
+                        prim str_append
+                          "Deep"
+                          $n7
+
+
+
+
+$i$Inspect$Event$inspectAnnotation : (Inspect.Proxy Case.Event -> Maybe.Maybe String.String)
+$i$Inspect$Event$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Event : { inspect : (Case.Event -> String.String), inspectAnnotation : (Inspect.Proxy Case.Event -> Maybe.Maybe String.String) }
+$i$Inspect$Event =
+  record
+    .inspect =
+      Case.$i$Inspect$Event$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Event$inspectAnnotation
+
+$i$Ord$Event$compare : (Case.Event, Case.Event -> Basics.Order)
+$i$Ord$Event$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Top#0 _) ->
+        case
+          $0
+        of
+          (Case.Top#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Top#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Top#0 $r0) ->
+                    case
+                      $l0
+                    of
+                      (FileSystem.Changed#0 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Changed#0 $n0) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Changed#0 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Changed#0 $n1) ->
+                                    app
+                                      Maybe.$i$Ord$Maybe$compare$s1c8a2ed4
+                                      $n0
+                                      $n1
+
+                              _ ->
+                                Basics.LT#0
+
+
+                      (FileSystem.Moved#1 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Moved#1 $n2) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Moved#1 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Moved#1 $n3) ->
+                                    app
+                                      Maybe.$i$Ord$Maybe$compare$s1c8a2ed4
+                                      $n2
+                                      $n3
+
+                              (FileSystem.Changed#0 _) ->
+                                Basics.GT#2
+
+
+
+
+              _ ->
+                Basics.LT#0
+
+
+      (Case.Deep#1 _) ->
+        case
+          $0
+        of
+          (Case.Deep#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Deep#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Deep#1 $r0) ->
+                    case
+                      $l0
+                    of
+                      (FileSystem.Changed#0 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Changed#0 $n4) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Changed#0 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Changed#0 $n5) ->
+                                    app
+                                      Maybe.$i$Ord$Maybe$compare$s1c8a2ed4
+                                      $n4
+                                      $n5
+
+                              _ ->
+                                Basics.LT#0
+
+
+                      (FileSystem.Moved#1 _) ->
+                        case
+                          $l0
+                        of
+                          (FileSystem.Moved#1 $n6) ->
+                            case
+                              $r0
+                            of
+                              (FileSystem.Moved#1 _) ->
+                                case
+                                  $r0
+                                of
+                                  (FileSystem.Moved#1 $n7) ->
+                                    app
+                                      Maybe.$i$Ord$Maybe$compare$s1c8a2ed4
+                                      $n6
+                                      $n7
+
+                              (FileSystem.Changed#0 _) ->
+                                Basics.GT#2
+
+
+
+
+              (Case.Top#0 _) ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Event : { compare : (Case.Event, Case.Event -> Basics.Order) }
+$i$Ord$Event =
+  record
+    .compare =
+      Case.$i$Ord$Event$compare
+
+at : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String }, String.String -> { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String })
+at =
+  \dir, name ->
+    let
+      $n0 =
+        app
+          FileSystem.Path.fromPosixString
+          name
+    in
+      app
+        FileSystem.Path.prepend
+        dir
+        $n0
+
+drain : (Source.Source a -> Task.Internal.Task x (Array.Array a))
+drain =
+  \source ->
+    app
+      Task.andThen
+      \event ->
+        case
+          event
+        of
+          Maybe.Nothing#1 ->
+            app
+              Task.succeed
+              array
+          (Maybe.Just#0 _) ->
+            case
+              event
+            of
+              (Maybe.Just#0 value) ->
+                let
+                  $n0 =
+                    app
+                      Case.drain
+                      source
+                in
+                  app
+                    Task.map
+                    app
+                      Array.pushFirst
+                      value
+                    $n0
+
+
+      app
+        Task.map
+        Array.first
+        app
+          Source.nextPrim
+          source
+
+drain$kPP : (Source.Source Basics.$P -> Task.Internal.Task Basics.$P (Array.Array Basics.$P))
+drain$kPP =
+  \source ->
+    let
+      $n2 =
+        app
+          Task.map$kPPP
+          Array.first$kP
+          app
+            Source.nextPrim$kPP
+            source
+    in
+      app
+        Task.andThen$kPPP
+        \event ->
+          case
+            event
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed$kPP
+                array
+            (Maybe.Just#0 _) ->
+              case
+                event
+              of
+                (Maybe.Just#0 value) ->
+                  let
+                    $n0 =
+                      app
+                        Case.drain$kPP
+                        source
+                  in
+                    app
+                      Task.map$kPPP
+                      app
+                        Array.pushFirst$kP
+                        value
+                      $n0
+
+
+        $n2
+
+eventName : (FileSystem.WatchEvent -> String.String)
+eventName =
+  \event ->
+    let
+      name =
+        case
+          event
+        of
+          (FileSystem.Changed#0 _) ->
+            case
+              event
+            of
+              (FileSystem.Changed#0 n) ->
+                n
+
+          (FileSystem.Moved#1 _) ->
+            case
+              event
+            of
+              (FileSystem.Moved#1 n) ->
+                n
+
+
+    in
+      let
+        $n1 =
+          FileSystem.Path.filenameWithExtension
+        $n3 =
+          case
+            name
+          of
+            (Maybe.Just#0 _) ->
+              case
+                name
+              of
+                (Maybe.Just#0 $n2) ->
+                  Maybe.Just#0
+                    app
+                      $n1
+                      $n2
+
+            Maybe.Nothing#1 ->
+              Maybe.Nothing#1
+
+      in
+        case
+          $n3
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n3
+            of
+              (Maybe.Just#0 $n5) ->
+                $n5
+
+          Maybe.Nothing#1 ->
+            ""
+
+
+failure : (FileSystem.Error -> String.String)
+failure =
+  \error ->
+    let
+      $n8 =
+        case
+          error
+        of
+          (FileSystem.Error#0 { code = $n0 }) ->
+            $n0
+
+      $n2 =
+        case
+          error
+        of
+          (FileSystem.Error#0 { path = $n1 }) ->
+            $n1
+
+      $n3 =
+        access .extension
+          $n2
+      $n7 =
+        let
+          $m0 =
+            prim str_eq
+              $n3
+              ""
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              access .filename
+                $n2
+            Basics.False#1 ->
+              let
+                $n4 =
+                  access .filename
+                    $n2
+              in
+                let
+                  $n5 =
+                    access .extension
+                      $n2
+                  $n6 =
+                    prim str_append
+                      "."
+                      $n5
+                in
+                  prim str_append
+                    $n4
+                    $n6
+
+      $n9 =
+        prim str_append
+          " at "
+          $n7
+      $n10 =
+        prim str_append
+          $n8
+          $n9
+    in
+      prim str_append
+        "failed "
+        $n10
+
+row : (String.String, Task.Internal.Task FileSystem.Error String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    let
+      $n2 =
+        app
+          Task.onError$kPPP
+          \error ->
+            app
+              Task.succeed$kPP
+              app
+                Case.failure
+                error
+          task
+    in
+      app
+        Task.map$kPPP
+        \value ->
+          let
+            $n1 =
+              prim str_append
+                ": "
+                value
+          in
+            prim str_append
+              name
+              $n1
+        $n2
+
+untilBoth : (Basics.Bool, Basics.Bool, Basics.Int, Source.Source Case.Event -> Task.Internal.Task x String.String)
+untilBoth =
+  \sawTop, sawDeep, remaining, events ->
+    let
+      $m3 =
+        case
+          sawTop
+        of
+          Basics.True#0 ->
+            sawDeep
+          Basics.False#1 ->
+            Basics.False#1
+
+    in
+      case
+        $m3
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed
+            "top.txt from one, deep.txt from the other"
+        Basics.False#1 ->
+          let
+            $m2 =
+              prim i32_lt
+                remaining
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                app
+                  Task.succeed
+                  "gave up"
+              Basics.False#1 ->
+                let
+                  $m1 =
+                    prim i32_lt
+                      0i32
+                      remaining
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      app
+                        Task.andThen
+                        \$n16 ->
+                          case
+                            $n16
+                          of
+                            (Maybe.Just#0 $m0) ->
+                              case
+                                $m0
+                              of
+                                (Case.Top#0 _) ->
+                                  case
+                                    $n16
+                                  of
+                                    (Maybe.Just#0 (Case.Top#0 $n17)) ->
+                                      app
+                                        Case.untilBoth
+                                        case
+                                          sawTop
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.True#0
+                                          Basics.False#1 ->
+                                            let
+                                              $n20 =
+                                                case
+                                                  $n17
+                                                of
+                                                  (FileSystem.Changed#0 _) ->
+                                                    case
+                                                      $n17
+                                                    of
+                                                      (FileSystem.Changed#0 $n18) ->
+                                                        $n18
+
+                                                  (FileSystem.Moved#1 _) ->
+                                                    case
+                                                      $n17
+                                                    of
+                                                      (FileSystem.Moved#1 $n19) ->
+                                                        $n19
+
+
+                                              $n21 =
+                                                FileSystem.Path.filenameWithExtension
+                                              $n23 =
+                                                case
+                                                  $n20
+                                                of
+                                                  (Maybe.Just#0 _) ->
+                                                    case
+                                                      $n20
+                                                    of
+                                                      (Maybe.Just#0 $n22) ->
+                                                        Maybe.Just#0
+                                                          app
+                                                            $n21
+                                                            $n22
+
+                                                  Maybe.Nothing#1 ->
+                                                    Maybe.Nothing#1
+
+                                              $n25 =
+                                                case
+                                                  $n23
+                                                of
+                                                  (Maybe.Just#0 _) ->
+                                                    case
+                                                      $n23
+                                                    of
+                                                      (Maybe.Just#0 $n24) ->
+                                                        $n24
+
+                                                  Maybe.Nothing#1 ->
+                                                    ""
+
+                                            in
+                                              prim str_eq
+                                                $n25
+                                                "top.txt"
+
+                                        sawDeep
+                                        prim i32_sub
+                                          remaining
+                                          1i32
+                                        events
+
+                                (Case.Deep#1 _) ->
+                                  case
+                                    $n16
+                                  of
+                                    (Maybe.Just#0 (Case.Deep#1 $n26)) ->
+                                      app
+                                        Case.untilBoth
+                                        sawTop
+                                        case
+                                          sawDeep
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.True#0
+                                          Basics.False#1 ->
+                                            let
+                                              $n29 =
+                                                case
+                                                  $n26
+                                                of
+                                                  (FileSystem.Changed#0 _) ->
+                                                    case
+                                                      $n26
+                                                    of
+                                                      (FileSystem.Changed#0 $n27) ->
+                                                        $n27
+
+                                                  (FileSystem.Moved#1 _) ->
+                                                    case
+                                                      $n26
+                                                    of
+                                                      (FileSystem.Moved#1 $n28) ->
+                                                        $n28
+
+
+                                              $n30 =
+                                                FileSystem.Path.filenameWithExtension
+                                              $n32 =
+                                                case
+                                                  $n29
+                                                of
+                                                  (Maybe.Just#0 _) ->
+                                                    case
+                                                      $n29
+                                                    of
+                                                      (Maybe.Just#0 $n31) ->
+                                                        Maybe.Just#0
+                                                          app
+                                                            $n30
+                                                            $n31
+
+                                                  Maybe.Nothing#1 ->
+                                                    Maybe.Nothing#1
+
+                                              $n34 =
+                                                case
+                                                  $n32
+                                                of
+                                                  (Maybe.Just#0 _) ->
+                                                    case
+                                                      $n32
+                                                    of
+                                                      (Maybe.Just#0 $n33) ->
+                                                        $n33
+
+                                                  Maybe.Nothing#1 ->
+                                                    ""
+
+                                            in
+                                              prim str_eq
+                                                $n34
+                                                "deep.txt"
+
+                                        prim i32_sub
+                                          remaining
+                                          1i32
+                                        events
+
+
+                            Maybe.Nothing#1 ->
+                              app
+                                Task.succeed
+                                "closed"
+
+                        app
+                          Task.map
+                          Array.first
+                          app
+                            Source.nextPrim
+                            events
+                    Basics.False#1 ->
+                      app
+                        Task.succeed
+                        "gave up"
+
+
+
+
+untilBoth$kP : (Basics.Bool, Basics.Bool, Basics.Int, Source.Source Case.Event -> Task.Internal.Task Basics.$P String.String)
+untilBoth$kP =
+  \sawTop, sawDeep, remaining, events ->
+    let
+      $m3 =
+        case
+          sawTop
+        of
+          Basics.True#0 ->
+            sawDeep
+          Basics.False#1 ->
+            Basics.False#1
+
+    in
+      case
+        $m3
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed$kPP
+            "top.txt from one, deep.txt from the other"
+        Basics.False#1 ->
+          let
+            $m2 =
+              prim i32_lt
+                remaining
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                app
+                  Task.succeed$kPP
+                  "gave up"
+              Basics.False#1 ->
+                let
+                  $m1 =
+                    prim i32_lt
+                      0i32
+                      remaining
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n18 =
+                          app
+                            Task.map$kPPP
+                            Array.first$kP
+                            app
+                              Source.nextPrim$kPP
+                              events
+                      in
+                        app
+                          Task.andThen$kPPP
+                          \$n19 ->
+                            case
+                              $n19
+                            of
+                              (Maybe.Just#0 $m0) ->
+                                case
+                                  $m0
+                                of
+                                  (Case.Top#0 _) ->
+                                    case
+                                      $n19
+                                    of
+                                      (Maybe.Just#0 (Case.Top#0 $n20)) ->
+                                        app
+                                          Case.untilBoth$kP
+                                          case
+                                            sawTop
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.True#0
+                                            Basics.False#1 ->
+                                              let
+                                                $n23 =
+                                                  case
+                                                    $n20
+                                                  of
+                                                    (FileSystem.Changed#0 _) ->
+                                                      case
+                                                        $n20
+                                                      of
+                                                        (FileSystem.Changed#0 $n21) ->
+                                                          $n21
+
+                                                    (FileSystem.Moved#1 _) ->
+                                                      case
+                                                        $n20
+                                                      of
+                                                        (FileSystem.Moved#1 $n22) ->
+                                                          $n22
+
+
+                                                $n24 =
+                                                  FileSystem.Path.filenameWithExtension
+                                                $n26 =
+                                                  case
+                                                    $n23
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $n23
+                                                      of
+                                                        (Maybe.Just#0 $n25) ->
+                                                          Maybe.Just#0
+                                                            app
+                                                              $n24
+                                                              $n25
+
+                                                    Maybe.Nothing#1 ->
+                                                      Maybe.Nothing#1
+
+                                                $n28 =
+                                                  case
+                                                    $n26
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $n26
+                                                      of
+                                                        (Maybe.Just#0 $n27) ->
+                                                          $n27
+
+                                                    Maybe.Nothing#1 ->
+                                                      ""
+
+                                              in
+                                                prim str_eq
+                                                  $n28
+                                                  "top.txt"
+
+                                          sawDeep
+                                          prim i32_sub
+                                            remaining
+                                            1i32
+                                          events
+
+                                  (Case.Deep#1 _) ->
+                                    case
+                                      $n19
+                                    of
+                                      (Maybe.Just#0 (Case.Deep#1 $n29)) ->
+                                        app
+                                          Case.untilBoth$kP
+                                          sawTop
+                                          case
+                                            sawDeep
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.True#0
+                                            Basics.False#1 ->
+                                              let
+                                                $n32 =
+                                                  case
+                                                    $n29
+                                                  of
+                                                    (FileSystem.Changed#0 _) ->
+                                                      case
+                                                        $n29
+                                                      of
+                                                        (FileSystem.Changed#0 $n30) ->
+                                                          $n30
+
+                                                    (FileSystem.Moved#1 _) ->
+                                                      case
+                                                        $n29
+                                                      of
+                                                        (FileSystem.Moved#1 $n31) ->
+                                                          $n31
+
+
+                                                $n33 =
+                                                  FileSystem.Path.filenameWithExtension
+                                                $n35 =
+                                                  case
+                                                    $n32
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $n32
+                                                      of
+                                                        (Maybe.Just#0 $n34) ->
+                                                          Maybe.Just#0
+                                                            app
+                                                              $n33
+                                                              $n34
+
+                                                    Maybe.Nothing#1 ->
+                                                      Maybe.Nothing#1
+
+                                                $n37 =
+                                                  case
+                                                    $n35
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $n35
+                                                      of
+                                                        (Maybe.Just#0 $n36) ->
+                                                          $n36
+
+                                                    Maybe.Nothing#1 ->
+                                                      ""
+
+                                              in
+                                                prim str_eq
+                                                  $n37
+                                                  "deep.txt"
+
+                                          prim i32_sub
+                                            remaining
+                                            1i32
+                                          events
+
+
+                              Maybe.Nothing#1 ->
+                                app
+                                  Task.succeed$kPP
+                                  "closed"
+
+                          $n18
+                    Basics.False#1 ->
+                      app
+                        Task.succeed$kPP
+                        "gave up"
+
+
+
+
+untilNamed : (String.String, (a -> String.String), Basics.Int, Source.Source a -> Task.Internal.Task x String.String)
+untilNamed =
+  \wanted, nameOf, remaining, events ->
+    let
+      $m2 =
+        prim i32_lt
+          remaining
+          0i32
+    in
+      case
+        $m2
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed
+            prim str_append
+              "no event named "
+              wanted
+        Basics.False#1 ->
+          let
+            $m1 =
+              prim i32_lt
+                0i32
+                remaining
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                app
+                  Task.andThen
+                  \$n1 ->
+                    case
+                      $n1
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $n1
+                        of
+                          (Maybe.Just#0 $n2) ->
+                            let
+                              $n3 =
+                                app
+                                  nameOf
+                                  $n2
+                            in
+                              let
+                                $m0 =
+                                  prim str_eq
+                                    $n3
+                                    wanted
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    app
+                                      Task.succeed
+                                      prim str_append
+                                        "an event named "
+                                        wanted
+                                  Basics.False#1 ->
+                                    app
+                                      Case.untilNamed
+                                      wanted
+                                      nameOf
+                                      prim i32_sub
+                                        remaining
+                                        1i32
+                                      events
+
+
+                      Maybe.Nothing#1 ->
+                        app
+                          Task.succeed
+                          "closed"
+
+                  app
+                    Task.map
+                    Array.first
+                    app
+                      Source.nextPrim
+                      events
+              Basics.False#1 ->
+                app
+                  Task.succeed
+                  prim str_append
+                    "no event named "
+                    wanted
+
+
+
+untilNamed$kPP : (String.String, (Basics.$P -> String.String), Basics.Int, Source.Source Basics.$P -> Task.Internal.Task Basics.$P String.String)
+untilNamed$kPP =
+  \wanted, nameOf, remaining, events ->
+    let
+      $m2 =
+        prim i32_lt
+          remaining
+          0i32
+    in
+      case
+        $m2
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed$kPP
+            prim str_append
+              "no event named "
+              wanted
+        Basics.False#1 ->
+          let
+            $m1 =
+              prim i32_lt
+                0i32
+                remaining
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      Task.map$kPPP
+                      Array.first$kP
+                      app
+                        Source.nextPrim$kPP
+                        events
+                in
+                  app
+                    Task.andThen$kPPP
+                    \$n4 ->
+                      case
+                        $n4
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $n4
+                          of
+                            (Maybe.Just#0 $n5) ->
+                              let
+                                $n6 =
+                                  app
+                                    nameOf
+                                    $n5
+                              in
+                                let
+                                  $m0 =
+                                    prim str_eq
+                                      $n6
+                                      wanted
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      app
+                                        Task.succeed$kPP
+                                        prim str_append
+                                          "an event named "
+                                          wanted
+                                    Basics.False#1 ->
+                                      app
+                                        Case.untilNamed$kPP
+                                        wanted
+                                        nameOf
+                                        prim i32_sub
+                                          remaining
+                                          1i32
+                                        events
+
+
+                        Maybe.Nothing#1 ->
+                          app
+                            Task.succeed$kPP
+                            "closed"
+
+                    $n3
+              Basics.False#1 ->
+                app
+                  Task.succeed$kPP
+                  prim str_append
+                    "no event named "
+                    wanted
+
+
+
+withSource : ((Source.Source a -> Task.Internal.Task x String.String) -> Task.Internal.Task x String.String)
+withSource =
+  \use ->
+    app
+      Task.andThen
+      \source ->
+        app
+          Task.finally
+          app
+            Source.close
+            source
+          app
+            use
+            source
+      Source.new
+
+withSource$kPP : ((Source.Source Basics.$P -> Task.Internal.Task Basics.$P String.String) -> Task.Internal.Task Basics.$P String.String)
+withSource$kPP =
+  \use ->
+    let
+      $n0 =
+        Source.new$kPP
+    in
+      app
+        Task.andThen$kPPP
+        \source ->
+          app
+            Task.finally$kPP
+            app
+              Source.close$kPP
+              source
+            app
+              use
+              source
+        $n0
+
+afterUnwatch : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+afterUnwatch =
+  \fs, dir ->
+    let
+      $n23 =
+        app
+          FileSystem.makeDirectory
+          fs
+          record
+            .recursive =
+              Basics.False#1
+          let
+            $n0 =
+              app
+                FileSystem.Path.fromPosixString
+                "three"
+          in
+            app
+              FileSystem.Path.prepend
+              dir
+              $n0
+    in
+      app
+        Task.andThen$kPPP
+        \sub ->
+          app
+            Case.withSource$kPP
+            \events ->
+              let
+                $n1 =
+                  Basics.identity$kP
+                $n2 =
+                  app
+                    FileSystem.watchWith$kP
+                    Basics.False#1
+                    events
+                    $n1
+                    sub
+                $n5 =
+                  app
+                    Task.andThen$kPUP
+                    FileSystem.unwatch$kP
+                    $n2
+                $n7 =
+                  app
+                    Task.andThen$kUPP
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        let
+                          $n4 =
+                            app
+                              FileSystem.Path.fromPosixString
+                              "c.txt"
+                        in
+                          app
+                            FileSystem.Path.prepend
+                            sub
+                            $n4
+                    $n5
+                $n9 =
+                  app
+                    Task.andThen$kPUP
+                    \$0 ->
+                      app
+                        Process.sleep
+                        50.0f64
+                    $n7
+                $n11 =
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        Source.close$kPP
+                        events
+                    $n9
+                $n21 =
+                  app
+                    Task.andThen$kUPP
+                    \$0 ->
+                      app
+                        Case.drain$kPP
+                        events
+                    $n11
+              in
+                app
+                  Task.map$kPPP
+                  \rest ->
+                    let
+                      $m0 =
+                        app
+                          Array.findFirstHelp$kP
+                          \e ->
+                            let
+                              $n15 =
+                                case
+                                  e
+                                of
+                                  (FileSystem.Changed#0 _) ->
+                                    case
+                                      e
+                                    of
+                                      (FileSystem.Changed#0 $n13) ->
+                                        $n13
+
+                                  (FileSystem.Moved#1 _) ->
+                                    case
+                                      e
+                                    of
+                                      (FileSystem.Moved#1 $n14) ->
+                                        $n14
+
+
+                              $n16 =
+                                FileSystem.Path.filenameWithExtension
+                              $n18 =
+                                case
+                                  $n15
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $n15
+                                    of
+                                      (Maybe.Just#0 $n17) ->
+                                        Maybe.Just#0
+                                          app
+                                            $n16
+                                            $n17
+
+                                  Maybe.Nothing#1 ->
+                                    Maybe.Nothing#1
+
+                              $n20 =
+                                case
+                                  $n18
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $n18
+                                    of
+                                      (Maybe.Just#0 $n19) ->
+                                        $n19
+
+                                  Maybe.Nothing#1 ->
+                                    ""
+
+                            in
+                              prim str_eq
+                                $n20
+                                "c.txt"
+                          rest
+                          0i32
+                          prim arr_length
+                            rest
+                    in
+                      case
+                        $m0
+                      of
+                        (Maybe.Just#0 _) ->
+                          "an event named c.txt"
+                        Maybe.Nothing#1 ->
+                          "none"
+
+                  $n21
+        $n23
+
+delivered : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+delivered =
+  \fs, dir ->
+    let
+      $n7 =
+        app
+          FileSystem.makeDirectory
+          fs
+          record
+            .recursive =
+              Basics.False#1
+          let
+            $n0 =
+              app
+                FileSystem.Path.fromPosixString
+                "one"
+          in
+            app
+              FileSystem.Path.prepend
+              dir
+              $n0
+    in
+      app
+        Task.andThen$kPPP
+        \sub ->
+          app
+            Case.withSource$kPP
+            \events ->
+              let
+                $n1 =
+                  Basics.identity$kP
+                $n3 =
+                  app
+                    FileSystem.watchWith$kP
+                    Basics.False#1
+                    events
+                    $n1
+                    sub
+                $n5 =
+                  app
+                    Task.andThen$kPPP
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        let
+                          $n2 =
+                            app
+                              FileSystem.Path.fromPosixString
+                              "a.txt"
+                        in
+                          app
+                            FileSystem.Path.prepend
+                            sub
+                            $n2
+                    $n3
+              in
+                app
+                  Task.andThen$kPPP
+                  \$0 ->
+                    app
+                      Case.untilNamed$kPP
+                      "a.txt"
+                      Case.eventName
+                      50i32
+                      events
+                  $n5
+        $n7
+
+fanIn : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+fanIn =
+  \fs, dir ->
+    let
+      $n15 =
+        app
+          FileSystem.makeDirectory
+          fs
+          record
+            .recursive =
+              Basics.True#0
+          let
+            $n0 =
+              app
+                FileSystem.Path.fromPosixString
+                "four/inner"
+          in
+            app
+              FileSystem.Path.prepend
+              dir
+              $n0
+    in
+      app
+        Task.andThen$kPPP
+        \$0 ->
+          app
+            Case.withSource$kPP
+            \events ->
+              let
+                $n1 =
+                  app
+                    FileSystem.Path.fromPosixString
+                    "four"
+                $n2 =
+                  app
+                    FileSystem.Path.prepend
+                    dir
+                    $n1
+                $n5 =
+                  app
+                    FileSystem.watchWith$kP
+                    Basics.False#1
+                    events
+                    \$0 ->
+                      Case.Top#0
+                        $0
+                    $n2
+                $n8 =
+                  app
+                    Task.andThen$kPPP
+                    \$0 ->
+                      let
+                        $n3 =
+                          app
+                            FileSystem.Path.fromPosixString
+                            "four/inner"
+                        $n4 =
+                          app
+                            FileSystem.Path.prepend
+                            dir
+                            $n3
+                      in
+                        app
+                          FileSystem.watchWith$kP
+                          Basics.False#1
+                          events
+                          \$0 ->
+                            Case.Deep#1
+                              $0
+                          $n4
+                    $n5
+                $n11 =
+                  app
+                    Task.andThen$kPPP
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        let
+                          $n7 =
+                            app
+                              FileSystem.Path.fromPosixString
+                              "four/top.txt"
+                        in
+                          app
+                            FileSystem.Path.prepend
+                            dir
+                            $n7
+                    $n8
+                $n13 =
+                  app
+                    Task.andThen$kPPP
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        let
+                          $n10 =
+                            app
+                              FileSystem.Path.fromPosixString
+                              "four/inner/deep.txt"
+                        in
+                          app
+                            FileSystem.Path.prepend
+                            dir
+                            $n10
+                    $n11
+              in
+                app
+                  Task.andThen$kPPP
+                  \$0 ->
+                    app
+                      Case.untilBoth$kP
+                      Basics.False#1
+                      Basics.False#1
+                      50i32
+                      events
+                  $n13
+        $n15
+
+missing : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+missing =
+  \fs, dir ->
+    app
+      Case.withSource$kPP
+      \events ->
+        let
+          $n1 =
+            Basics.identity$kP
+          $n0 =
+            app
+              FileSystem.Path.fromPosixString
+              "missing"
+          $n2 =
+            app
+              FileSystem.Path.prepend
+              dir
+              $n0
+          $n3 =
+            app
+              FileSystem.watchWith$kP
+              Basics.False#1
+              events
+              $n1
+              $n2
+        in
+          app
+            Task.map$kPPP
+            \$0 ->
+              "watched"
+            $n3
+
+recursive : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+recursive =
+  \fs, dir ->
+    let
+      $n9 =
+        app
+          FileSystem.makeDirectory
+          fs
+          record
+            .recursive =
+              Basics.True#0
+          let
+            $n0 =
+              app
+                FileSystem.Path.fromPosixString
+                "two/deeper"
+          in
+            app
+              FileSystem.Path.prepend
+              dir
+              $n0
+    in
+      app
+        Task.andThen$kPPP
+        \$0 ->
+          app
+            Case.withSource$kPP
+            \events ->
+              let
+                $n2 =
+                  Basics.identity$kP
+                $n1 =
+                  app
+                    FileSystem.Path.fromPosixString
+                    "two"
+                $n3 =
+                  app
+                    FileSystem.Path.prepend
+                    dir
+                    $n1
+                $n5 =
+                  app
+                    FileSystem.watchWith$kP
+                    Basics.True#0
+                    events
+                    $n2
+                    $n3
+                $n7 =
+                  app
+                    Task.andThen$kPPP
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        let
+                          $n4 =
+                            app
+                              FileSystem.Path.fromPosixString
+                              "two/deeper/b.txt"
+                        in
+                          app
+                            FileSystem.Path.prepend
+                            dir
+                            $n4
+                    $n5
+              in
+                app
+                  Task.andThen$kPPP
+                  \$0 ->
+                    app
+                      Case.untilNamed$kPP
+                      "b.txt"
+                      Case.eventName
+                      50i32
+                      events
+                  $n7
+        $n9
+
+unwatchTwice : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+unwatchTwice =
+  \fs, dir ->
+    app
+      Case.withSource$kPP
+      \events ->
+        let
+          $n0 =
+            Basics.identity$kP
+          $n3 =
+            app
+              FileSystem.watchWith$kP
+              Basics.False#1
+              events
+              $n0
+              dir
+          $n5 =
+            app
+              Task.andThen$kPUP
+              \watcher ->
+                let
+                  $n1 =
+                    app
+                      FileSystem.unwatch$kP
+                      watcher
+                in
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        FileSystem.unwatch$kP
+                        watcher
+                    $n1
+              $n3
+        in
+          app
+            Task.map$kUPP
+            \$0 ->
+              "ok"
+            $n5
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), FileSystem.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, fs ->
+    let
+      $n17 =
+        app
+          FileSystem.makeTempDirectory
+          fs
+          "geng-watch"
+      $n20 =
+        app
+          Task.andThen$kPUP
+          \dir ->
+            let
+              $n0 =
+                array
+                  app
+                    Case.row
+                    "a write is delivered"
+                    app
+                      Case.delivered
+                      fs
+                      dir
+                  app
+                    Case.row
+                    "a recursive watch sees a subdirectory"
+                    app
+                      Case.recursive
+                      fs
+                      dir
+                  app
+                    Case.row
+                    "nothing is delivered after unwatch"
+                    app
+                      Case.afterUnwatch
+                      fs
+                      dir
+                  app
+                    Case.row
+                    "two watchers fan in to one reader"
+                    app
+                      Case.fanIn
+                      fs
+                      dir
+                  app
+                    Case.row
+                    "unwatch twice is not an error"
+                    app
+                      Case.unwatchTwice
+                      fs
+                      dir
+                  app
+                    Case.row
+                    "a missing path"
+                    app
+                      Case.missing
+                      fs
+                      dir
+              $n4 =
+                app
+                  Task.sequence$kPP
+                  $n0
+              $n11 =
+                app
+                  Task.andThen$kPPP
+                  \lines ->
+                    app
+                      Task.sequence$kUP
+                      let
+                        $n2 =
+                          prim arr_length
+                            lines
+                      in
+                        let
+                          $n3 =
+                            app
+                              Array.mapHelp$kPP
+                              write
+                              lines
+                              0i32
+                              $n2
+                              prim tr_new
+                                $n2
+                        in
+                          prim tr_to_array
+                            $n3
+                  $n4
+              $n13 =
+                app
+                  Task.andThen$kPUP
+                  \$0 ->
+                    let
+                      $n6 =
+                        app
+                          FileSystem.remove
+                          fs
+                          record
+                            .recursive =
+                              Basics.True#0
+                          dir
+                      $n9 =
+                        app
+                          Task.map$kPUP
+                          \$0 ->
+                            record
+                          $n6
+                    in
+                      app
+                        Task.onError$kUPP
+                        \error ->
+                          app
+                            write
+                            let
+                              $n8 =
+                                app
+                                  Case.failure
+                                  error
+                            in
+                              prim str_append
+                                "clean up "
+                                $n8
+                        $n9
+                  $n11
+            in
+              let
+                $n15 =
+                  Basics.never$kP
+              in
+                let
+                  $n16 =
+                    app
+                      Task.onError$kUPP
+                      app
+                        Basics.composeL$kPPP
+                        Task.fail$kUP
+                        $n15
+                in
+                  app
+                    $n16
+                    $n13
+          $n17
+    in
+      app
+        Task.onError$kUPP
+        \error ->
+          app
+            write
+            let
+              $n19 =
+                app
+                  Case.failure
+                  error
+            in
+              prim str_append
+                "setup "
+                $n19
+        $n20
+

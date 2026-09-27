@@ -1,0 +1,131 @@
+module Helper
+
+-- exports
+  Helper.join
+  Helper.surround
+  Helper.tally
+
+-- files
+  0 Helper
+  1 Array
+  2 Basics
+  3 String
+
+join : forall a. (Basics.Appendable a) => (a, a -> a)
+join =
+  \wit $w0 ->
+    \a, b ->
+      app
+        access .append
+          $w0
+        a
+        b
+
+join$s8d1561ed : (String.String, String.String -> String.String)
+join$s8d1561ed =
+  \a, b ->
+    prim str_append
+      a
+      b
+
+join$sa5a1db76 : (Array.Array a, Array.Array a -> Array.Array a)
+join$sa5a1db76 =
+  \a, b ->
+    prim arr_append
+      a
+      b
+
+join$sa5a1db76$kI4 : (Array.Array Basics.$I4, Array.Array Basics.$I4 -> Array.Array Basics.$I4)
+join$sa5a1db76$kI4 =
+  \a, b ->
+    prim arr_append
+      a
+      b
+
+surround : forall a. (Basics.Appendable a) => (a, a -> a)
+surround =
+  \wit $w1 ->
+    \edge, middle ->
+      app
+        witapp
+          Helper.join
+          $w1
+        edge
+        app
+          witapp
+            Helper.join
+            $w1
+          middle
+          edge
+
+surround$s81d17f03 : (String.String, String.String -> String.String)
+surround$s81d17f03 =
+  \edge, middle ->
+    let
+      $n0 =
+        prim str_append
+          middle
+          edge
+    in
+      prim str_append
+        edge
+        $n0
+
+surround$sbce76a77 : (Array.Array a, Array.Array a -> Array.Array a)
+surround$sbce76a77 =
+  \edge, middle ->
+    let
+      $n0 =
+        prim arr_append
+          middle
+          edge
+    in
+      prim arr_append
+        edge
+        $n0
+
+surround$sbce76a77$kI4 : (Array.Array Basics.$I4, Array.Array Basics.$I4 -> Array.Array Basics.$I4)
+surround$sbce76a77$kI4 =
+  \edge, middle ->
+    let
+      $n0 =
+        prim arr_append
+          middle
+          edge
+    in
+      prim arr_append
+        edge
+        $n0
+
+tally : forall a b. (Basics.Num a, Basics.Appendable b) => (a, b, b -> { text : b, total : a })
+tally =
+  \wit $w2, $w3 ->
+    \n, before, after ->
+      record
+        .text =
+          app
+            witapp
+              Helper.join
+              $w3
+            before
+            after
+        .total =
+          app
+            access .add
+              $w2
+            n
+            n
+
+tally$sef2d617a : (Basics.Int, String.String, String.String -> { text : String.String, total : Basics.Int })
+tally$sef2d617a =
+  \n, before, after ->
+    record
+      .text =
+        prim str_append
+          before
+          after
+      .total =
+        prim i32_add
+          n
+          n
+

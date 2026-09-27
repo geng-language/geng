@@ -1,0 +1,831 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Float32
+  4 Inspect
+  5 Int16
+  6 Int64
+  7 Maybe
+  8 String
+  9 UInt8
+
+data Case.Colour
+  | 0 Case.Red
+  | 1 Case.Green
+  | 2 Case.Blue
+
+
+derived instance Basics.Eq Case.Colour
+  eq =
+    {(Case.Colour, Case.Colour -> Basics.Bool)} Case.$i$Eq$Colour$eq
+
+derived instance Basics.Ord Case.Colour
+  compare =
+    {(Case.Colour, Case.Colour -> Basics.Order)} Case.$i$Ord$Colour$compare
+
+derived instance Inspect.Inspect Case.Colour
+  inspect =
+    {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+  inspectAnnotation =
+    {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} Case.$i$Inspect$Colour$inspectAnnotation
+
+
+$i$Eq$Colour$eq : (Case.Colour, Case.Colour -> Basics.Bool)
+$i$Eq$Colour$eq =
+  {(Case.Colour, Case.Colour -> Basics.Bool)} \$0 : Case.Colour, $1 : Case.Colour ->
+    {Basics.Bool} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Red#0 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+      Case.Green#1 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Green#1 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+      Case.Blue#2 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Blue#2 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+
+
+$i$Eq$Colour : { eq : (Case.Colour, Case.Colour -> Basics.Bool) }
+$i$Eq$Colour =
+  {{ eq : (Case.Colour, Case.Colour -> Basics.Bool) }} record
+    .eq =
+      {(Case.Colour, Case.Colour -> Basics.Bool)} Case.$i$Eq$Colour$eq
+
+$i$Inspect$Colour$inspect : (Case.Colour -> String.String)
+$i$Inspect$Colour$inspect =
+  {(Case.Colour -> String.String)} \$0 : Case.Colour ->
+    {String.String} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {String.String} let
+          $n0 : Array.Array String.String =
+            {Array.Array String.String} array
+        in
+          {String.String} let
+            $n1 : Basics.Int =
+              {Basics.Int} prim arr_length
+                {Array.Array String.String} $n0
+          in
+            {String.String} let
+              $m0 : Basics.Bool =
+                {Basics.Bool} prim i32_eq
+                  {Basics.Int} $n1
+                  {Basics.Int} 0i32
+            in
+              {String.String} case
+                {Basics.Bool} $m0
+              of
+                Basics.True#0 ->
+                  {String.String} "Red"
+                Basics.False#1 ->
+                  {String.String} let
+                    $n2 : String.String =
+                      {String.String} app
+                        {(String.String, Array.Array String.String -> String.String)} String.join
+                        {String.String} " "
+                        {Array.Array String.String} $n0
+                    $n3 : String.String =
+                      {String.String} prim str_append
+                        {String.String} " "
+                        {String.String} $n2
+                  in
+                    {String.String} prim str_append
+                      {String.String} "Red"
+                      {String.String} $n3
+
+      Case.Green#1 ->
+        {String.String} let
+          $n4 : Array.Array String.String =
+            {Array.Array String.String} array
+        in
+          {String.String} let
+            $n5 : Basics.Int =
+              {Basics.Int} prim arr_length
+                {Array.Array String.String} $n4
+          in
+            {String.String} let
+              $m1 : Basics.Bool =
+                {Basics.Bool} prim i32_eq
+                  {Basics.Int} $n5
+                  {Basics.Int} 0i32
+            in
+              {String.String} case
+                {Basics.Bool} $m1
+              of
+                Basics.True#0 ->
+                  {String.String} "Green"
+                Basics.False#1 ->
+                  {String.String} let
+                    $n6 : String.String =
+                      {String.String} app
+                        {(String.String, Array.Array String.String -> String.String)} String.join
+                        {String.String} " "
+                        {Array.Array String.String} $n4
+                    $n7 : String.String =
+                      {String.String} prim str_append
+                        {String.String} " "
+                        {String.String} $n6
+                  in
+                    {String.String} prim str_append
+                      {String.String} "Green"
+                      {String.String} $n7
+
+      Case.Blue#2 ->
+        {String.String} let
+          $n8 : Array.Array String.String =
+            {Array.Array String.String} array
+        in
+          {String.String} let
+            $n9 : Basics.Int =
+              {Basics.Int} prim arr_length
+                {Array.Array String.String} $n8
+          in
+            {String.String} let
+              $m2 : Basics.Bool =
+                {Basics.Bool} prim i32_eq
+                  {Basics.Int} $n9
+                  {Basics.Int} 0i32
+            in
+              {String.String} case
+                {Basics.Bool} $m2
+              of
+                Basics.True#0 ->
+                  {String.String} "Blue"
+                Basics.False#1 ->
+                  {String.String} let
+                    $n10 : String.String =
+                      {String.String} app
+                        {(String.String, Array.Array String.String -> String.String)} String.join
+                        {String.String} " "
+                        {Array.Array String.String} $n8
+                    $n11 : String.String =
+                      {String.String} prim str_append
+                        {String.String} " "
+                        {String.String} $n10
+                  in
+                    {String.String} prim str_append
+                      {String.String} "Blue"
+                      {String.String} $n11
+
+
+
+$i$Inspect$Colour$inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)
+$i$Inspect$Colour$inspectAnnotation =
+  {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} \$0 : Inspect.Proxy Case.Colour ->
+    {Maybe.Maybe String.String} Maybe.Nothing#1
+
+$i$Inspect$Colour : { inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }
+$i$Inspect$Colour =
+  {{ inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }} record
+    .inspect =
+      {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+    .inspectAnnotation =
+      {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} Case.$i$Inspect$Colour$inspectAnnotation
+
+$i$Ord$Colour$compare : (Case.Colour, Case.Colour -> Basics.Order)
+$i$Ord$Colour$compare =
+  {(Case.Colour, Case.Colour -> Basics.Order)} \$0 : Case.Colour, $1 : Case.Colour ->
+    {Basics.Order} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Red#0 ->
+            {Basics.Order} Basics.EQ#1
+          _ ->
+            {Basics.Order} Basics.LT#0
+
+      Case.Green#1 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Green#1 ->
+            {Basics.Order} Basics.EQ#1
+          Case.Red#0 ->
+            {Basics.Order} Basics.GT#2
+          _ ->
+            {Basics.Order} Basics.LT#0
+
+      Case.Blue#2 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Blue#2 ->
+            {Basics.Order} Basics.EQ#1
+          Case.Red#0 ->
+            {Basics.Order} Basics.GT#2
+          Case.Green#1 ->
+            {Basics.Order} Basics.GT#2
+
+
+
+$i$Ord$Colour : { compare : (Case.Colour, Case.Colour -> Basics.Order) }
+$i$Ord$Colour =
+  {{ compare : (Case.Colour, Case.Colour -> Basics.Order) }} record
+    .compare =
+      {(Case.Colour, Case.Colour -> Basics.Order)} Case.$i$Ord$Colour$compare
+
+colourName : (Case.Colour -> String.String)
+colourName =
+  {(Case.Colour -> String.String)} \colour : Case.Colour ->
+    {String.String} case
+      {Case.Colour} colour
+    of
+      Case.Red#0 ->
+        {String.String} "Red"
+      Case.Green#1 ->
+        {String.String} "Green"
+      Case.Blue#2 ->
+        {String.String} "Blue"
+
+
+pair : (a, b -> { first : a, second : b })
+pair =
+  {(a, b -> { first : a, second : b })} \x : a, y : b ->
+    {{ first : a, second : b }} record
+      .first =
+        {a} x
+      .second =
+        {b} y
+
+pair$kI4P : (Basics.$I4, Basics.$P -> { first : Basics.$I4, second : Basics.$P })
+pair$kI4P =
+  {(Basics.$I4, Basics.$P -> { first : Basics.$I4, second : Basics.$P })} \x : Basics.$I4, y : Basics.$P ->
+    {{ first : Basics.$I4, second : Basics.$P }} record
+      .first =
+        {Basics.$I4} x
+      .second =
+        {Basics.$P} y
+
+relabel : ({ r | label : String.String } -> { r | label : String.String })
+relabel =
+  {({ r | label : String.String } -> { r | label : String.String })} \record : { r | label : String.String } ->
+    {{ r | label : String.String }} update
+      {{ r | label : String.String }} record
+      .label =
+        {String.String} let
+          $n0 : String.String =
+            {String.String} access .label
+              {{ r | label : String.String }} record
+        in
+          {String.String} prim str_append
+            {String.String} $n0
+            {String.String} "!"
+
+relabel$kR385a2b35 : ({ flag : Basics.$I4, label : String.String } -> { flag : Basics.$I4, label : String.String })
+relabel$kR385a2b35 =
+  {({ flag : Basics.$I4, label : String.String } -> { flag : Basics.$I4, label : String.String })} \record : { flag : Basics.$I4, label : String.String } ->
+    {{ flag : Basics.$I4, label : String.String }} update
+      {{ flag : Basics.$I4, label : String.String }} record
+      .label =
+        {String.String} let
+          $n0 : String.String =
+            {String.String} access .label
+              {{ flag : Basics.$I4, label : String.String }} record
+        in
+          {String.String} prim str_append
+            {String.String} $n0
+            {String.String} "!"
+
+relabel$kR7b9535c0 : ({ count : Basics.$I4, label : String.String } -> { count : Basics.$I4, label : String.String })
+relabel$kR7b9535c0 =
+  {({ count : Basics.$I4, label : String.String } -> { count : Basics.$I4, label : String.String })} \record : { count : Basics.$I4, label : String.String } ->
+    {{ count : Basics.$I4, label : String.String }} update
+      {{ count : Basics.$I4, label : String.String }} record
+      .label =
+        {String.String} let
+          $n0 : String.String =
+            {String.String} access .label
+              {{ count : Basics.$I4, label : String.String }} record
+        in
+          {String.String} prim str_append
+            {String.String} $n0
+            {String.String} "!"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  {Array.Array { name : String.String, value : String.String }} let
+    $n0 : { count : Basics.$I4, label : String.String } =
+      {{ count : Basics.Int, label : String.String }} record
+        .count =
+          {Basics.Int} 3i32
+        .label =
+          {String.String} "counted"
+    counted : { count : Basics.Int, label : String.String } =
+      {{ count : Basics.$I4, label : String.String }} update
+        {{ count : Basics.$I4, label : String.String }} $n0
+        .label =
+          {String.String} prim str_append
+            {String.String} "counted"
+            {String.String} "!"
+  in
+    {Array.Array { name : String.String, value : String.String }} let
+      $n2 : { flag : Basics.$I4, label : String.String } =
+        {{ flag : Basics.Bool, label : String.String }} record
+          .flag =
+            {Basics.Bool} Basics.True#0
+          .label =
+            {String.String} "flagged"
+      flagged : { flag : Basics.Bool, label : String.String } =
+        {{ flag : Basics.$I4, label : String.String }} update
+          {{ flag : Basics.$I4, label : String.String }} $n2
+          .label =
+            {String.String} prim str_append
+              {String.String} "flagged"
+              {String.String} "!"
+    in
+      {Array.Array { name : String.String, value : String.String }} let
+        wrap$kI4 : (Basics.$I4 -> Array.Array Basics.$I4) =
+          {(Basics.$I4 -> Array.Array Basics.$I4)} \x : Basics.$I4 ->
+            {Array.Array Basics.$I4} array
+              {Basics.$I4} x
+              {Basics.$I4} x
+        wrap$kP : (Basics.$P -> Array.Array Basics.$P) =
+          {(Basics.$P -> Array.Array Basics.$P)} \x : Basics.$P ->
+            {Array.Array Basics.$P} array
+              {Basics.$P} x
+              {Basics.$P} x
+      in
+        {Array.Array { name : String.String, value : String.String }} array
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Int"
+            .value =
+              {String.String} app
+                {(Basics.Int -> String.String)} String.intDigits
+                {Basics.Int} -1i32
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Char"
+            .value =
+              {String.String} let
+                $n5 : Array.Array Char.Char =
+                  {Array.Array Char.Char} array
+                    {Char.Char} char#99
+                $n6 : String.String =
+                  {String.String} prim str_from_codepoints
+                    {Array.Array Char.Char} $n5
+              in
+                {String.String} prim str_append
+                  {String.String} $n6
+                  {String.String} ""
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Bool"
+            .value =
+              {String.String} "True"
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Colour"
+            .value =
+              {String.String} "Green"
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Int64"
+            .value =
+              {String.String} let
+                $n7 : Basics.$I8 =
+                  {Basics.Int64} prim i32_to_i64
+                    {Basics.Int} 64i32
+                $n8 : Basics.Int64 =
+                  {Basics.$I8} $n7
+              in
+                {String.String} let
+                  $m0 : Basics.Bool =
+                    {Basics.Bool} prim i64_lt
+                      {Basics.Int64} $n8
+                      {Basics.Int64} 0i64
+                in
+                  {String.String} case
+                    {Basics.Bool} $m0
+                  of
+                    Basics.True#0 ->
+                      {String.String} let
+                        $n9 : String.String =
+                          {String.String} app
+                            {(Basics.Int64 -> String.String)} String.int64Digits
+                            {Basics.Int64} $n8
+                      in
+                        {String.String} prim str_append
+                          {String.String} "-"
+                          {String.String} $n9
+                    Basics.False#1 ->
+                      {String.String} app
+                        {(Basics.Int64 -> String.String)} String.int64Digits
+                        {Basics.Int64} prim i64_neg
+                          {Basics.Int64} $n8
+
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "UInt8"
+            .value =
+              {String.String} let
+                $n10 : Basics.$I1 =
+                  {Basics.UInt8} prim i32_to_u8
+                    {Basics.Int} 8i32
+                $n11 : Basics.UInt8 =
+                  {Basics.$I1} $n10
+                $n12 : Basics.Int =
+                  {Basics.Int} prim u8_to_i32
+                    {Basics.UInt8} $n11
+              in
+                {String.String} let
+                  $m1 : Basics.Bool =
+                    {Basics.Bool} prim i32_lt
+                      {Basics.Int} $n12
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m1
+                  of
+                    Basics.True#0 ->
+                      {String.String} let
+                        $n13 : String.String =
+                          {String.String} app
+                            {(Basics.Int -> String.String)} String.intDigits
+                            {Basics.Int} $n12
+                      in
+                        {String.String} prim str_append
+                          {String.String} "-"
+                          {String.String} $n13
+                    Basics.False#1 ->
+                      {String.String} app
+                        {(Basics.Int -> String.String)} String.intDigits
+                        {Basics.Int} prim i32_neg
+                          {Basics.Int} $n12
+
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Int16"
+            .value =
+              {String.String} let
+                $n14 : Basics.$I2 =
+                  {Basics.Int16} prim i32_to_i16
+                    {Basics.Int} 16i32
+                $n15 : Basics.Int16 =
+                  {Basics.$I2} $n14
+                $n16 : Basics.Int =
+                  {Basics.Int} prim i16_to_i32
+                    {Basics.Int16} $n15
+              in
+                {String.String} let
+                  $m2 : Basics.Bool =
+                    {Basics.Bool} prim i32_lt
+                      {Basics.Int} $n16
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m2
+                  of
+                    Basics.True#0 ->
+                      {String.String} let
+                        $n17 : String.String =
+                          {String.String} app
+                            {(Basics.Int -> String.String)} String.intDigits
+                            {Basics.Int} $n16
+                      in
+                        {String.String} prim str_append
+                          {String.String} "-"
+                          {String.String} $n17
+                    Basics.False#1 ->
+                      {String.String} app
+                        {(Basics.Int -> String.String)} String.intDigits
+                        {Basics.Int} prim i32_neg
+                          {Basics.Int} $n16
+
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Float"
+            .value =
+              {String.String} app
+                {(Basics.Float -> String.String)} String.fromFloat
+                {Basics.Float} 1.5f64
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Float32"
+            .value =
+              {String.String} app
+                {(Basics.Float32 -> String.String)} String.fromFloat32
+                {Basics.Float32} let
+                  $n18 : Basics.$F4 =
+                    {Basics.Float32} prim f64_to_f32
+                      {Basics.Float} 2.5f64
+                in
+                  {Basics.$F4} $n18
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "{}"
+            .value =
+              {String.String} let
+                $n19 : {  } =
+                  {{  }} record
+              in
+                {String.String} "empty"
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "String"
+            .value =
+              {String.String} "text"
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "record"
+            .value =
+              {String.String} access .name
+                {{ name : String.String }} let
+                  $n20 : Basics.$P =
+                    {{ name : String.String }} record
+                      .name =
+                        {String.String} "named"
+                in
+                  {Basics.$P} $n20
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Maybe"
+            .value =
+              {String.String} let
+                $n21 : Basics.$P =
+                  {Maybe.Maybe String.String} Maybe.Just#0
+                    {String.String} "some"
+                $n22 : Maybe.Maybe Basics.$P =
+                  {Basics.$P} $n21
+              in
+                {Basics.$P} case
+                  {Maybe.Maybe Basics.$P} $n22
+                of
+                  (Maybe.Just#0 _) ->
+                    {Basics.$P} case
+                      {Maybe.Maybe Basics.$P} $n22
+                    of
+                      (Maybe.Just#0 $n23 : Basics.$P) ->
+                        {Basics.$P} $n23
+
+                  Maybe.Nothing#1 ->
+                    {String.String} "none"
+
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "Array"
+            .value =
+              {String.String} let
+                $n24 : Basics.$P =
+                  {Array.Array Basics.Int} array
+                    {Basics.Int} 1i32
+                    {Basics.Int} 2i32
+                    {Basics.Int} 3i32
+                $n25 : Array.Array Basics.$I4 =
+                  {Basics.$P} $n24
+                $n26 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array Basics.$I4} $n25
+              in
+                {String.String} let
+                  $m3 : Basics.Bool =
+                    {Basics.Bool} prim i32_lt
+                      {Basics.Int} $n26
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m3
+                  of
+                    Basics.True#0 ->
+                      {String.String} let
+                        $n27 : String.String =
+                          {String.String} app
+                            {(Basics.Int -> String.String)} String.intDigits
+                            {Basics.Int} $n26
+                      in
+                        {String.String} prim str_append
+                          {String.String} "-"
+                          {String.String} $n27
+                    Basics.False#1 ->
+                      {String.String} app
+                        {(Basics.Int -> String.String)} String.intDigits
+                        {Basics.Int} prim i32_neg
+                          {Basics.Int} $n26
+
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "function"
+            .value =
+              {String.String} app
+                {(Basics.Int -> String.String)} String.intDigits
+                {Basics.Int} -42i32
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "pair"
+            .value =
+              {String.String} let
+                $n30 : String.String =
+                  {String.String} app
+                    {(Basics.Int -> String.String)} String.intDigits
+                    {Basics.Int} -1i32
+              in
+                {String.String} prim str_append
+                  {String.String} $n30
+                  {String.String} "two"
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "row, count"
+            .value =
+              {String.String} let
+                $n34 : String.String =
+                  {String.String} access .label
+                    {{ count : Basics.Int, label : String.String }} counted
+              in
+                {String.String} let
+                  $n31 : Basics.Int =
+                    {Basics.Int} access .count
+                      {{ count : Basics.Int, label : String.String }} counted
+                  $n33 : String.String =
+                    {String.String} let
+                      $m4 : Basics.Bool =
+                        {Basics.Bool} prim i32_lt
+                          {Basics.Int} $n31
+                          {Basics.Int} 0i32
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m4
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n32 : String.String =
+                              {String.String} app
+                                {(Basics.Int -> String.String)} String.intDigits
+                                {Basics.Int} $n31
+                          in
+                            {String.String} prim str_append
+                              {String.String} "-"
+                              {String.String} $n32
+                        Basics.False#1 ->
+                          {String.String} app
+                            {(Basics.Int -> String.String)} String.intDigits
+                            {Basics.Int} prim i32_neg
+                              {Basics.Int} $n31
+
+                  $n35 : String.String =
+                    {String.String} prim str_append
+                      {String.String} " "
+                      {String.String} $n33
+                in
+                  {String.String} prim str_append
+                    {String.String} $n34
+                    {String.String} $n35
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "row, flag"
+            .value =
+              {String.String} let
+                $n36 : String.String =
+                  {String.String} access .label
+                    {{ flag : Basics.Bool, label : String.String }} flagged
+              in
+                {String.String} let
+                  $n37 : String.String =
+                    {String.String} let
+                      $m5 : Basics.Bool =
+                        {Basics.Bool} access .flag
+                          {{ flag : Basics.Bool, label : String.String }} flagged
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m5
+                      of
+                        Basics.True#0 ->
+                          {String.String} " on"
+                        Basics.False#1 ->
+                          {String.String} " off"
+
+                in
+                  {String.String} prim str_append
+                    {String.String} $n36
+                    {String.String} $n37
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "local"
+            .value =
+              {String.String} let
+                $n38 : Array.Array Basics.$I4 =
+                  {Array.Array Basics.Int} app
+                    {(Basics.Int -> Array.Array Basics.Int)} wrap$kI4
+                    {Basics.Int} 1i32
+                $n39 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array Basics.$I4} $n38
+                $n41 : String.String =
+                  {String.String} let
+                    $m6 : Basics.Bool =
+                      {Basics.Bool} prim i32_lt
+                        {Basics.Int} $n39
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m6
+                    of
+                      Basics.True#0 ->
+                        {String.String} let
+                          $n40 : String.String =
+                            {String.String} app
+                              {(Basics.Int -> String.String)} String.intDigits
+                              {Basics.Int} $n39
+                        in
+                          {String.String} prim str_append
+                            {String.String} "-"
+                            {String.String} $n40
+                      Basics.False#1 ->
+                        {String.String} app
+                          {(Basics.Int -> String.String)} String.intDigits
+                          {Basics.Int} prim i32_neg
+                            {Basics.Int} $n39
+
+              in
+                {String.String} let
+                  $n42 : String.String =
+                    {String.String} app
+                      {(String.String, Array.Array String.String -> String.String)} String.join
+                      {String.String} ""
+                      {Array.Array String.String} app
+                        {(String.String -> Array.Array String.String)} wrap$kP
+                        {String.String} "w"
+                in
+                  {String.String} prim str_append
+                    {String.String} $n41
+                    {String.String} $n42
+          {{ name : String.String, value : String.String }} record
+            .name =
+              {String.String} "undetermined"
+            .value =
+              {String.String} "Nothing"
+
+same : (a -> a)
+same =
+  {(a -> a)} \x : a ->
+    {a} x
+
+same$kF4 : (Basics.$F4 -> Basics.$F4)
+same$kF4 =
+  {(Basics.$F4 -> Basics.$F4)} \x : Basics.$F4 ->
+    {Basics.$F4} x
+
+same$kF8 : (Basics.$F8 -> Basics.$F8)
+same$kF8 =
+  {(Basics.$F8 -> Basics.$F8)} \x : Basics.$F8 ->
+    {Basics.$F8} x
+
+same$kI1 : (Basics.$I1 -> Basics.$I1)
+same$kI1 =
+  {(Basics.$I1 -> Basics.$I1)} \x : Basics.$I1 ->
+    {Basics.$I1} x
+
+same$kI2 : (Basics.$I2 -> Basics.$I2)
+same$kI2 =
+  {(Basics.$I2 -> Basics.$I2)} \x : Basics.$I2 ->
+    {Basics.$I2} x
+
+same$kI4 : (Basics.$I4 -> Basics.$I4)
+same$kI4 =
+  {(Basics.$I4 -> Basics.$I4)} \x : Basics.$I4 ->
+    {Basics.$I4} x
+
+same$kI8 : (Basics.$I8 -> Basics.$I8)
+same$kI8 =
+  {(Basics.$I8 -> Basics.$I8)} \x : Basics.$I8 ->
+    {Basics.$I8} x
+
+same$kP : (Basics.$P -> Basics.$P)
+same$kP =
+  {(Basics.$P -> Basics.$P)} \x : Basics.$P ->
+    {Basics.$P} x
+
+same$kU : ({  } -> {  })
+same$kU =
+  {({  } -> {  })} \x : {  } ->
+    {{  }} x
+

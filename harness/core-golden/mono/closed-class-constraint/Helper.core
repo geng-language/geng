@@ -1,0 +1,157 @@
+module Helper
+
+-- exports
+  Helper.double
+  Helper.scale
+  Helper.sum
+  Helper.wrap
+
+-- files
+  0 Helper
+  1 Array
+  2 Basics
+
+double : forall a. (Basics.Num a) => (a -> a)
+double =
+  \wit $w1 ->
+    \n ->
+      app
+        access .add
+          $w1
+        n
+        n
+
+double$s212f3a5b : (Basics.Int -> Basics.Int)
+double$s212f3a5b =
+  \n ->
+    prim i32_add
+      n
+      n
+
+double$sdf565205 : (Basics.Float -> Basics.Float)
+double$sdf565205 =
+  \n ->
+    prim f64_add
+      n
+      n
+
+scale : forall a. (Basics.Num a) => (a, a -> a)
+scale =
+  \wit $w0 ->
+    \factor, n ->
+      app
+        access .mul
+          $w0
+        factor
+        n
+
+scale$s38b508fd : (Basics.Float, Basics.Float -> Basics.Float)
+scale$s38b508fd =
+  \factor, n ->
+    prim f64_mul
+      factor
+      n
+
+scale$sfe0acd4a : (Basics.Int, Basics.Int -> Basics.Int)
+scale$sfe0acd4a =
+  \factor, n ->
+    prim i32_mul
+      factor
+      n
+
+sum : forall a. (Basics.Num a) => (Array.Array a, a -> a)
+sum =
+  \wit $w2 ->
+    \items, start ->
+      app
+        Array.foldlHelp
+        \item, acc ->
+          app
+            access .add
+              $w2
+            acc
+            app
+              witapp
+                Helper.double
+                $w2
+              item
+        start
+        items
+        0i32
+        prim arr_length
+          items
+
+sum$sb319dc81 : (Array.Array Basics.Float, Basics.Float -> Basics.Float)
+sum$sb319dc81 =
+  \items, start ->
+    app
+      Array.foldlHelp$kF8F8
+      \item, acc ->
+        let
+          $n0 =
+            prim f64_add
+              item
+              item
+        in
+          prim f64_add
+            acc
+            $n0
+      start
+      items
+      0i32
+      prim arr_length
+        items
+
+sum$sf8817015 : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
+sum$sf8817015 =
+  \items, start ->
+    app
+      Array.foldlHelp$kI4I4
+      \item, acc ->
+        let
+          $n0 =
+            prim i32_add
+              item
+              item
+        in
+          prim i32_add
+            acc
+            $n0
+      start
+      items
+      0i32
+      prim arr_length
+        items
+
+wrap : forall a b. (Basics.Num a, Basics.Num b) => (a, b -> { scaled : b, total : a })
+wrap =
+  \wit $w3, $w4 ->
+    \n, m ->
+      record
+        .scaled =
+          app
+            witapp
+              Helper.scale
+              $w4
+            m
+            m
+        .total =
+          app
+            witapp
+              Helper.double
+              $w3
+            n
+
+wrap$s1dcc7135 : (Basics.Int, Basics.Float -> { scaled : Basics.Float, total : Basics.Int })
+wrap$s1dcc7135 =
+  \n, m ->
+    record
+      .scaled =
+        prim f64_mul
+          m
+          m
+      .total =
+        prim i32_add
+          n
+          n
+

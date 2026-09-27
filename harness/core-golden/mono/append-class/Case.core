@@ -1,0 +1,375 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Helper
+  5 String
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "++ at String"
+      .value =
+        prim str_append
+          "he"
+          "llo"
+    record
+      .name =
+        "++ at Array"
+      .value =
+        let
+          $n0 =
+            array
+              1i32
+              2i32
+          $n1 =
+            array
+              3i32
+          $n2 =
+            prim arr_append
+              $n0
+              $n1
+        in
+          app
+            String.join
+            ","
+            let
+              $n3 =
+                String.fromInt
+            in
+              let
+                $n4 =
+                  prim arr_length
+                    $n2
+              in
+                let
+                  $n5 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n3
+                      $n2
+                      0i32
+                      $n4
+                      prim tr_new
+                        $n4
+                in
+                  prim tr_to_array
+                    $n5
+    record
+      .name =
+        "++ chain at String"
+      .value =
+        let
+          $n6 =
+            prim str_append
+              "text"
+              "-}"
+        in
+          prim str_append
+            "{-"
+            $n6
+    record
+      .name =
+        "join at String"
+      .value =
+        prim str_append
+          "he"
+          "llo"
+    record
+      .name =
+        "join at Array"
+      .value =
+        let
+          $n7 =
+            array
+              1i32
+              2i32
+          $n8 =
+            array
+              3i32
+          $n9 =
+            prim arr_append
+              $n7
+              $n8
+        in
+          app
+            String.join
+            ","
+            let
+              $n10 =
+                String.fromInt
+            in
+              let
+                $n11 =
+                  prim arr_length
+                    $n9
+              in
+                let
+                  $n12 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n10
+                      $n9
+                      0i32
+                      $n11
+                      prim tr_new
+                        $n11
+                in
+                  prim tr_to_array
+                    $n12
+    record
+      .name =
+        "surround at String"
+      .value =
+        let
+          $n13 =
+            prim str_append
+              "mid"
+              "|"
+        in
+          prim str_append
+            "|"
+            $n13
+    record
+      .name =
+        "surround at Array"
+      .value =
+        let
+          $n14 =
+            array
+              0i32
+          $n15 =
+            array
+              9i32
+          $n16 =
+            prim arr_append
+              $n15
+              $n14
+          $n17 =
+            prim arr_append
+              $n14
+              $n16
+        in
+          app
+            String.join
+            ","
+            let
+              $n18 =
+                String.fromInt
+            in
+              let
+                $n19 =
+                  prim arr_length
+                    $n17
+              in
+                let
+                  $n20 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n18
+                      $n17
+                      0i32
+                      $n19
+                      prim tr_new
+                        $n19
+                in
+                  prim tr_to_array
+                    $n20
+    record
+      .name =
+        "operator as a value"
+      .value =
+        let
+          $n21 =
+            String.$i$Appendable$String$append
+        in
+          let
+            $n22 =
+              array
+                "a"
+                "b"
+                "c"
+          in
+            app
+              Array.foldlHelp$kPP
+              $n21
+              ""
+              $n22
+              0i32
+              prim arr_length
+                $n22
+    record
+      .name =
+        "mixed, total"
+      .value =
+        let
+          $n23 =
+            access .total
+              record
+                .text =
+                  prim str_append
+                    "a"
+                    "b"
+                .total =
+                  8i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n23
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n24 =
+                    app
+                      String.intDigits
+                      $n23
+                in
+                  prim str_append
+                    "-"
+                    $n24
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n23
+
+    record
+      .name =
+        "mixed, text"
+      .value =
+        access .text
+          record
+            .text =
+              prim str_append
+                "a"
+                "b"
+            .total =
+              8i32
+    record
+      .name =
+        "++ agrees with prepend"
+      .value =
+        let
+          $n25 =
+            prim str_append
+              "he"
+              "llo"
+        in
+          let
+            $n26 =
+              app
+                String.prepend
+                "he"
+                "llo"
+          in
+            let
+              $m1 =
+                prim str_eq
+                  $n25
+                  $n26
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  prim str_append
+                    "yes, "
+                    $n25
+                Basics.False#1 ->
+                  let
+                    $n27 =
+                      prim str_append
+                        " /= "
+                        $n26
+                    $n28 =
+                      prim str_append
+                        $n25
+                        $n27
+                  in
+                    prim str_append
+                      "no, "
+                      $n28
+
+    record
+      .name =
+        "append is reversed"
+      .value =
+        app
+          String.prepend
+          "llo"
+          "he"
+
+showAgrees : (String.String, String.String -> String.String)
+showAgrees =
+  \a, b ->
+    let
+      $m0 =
+        prim str_eq
+          a
+          b
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          prim str_append
+            "yes, "
+            a
+        Basics.False#1 ->
+          let
+            $n0 =
+              prim str_append
+                " /= "
+                b
+            $n1 =
+              prim str_append
+                a
+                $n0
+          in
+            prim str_append
+              "no, "
+              $n1
+
+
+showInts : (Array.Array Basics.Int -> String.String)
+showInts =
+  \items ->
+    app
+      String.join
+      ","
+      let
+        $n0 =
+          String.fromInt
+      in
+        let
+          $n1 =
+            prim arr_length
+              items
+        in
+          let
+            $n2 =
+              app
+                Array.mapHelp$kI4P
+                $n0
+                items
+                0i32
+                $n1
+                prim tr_new
+                  $n1
+          in
+            prim tr_to_array
+              $n2
+

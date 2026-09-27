@@ -1,0 +1,1571 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Int64
+  4 String
+  5 UInt32
+  6 UInt64
+
+digitsInt64 : (Basics.Int64 -> String.String)
+digitsInt64 =
+  \n ->
+    let
+      $n0 =
+        prim i64_rem
+          n
+          10i64
+      $n1 =
+        prim i64_neg
+          $n0
+      $n2 =
+        let
+          $m2 =
+            let
+              $m0 =
+                prim i64_lt
+                  $n1
+                  2147483647i64
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim i64_lt
+                    2147483647i64
+                    $n1
+
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $m1 =
+                  prim i64_lt
+                    $n1
+                    -2147483648i64
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    -2147483648i32
+                  Basics.False#1 ->
+                    prim i64_to_i32
+                      $n1
+
+
+      digit =
+        let
+          $m3 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
+                    $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
+
+    in
+      let
+        quotient =
+          prim i64_div
+            n
+            10i64
+      in
+        let
+          $m4 =
+            prim i64_eq
+              quotient
+              0i64
+        in
+          case
+            $m4
+          of
+            Basics.True#0 ->
+              digit
+            Basics.False#1 ->
+              let
+                $n4 =
+                  app
+                    Case.digitsInt64
+                    quotient
+              in
+                prim str_append
+                  $n4
+                  digit
+
+
+maxInt64AsUInt64 : Basics.UInt64
+maxInt64AsUInt64 =
+  9223372036854775807u64
+
+maxUInt32AsInt64 : Basics.Int64
+maxUInt32AsInt64 =
+  4294967295i64
+
+maxUInt32AsUInt64 : Basics.UInt64
+maxUInt32AsUInt64 =
+  4294967295u64
+
+showInt64 : (Basics.Int64 -> String.String)
+showInt64 =
+  \n ->
+    let
+      $m0 =
+        prim i64_lt
+          n
+          0i64
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          let
+            $n0 =
+              app
+                Case.digitsInt64
+                n
+          in
+            prim str_append
+              "-"
+              $n0
+        Basics.False#1 ->
+          app
+            Case.digitsInt64
+            prim i64_neg
+              n
+
+
+showMaybeInt64 : (Maybe.Maybe Basics.Int64 -> String.String)
+showMaybeInt64 =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i64_lt
+                      n
+                      0i64
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            Case.digitsInt64
+                            n
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        Case.digitsInt64
+                        prim i64_neg
+                          n
+
+            in
+              prim str_append
+                "Just "
+                $n1
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showUInt32 : (Basics.UInt32 -> String.String)
+showUInt32 =
+  \n ->
+    let
+      $n0 =
+        prim u32_rem
+          n
+          10u32
+      $n1 =
+        let
+          $m1 =
+            let
+              $m0 =
+                prim u32_lt
+                  $n0
+                  2147483647u32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u32_lt
+                    2147483647u32
+                    $n0
+
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              prim u32_as_i32
+                $n0
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n1
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  app
+                    String.intDigits
+                    $n1
+              in
+                prim str_append
+                  "-"
+                  $n2
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n1
+
+    in
+      let
+        quotient =
+          prim u32_div
+            n
+            10u32
+      in
+        let
+          $m3 =
+            prim u32_eq
+              quotient
+              0u32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              digit
+            Basics.False#1 ->
+              let
+                $n3 =
+                  app
+                    Case.showUInt32
+                    quotient
+              in
+                prim str_append
+                  $n3
+                  digit
+
+
+showMaybeUInt32 : (Maybe.Maybe Basics.UInt32 -> String.String)
+showMaybeUInt32 =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            let
+              $n0 =
+                app
+                  Case.showUInt32
+                  n
+            in
+              prim str_append
+                "Just "
+                $n0
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showUInt64 : (Basics.UInt64 -> String.String)
+showUInt64 =
+  \n ->
+    let
+      $n0 =
+        prim u64_rem
+          n
+          10u64
+      $n2 =
+        let
+          $m1 =
+            let
+              $m0 =
+                prim u64_lt
+                  $n0
+                  2147483647u64
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u64_lt
+                    2147483647u64
+                    $n0
+
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $n1 =
+                  prim u64_to_u32
+                    $n0
+              in
+                prim u32_as_i32
+                  $n1
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
+                    $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
+
+    in
+      let
+        quotient =
+          prim u64_div
+            n
+            10u64
+      in
+        let
+          $m3 =
+            prim u64_eq
+              quotient
+              0u64
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              digit
+            Basics.False#1 ->
+              let
+                $n4 =
+                  app
+                    Case.showUInt64
+                    quotient
+              in
+                prim str_append
+                  $n4
+                  digit
+
+
+showMaybeUInt64 : (Maybe.Maybe Basics.UInt64 -> String.String)
+showMaybeUInt64 =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            let
+              $n0 =
+                app
+                  Case.showUInt64
+                  n
+            in
+              prim str_append
+                "Just "
+                $n0
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+ten32 : Basics.UInt32
+ten32 =
+  10u32
+
+ten64 : Basics.Int64
+ten64 =
+  10i64
+
+ten64u : Basics.UInt64
+ten64u =
+  10u64
+
+toInt64Rows : Array.Array { name : String.String, value : String.String }
+toInt64Rows =
+  array
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64 42"
+      .value =
+        let
+          $n1 =
+            prim i32_to_i64
+              42i32
+          $n2 =
+            prim i64_as_u64
+              $n1
+          $n3 =
+            let
+              $m1 =
+                let
+                  $m0 =
+                    prim u64_lt
+                      $n2
+                      9223372036854775807u64
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      prim u64_lt
+                        9223372036854775807u64
+                        $n2
+
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  9223372036854775807i64
+                Basics.False#1 ->
+                  prim u64_as_i64
+                    $n2
+
+        in
+          let
+            $m2 =
+              prim i64_lt
+                $n3
+                0i64
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n4 =
+                    app
+                      Case.digitsInt64
+                      $n3
+                in
+                  prim str_append
+                    "-"
+                    $n4
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n3
+
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64 (2^63 - 1)"
+      .value =
+        let
+          $n5 =
+            prim u64_as_i64
+              9223372036854775807u64
+        in
+          let
+            $m3 =
+              prim i64_lt
+                $n5
+                0i64
+          in
+            case
+              $m3
+            of
+              Basics.True#0 ->
+                let
+                  $n6 =
+                    app
+                      Case.digitsInt64
+                      $n5
+                in
+                  prim str_append
+                    "-"
+                    $n6
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n5
+
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64 2^63"
+      .value =
+        app
+          Case.digitsInt64
+          -9223372036854775807i64
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64 maxValue"
+      .value =
+        app
+          Case.digitsInt64
+          -9223372036854775807i64
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64Wrap 2^63"
+      .value =
+        let
+          $n9 =
+            prim u64_as_i64
+              9223372036854775808u64
+        in
+          let
+            $m4 =
+              prim i64_lt
+                $n9
+                0i64
+          in
+            case
+              $m4
+            of
+              Basics.True#0 ->
+                let
+                  $n10 =
+                    app
+                      Case.digitsInt64
+                      $n9
+                in
+                  prim str_append
+                    "-"
+                    $n10
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n9
+
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64Wrap maxValue"
+      .value =
+        let
+          $n11 =
+            prim u64_as_i64
+              18446744073709551615u64
+        in
+          let
+            $m5 =
+              prim i64_lt
+                $n11
+                0i64
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $n12 =
+                    app
+                      Case.digitsInt64
+                      $n11
+                in
+                  prim str_append
+                    "-"
+                    $n12
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n11
+
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64Checked 42"
+      .value =
+        let
+          $n14 =
+            prim i32_to_i64
+              42i32
+          $n15 =
+            prim i64_as_u64
+              $n14
+          $n16 =
+            let
+              $m7 =
+                let
+                  $m6 =
+                    prim u64_lt
+                      $n15
+                      9223372036854775807u64
+                in
+                  case
+                    $m6
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      prim u64_lt
+                        9223372036854775807u64
+                        $n15
+
+            in
+              case
+                $m7
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim u64_as_i64
+                      $n15
+
+        in
+          case
+            $n16
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n16
+              of
+                (Maybe.Just#0 $n17) ->
+                  let
+                    $n19 =
+                      let
+                        $m8 =
+                          prim i64_lt
+                            $n17
+                            0i64
+                      in
+                        case
+                          $m8
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n18 =
+                                app
+                                  Case.digitsInt64
+                                  $n17
+                            in
+                              prim str_append
+                                "-"
+                                $n18
+                          Basics.False#1 ->
+                            app
+                              Case.digitsInt64
+                              prim i64_neg
+                                $n17
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n19
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64Checked (2^63 - 1)"
+      .value =
+        let
+          $n20 =
+            Maybe.Just#0
+              prim u64_as_i64
+                9223372036854775807u64
+        in
+          case
+            $n20
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n20
+              of
+                (Maybe.Just#0 $n21) ->
+                  let
+                    $n23 =
+                      let
+                        $m9 =
+                          prim i64_lt
+                            $n21
+                            0i64
+                      in
+                        case
+                          $m9
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n22 =
+                                app
+                                  Case.digitsInt64
+                                  $n21
+                            in
+                              prim str_append
+                                "-"
+                                $n22
+                          Basics.False#1 ->
+                            app
+                              Case.digitsInt64
+                              prim i64_neg
+                                $n21
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n23
+
+
+    record
+      .name =
+        "u64->i64 Int64.fromUInt64Checked 2^63"
+      .value =
+        "Nothing"
+
+toUInt32Rows : Array.Array { name : String.String, value : String.String }
+toUInt32Rows =
+  array
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64 42"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n0 =
+              prim i32_to_i64
+                42i32
+          in
+            let
+              $m2 =
+                prim i64_lt
+                  $n0
+                  0i64
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  0u32
+                Basics.False#1 ->
+                  let
+                    $m1 =
+                      let
+                        $m0 =
+                          prim i64_lt
+                            $n0
+                            4294967295i64
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            prim i64_lt
+                              4294967295i64
+                              $n0
+
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        4294967295u32
+                      Basics.False#1 ->
+                        let
+                          $n1 =
+                            prim i64_to_i32
+                              $n0
+                        in
+                          prim i32_as_u32
+                            $n1
+
+
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64 4294967295"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n4 =
+              prim i64_to_i32
+                4294967295i64
+          in
+            prim i32_as_u32
+              $n4
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64 4294967296"
+      .value =
+        app
+          Case.showUInt32
+          4294967295u32
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64 maxValue"
+      .value =
+        app
+          Case.showUInt32
+          4294967295u32
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64 -1"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n7 =
+              prim i32_to_i64
+                -1i32
+          in
+            let
+              $m5 =
+                prim i64_lt
+                  $n7
+                  0i64
+            in
+              case
+                $m5
+              of
+                Basics.True#0 ->
+                  0u32
+                Basics.False#1 ->
+                  let
+                    $m4 =
+                      let
+                        $m3 =
+                          prim i64_lt
+                            $n7
+                            4294967295i64
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            prim i64_lt
+                              4294967295i64
+                              $n7
+
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        4294967295u32
+                      Basics.False#1 ->
+                        let
+                          $n8 =
+                            prim i64_to_i32
+                              $n7
+                        in
+                          prim i32_as_u32
+                            $n8
+
+
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64 minValue"
+      .value =
+        app
+          Case.showUInt32
+          0u32
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64Wrap -1"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n11 =
+              prim i32_to_i64
+                -1i32
+          in
+            let
+              $n12 =
+                prim i64_to_i32
+                  $n11
+            in
+              prim i32_as_u32
+                $n12
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64Wrap 4294967296"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n13 =
+              prim i64_to_i32
+                4294967296i64
+          in
+            prim i32_as_u32
+              $n13
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64Wrap maxValue"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n14 =
+              prim i64_to_i32
+                9223372036854775807i64
+          in
+            prim i32_as_u32
+              $n14
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64Wrap minValue"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n15 =
+              prim i64_to_i32
+                -9223372036854775808i64
+          in
+            prim i32_as_u32
+              $n15
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64Checked 4294967295"
+      .value =
+        let
+          $n19 =
+            Maybe.Just#0
+              let
+                $n18 =
+                  prim i64_to_i32
+                    4294967295i64
+              in
+                prim i32_as_u32
+                  $n18
+        in
+          case
+            $n19
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n19
+              of
+                (Maybe.Just#0 $n20) ->
+                  let
+                    $n21 =
+                      app
+                        Case.showUInt32
+                        $n20
+                  in
+                    prim str_append
+                      "Just "
+                      $n21
+
+
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64Checked 4294967296"
+      .value =
+        "Nothing"
+    record
+      .name =
+        "i64->u32 UInt32.fromInt64Checked -1"
+      .value =
+        let
+          $n25 =
+            prim i32_to_i64
+              -1i32
+          $n27 =
+            let
+              $m8 =
+                prim i64_lt
+                  $n25
+                  0i64
+            in
+              case
+                $m8
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  let
+                    $m7 =
+                      let
+                        $m6 =
+                          prim i64_lt
+                            $n25
+                            4294967295i64
+                      in
+                        case
+                          $m6
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            prim i64_lt
+                              4294967295i64
+                              $n25
+
+                  in
+                    case
+                      $m7
+                    of
+                      Basics.True#0 ->
+                        Maybe.Nothing#1
+                      Basics.False#1 ->
+                        Maybe.Just#0
+                          let
+                            $n26 =
+                              prim i64_to_i32
+                                $n25
+                          in
+                            prim i32_as_u32
+                              $n26
+
+
+        in
+          case
+            $n27
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n27
+              of
+                (Maybe.Just#0 $n28) ->
+                  let
+                    $n29 =
+                      app
+                        Case.showUInt32
+                        $n28
+                  in
+                    prim str_append
+                      "Just "
+                      $n29
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "u64->u32 UInt32.fromUInt64 4294967295"
+      .value =
+        app
+          Case.showUInt32
+          prim u64_to_u32
+            4294967295u64
+    record
+      .name =
+        "u64->u32 UInt32.fromUInt64 maxValue"
+      .value =
+        app
+          Case.showUInt32
+          4294967295u32
+    record
+      .name =
+        "u64->u32 UInt32.fromUInt64Wrap 4294967296"
+      .value =
+        app
+          Case.showUInt32
+          prim u64_to_u32
+            4294967296u64
+    record
+      .name =
+        "u64->u32 UInt32.fromUInt64Wrap maxValue"
+      .value =
+        app
+          Case.showUInt32
+          prim u64_to_u32
+            18446744073709551615u64
+    record
+      .name =
+        "u64->u32 UInt32.fromUInt64Checked 4294967295"
+      .value =
+        let
+          $n30 =
+            Maybe.Just#0
+              prim u64_to_u32
+                4294967295u64
+        in
+          case
+            $n30
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n30
+              of
+                (Maybe.Just#0 $n31) ->
+                  let
+                    $n32 =
+                      app
+                        Case.showUInt32
+                        $n31
+                  in
+                    prim str_append
+                      "Just "
+                      $n32
+
+
+    record
+      .name =
+        "u64->u32 UInt32.fromUInt64Checked 4294967296"
+      .value =
+        "Nothing"
+
+toUInt64Rows : Array.Array { name : String.String, value : String.String }
+toUInt64Rows =
+  array
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64 42"
+      .value =
+        app
+          Case.showUInt64
+          let
+            $n0 =
+              prim i32_to_i64
+                42i32
+          in
+            let
+              $m0 =
+                prim i64_lt
+                  $n0
+                  0i64
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  0u64
+                Basics.False#1 ->
+                  prim i64_as_u64
+                    $n0
+
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64 maxValue"
+      .value =
+        app
+          Case.showUInt64
+          prim i64_as_u64
+            9223372036854775807i64
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64 -1"
+      .value =
+        app
+          Case.showUInt64
+          let
+            $n1 =
+              prim i32_to_i64
+                -1i32
+          in
+            let
+              $m1 =
+                prim i64_lt
+                  $n1
+                  0i64
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  0u64
+                Basics.False#1 ->
+                  prim i64_as_u64
+                    $n1
+
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64 minValue"
+      .value =
+        app
+          Case.showUInt64
+          0u64
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64Wrap -1"
+      .value =
+        app
+          Case.showUInt64
+          let
+            $n2 =
+              prim i32_to_i64
+                -1i32
+          in
+            prim i64_as_u64
+              $n2
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64Wrap minValue"
+      .value =
+        app
+          Case.showUInt64
+          prim i64_as_u64
+            -9223372036854775808i64
+    record
+      .name =
+        "i64->u64->i64 reinterpret round trip"
+      .value =
+        let
+          $n3 =
+            prim i64_as_u64
+              -9223372036854775808i64
+          $n4 =
+            prim u64_as_i64
+              $n3
+        in
+          let
+            $m2 =
+              prim i64_lt
+                $n4
+                0i64
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      Case.digitsInt64
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n4
+
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64Checked maxValue"
+      .value =
+        let
+          $n6 =
+            Maybe.Just#0
+              prim i64_as_u64
+                9223372036854775807i64
+        in
+          case
+            $n6
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n6
+              of
+                (Maybe.Just#0 $n7) ->
+                  let
+                    $n8 =
+                      app
+                        Case.showUInt64
+                        $n7
+                  in
+                    prim str_append
+                      "Just "
+                      $n8
+
+
+    record
+      .name =
+        "i64->u64 UInt64.fromInt64Checked minValue"
+      .value =
+        "Nothing"
+
+twoToThe32AsInt64 : Basics.Int64
+twoToThe32AsInt64 =
+  4294967296i64
+
+twoToThe32AsUInt64 : Basics.UInt64
+twoToThe32AsUInt64 =
+  4294967296u64
+
+twoToThe63 : Basics.UInt64
+twoToThe63 =
+  9223372036854775808u64
+
+wideningRows : Array.Array { name : String.String, value : String.String }
+wideningRows =
+  array
+    record
+      .name =
+        "u32->i64 Int64.fromUInt32 minValue"
+      .value =
+        let
+          $n0 =
+            prim u32_to_i64
+              0u32
+        in
+          let
+            $m0 =
+              prim i64_lt
+                $n0
+                0i64
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      Case.digitsInt64
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n0
+
+    record
+      .name =
+        "u32->i64 Int64.fromUInt32 maxValue"
+      .value =
+        let
+          $n2 =
+            prim u32_to_i64
+              4294967295u32
+        in
+          let
+            $m1 =
+              prim i64_lt
+                $n2
+                0i64
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      Case.digitsInt64
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  Case.digitsInt64
+                  prim i64_neg
+                    $n2
+
+    record
+      .name =
+        "u32->u64 UInt64.fromUInt32 maxValue"
+      .value =
+        app
+          Case.showUInt64
+          prim u32_to_u64
+            4294967295u32
+    record
+      .name =
+        "u32->i64->u32 round trip"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n4 =
+              prim u32_to_i64
+                4294967295u32
+          in
+            let
+              $m4 =
+                prim i64_lt
+                  $n4
+                  0i64
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  0u32
+                Basics.False#1 ->
+                  let
+                    $m3 =
+                      let
+                        $m2 =
+                          prim i64_lt
+                            $n4
+                            4294967295i64
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
+                            prim i64_lt
+                              4294967295i64
+                              $n4
+
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        4294967295u32
+                      Basics.False#1 ->
+                        let
+                          $n5 =
+                            prim i64_to_i32
+                              $n4
+                        in
+                          prim i32_as_u32
+                            $n5
+
+
+    record
+      .name =
+        "u32->u64->u32 round trip"
+      .value =
+        app
+          Case.showUInt32
+          let
+            $n6 =
+              prim u32_to_u64
+                4294967295u32
+          in
+            let
+              $m6 =
+                let
+                  $m5 =
+                    prim u64_lt
+                      $n6
+                      4294967295u64
+                in
+                  case
+                    $m5
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      prim u64_lt
+                        4294967295u64
+                        $n6
+
+            in
+              case
+                $m6
+              of
+                Basics.True#0 ->
+                  4294967295u32
+                Basics.False#1 ->
+                  prim u64_to_u32
+                    $n6
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n4 =
+      Case.wideningRows
+  in
+    let
+      $n2 =
+        Case.toInt64Rows
+      $n0 =
+        Case.toUInt32Rows
+      $n1 =
+        Case.toUInt64Rows
+      $n3 =
+        prim arr_append
+          $n0
+          $n1
+      $n5 =
+        prim arr_append
+          $n2
+          $n3
+    in
+      prim arr_append
+        $n4
+        $n5
+
+zero32 : Basics.UInt32
+zero32 =
+  0u32
+
+zero64 : Basics.Int64
+zero64 =
+  0i64
+
+zero64u : Basics.UInt64
+zero64u =
+  0u64
+

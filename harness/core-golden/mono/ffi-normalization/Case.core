@@ -1,0 +1,552 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Inspect
+  3 String
+
+extern pure bool : (String.String -> Basics.Bool)
+  js "Normalize" "give"
+
+extern pure bytes : (String.String -> Bytes.Bytes)
+  js "Normalize" "give"
+
+extern pure callWith : ((Basics.Int -> String.String) -> String.String)
+  js "Normalize" "callWith"
+
+extern pure catching : ((String.String -> String.String) -> String.String)
+  js "Normalize" "catching"
+
+extern pure char : (String.String -> Char.Char)
+  js "Normalize" "give"
+
+extern pure float : (String.String -> Basics.Float)
+  js "Normalize" "give"
+
+extern pure float32 : (String.String -> Basics.Float32)
+  js "Normalize" "give"
+
+extern pure int : (String.String -> Basics.Int)
+  js "Normalize" "give"
+
+extern pure int16 : (String.String -> Basics.Int16)
+  js "Normalize" "give"
+
+extern pure int64 : (String.String -> Basics.Int64)
+  js "Normalize" "give"
+
+extern pure int8 : (String.String -> Basics.Int8)
+  js "Normalize" "give"
+
+extern pure ints : (String.String -> Array.Array Basics.Int)
+  js "Normalize" "give"
+
+extern pure octets : (String.String -> Array.Array Basics.UInt8)
+  js "Normalize" "give"
+
+extern pure string : (String.String -> String.String)
+  js "Normalize" "give"
+
+extern pure uint16 : (String.String -> Basics.UInt16)
+  js "Normalize" "give"
+
+extern pure uint32 : (String.String -> Basics.UInt32)
+  js "Normalize" "give"
+
+extern pure uint64 : (String.String -> Basics.UInt64)
+  js "Normalize" "give"
+
+extern pure uint8 : (String.String -> Basics.UInt8)
+  js "Normalize" "give"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, 2^32 + 5"
+      .value =
+        let
+          $n0 =
+            app
+              Case.int
+              "2^32 + 5"
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "Int, 1.5"
+      .value =
+        let
+          $n2 =
+            app
+              Case.int
+              "1.5"
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "Int, a string"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            let
+              $n4 =
+                app
+                  Case.int
+                  "a string"
+            in
+              let
+                $m2 =
+                  prim i32_lt
+                    $n4
+                    0i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    let
+                      $n5 =
+                        app
+                          String.intDigits
+                          $n4
+                    in
+                      prim str_append
+                        "-"
+                        $n5
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n4
+
+    record
+      .name =
+        "UInt32, -1"
+      .value =
+        let
+          $n6 =
+            app
+              Case.uint32
+              "-1"
+        in
+          let
+            $n7 =
+              app
+                String.fromUInt32
+                $n6
+          in
+            let
+              $n8 =
+                prim str_append
+                  "UInt32"
+                  ")"
+              $n9 =
+                prim str_append
+                  " : "
+                  $n8
+              $n10 =
+                prim str_append
+                  $n7
+                  $n9
+            in
+              prim str_append
+                "("
+                $n10
+    record
+      .name =
+        "Int64, 2^63 as a BigInt"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.int64
+            "2^63 as a BigInt"
+    record
+      .name =
+        "Int64, 42 as a number"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.int64
+            "42 as a number"
+    record
+      .name =
+        "Int64, 2^53 as a number"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Int64$inspect
+              app
+                Case.int64
+                "2^53 as a number"
+    record
+      .name =
+        "UInt64, -1 as a BigInt"
+      .value =
+        let
+          $n11 =
+            app
+              Case.uint64
+              "-1 as a BigInt"
+        in
+          let
+            $n12 =
+              app
+                String.fromUInt64
+                $n11
+          in
+            let
+              $n13 =
+                prim str_append
+                  "UInt64"
+                  ")"
+              $n14 =
+                prim str_append
+                  " : "
+                  $n13
+              $n15 =
+                prim str_append
+                  $n12
+                  $n14
+            in
+              prim str_append
+                "("
+                $n15
+    record
+      .name =
+        "Int8, 200"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          app
+            Case.int8
+            "200"
+    record
+      .name =
+        "UInt8, -1"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt8$inspect
+          app
+            Case.uint8
+            "-1"
+    record
+      .name =
+        "UInt8, a string"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$UInt8$inspect
+              app
+                Case.uint8
+                "a string"
+    record
+      .name =
+        "Int16, 2^32 + 5"
+      .value =
+        app
+          Inspect.$i$Inspect$Int16$inspect
+          app
+            Case.int16
+            "2^32 + 5"
+    record
+      .name =
+        "UInt16, 70000"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt16$inspect
+          app
+            Case.uint16
+            "70000"
+    record
+      .name =
+        "Float, a string"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Float$inspect
+              app
+                Case.float
+                "a string"
+    record
+      .name =
+        "Float32, 0.1"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            Case.float32
+            "0.1"
+    record
+      .name =
+        "Bool, 1"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            let
+              $n16 =
+                app
+                  Case.bool
+                  "1"
+            in
+              case
+                $n16
+              of
+                Basics.True#0 ->
+                  "True"
+                Basics.False#1 ->
+                  "False"
+
+    record
+      .name =
+        "Char, 65"
+      .value =
+        let
+          $n17 =
+            app
+              Case.char
+              "65"
+        in
+          let
+            $n18 =
+              app
+                Inspect.escape
+                char#39
+                $n17
+            $n19 =
+              prim str_append
+                $n18
+                "'"
+          in
+            prim str_append
+              "'"
+              $n19
+    record
+      .name =
+        "Char, 0xD800"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            let
+              $n20 =
+                app
+                  Case.char
+                  "0xD800"
+            in
+              let
+                $n21 =
+                  app
+                    Inspect.escape
+                    char#39
+                    $n20
+                $n22 =
+                  prim str_append
+                    $n21
+                    "'"
+              in
+                prim str_append
+                  "'"
+                  $n22
+    record
+      .name =
+        "Char, 0x110000"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            let
+              $n23 =
+                app
+                  Case.char
+                  "0x110000"
+            in
+              let
+                $n24 =
+                  app
+                    Inspect.escape
+                    char#39
+                    $n23
+                $n25 =
+                  prim str_append
+                    $n24
+                    "'"
+              in
+                prim str_append
+                  "'"
+                  $n25
+    record
+      .name =
+        "String, a lone surrogate"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$String$inspect
+              app
+                Case.string
+                "a lone surrogate"
+    record
+      .name =
+        "Bytes, a Buffer"
+      .value =
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          app
+            Case.bytes
+            "a Buffer"
+    record
+      .name =
+        "Bytes, a plain array"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Bytes.$i$Inspect$Bytes$inspect
+              app
+                Case.bytes
+                "a plain array"
+    record
+      .name =
+        "Array Int, [2^32 + 1]"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s481937b7
+          app
+            Case.ints
+            "[2^32 + 1]"
+    record
+      .name =
+        "Array Int, [1, a string]"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Array$inspect$s481937b7
+              app
+                Case.ints
+                "[1, a string]"
+    record
+      .name =
+        "Array UInt8, [300, -1]"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s1192cca8
+          app
+            Case.octets
+            "[300, -1]"
+    record
+      .name =
+        "Array Int, not an array"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Array$inspect$s481937b7
+              app
+                Case.ints
+                "not an array"
+    record
+      .name =
+        "a parameter of a function passed in"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Case.callWith
+              \n ->
+                let
+                  $m3 =
+                    prim i32_lt
+                      n
+                      0i32
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n26 =
+                          app
+                            String.intDigits
+                            n
+                      in
+                        prim str_append
+                          "-"
+                          $n26
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          n
+
+

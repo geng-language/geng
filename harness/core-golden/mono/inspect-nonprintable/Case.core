@@ -1,0 +1,128 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Inspect
+  2 String
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Cc U+0007 BEL"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          ""
+    record
+      .name =
+        "Cf U+00AD SOFT HYPHEN"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "­"
+    record
+      .name =
+        "Co U+E000 PRIVATE USE"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          ""
+    record
+      .name =
+        "Cn U+0378 unassigned"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "͸"
+    record
+      .name =
+        "Zl U+2028 LINE SEPARATOR"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          " "
+    record
+      .name =
+        "Zp U+2029 PARAGRAPH SEPARATOR"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          " "
+    record
+      .name =
+        "Zs U+00A0 NO-BREAK SPACE"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          " "
+    record
+      .name =
+        "Zs U+0020 SPACE is printable"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          " "
+    record
+      .name =
+        "So U+1D11E is printable and astral"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "𝄞"
+    record
+      .name =
+        "Cc U+007F DELETE"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          ""
+    record
+      .name =
+        "Ll U+00E9 is printable"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "é"
+    record
+      .name =
+        "the named escapes still win"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "	
+"
+    record
+      .name =
+        "a Char, not a String"
+      .value =
+        let
+          $n0 =
+            app
+              Inspect.escape
+              char#39
+              char#160
+          $n1 =
+            prim str_append
+              $n0
+              "'"
+        in
+          prim str_append
+            "'"
+            $n1
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          text
+

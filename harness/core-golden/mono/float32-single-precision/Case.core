@@ -1,0 +1,530 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Float32
+
+narrow : Basics.Float32
+narrow =
+  0.1f32
+
+one : Basics.Float32
+one =
+  1.0f32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "literal 0.1"
+      .value =
+        app
+          String.fromFloat
+          prim f32_to_f64
+            0.1f32
+    record
+      .name =
+        "fromFloat 0.1"
+      .value =
+        let
+          $n0 =
+            prim f64_to_f32
+              0.1f64
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n0
+    record
+      .name =
+        "0.1 + 0.2 at Float"
+      .value =
+        app
+          String.fromFloat
+          prim f64_add
+            0.1f64
+            0.2f64
+    record
+      .name =
+        "0.1 + 0.2 at Float32"
+      .value =
+        let
+          $n1 =
+            prim f32_add
+              0.1f32
+              0.2f32
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n1
+    record
+      .name =
+        "1 / 3 at Float"
+      .value =
+        app
+          String.fromFloat
+          prim f64_div
+            1.0f64
+            3.0f64
+    record
+      .name =
+        "1 / 3 at Float32"
+      .value =
+        let
+          $n2 =
+            prim f32_div
+              1.0f32
+              3.0f32
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n2
+    record
+      .name =
+        "16777217 rounds"
+      .value =
+        let
+          $n3 =
+            prim f64_to_f32
+              1.6777217e7f64
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n3
+    record
+      .name =
+        "largest"
+      .value =
+        let
+          $n4 =
+            prim f64_to_f32
+              3.4028234663852886e38f64
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n4
+    record
+      .name =
+        "1.0e40 overflows"
+      .value =
+        let
+          $n5 =
+            prim f64_to_f32
+              1.0e40f64
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n5
+    record
+      .name =
+        "2 ^ 10"
+      .value =
+        let
+          $n6 =
+            app
+              Basics.powFloat
+              prim f32_to_f64
+                2.0f32
+              prim f32_to_f64
+                10.0f32
+          $n7 =
+            prim f64_to_f32
+              $n6
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n7
+    record
+      .name =
+        "negate 1.5"
+      .value =
+        let
+          $n8 =
+            prim f32_neg
+              1.5f32
+        in
+          app
+            String.fromFloat
+            prim f32_to_f64
+              $n8
+    record
+      .name =
+        "isNaN (0 / 0)"
+      .value =
+        let
+          $n9 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n10 =
+            prim f32_isnan
+              $n9
+        in
+          case
+            $n10
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "isNaN 1"
+      .value =
+        let
+          $n11 =
+            prim f32_isnan
+              1.0f32
+        in
+          case
+            $n11
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "isInfinite (1 / 0)"
+      .value =
+        let
+          $n12 =
+            prim f32_div
+              1.0f32
+              0.0f32
+          $n13 =
+            prim f32_isinf
+              $n12
+        in
+          case
+            $n13
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "nan == nan"
+      .value =
+        let
+          $n14 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n15 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n16 =
+            prim f32_eq
+              $n14
+              $n15
+          $n17 =
+            prim f32_isnan
+              $n14
+          $n18 =
+            prim f32_isnan
+              $n15
+          $n19 =
+            case
+              $n17
+            of
+              Basics.True#0 ->
+                $n18
+              Basics.False#1 ->
+                Basics.False#1
+
+          $n20 =
+            case
+              $n16
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n19
+
+        in
+          case
+            $n20
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "nan == 1"
+      .value =
+        let
+          $n21 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n22 =
+            prim f32_eq
+              $n21
+              1.0f32
+          $n23 =
+            prim f32_isnan
+              $n21
+          $n24 =
+            prim f32_isnan
+              1.0f32
+          $n25 =
+            case
+              $n23
+            of
+              Basics.True#0 ->
+                $n24
+              Basics.False#1 ->
+                Basics.False#1
+
+          $n26 =
+            case
+              $n22
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n25
+
+        in
+          case
+            $n26
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "nan > 1"
+      .value =
+        let
+          $n27 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n28 =
+            let
+              $m3 =
+                prim f32_isnan
+                  $n27
+            in
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  let
+                    $m0 =
+                      prim f32_isnan
+                        1.0f32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        Basics.True#0
+
+                Basics.False#1 ->
+                  let
+                    $m2 =
+                      prim f32_isnan
+                        1.0f32
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        let
+                          $m1 =
+                            prim f32_lt
+                              $n27
+                              1.0f32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              prim f32_lt
+                                1.0f32
+                                $n27
+
+
+
+        in
+          case
+            $n28
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "-0.0 == 0.0"
+      .value =
+        let
+          $n29 =
+            prim f32_neg
+              0.0f32
+          $n30 =
+            prim f32_eq
+              $n29
+              0.0f32
+          $n31 =
+            prim f32_isnan
+              $n29
+          $n32 =
+            prim f32_isnan
+              0.0f32
+          $n33 =
+            case
+              $n31
+            of
+              Basics.True#0 ->
+                $n32
+              Basics.False#1 ->
+                Basics.False#1
+
+          $n34 =
+            case
+              $n30
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n33
+
+        in
+          case
+            $n34
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "0.1 < 0.2"
+      .value =
+        let
+          $n35 =
+            let
+              $m6 =
+                prim f32_isnan
+                  0.1f32
+            in
+              case
+                $m6
+              of
+                Basics.True#0 ->
+                  let
+                    $m4 =
+                      prim f32_isnan
+                        0.2f32
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        Basics.False#1
+
+                Basics.False#1 ->
+                  let
+                    $m5 =
+                      prim f32_isnan
+                        0.2f32
+                  in
+                    case
+                      $m5
+                    of
+                      Basics.True#0 ->
+                        Basics.True#0
+                      Basics.False#1 ->
+                        prim f32_lt
+                          0.1f32
+                          0.2f32
+
+
+        in
+          case
+            $n35
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+
+showBool : (Basics.Bool -> String.String)
+showBool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+shown : (Basics.Float32 -> String.String)
+shown =
+  \f ->
+    app
+      String.fromFloat
+      prim f32_to_f64
+        f
+
+ten : Basics.Float32
+ten =
+  10.0f32
+
+three : Basics.Float32
+three =
+  3.0f32
+
+threeHalves : Basics.Float32
+threeHalves =
+  1.5f32
+
+two : Basics.Float32
+two =
+  2.0f32
+
+twoTenths : Basics.Float32
+twoTenths =
+  0.2f32
+
+zero : Basics.Float32
+zero =
+  0.0f32
+

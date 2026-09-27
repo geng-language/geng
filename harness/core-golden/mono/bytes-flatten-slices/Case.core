@@ -1,0 +1,405 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Decode
+  5 Bytes.Encode
+  6 Bytes.Transient
+  7 Maybe
+  8 String
+  9 UInt8
+
+ints : (Bytes.Bytes -> String.String)
+ints =
+  \bytes ->
+    let
+      $n10 =
+        app
+          Bytes.Decode.decode$kP
+          let
+            $n4 =
+              array
+          in
+            Bytes.Decode.Decoder#0
+              app
+                Bytes.Decode.loopHelp$kPP
+                $n4
+                \acc ->
+                  let
+                    $n0 =
+                      prim arr_length
+                        acc
+                    $n1 =
+                      app
+                        Bytes.length
+                        bytes
+                  in
+                    let
+                      $m0 =
+                        prim i32_eq
+                          $n0
+                          $n1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Bytes.Decode.succeed$kP
+                            Bytes.Decode.Done#1
+                              acc
+                        Basics.False#1 ->
+                          app
+                            Bytes.Decode.map$kI1P
+                            \b ->
+                              Bytes.Decode.Loop#0
+                                let
+                                  $n2 =
+                                    prim u8_to_i32
+                                      b
+                                in
+                                  let
+                                    $n3 =
+                                      array
+                                        $n2
+                                  in
+                                    prim arr_append
+                                      acc
+                                      $n3
+                            Bytes.Decode.unsignedInt8
+
+          bytes
+      $n18 =
+        case
+          $n10
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n10
+            of
+              (Maybe.Just#0 $n12) ->
+                Maybe.Just#0
+                  let
+                    $n16 =
+                      app
+                        String.join
+                        ", "
+                        let
+                          $n13 =
+                            String.fromInt
+                        in
+                          let
+                            $n14 =
+                              prim arr_length
+                                $n12
+                          in
+                            let
+                              $n15 =
+                                app
+                                  Array.mapHelp$kI4P
+                                  $n13
+                                  $n12
+                                  0i32
+                                  $n14
+                                  prim tr_new
+                                    $n14
+                            in
+                              prim tr_to_array
+                                $n15
+                    $n17 =
+                      prim str_append
+                        $n16
+                        "]"
+                  in
+                    prim str_append
+                      "["
+                      $n17
+
+          Maybe.Nothing#1 ->
+            Maybe.Nothing#1
+
+    in
+      case
+        $n18
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $n18
+          of
+            (Maybe.Just#0 $n20) ->
+              $n20
+
+        Maybe.Nothing#1 ->
+          "?"
+
+
+whole : Bytes.Bytes
+whole =
+  let
+    $n0 =
+      Bytes.Encode.unsignedInt8
+    $n1 =
+      array
+        1i32
+        2i32
+        3i32
+        4i32
+        5i32
+        6i32
+    $n2 =
+      prim arr_length
+        $n1
+    $n3 =
+      app
+        Array.mapHelp$kI1P
+        $n0
+        $n1
+        0i32
+        $n2
+        prim tr_new
+          $n2
+    $n4 =
+      prim tr_to_array
+        $n3
+    $n5 =
+      Bytes.Encode.Seq#8
+        record
+          .items =
+            $n4
+          .width =
+            app
+              Bytes.Encode.getLengths
+              0i32
+              $n4
+  in
+    let
+      $n9 =
+        app
+          Bytes.Encode.write
+          $n5
+          let
+            $n8 =
+              case
+                $n5
+              of
+                (Bytes.Encode.Seq#8 _) ->
+                  case
+                    $n5
+                  of
+                    (Bytes.Encode.Seq#8 { width = $n6 }) ->
+                      $n6
+
+
+          in
+            prim bt_new
+              $n8
+          0i32
+    in
+      prim bt_to_bytes
+        $n9
+
+pieces : { first : Bytes.Bytes, last : Bytes.Bytes, middle : Bytes.Bytes }
+pieces =
+  let
+    $n0 =
+      app
+        Bytes.Decode.decode$kP
+        app
+          Bytes.Decode.map3$kPPPP
+          \a, b, c ->
+            record
+              .first =
+                a
+              .last =
+                c
+              .middle =
+                b
+          app
+            Bytes.Decode.bytes
+            2i32
+          app
+            Bytes.Decode.bytes
+            2i32
+          app
+            Bytes.Decode.bytes
+            2i32
+        Case.whole
+  in
+    let
+      $n1 =
+        app
+          Maybe.withDefault$kP
+          record
+            .first =
+              Bytes.empty
+            .last =
+              Bytes.empty
+            .middle =
+              Bytes.empty
+    in
+      app
+        $n1
+        $n0
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the last slice"
+      .value =
+        app
+          Case.ints
+          access .last
+            Case.pieces
+    record
+      .name =
+        "flatten [last]"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+              access .last
+                Case.pieces
+    record
+      .name =
+        "flatten [last, first]"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+              access .last
+                Case.pieces
+              access .first
+                Case.pieces
+    record
+      .name =
+        "flatten [middle, whole]"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+              access .middle
+                Case.pieces
+              Case.whole
+    record
+      .name =
+        "flatten []"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+    record
+      .name =
+        "encode (bytes last)"
+      .value =
+        app
+          Case.ints
+          let
+            $n0 =
+              access .last
+                Case.pieces
+            $n1 =
+              Bytes.Encode.Bytes#9
+                $n0
+          in
+            let
+              $n5 =
+                app
+                  Bytes.Encode.write
+                  $n1
+                  let
+                    $n4 =
+                      case
+                        $n1
+                      of
+                        (Bytes.Encode.Bytes#9 _) ->
+                          case
+                            $n1
+                          of
+                            (Bytes.Encode.Bytes#9 $n3) ->
+                              prim bytes_length
+                                $n3
+
+
+                  in
+                    prim bt_new
+                      $n4
+                  0i32
+            in
+              prim bt_to_bytes
+                $n5
+    record
+      .name =
+        "encode (sequence [bytes last, bytes middle])"
+      .value =
+        app
+          Case.ints
+          let
+            $n8 =
+              array
+                let
+                  $n6 =
+                    access .last
+                      Case.pieces
+                in
+                  Bytes.Encode.Bytes#9
+                    $n6
+                let
+                  $n7 =
+                    access .middle
+                      Case.pieces
+                in
+                  Bytes.Encode.Bytes#9
+                    $n7
+            $n9 =
+              Bytes.Encode.Seq#8
+                record
+                  .items =
+                    $n8
+                  .width =
+                    app
+                      Bytes.Encode.getLengths
+                      0i32
+                      $n8
+          in
+            let
+              $n13 =
+                app
+                  Bytes.Encode.write
+                  $n9
+                  let
+                    $n12 =
+                      case
+                        $n9
+                      of
+                        (Bytes.Encode.Seq#8 _) ->
+                          case
+                            $n9
+                          of
+                            (Bytes.Encode.Seq#8 { width = $n10 }) ->
+                              $n10
+
+
+                  in
+                    prim bt_new
+                      $n12
+                  0i32
+            in
+              prim bt_to_bytes
+                $n13
+

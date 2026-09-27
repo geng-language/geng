@@ -1,0 +1,479 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Maybe
+  5 Source
+  6 String
+
+extern listeners : (String.String -> Task.Internal.Task x Basics.Int)
+  js "Signal" "listeners"
+
+extern raise : (String.String -> Task.Internal.Task x {  })
+  js "Signal" "raise"
+
+
+describe : (Maybe.Maybe String.String -> String.String)
+describe =
+  \msg ->
+    case
+      msg
+    of
+      (Maybe.Just#0 _) ->
+        case
+          msg
+        of
+          (Maybe.Just#0 $n0) ->
+            $n0
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map$kPPP
+      \value ->
+        let
+          $n0 =
+            prim str_append
+              " = "
+              value
+        in
+          prim str_append
+            name
+            $n0
+      task
+
+withSource : ((Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
+withSource =
+  \use ->
+    let
+      $n0 =
+        Source.new$kPP
+    in
+      app
+        Task.andThen$kPPP
+        \source ->
+          app
+            Task.finally$kPP
+            app
+              Source.close$kPP
+              source
+            app
+              use
+              source
+        $n0
+
+both : Task.Internal.Task Basics.Never String.String
+both =
+  app
+    Case.withSource
+    \events ->
+      let
+        $n18 =
+          app
+            Node.onSignalInterrupt$kPP
+            events
+            "int"
+      in
+        app
+          Task.andThen$kPPP
+          \interrupt ->
+            let
+              $n16 =
+                app
+                  Node.onSignalTerminate$kPP
+                  events
+                  "term"
+            in
+              app
+                Task.andThen$kPPP
+                \terminate ->
+                  let
+                    $n0 =
+                      app
+                        Case.raise
+                        "SIGINT"
+                    $n2 =
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            Case.raise
+                            "SIGTERM"
+                        $n0
+                    $n8 =
+                      app
+                        Task.andThen$kUPP
+                        \$0 ->
+                          app
+                            Task.map$kPPP
+                            Array.first$kP
+                            app
+                              Source.nextPrim$kPP
+                              events
+                        $n2
+                    $n14 =
+                      app
+                        Task.andThen$kPPP
+                        \first ->
+                          let
+                            $n6 =
+                              app
+                                Task.map$kPPP
+                                Array.first$kP
+                                app
+                                  Source.nextPrim$kPP
+                                  events
+                          in
+                            app
+                              Task.map$kPPP
+                              \second ->
+                                array
+                                  case
+                                    first
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        first
+                                      of
+                                        (Maybe.Just#0 $n4) ->
+                                          $n4
+
+                                    Maybe.Nothing#1 ->
+                                      "Nothing"
+
+                                  case
+                                    second
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        second
+                                      of
+                                        (Maybe.Just#0 $n5) ->
+                                          $n5
+
+                                    Maybe.Nothing#1 ->
+                                      "Nothing"
+
+                              $n6
+                        $n8
+                  in
+                    app
+                      Task.andThen$kPPP
+                      \seen ->
+                        let
+                          $n10 =
+                            app
+                              Node.removeListener$kP
+                              interrupt
+                          $n12 =
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  Node.removeListener$kP
+                                  terminate
+                              $n10
+                        in
+                          app
+                            Task.map$kUPP
+                            \$0 ->
+                              app
+                                String.join
+                                ","
+                                app
+                                  Array.sortWith$kP
+                                  String.$i$Ord$String$compare
+                                  seen
+                            $n12
+                      $n14
+                $n16
+          $n18
+
+counts : Task.Internal.Task Basics.Never String.String
+counts =
+  app
+    Case.withSource
+    \events ->
+      let
+        $n22 =
+          app
+            Case.listeners
+            "SIGINT"
+      in
+        app
+          Task.andThen$kI4PP
+          \before ->
+            let
+              $n10 =
+                app
+                  Node.onSignalInterrupt$kPP
+                  events
+                  "a"
+              $n20 =
+                app
+                  Task.andThen$kPPP
+                  \a ->
+                    let
+                      $n8 =
+                        app
+                          Node.onSignalInterrupt$kPP
+                          events
+                          "b"
+                    in
+                      app
+                        Task.andThen$kPPP
+                        \b ->
+                          let
+                            $n6 =
+                              array
+                                app
+                                  Case.listeners
+                                  "SIGINT"
+                                let
+                                  $n0 =
+                                    app
+                                      Node.removeListener$kP
+                                      a
+                                in
+                                  app
+                                    Task.andThen$kUI4P
+                                    \$0 ->
+                                      app
+                                        Case.listeners
+                                        "SIGINT"
+                                    $n0
+                                let
+                                  $n2 =
+                                    app
+                                      Node.removeListener$kP
+                                      a
+                                in
+                                  app
+                                    Task.andThen$kUI4P
+                                    \$0 ->
+                                      app
+                                        Case.listeners
+                                        "SIGINT"
+                                    $n2
+                                let
+                                  $n4 =
+                                    app
+                                      Node.removeListener$kP
+                                      b
+                                in
+                                  app
+                                    Task.andThen$kUI4P
+                                    \$0 ->
+                                      app
+                                        Case.listeners
+                                        "SIGINT"
+                                    $n4
+                          in
+                            app
+                              Task.sequence$kI4P
+                              $n6
+                        $n8
+                  $n10
+            in
+              app
+                Task.map$kPPP
+                \after ->
+                  let
+                    $n14 =
+                      array
+                        before
+                    $n15 =
+                      prim arr_append
+                        $n14
+                        after
+                    $n16 =
+                      prim arr_length
+                        $n15
+                    $n17 =
+                      app
+                        Array.mapHelp$kI4P
+                        \n ->
+                          let
+                            $n12 =
+                              prim i32_sub
+                                n
+                                before
+                          in
+                            let
+                              $m0 =
+                                prim i32_lt
+                                  $n12
+                                  0i32
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n13 =
+                                      app
+                                        String.intDigits
+                                        $n12
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n13
+                                Basics.False#1 ->
+                                  app
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n12
+
+                        $n15
+                        0i32
+                        $n16
+                        prim tr_new
+                          $n16
+                    $n18 =
+                      prim tr_to_array
+                        $n17
+                  in
+                    app
+                      String.join
+                      " "
+                      $n18
+                $n20
+          $n22
+
+one : ((Source.Source String.String, String.String -> Task.Internal.Task Basics.Never Node.Listener), String.String -> Task.Internal.Task Basics.Never String.String)
+one =
+  \listen, signal ->
+    app
+      Case.withSource
+      \events ->
+        let
+          $n7 =
+            app
+              listen
+              events
+              signal
+        in
+          app
+            Task.andThen$kPPP
+            \listener ->
+              let
+                $n0 =
+                  app
+                    Case.raise
+                    signal
+                $n5 =
+                  app
+                    Task.andThen$kUPP
+                    \$0 ->
+                      app
+                        Task.map$kPPP
+                        Array.first$kP
+                        app
+                          Source.nextPrim$kPP
+                          events
+                    $n0
+              in
+                app
+                  Task.andThen$kPPP
+                  \msg ->
+                    let
+                      $n3 =
+                        app
+                          Node.removeListener$kP
+                          listener
+                    in
+                      app
+                        Task.map$kUPP
+                        \$0 ->
+                          case
+                            msg
+                          of
+                            (Maybe.Just#0 _) ->
+                              case
+                                msg
+                              of
+                                (Maybe.Just#0 $n2) ->
+                                  $n2
+
+                            Maybe.Nothing#1 ->
+                              "Nothing"
+
+                        $n3
+                  $n5
+            $n7
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      $n0 =
+        array
+          app
+            Case.row
+            "SIGINT is delivered"
+            app
+              Case.one
+              Node.onSignalInterrupt$kPP
+              "SIGINT"
+          app
+            Case.row
+            "SIGTERM is delivered"
+            app
+              Case.one
+              Node.onSignalTerminate$kPP
+              "SIGTERM"
+          app
+            Case.row
+            "both fan in to one reader"
+            Case.both
+          app
+            Case.row
+            "listener counts: before, two added, one removed, removed again, both removed"
+            Case.counts
+      $n4 =
+        app
+          Task.sequence$kPP
+          $n0
+      $n6 =
+        app
+          Task.andThen$kPPP
+          \lines ->
+            app
+              Task.sequence$kUP
+              let
+                $n2 =
+                  prim arr_length
+                    lines
+              in
+                let
+                  $n3 =
+                    app
+                      Array.mapHelp$kPP
+                      write
+                      lines
+                      0i32
+                      $n2
+                      prim tr_new
+                        $n2
+                in
+                  prim tr_to_array
+                    $n3
+          $n4
+    in
+      app
+        Task.map$kPUP
+        \$0 ->
+          record
+        $n6
+

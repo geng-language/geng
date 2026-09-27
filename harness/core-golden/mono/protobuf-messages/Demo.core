@@ -1,0 +1,2973 @@
+module Demo
+
+-- exports
+  Demo.decodeColor
+  Demo.decodeShape
+  Demo.decodeShape_Kind
+  Demo.decodeShape_Point
+  Demo.defaultShape
+  Demo.defaultShape_Point
+  Demo.encodeColor
+  Demo.encodeShape
+  Demo.encodeShape_Kind
+  Demo.encodeShape_Point
+
+-- files
+  0 Demo
+  1 Array
+  2 Basics
+  3 Inspect
+  4 Maybe
+  5 Protobuf.Decode
+  6 Protobuf.Encode
+  7 String
+
+data Demo.Color
+  | 0 Demo.ColorUnspecified
+  | 1 Demo.ColorRed
+  | 2 Demo.ColorGreen
+  | 3 Demo.Color_Unrecognized Basics.Int
+
+data Demo.Shape
+  | 0 Demo.Shape { body : Maybe.Maybe Demo.Shape_Body, children : Array.Array Demo.Shape, color : Demo.Color, data : Bytes.Bytes, kind : Demo.Shape_Kind, name : String.String, origin : Maybe.Maybe Demo.Shape_Point, places : Dict.Dict Basics.Int Demo.Shape_Point, points : Array.Array Demo.Shape_Point, ratio : Basics.Float, sizes : Array.Array Basics.Int, tags : Dict.Dict String.String Basics.Int, unknown_fields : Array.Array Protobuf.Unknown.Field, weight : Maybe.Maybe Basics.Int }
+
+data Demo.Shape_Body
+  | 0 Demo.Shape_Child Demo.Shape
+  | 1 Demo.Shape_Label String.String
+
+data Demo.Shape_Kind
+  | 0 Demo.Shape_KindUnspecified
+  | 1 Demo.Shape_KindCircle
+  | 2 Demo.Shape_Kind_Unrecognized Basics.Int
+
+data Demo.Shape_Point
+  | 0 Demo.Shape_Point { unknown_fields : Array.Array Protobuf.Unknown.Field, x : Basics.Int, y : Basics.Int }
+
+
+derived instance Basics.Eq Demo.Color
+  eq =
+    Demo.$i$Eq$Color$eq
+
+derived instance Basics.Eq Demo.Shape
+  eq =
+    Demo.$i$Eq$Shape$eq
+
+derived instance Basics.Eq Demo.Shape_Body
+  eq =
+    Demo.$i$Eq$Shape_Body$eq
+
+derived instance Basics.Eq Demo.Shape_Kind
+  eq =
+    Demo.$i$Eq$Shape_Kind$eq
+
+derived instance Basics.Eq Demo.Shape_Point
+  eq =
+    Demo.$i$Eq$Shape_Point$eq
+
+derived instance Basics.Ord Demo.Color
+  compare =
+    Demo.$i$Ord$Color$compare
+
+derived instance Basics.Ord Demo.Shape_Kind
+  compare =
+    Demo.$i$Ord$Shape_Kind$compare
+
+derived instance Inspect.Inspect Demo.Color
+  inspect =
+    Demo.$i$Inspect$Color$inspect
+  inspectAnnotation =
+    Demo.$i$Inspect$Color$inspectAnnotation
+
+derived instance Inspect.Inspect Demo.Shape
+  inspect =
+    Demo.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Demo.$i$Inspect$Shape$inspectAnnotation
+
+derived instance Inspect.Inspect Demo.Shape_Body
+  inspect =
+    Demo.$i$Inspect$Shape_Body$inspect
+  inspectAnnotation =
+    Demo.$i$Inspect$Shape_Body$inspectAnnotation
+
+derived instance Inspect.Inspect Demo.Shape_Kind
+  inspect =
+    Demo.$i$Inspect$Shape_Kind$inspect
+  inspectAnnotation =
+    Demo.$i$Inspect$Shape_Kind$inspectAnnotation
+
+derived instance Inspect.Inspect Demo.Shape_Point
+  inspect =
+    Demo.$i$Inspect$Shape_Point$inspect
+  inspectAnnotation =
+    Demo.$i$Inspect$Shape_Point$inspectAnnotation
+
+
+$i$Eq$Color$eq : (Demo.Color, Demo.Color -> Basics.Bool)
+$i$Eq$Color$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.ColorUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.ColorUnspecified#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Demo.ColorRed#1 ->
+        case
+          $1
+        of
+          Demo.ColorRed#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Demo.ColorGreen#2 ->
+        case
+          $1
+        of
+          Demo.ColorGreen#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Demo.Color_Unrecognized#3 _) ->
+        case
+          $0
+        of
+          (Demo.Color_Unrecognized#3 $l0) ->
+            case
+              $1
+            of
+              (Demo.Color_Unrecognized#3 _) ->
+                case
+                  $1
+                of
+                  (Demo.Color_Unrecognized#3 $r0) ->
+                    prim i32_eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Color : { eq : (Demo.Color, Demo.Color -> Basics.Bool) }
+$i$Eq$Color =
+  record
+    .eq =
+      Demo.$i$Eq$Color$eq
+
+$i$Eq$Shape_Kind$eq : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Bool)
+$i$Eq$Shape_Kind$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.Shape_KindUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.Shape_KindUnspecified#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Demo.Shape_KindCircle#1 ->
+        case
+          $1
+        of
+          Demo.Shape_KindCircle#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Demo.Shape_Kind_Unrecognized#2 _) ->
+        case
+          $0
+        of
+          (Demo.Shape_Kind_Unrecognized#2 $l0) ->
+            case
+              $1
+            of
+              (Demo.Shape_Kind_Unrecognized#2 _) ->
+                case
+                  $1
+                of
+                  (Demo.Shape_Kind_Unrecognized#2 $r0) ->
+                    prim i32_eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Shape_Kind : { eq : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Bool) }
+$i$Eq$Shape_Kind =
+  record
+    .eq =
+      Demo.$i$Eq$Shape_Kind$eq
+
+$i$Eq$Shape_Point$eq : (Demo.Shape_Point, Demo.Shape_Point -> Basics.Bool)
+$i$Eq$Shape_Point$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Demo.Shape_Point#0 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape_Point#0 $r0) ->
+            let
+              $m1 =
+                app
+                  Array.$i$Eq$Array$eq$s66af4342
+                  access .unknown_fields
+                    $l0
+                  access .unknown_fields
+                    $r0
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      access .x
+                        $l0
+                    $n1 =
+                      access .x
+                        $r0
+                  in
+                    let
+                      $m0 =
+                        prim i32_eq
+                          $n0
+                          $n1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n2 =
+                              access .y
+                                $l0
+                          in
+                            let
+                              $n3 =
+                                access .y
+                                  $r0
+                            in
+                              prim i32_eq
+                                $n2
+                                $n3
+                        Basics.False#1 ->
+                          Basics.False#1
+
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Shape$eq : (Demo.Shape, Demo.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Demo.Shape#0 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape#0 $r0) ->
+            let
+              $m14 =
+                app
+                  Maybe.$i$Eq$Maybe$eq$s05563f44
+                  access .body
+                    $l0
+                  access .body
+                    $r0
+            in
+              case
+                $m14
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      access .color
+                        $l0
+                    $n1 =
+                      access .color
+                        $r0
+                  in
+                    let
+                      $m13 =
+                        case
+                          $n0
+                        of
+                          Demo.ColorUnspecified#0 ->
+                            case
+                              $n1
+                            of
+                              Demo.ColorUnspecified#0 ->
+                                Basics.True#0
+                              _ ->
+                                Basics.False#1
+
+                          Demo.ColorRed#1 ->
+                            case
+                              $n1
+                            of
+                              Demo.ColorRed#1 ->
+                                Basics.True#0
+                              _ ->
+                                Basics.False#1
+
+                          Demo.ColorGreen#2 ->
+                            case
+                              $n1
+                            of
+                              Demo.ColorGreen#2 ->
+                                Basics.True#0
+                              _ ->
+                                Basics.False#1
+
+                          (Demo.Color_Unrecognized#3 _) ->
+                            case
+                              $n0
+                            of
+                              (Demo.Color_Unrecognized#3 $n2) ->
+                                case
+                                  $n1
+                                of
+                                  (Demo.Color_Unrecognized#3 _) ->
+                                    case
+                                      $n1
+                                    of
+                                      (Demo.Color_Unrecognized#3 $n3) ->
+                                        prim i32_eq
+                                          $n2
+                                          $n3
+
+                                  _ ->
+                                    Basics.False#1
+
+
+
+                    in
+                      case
+                        $m13
+                      of
+                        Basics.True#0 ->
+                          let
+                            $m12 =
+                              app
+                                Bytes.$i$Eq$Bytes$eq
+                                access .data
+                                  $l0
+                                access .data
+                                  $r0
+                          in
+                            case
+                              $m12
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n4 =
+                                    access .kind
+                                      $l0
+                                  $n5 =
+                                    access .kind
+                                      $r0
+                                in
+                                  let
+                                    $m11 =
+                                      case
+                                        $n4
+                                      of
+                                        Demo.Shape_KindUnspecified#0 ->
+                                          case
+                                            $n5
+                                          of
+                                            Demo.Shape_KindUnspecified#0 ->
+                                              Basics.True#0
+                                            _ ->
+                                              Basics.False#1
+
+                                        Demo.Shape_KindCircle#1 ->
+                                          case
+                                            $n5
+                                          of
+                                            Demo.Shape_KindCircle#1 ->
+                                              Basics.True#0
+                                            _ ->
+                                              Basics.False#1
+
+                                        (Demo.Shape_Kind_Unrecognized#2 _) ->
+                                          case
+                                            $n4
+                                          of
+                                            (Demo.Shape_Kind_Unrecognized#2 $n6) ->
+                                              case
+                                                $n5
+                                              of
+                                                (Demo.Shape_Kind_Unrecognized#2 _) ->
+                                                  case
+                                                    $n5
+                                                  of
+                                                    (Demo.Shape_Kind_Unrecognized#2 $n7) ->
+                                                      prim i32_eq
+                                                        $n6
+                                                        $n7
+
+                                                _ ->
+                                                  Basics.False#1
+
+
+
+                                  in
+                                    case
+                                      $m11
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n8 =
+                                            access .name
+                                              $l0
+                                          $n9 =
+                                            access .name
+                                              $r0
+                                        in
+                                          let
+                                            $m10 =
+                                              prim str_eq
+                                                $n8
+                                                $n9
+                                          in
+                                            case
+                                              $m10
+                                            of
+                                              Basics.True#0 ->
+                                                let
+                                                  $n10 =
+                                                    access .origin
+                                                      $l0
+                                                  $n11 =
+                                                    access .origin
+                                                      $r0
+                                                in
+                                                  let
+                                                    $m9 =
+                                                      case
+                                                        $n10
+                                                      of
+                                                        (Maybe.Just#0 _) ->
+                                                          case
+                                                            $n10
+                                                          of
+                                                            (Maybe.Just#0 $n12) ->
+                                                              case
+                                                                $n11
+                                                              of
+                                                                (Maybe.Just#0 _) ->
+                                                                  case
+                                                                    $n11
+                                                                  of
+                                                                    (Maybe.Just#0 $n13) ->
+                                                                      app
+                                                                        Demo.$i$Eq$Shape_Point$eq
+                                                                        $n12
+                                                                        $n13
+
+                                                                _ ->
+                                                                  Basics.False#1
+
+
+                                                        Maybe.Nothing#1 ->
+                                                          case
+                                                            $n11
+                                                          of
+                                                            Maybe.Nothing#1 ->
+                                                              Basics.True#0
+                                                            _ ->
+                                                              Basics.False#1
+
+
+                                                  in
+                                                    case
+                                                      $m9
+                                                    of
+                                                      Basics.True#0 ->
+                                                        let
+                                                          $m8 =
+                                                            app
+                                                              Dict.$i$Eq$Dict$eq$se86886ea
+                                                              access .places
+                                                                $l0
+                                                              access .places
+                                                                $r0
+                                                        in
+                                                          case
+                                                            $m8
+                                                          of
+                                                            Basics.True#0 ->
+                                                              let
+                                                                $n14 =
+                                                                  access .points
+                                                                    $l0
+                                                                $n15 =
+                                                                  access .points
+                                                                    $r0
+                                                                $n16 =
+                                                                  prim arr_length
+                                                                    $n14
+                                                                $n17 =
+                                                                  prim arr_length
+                                                                    $n15
+                                                              in
+                                                                let
+                                                                  $m7 =
+                                                                    let
+                                                                      $m0 =
+                                                                        prim i32_eq
+                                                                          $n16
+                                                                          $n17
+                                                                    in
+                                                                      case
+                                                                        $m0
+                                                                      of
+                                                                        Basics.True#0 ->
+                                                                          app
+                                                                            Array.eqFrom$sdc2fb75e
+                                                                            0i32
+                                                                            $n14
+                                                                            $n15
+                                                                        Basics.False#1 ->
+                                                                          Basics.False#1
+
+                                                                in
+                                                                  case
+                                                                    $m7
+                                                                  of
+                                                                    Basics.True#0 ->
+                                                                      let
+                                                                        $n18 =
+                                                                          access .ratio
+                                                                            $l0
+                                                                        $n19 =
+                                                                          access .ratio
+                                                                            $r0
+                                                                        $n20 =
+                                                                          prim f64_eq
+                                                                            $n18
+                                                                            $n19
+                                                                        $n21 =
+                                                                          prim f64_isnan
+                                                                            $n18
+                                                                        $n22 =
+                                                                          prim f64_isnan
+                                                                            $n19
+                                                                        $n23 =
+                                                                          case
+                                                                            $n21
+                                                                          of
+                                                                            Basics.True#0 ->
+                                                                              $n22
+                                                                            Basics.False#1 ->
+                                                                              Basics.False#1
+
+                                                                      in
+                                                                        let
+                                                                          $m6 =
+                                                                            case
+                                                                              $n20
+                                                                            of
+                                                                              Basics.True#0 ->
+                                                                                Basics.True#0
+                                                                              Basics.False#1 ->
+                                                                                $n23
+
+                                                                        in
+                                                                          case
+                                                                            $m6
+                                                                          of
+                                                                            Basics.True#0 ->
+                                                                              let
+                                                                                $n24 =
+                                                                                  access .sizes
+                                                                                    $l0
+                                                                                $n25 =
+                                                                                  access .sizes
+                                                                                    $r0
+                                                                                $n26 =
+                                                                                  prim arr_length
+                                                                                    $n24
+                                                                                $n27 =
+                                                                                  prim arr_length
+                                                                                    $n25
+                                                                              in
+                                                                                let
+                                                                                  $m5 =
+                                                                                    let
+                                                                                      $m1 =
+                                                                                        prim i32_eq
+                                                                                          $n26
+                                                                                          $n27
+                                                                                    in
+                                                                                      case
+                                                                                        $m1
+                                                                                      of
+                                                                                        Basics.True#0 ->
+                                                                                          app
+                                                                                            Array.eqFrom$s33d80685
+                                                                                            0i32
+                                                                                            $n24
+                                                                                            $n25
+                                                                                        Basics.False#1 ->
+                                                                                          Basics.False#1
+
+                                                                                in
+                                                                                  case
+                                                                                    $m5
+                                                                                  of
+                                                                                    Basics.True#0 ->
+                                                                                      let
+                                                                                        $m4 =
+                                                                                          app
+                                                                                            Dict.$i$Eq$Dict$eq$s3e61f799
+                                                                                            access .tags
+                                                                                              $l0
+                                                                                            access .tags
+                                                                                              $r0
+                                                                                      in
+                                                                                        case
+                                                                                          $m4
+                                                                                        of
+                                                                                          Basics.True#0 ->
+                                                                                            let
+                                                                                              $m3 =
+                                                                                                app
+                                                                                                  Array.$i$Eq$Array$eq$s66af4342
+                                                                                                  access .unknown_fields
+                                                                                                    $l0
+                                                                                                  access .unknown_fields
+                                                                                                    $r0
+                                                                                            in
+                                                                                              case
+                                                                                                $m3
+                                                                                              of
+                                                                                                Basics.True#0 ->
+                                                                                                  let
+                                                                                                    $n28 =
+                                                                                                      access .weight
+                                                                                                        $l0
+                                                                                                    $n29 =
+                                                                                                      access .weight
+                                                                                                        $r0
+                                                                                                  in
+                                                                                                    let
+                                                                                                      $m2 =
+                                                                                                        case
+                                                                                                          $n28
+                                                                                                        of
+                                                                                                          (Maybe.Just#0 _) ->
+                                                                                                            case
+                                                                                                              $n28
+                                                                                                            of
+                                                                                                              (Maybe.Just#0 $n30) ->
+                                                                                                                case
+                                                                                                                  $n29
+                                                                                                                of
+                                                                                                                  (Maybe.Just#0 _) ->
+                                                                                                                    case
+                                                                                                                      $n29
+                                                                                                                    of
+                                                                                                                      (Maybe.Just#0 $n31) ->
+                                                                                                                        prim i32_eq
+                                                                                                                          $n30
+                                                                                                                          $n31
+
+                                                                                                                  _ ->
+                                                                                                                    Basics.False#1
+
+
+                                                                                                          Maybe.Nothing#1 ->
+                                                                                                            case
+                                                                                                              $n29
+                                                                                                            of
+                                                                                                              Maybe.Nothing#1 ->
+                                                                                                                Basics.True#0
+                                                                                                              _ ->
+                                                                                                                Basics.False#1
+
+
+                                                                                                    in
+                                                                                                      case
+                                                                                                        $m2
+                                                                                                      of
+                                                                                                        Basics.True#0 ->
+                                                                                                          app
+                                                                                                            Array.$i$Eq$Array$eq$sa077386e
+                                                                                                            access .children
+                                                                                                              $l0
+                                                                                                            access .children
+                                                                                                              $r0
+                                                                                                        Basics.False#1 ->
+                                                                                                          Basics.False#1
+
+                                                                                                Basics.False#1 ->
+                                                                                                  Basics.False#1
+
+                                                                                          Basics.False#1 ->
+                                                                                            Basics.False#1
+
+                                                                                    Basics.False#1 ->
+                                                                                      Basics.False#1
+
+                                                                            Basics.False#1 ->
+                                                                              Basics.False#1
+
+                                                                    Basics.False#1 ->
+                                                                      Basics.False#1
+
+                                                            Basics.False#1 ->
+                                                              Basics.False#1
+
+                                                      Basics.False#1 ->
+                                                        Basics.False#1
+
+                                              Basics.False#1 ->
+                                                Basics.False#1
+
+                                      Basics.False#1 ->
+                                        Basics.False#1
+
+                              Basics.False#1 ->
+                                Basics.False#1
+
+                        Basics.False#1 ->
+                          Basics.False#1
+
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Shape : { eq : (Demo.Shape, Demo.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Demo.$i$Eq$Shape$eq
+
+$i$Eq$Shape_Body$eq : (Demo.Shape_Body, Demo.Shape_Body -> Basics.Bool)
+$i$Eq$Shape_Body$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Demo.Shape_Child#0 _) ->
+        case
+          $0
+        of
+          (Demo.Shape_Child#0 $l0) ->
+            case
+              $1
+            of
+              (Demo.Shape_Child#0 _) ->
+                case
+                  $1
+                of
+                  (Demo.Shape_Child#0 $r0) ->
+                    app
+                      Demo.$i$Eq$Shape$eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+      (Demo.Shape_Label#1 _) ->
+        case
+          $0
+        of
+          (Demo.Shape_Label#1 $l0) ->
+            case
+              $1
+            of
+              (Demo.Shape_Label#1 _) ->
+                case
+                  $1
+                of
+                  (Demo.Shape_Label#1 $r0) ->
+                    prim str_eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Shape_Body : { eq : (Demo.Shape_Body, Demo.Shape_Body -> Basics.Bool) }
+$i$Eq$Shape_Body =
+  record
+    .eq =
+      Demo.$i$Eq$Shape_Body$eq
+
+$i$Eq$Shape_Point : { eq : (Demo.Shape_Point, Demo.Shape_Point -> Basics.Bool) }
+$i$Eq$Shape_Point =
+  record
+    .eq =
+      Demo.$i$Eq$Shape_Point$eq
+
+$i$Inspect$Color$inspect : (Demo.Color -> String.String)
+$i$Inspect$Color$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Demo.ColorUnspecified#0 ->
+        let
+          $n0 =
+            array
+        in
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "ColorUnspecified"
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        $n0
+                    $n3 =
+                      prim str_append
+                        " "
+                        $n2
+                  in
+                    prim str_append
+                      "ColorUnspecified"
+                      $n3
+
+      Demo.ColorRed#1 ->
+        let
+          $n4 =
+            array
+        in
+          let
+            $n5 =
+              prim arr_length
+                $n4
+          in
+            let
+              $m1 =
+                prim i32_eq
+                  $n5
+                  0i32
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  "ColorRed"
+                Basics.False#1 ->
+                  let
+                    $n6 =
+                      app
+                        String.join
+                        " "
+                        $n4
+                    $n7 =
+                      prim str_append
+                        " "
+                        $n6
+                  in
+                    prim str_append
+                      "ColorRed"
+                      $n7
+
+      Demo.ColorGreen#2 ->
+        let
+          $n8 =
+            array
+        in
+          let
+            $n9 =
+              prim arr_length
+                $n8
+          in
+            let
+              $m2 =
+                prim i32_eq
+                  $n9
+                  0i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  "ColorGreen"
+                Basics.False#1 ->
+                  let
+                    $n10 =
+                      app
+                        String.join
+                        " "
+                        $n8
+                    $n11 =
+                      prim str_append
+                        " "
+                        $n10
+                  in
+                    prim str_append
+                      "ColorGreen"
+                      $n11
+
+      (Demo.Color_Unrecognized#3 _) ->
+        case
+          $0
+        of
+          (Demo.Color_Unrecognized#3 $c0) ->
+            let
+              $n13 =
+                array
+                  app
+                    Inspect.arg
+                    let
+                      $m3 =
+                        prim i32_lt
+                          $c0
+                          0i32
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n12 =
+                              app
+                                String.intDigits
+                                $c0
+                          in
+                            prim str_append
+                              "-"
+                              $n12
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $c0
+
+            in
+              let
+                $n14 =
+                  prim arr_length
+                    $n13
+              in
+                let
+                  $m4 =
+                    prim i32_eq
+                      $n14
+                      0i32
+                in
+                  case
+                    $m4
+                  of
+                    Basics.True#0 ->
+                      "Color_Unrecognized"
+                    Basics.False#1 ->
+                      let
+                        $n15 =
+                          app
+                            String.join
+                            " "
+                            $n13
+                        $n16 =
+                          prim str_append
+                            " "
+                            $n15
+                      in
+                        prim str_append
+                          "Color_Unrecognized"
+                          $n16
+
+
+
+
+$i$Inspect$Color$inspectAnnotation : (Inspect.Proxy Demo.Color -> Maybe.Maybe String.String)
+$i$Inspect$Color$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Color : { inspect : (Demo.Color -> String.String), inspectAnnotation : (Inspect.Proxy Demo.Color -> Maybe.Maybe String.String) }
+$i$Inspect$Color =
+  record
+    .inspect =
+      Demo.$i$Inspect$Color$inspect
+    .inspectAnnotation =
+      Demo.$i$Inspect$Color$inspectAnnotation
+
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Demo.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Shape_Body$inspectAnnotation : (Inspect.Proxy Demo.Shape_Body -> Maybe.Maybe String.String)
+$i$Inspect$Shape_Body$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Shape_Kind$inspect : (Demo.Shape_Kind -> String.String)
+$i$Inspect$Shape_Kind$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Demo.Shape_KindUnspecified#0 ->
+        let
+          $n0 =
+            array
+        in
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "Shape_KindUnspecified"
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        $n0
+                    $n3 =
+                      prim str_append
+                        " "
+                        $n2
+                  in
+                    prim str_append
+                      "Shape_KindUnspecified"
+                      $n3
+
+      Demo.Shape_KindCircle#1 ->
+        let
+          $n4 =
+            array
+        in
+          let
+            $n5 =
+              prim arr_length
+                $n4
+          in
+            let
+              $m1 =
+                prim i32_eq
+                  $n5
+                  0i32
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  "Shape_KindCircle"
+                Basics.False#1 ->
+                  let
+                    $n6 =
+                      app
+                        String.join
+                        " "
+                        $n4
+                    $n7 =
+                      prim str_append
+                        " "
+                        $n6
+                  in
+                    prim str_append
+                      "Shape_KindCircle"
+                      $n7
+
+      (Demo.Shape_Kind_Unrecognized#2 _) ->
+        case
+          $0
+        of
+          (Demo.Shape_Kind_Unrecognized#2 $c0) ->
+            let
+              $n9 =
+                array
+                  app
+                    Inspect.arg
+                    let
+                      $m2 =
+                        prim i32_lt
+                          $c0
+                          0i32
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n8 =
+                              app
+                                String.intDigits
+                                $c0
+                          in
+                            prim str_append
+                              "-"
+                              $n8
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $c0
+
+            in
+              let
+                $n10 =
+                  prim arr_length
+                    $n9
+              in
+                let
+                  $m3 =
+                    prim i32_eq
+                      $n10
+                      0i32
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      "Shape_Kind_Unrecognized"
+                    Basics.False#1 ->
+                      let
+                        $n11 =
+                          app
+                            String.join
+                            " "
+                            $n9
+                        $n12 =
+                          prim str_append
+                            " "
+                            $n11
+                      in
+                        prim str_append
+                          "Shape_Kind_Unrecognized"
+                          $n12
+
+
+
+
+$i$Inspect$Shape$inspect : (Demo.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Demo.Shape#0 $c0) ->
+        let
+          $n0 =
+            array
+              app
+                Inspect.arg
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "body"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s1529a9eb
+                          access .body
+                            $c0
+                    record
+                      .name =
+                        "children"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$s6c3a6ae7
+                          access .children
+                            $c0
+                    record
+                      .name =
+                        "color"
+                      .value =
+                        app
+                          Demo.$i$Inspect$Color$inspect
+                          access .color
+                            $c0
+                    record
+                      .name =
+                        "data"
+                      .value =
+                        app
+                          Bytes.$i$Inspect$Bytes$inspect
+                          access .data
+                            $c0
+                    record
+                      .name =
+                        "kind"
+                      .value =
+                        app
+                          Demo.$i$Inspect$Shape_Kind$inspect
+                          access .kind
+                            $c0
+                    record
+                      .name =
+                        "name"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$String$inspect
+                          access .name
+                            $c0
+                    record
+                      .name =
+                        "origin"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s73f59ad0
+                          access .origin
+                            $c0
+                    record
+                      .name =
+                        "places"
+                      .value =
+                        app
+                          Dict.$i$Inspect$Dict$inspect$sa330f498
+                          access .places
+                            $c0
+                    record
+                      .name =
+                        "points"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$se316b535
+                          access .points
+                            $c0
+                    record
+                      .name =
+                        "ratio"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Float$inspect
+                          access .ratio
+                            $c0
+                    record
+                      .name =
+                        "sizes"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$s481937b7
+                          access .sizes
+                            $c0
+                    record
+                      .name =
+                        "tags"
+                      .value =
+                        app
+                          Dict.$i$Inspect$Dict$inspect$sa695c16e
+                          access .tags
+                            $c0
+                    record
+                      .name =
+                        "unknown_fields"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$sbd991ef4
+                          access .unknown_fields
+                            $c0
+                    record
+                      .name =
+                        "weight"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s74b18397
+                          access .weight
+                            $c0
+        in
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "Shape"
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        $n0
+                    $n3 =
+                      prim str_append
+                        " "
+                        $n2
+                  in
+                    prim str_append
+                      "Shape"
+                      $n3
+
+
+
+$i$Inspect$Shape : { inspect : (Demo.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Demo.Shape -> Maybe.Maybe String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Demo.$i$Inspect$Shape$inspectAnnotation
+
+$i$Inspect$Shape_Body$inspect : (Demo.Shape_Body -> String.String)
+$i$Inspect$Shape_Body$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Demo.Shape_Child#0 _) ->
+        case
+          $0
+        of
+          (Demo.Shape_Child#0 $c0) ->
+            let
+              $n0 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Demo.$i$Inspect$Shape$inspect
+                      $c0
+            in
+              let
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $m0 =
+                    prim i32_eq
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "Shape_Child"
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          app
+                            String.join
+                            " "
+                            $n0
+                        $n3 =
+                          prim str_append
+                            " "
+                            $n2
+                      in
+                        prim str_append
+                          "Shape_Child"
+                          $n3
+
+
+      (Demo.Shape_Label#1 _) ->
+        case
+          $0
+        of
+          (Demo.Shape_Label#1 $c0) ->
+            let
+              $n4 =
+                array
+                  app
+                    Inspect.arg
+                    app
+                      Inspect.$i$Inspect$String$inspect
+                      $c0
+            in
+              let
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_eq
+                      $n5
+                      0i32
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "Shape_Label"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
+                          prim str_append
+                            " "
+                            $n6
+                      in
+                        prim str_append
+                          "Shape_Label"
+                          $n7
+
+
+
+
+$i$Inspect$Shape_Body : { inspect : (Demo.Shape_Body -> String.String), inspectAnnotation : (Inspect.Proxy Demo.Shape_Body -> Maybe.Maybe String.String) }
+$i$Inspect$Shape_Body =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape_Body$inspect
+    .inspectAnnotation =
+      Demo.$i$Inspect$Shape_Body$inspectAnnotation
+
+$i$Inspect$Shape_Kind$inspectAnnotation : (Inspect.Proxy Demo.Shape_Kind -> Maybe.Maybe String.String)
+$i$Inspect$Shape_Kind$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Shape_Kind : { inspect : (Demo.Shape_Kind -> String.String), inspectAnnotation : (Inspect.Proxy Demo.Shape_Kind -> Maybe.Maybe String.String) }
+$i$Inspect$Shape_Kind =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape_Kind$inspect
+    .inspectAnnotation =
+      Demo.$i$Inspect$Shape_Kind$inspectAnnotation
+
+$i$Inspect$Shape_Point$inspect : (Demo.Shape_Point -> String.String)
+$i$Inspect$Shape_Point$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Demo.Shape_Point#0 $c0) ->
+        let
+          $n4 =
+            array
+              app
+                Inspect.arg
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "unknown_fields"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$sbd991ef4
+                          access .unknown_fields
+                            $c0
+                    record
+                      .name =
+                        "x"
+                      .value =
+                        let
+                          $n0 =
+                            access .x
+                              $c0
+                        in
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $n0
+                                0i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n1 =
+                                    app
+                                      String.intDigits
+                                      $n0
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n1
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n0
+
+                    record
+                      .name =
+                        "y"
+                      .value =
+                        let
+                          $n2 =
+                            access .y
+                              $c0
+                        in
+                          let
+                            $m1 =
+                              prim i32_lt
+                                $n2
+                                0i32
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n3 =
+                                    app
+                                      String.intDigits
+                                      $n2
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n3
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n2
+
+        in
+          let
+            $n5 =
+              prim arr_length
+                $n4
+          in
+            let
+              $m2 =
+                prim i32_eq
+                  $n5
+                  0i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  "Shape_Point"
+                Basics.False#1 ->
+                  let
+                    $n6 =
+                      app
+                        String.join
+                        " "
+                        $n4
+                    $n7 =
+                      prim str_append
+                        " "
+                        $n6
+                  in
+                    prim str_append
+                      "Shape_Point"
+                      $n7
+
+
+
+$i$Inspect$Shape_Point$inspectAnnotation : (Inspect.Proxy Demo.Shape_Point -> Maybe.Maybe String.String)
+$i$Inspect$Shape_Point$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Shape_Point : { inspect : (Demo.Shape_Point -> String.String), inspectAnnotation : (Inspect.Proxy Demo.Shape_Point -> Maybe.Maybe String.String) }
+$i$Inspect$Shape_Point =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape_Point$inspect
+    .inspectAnnotation =
+      Demo.$i$Inspect$Shape_Point$inspectAnnotation
+
+$i$Ord$Color$compare : (Demo.Color, Demo.Color -> Basics.Order)
+$i$Ord$Color$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.ColorUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.ColorUnspecified#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Demo.ColorRed#1 ->
+        case
+          $1
+        of
+          Demo.ColorRed#1 ->
+            Basics.EQ#1
+          Demo.ColorUnspecified#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      Demo.ColorGreen#2 ->
+        case
+          $1
+        of
+          Demo.ColorGreen#2 ->
+            Basics.EQ#1
+          Demo.ColorUnspecified#0 ->
+            Basics.GT#2
+          Demo.ColorRed#1 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Demo.Color_Unrecognized#3 _) ->
+        case
+          $0
+        of
+          (Demo.Color_Unrecognized#3 $l0) ->
+            case
+              $1
+            of
+              (Demo.Color_Unrecognized#3 _) ->
+                case
+                  $1
+                of
+                  (Demo.Color_Unrecognized#3 $r0) ->
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $l0
+                          $r0
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $r0
+                                $l0
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.GT#2
+                              Basics.False#1 ->
+                                Basics.EQ#1
+
+
+
+              Demo.ColorUnspecified#0 ->
+                Basics.GT#2
+              Demo.ColorRed#1 ->
+                Basics.GT#2
+              Demo.ColorGreen#2 ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Color : { compare : (Demo.Color, Demo.Color -> Basics.Order) }
+$i$Ord$Color =
+  record
+    .compare =
+      Demo.$i$Ord$Color$compare
+
+$i$Ord$Shape_Kind$compare : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Order)
+$i$Ord$Shape_Kind$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.Shape_KindUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.Shape_KindUnspecified#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Demo.Shape_KindCircle#1 ->
+        case
+          $1
+        of
+          Demo.Shape_KindCircle#1 ->
+            Basics.EQ#1
+          Demo.Shape_KindUnspecified#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Demo.Shape_Kind_Unrecognized#2 _) ->
+        case
+          $0
+        of
+          (Demo.Shape_Kind_Unrecognized#2 $l0) ->
+            case
+              $1
+            of
+              (Demo.Shape_Kind_Unrecognized#2 _) ->
+                case
+                  $1
+                of
+                  (Demo.Shape_Kind_Unrecognized#2 $r0) ->
+                    let
+                      $m1 =
+                        prim i32_lt
+                          $l0
+                          $r0
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.LT#0
+                        Basics.False#1 ->
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $r0
+                                $l0
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.GT#2
+                              Basics.False#1 ->
+                                Basics.EQ#1
+
+
+
+              Demo.Shape_KindUnspecified#0 ->
+                Basics.GT#2
+              Demo.Shape_KindCircle#1 ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Shape_Kind : { compare : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Order) }
+$i$Ord$Shape_Kind =
+  record
+    .compare =
+      Demo.$i$Ord$Shape_Kind$compare
+
+decodeColor : Protobuf.Decode.Decoder Demo.Color
+decodeColor =
+  app
+    Protobuf.Decode.enum$kP
+    \n ->
+      case
+        n
+      of
+        0i32 ->
+          Maybe.Just#0
+            Demo.ColorUnspecified#0
+        1i32 ->
+          Maybe.Just#0
+            Demo.ColorRed#1
+        2i32 ->
+          Maybe.Just#0
+            Demo.ColorGreen#2
+        _ ->
+          Maybe.Nothing#1
+
+    \$0 ->
+      Demo.Color_Unrecognized#3
+        $0
+
+decodeShape_Kind : Protobuf.Decode.Decoder Demo.Shape_Kind
+decodeShape_Kind =
+  app
+    Protobuf.Decode.enum$kP
+    \n ->
+      case
+        n
+      of
+        0i32 ->
+          Maybe.Just#0
+            Demo.Shape_KindUnspecified#0
+        1i32 ->
+          Maybe.Just#0
+            Demo.Shape_KindCircle#1
+        _ ->
+          Maybe.Nothing#1
+
+    \$0 ->
+      Demo.Shape_Kind_Unrecognized#2
+        $0
+
+defaultShape : Demo.Shape
+defaultShape =
+  Demo.Shape#0
+    record
+      .body =
+        Maybe.Nothing#1
+      .children =
+        array
+      .color =
+        Demo.ColorUnspecified#0
+      .data =
+        Bytes.empty
+      .kind =
+        Demo.Shape_KindUnspecified#0
+      .name =
+        ""
+      .origin =
+        Maybe.Nothing#1
+      .places =
+        Dict.RBEmpty_gren_builtin#1
+      .points =
+        array
+      .ratio =
+        0.0f64
+      .sizes =
+        array
+      .tags =
+        Dict.RBEmpty_gren_builtin#1
+      .unknown_fields =
+        array
+      .weight =
+        Maybe.Nothing#1
+
+defaultShape_Point : Demo.Shape_Point
+defaultShape_Point =
+  Demo.Shape_Point#0
+    record
+      .unknown_fields =
+        array
+      .x =
+        0i32
+      .y =
+        0i32
+
+decodeShape_Point : Protobuf.Decode.Decoder Demo.Shape_Point
+decodeShape_Point =
+  app
+    Protobuf.Decode.message$kP
+    record
+      .default =
+        Demo.defaultShape_Point
+      .field =
+        \number ->
+          case
+            number
+          of
+            1i32 ->
+              Maybe.Just#0
+                let
+                  $n0 =
+                    Protobuf.Decode.sint32
+                in
+                  app
+                    Protobuf.Decode.singular$kPI4
+                    Protobuf.Decode.Implicit#0
+                    $n0
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape_Point#0 m) ->
+                          Demo.Shape_Point#0
+                            update
+                              m
+                              .x =
+                                v
+
+            2i32 ->
+              Maybe.Just#0
+                let
+                  $n1 =
+                    Protobuf.Decode.sint32
+                in
+                  app
+                    Protobuf.Decode.singular$kPI4
+                    Protobuf.Decode.Implicit#0
+                    $n1
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape_Point#0 m) ->
+                          Demo.Shape_Point#0
+                            update
+                              m
+                              .y =
+                                v
+
+            _ ->
+              Maybe.Nothing#1
+
+      .unknown =
+        \u, $1 ->
+          case
+            $1
+          of
+            (Demo.Shape_Point#0 m) ->
+              Demo.Shape_Point#0
+                update
+                  m
+                  .unknown_fields =
+                    let
+                      $n2 =
+                        access .unknown_fields
+                          m
+                    in
+                      let
+                        $n3 =
+                          array
+                            u
+                      in
+                        prim arr_append
+                          $n2
+                          $n3
+
+
+decodeShape : Protobuf.Decode.Decoder Demo.Shape
+decodeShape =
+  app
+    Protobuf.Decode.message$kP
+    record
+      .default =
+        Demo.defaultShape
+      .field =
+        \number ->
+          case
+            number
+          of
+            1i32 ->
+              Maybe.Just#0
+                let
+                  $n0 =
+                    Protobuf.Decode.string
+                in
+                  app
+                    Protobuf.Decode.singular$kPP
+                    Protobuf.Decode.Implicit#0
+                    $n0
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape#0 m) ->
+                          Demo.Shape#0
+                            update
+                              m
+                              .name =
+                                v
+
+            2i32 ->
+              Maybe.Just#0
+                let
+                  $n1 =
+                    Demo.decodeColor
+                in
+                  app
+                    Protobuf.Decode.singular$kPP
+                    Protobuf.Decode.Implicit#0
+                    $n1
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape#0 m) ->
+                          Demo.Shape#0
+                            update
+                              m
+                              .color =
+                                v
+
+            3i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.repeated$kPI4
+                  Protobuf.Decode.int32
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .sizes
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .sizes =
+                              v
+
+            4i32 ->
+              Maybe.Just#0
+                let
+                  $n2 =
+                    Protobuf.Decode.int32
+                in
+                  app
+                    Protobuf.Decode.singular$kPI4
+                    Protobuf.Decode.Explicit#1
+                    $n2
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape#0 m) ->
+                          Demo.Shape#0
+                            update
+                              m
+                              .weight =
+                                Maybe.Just#0
+                                  v
+
+            5i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.merge$kPP
+                  Demo.decodeShape_Point
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .origin
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .origin =
+                              Maybe.Just#0
+                                v
+
+            6i32 ->
+              Maybe.Just#0
+                let
+                  $n3 =
+                    app
+                      Protobuf.Decode.merge$kPP
+                      Demo.decodeShape
+                      \$0 ->
+                        case
+                          $0
+                        of
+                          (Demo.Shape#0 m) ->
+                            let
+                              $m0 =
+                                access .body
+                                  m
+                            in
+                              join
+                                $j1 =
+                                  Maybe.Nothing#1
+                              in
+                                case
+                                  $m0
+                                of
+                                  (Maybe.Just#0 $m2) ->
+                                    case
+                                      $m2
+                                    of
+                                      (Demo.Shape_Child#0 _) ->
+                                        case
+                                          $m0
+                                        of
+                                          (Maybe.Just#0 (Demo.Shape_Child#0 v)) ->
+                                            Maybe.Just#0
+                                              v
+
+                                      _ ->
+                                        jump $j1
+
+                                  _ ->
+                                    jump $j1
+
+
+                      \v, $1 ->
+                        case
+                          $1
+                        of
+                          (Demo.Shape#0 m) ->
+                            Demo.Shape#0
+                              update
+                                m
+                                .body =
+                                  Maybe.Just#0
+                                    Demo.Shape_Child#0
+                                      v
+
+                in
+                  case
+                    $n3
+                  of
+                    (Protobuf.Decode.Field#0 $n4) ->
+                      Protobuf.Decode.Field#0
+                        update
+                          $n4
+                          .kind =
+                            Protobuf.Decode.Member#2
+                              0i32
+
+            7i32 ->
+              Maybe.Just#0
+                let
+                  $n5 =
+                    Protobuf.Decode.string
+                  $n6 =
+                    app
+                      Protobuf.Decode.singular$kPP
+                      Protobuf.Decode.Implicit#0
+                      $n5
+                      \v, $1 ->
+                        case
+                          $1
+                        of
+                          (Demo.Shape#0 m) ->
+                            Demo.Shape#0
+                              update
+                                m
+                                .body =
+                                  Maybe.Just#0
+                                    Demo.Shape_Label#1
+                                      v
+
+                in
+                  case
+                    $n6
+                  of
+                    (Protobuf.Decode.Field#0 $n7) ->
+                      Protobuf.Decode.Field#0
+                        update
+                          $n7
+                          .kind =
+                            Protobuf.Decode.Member#2
+                              0i32
+
+            8i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.dict$sfd2c7750$kPI4
+                  Protobuf.Decode.string
+                  Protobuf.Decode.int32
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .tags
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .tags =
+                              v
+
+            9i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.repeated$kPP
+                  Demo.decodeShape_Point
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .points
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .points =
+                              v
+
+            10i32 ->
+              Maybe.Just#0
+                let
+                  $n8 =
+                    Demo.decodeShape_Kind
+                in
+                  app
+                    Protobuf.Decode.singular$kPP
+                    Protobuf.Decode.Implicit#0
+                    $n8
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape#0 m) ->
+                          Demo.Shape#0
+                            update
+                              m
+                              .kind =
+                                v
+
+            11i32 ->
+              Maybe.Just#0
+                let
+                  $n9 =
+                    Protobuf.Decode.bytes
+                in
+                  app
+                    Protobuf.Decode.singular$kPP
+                    Protobuf.Decode.Implicit#0
+                    $n9
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape#0 m) ->
+                          Demo.Shape#0
+                            update
+                              m
+                              .data =
+                                v
+
+            12i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.repeated$kPP
+                  Demo.decodeShape
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .children
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .children =
+                              v
+
+            13i32 ->
+              Maybe.Just#0
+                let
+                  $n10 =
+                    Protobuf.Decode.double
+                in
+                  app
+                    Protobuf.Decode.singular$kPF8
+                    Protobuf.Decode.Implicit#0
+                    $n10
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Demo.Shape#0 m) ->
+                          Demo.Shape#0
+                            update
+                              m
+                              .ratio =
+                                v
+
+            14i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.dict$sa70ec2dc$kPP
+                  Protobuf.Decode.int32
+                  Demo.decodeShape_Point
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .places
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .places =
+                              v
+
+            _ ->
+              Maybe.Nothing#1
+
+      .unknown =
+        \u, $1 ->
+          case
+            $1
+          of
+            (Demo.Shape#0 m) ->
+              Demo.Shape#0
+                update
+                  m
+                  .unknown_fields =
+                    let
+                      $n11 =
+                        access .unknown_fields
+                          m
+                    in
+                      let
+                        $n12 =
+                          array
+                            u
+                      in
+                        prim arr_append
+                          $n11
+                          $n12
+
+
+encodeColor : Protobuf.Encode.Encoder Demo.Color
+encodeColor =
+  app
+    Protobuf.Encode.enum$kP
+    \e ->
+      case
+        e
+      of
+        Demo.ColorUnspecified#0 ->
+          0i32
+        Demo.ColorRed#1 ->
+          1i32
+        Demo.ColorGreen#2 ->
+          2i32
+        (Demo.Color_Unrecognized#3 _) ->
+          case
+            e
+          of
+            (Demo.Color_Unrecognized#3 n) ->
+              n
+
+
+
+encodeShape_Kind : Protobuf.Encode.Encoder Demo.Shape_Kind
+encodeShape_Kind =
+  app
+    Protobuf.Encode.enum$kP
+    \e ->
+      case
+        e
+      of
+        Demo.Shape_KindUnspecified#0 ->
+          0i32
+        Demo.Shape_KindCircle#1 ->
+          1i32
+        (Demo.Shape_Kind_Unrecognized#2 _) ->
+          case
+            e
+          of
+            (Demo.Shape_Kind_Unrecognized#2 n) ->
+              n
+
+
+
+encodeShape_Point : Protobuf.Encode.Encoder Demo.Shape_Point
+encodeShape_Point =
+  app
+    Protobuf.Encode.message$kP
+    \$0 ->
+      case
+        $0
+      of
+        (Demo.Shape_Point#0 m) ->
+          array
+            let
+              $n0 =
+                Protobuf.Encode.sint32
+            in
+              let
+                $n1 =
+                  access .x
+                    m
+              in
+                case
+                  $n0
+                of
+                  ((Protobuf.Encode.Encoder#0 $n3) as $n2) ->
+                    let
+                      $m0 =
+                        app
+                          access .isDefault
+                            $n3
+                          $n1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Protobuf.Encode.None#1
+                        Basics.False#1 ->
+                          case
+                            $n2
+                          of
+                            (Protobuf.Encode.Encoder#0 $n4) ->
+                              Protobuf.Encode.Field#0
+                                app
+                                  Protobuf.Encode.tagged
+                                  access .wire
+                                    $n4
+                                  1i32
+                                  app
+                                    access .write
+                                      $n4
+                                    $n1
+
+
+
+            let
+              $n5 =
+                Protobuf.Encode.sint32
+            in
+              let
+                $n6 =
+                  access .y
+                    m
+              in
+                case
+                  $n5
+                of
+                  ((Protobuf.Encode.Encoder#0 $n8) as $n7) ->
+                    let
+                      $m1 =
+                        app
+                          access .isDefault
+                            $n8
+                          $n6
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Protobuf.Encode.None#1
+                        Basics.False#1 ->
+                          case
+                            $n7
+                          of
+                            (Protobuf.Encode.Encoder#0 $n9) ->
+                              Protobuf.Encode.Field#0
+                                app
+                                  Protobuf.Encode.tagged
+                                  access .wire
+                                    $n9
+                                  2i32
+                                  app
+                                    access .write
+                                      $n9
+                                    $n6
+
+
+
+            app
+              Protobuf.Encode.unknown
+              access .unknown_fields
+                m
+
+
+encodeShape : Protobuf.Encode.Encoder Demo.Shape
+encodeShape =
+  app
+    Protobuf.Encode.message$kP
+    \$0 ->
+      case
+        $0
+      of
+        (Demo.Shape#0 m) ->
+          array
+            let
+              $n0 =
+                Protobuf.Encode.string
+            in
+              let
+                $n1 =
+                  access .name
+                    m
+              in
+                case
+                  $n0
+                of
+                  ((Protobuf.Encode.Encoder#0 $n3) as $n2) ->
+                    let
+                      $m0 =
+                        app
+                          access .isDefault
+                            $n3
+                          $n1
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Protobuf.Encode.None#1
+                        Basics.False#1 ->
+                          case
+                            $n2
+                          of
+                            (Protobuf.Encode.Encoder#0 $n4) ->
+                              Protobuf.Encode.Field#0
+                                app
+                                  Protobuf.Encode.tagged
+                                  access .wire
+                                    $n4
+                                  1i32
+                                  app
+                                    access .write
+                                      $n4
+                                    $n1
+
+
+
+            let
+              $n5 =
+                Demo.encodeColor
+            in
+              let
+                $n6 =
+                  access .color
+                    m
+              in
+                case
+                  $n5
+                of
+                  ((Protobuf.Encode.Encoder#0 $n8) as $n7) ->
+                    let
+                      $m1 =
+                        app
+                          access .isDefault
+                            $n8
+                          $n6
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Protobuf.Encode.None#1
+                        Basics.False#1 ->
+                          case
+                            $n7
+                          of
+                            (Protobuf.Encode.Encoder#0 $n9) ->
+                              Protobuf.Encode.Field#0
+                                app
+                                  Protobuf.Encode.tagged
+                                  access .wire
+                                    $n9
+                                  2i32
+                                  app
+                                    access .write
+                                      $n9
+                                    $n6
+
+
+
+            app
+              Protobuf.Encode.repeated$kI4
+              Protobuf.Encode.int32
+              3i32
+              access .sizes
+                m
+            let
+              $n10 =
+                Protobuf.Encode.int32
+            in
+              let
+                $n11 =
+                  access .weight
+                    m
+              in
+                case
+                  $n11
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n11
+                    of
+                      (Maybe.Just#0 $n12) ->
+                        case
+                          $n10
+                        of
+                          (Protobuf.Encode.Encoder#0 $n13) ->
+                            Protobuf.Encode.Field#0
+                              app
+                                Protobuf.Encode.tagged
+                                access .wire
+                                  $n13
+                                4i32
+                                app
+                                  access .write
+                                    $n13
+                                  $n12
+
+
+                  Maybe.Nothing#1 ->
+                    Protobuf.Encode.None#1
+
+            let
+              $n14 =
+                Demo.encodeShape_Point
+            in
+              let
+                $n15 =
+                  access .origin
+                    m
+              in
+                case
+                  $n15
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n15
+                    of
+                      (Maybe.Just#0 $n16) ->
+                        case
+                          $n14
+                        of
+                          (Protobuf.Encode.Encoder#0 $n17) ->
+                            Protobuf.Encode.Field#0
+                              app
+                                Protobuf.Encode.tagged
+                                access .wire
+                                  $n17
+                                5i32
+                                app
+                                  access .write
+                                    $n17
+                                  $n16
+
+
+                  Maybe.Nothing#1 ->
+                    Protobuf.Encode.None#1
+
+            let
+              $m2 =
+                access .body
+                  m
+            in
+              join
+                $j3 =
+                  Protobuf.Encode.None#1
+              in
+                case
+                  $m2
+                of
+                  (Maybe.Just#0 $m4) ->
+                    case
+                      $m4
+                    of
+                      (Demo.Shape_Child#0 _) ->
+                        case
+                          $m2
+                        of
+                          (Maybe.Just#0 (Demo.Shape_Child#0 v)) ->
+                            let
+                              $n18 =
+                                Demo.encodeShape
+                            in
+                              case
+                                $n18
+                              of
+                                (Protobuf.Encode.Encoder#0 $n19) ->
+                                  Protobuf.Encode.Field#0
+                                    app
+                                      Protobuf.Encode.tagged
+                                      access .wire
+                                        $n19
+                                      6i32
+                                      app
+                                        access .write
+                                          $n19
+                                        v
+
+
+                      _ ->
+                        jump $j3
+
+                  _ ->
+                    jump $j3
+
+            let
+              $m5 =
+                access .body
+                  m
+            in
+              join
+                $j6 =
+                  Protobuf.Encode.None#1
+              in
+                case
+                  $m5
+                of
+                  (Maybe.Just#0 $m7) ->
+                    case
+                      $m7
+                    of
+                      (Demo.Shape_Label#1 _) ->
+                        case
+                          $m5
+                        of
+                          (Maybe.Just#0 (Demo.Shape_Label#1 v)) ->
+                            let
+                              $n20 =
+                                Protobuf.Encode.string
+                            in
+                              case
+                                $n20
+                              of
+                                (Protobuf.Encode.Encoder#0 $n21) ->
+                                  Protobuf.Encode.Field#0
+                                    app
+                                      Protobuf.Encode.tagged
+                                      access .wire
+                                        $n21
+                                      7i32
+                                      app
+                                        access .write
+                                          $n21
+                                        v
+
+
+                      _ ->
+                        jump $j6
+
+                  _ ->
+                    jump $j6
+
+            app
+              Protobuf.Encode.dict$kPI4
+              Protobuf.Encode.string
+              Protobuf.Encode.int32
+              8i32
+              access .tags
+                m
+            app
+              Protobuf.Encode.repeated$kP
+              Demo.encodeShape_Point
+              9i32
+              access .points
+                m
+            let
+              $n22 =
+                Demo.encodeShape_Kind
+            in
+              let
+                $n23 =
+                  access .kind
+                    m
+              in
+                case
+                  $n22
+                of
+                  ((Protobuf.Encode.Encoder#0 $n25) as $n24) ->
+                    let
+                      $m8 =
+                        app
+                          access .isDefault
+                            $n25
+                          $n23
+                    in
+                      case
+                        $m8
+                      of
+                        Basics.True#0 ->
+                          Protobuf.Encode.None#1
+                        Basics.False#1 ->
+                          case
+                            $n24
+                          of
+                            (Protobuf.Encode.Encoder#0 $n26) ->
+                              Protobuf.Encode.Field#0
+                                app
+                                  Protobuf.Encode.tagged
+                                  access .wire
+                                    $n26
+                                  10i32
+                                  app
+                                    access .write
+                                      $n26
+                                    $n23
+
+
+
+            let
+              $n27 =
+                Protobuf.Encode.bytes
+            in
+              let
+                $n28 =
+                  access .data
+                    m
+              in
+                case
+                  $n27
+                of
+                  ((Protobuf.Encode.Encoder#0 $n30) as $n29) ->
+                    let
+                      $m9 =
+                        app
+                          access .isDefault
+                            $n30
+                          $n28
+                    in
+                      case
+                        $m9
+                      of
+                        Basics.True#0 ->
+                          Protobuf.Encode.None#1
+                        Basics.False#1 ->
+                          case
+                            $n29
+                          of
+                            (Protobuf.Encode.Encoder#0 $n31) ->
+                              Protobuf.Encode.Field#0
+                                app
+                                  Protobuf.Encode.tagged
+                                  access .wire
+                                    $n31
+                                  11i32
+                                  app
+                                    access .write
+                                      $n31
+                                    $n28
+
+
+
+            app
+              Protobuf.Encode.repeated$kP
+              Demo.encodeShape
+              12i32
+              access .children
+                m
+            let
+              $n32 =
+                Protobuf.Encode.double
+            in
+              let
+                $n33 =
+                  access .ratio
+                    m
+              in
+                case
+                  $n32
+                of
+                  ((Protobuf.Encode.Encoder#0 $n35) as $n34) ->
+                    let
+                      $m10 =
+                        app
+                          access .isDefault
+                            $n35
+                          $n33
+                    in
+                      case
+                        $m10
+                      of
+                        Basics.True#0 ->
+                          Protobuf.Encode.None#1
+                        Basics.False#1 ->
+                          case
+                            $n34
+                          of
+                            (Protobuf.Encode.Encoder#0 $n36) ->
+                              Protobuf.Encode.Field#0
+                                app
+                                  Protobuf.Encode.tagged
+                                  access .wire
+                                    $n36
+                                  13i32
+                                  app
+                                    access .write
+                                      $n36
+                                    $n33
+
+
+
+            app
+              Protobuf.Encode.dict$kI4P
+              Protobuf.Encode.int32
+              Demo.encodeShape_Point
+              14i32
+              access .places
+                m
+            app
+              Protobuf.Encode.unknown
+              access .unknown_fields
+                m
+
+

@@ -1,0 +1,142 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Inspect
+  4 String
+
+data Case.ᲉA
+  | 0 Case.ᲉA
+
+
+derived instance Basics.Eq Case.ᲉA
+  eq =
+    Case.$i$Eq$ᲉA$eq
+
+derived instance Basics.Ord Case.ᲉA
+  compare =
+    Case.$i$Ord$ᲉA$compare
+
+derived instance Inspect.Inspect Case.ᲉA
+  inspect =
+    Case.$i$Inspect$ᲉA$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$ᲉA$inspectAnnotation
+
+
+$i$Eq$ᲉA$eq : (Case.ᲉA, Case.ᲉA -> Basics.Bool)
+$i$Eq$ᲉA$eq =
+  \$0, $1 ->
+    Basics.True#0
+
+$i$Eq$ᲉA : { eq : (Case.ᲉA, Case.ᲉA -> Basics.Bool) }
+$i$Eq$ᲉA =
+  record
+    .eq =
+      Case.$i$Eq$ᲉA$eq
+
+$i$Inspect$ᲉA$inspect : (Case.ᲉA -> String.String)
+$i$Inspect$ᲉA$inspect =
+  \$0 ->
+    let
+      $n0 =
+        array
+    in
+      let
+        $n1 =
+          prim arr_length
+            $n0
+      in
+        let
+          $m0 =
+            prim i32_eq
+              $n1
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              "ᲉA"
+            Basics.False#1 ->
+              let
+                $n2 =
+                  app
+                    String.join
+                    " "
+                    $n0
+                $n3 =
+                  prim str_append
+                    " "
+                    $n2
+              in
+                prim str_append
+                  "ᲉA"
+                  $n3
+
+
+$i$Inspect$ᲉA$inspectAnnotation : (Inspect.Proxy Case.ᲉA -> Maybe.Maybe String.String)
+$i$Inspect$ᲉA$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$ᲉA : { inspect : (Case.ᲉA -> String.String), inspectAnnotation : (Inspect.Proxy Case.ᲉA -> Maybe.Maybe String.String) }
+$i$Inspect$ᲉA =
+  record
+    .inspect =
+      Case.$i$Inspect$ᲉA$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$ᲉA$inspectAnnotation
+
+$i$Ord$ᲉA$compare : (Case.ᲉA, Case.ᲉA -> Basics.Order)
+$i$Ord$ᲉA$compare =
+  \$0, $1 ->
+    Basics.EQ#1
+
+$i$Ord$ᲉA : { compare : (Case.ᲉA, Case.ᲉA -> Basics.Order) }
+$i$Ord$ᲉA =
+  record
+    .compare =
+      Case.$i$Ord$ᲉA$compare
+
+describe : (Case.ᲉA -> String.String)
+describe =
+  \a ->
+    "matched"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "ᲊx (Ll, 16.0)"
+      .value =
+        app
+          String.intDigits
+          -1i32
+    record
+      .name =
+        "x꟎ (Lu, 17.0)"
+      .value =
+        app
+          String.intDigits
+          -2i32
+    record
+      .name =
+        "type and constructor ᲉA (Lu, 16.0)"
+      .value =
+        "matched"
+
+x꟎ : Basics.Int
+x꟎ =
+  2i32
+
+ᲊx : Basics.Int
+ᲊx =
+  1i32
+

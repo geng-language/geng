@@ -672,6 +672,16 @@ it. Native does need it, which makes it **M3 work** — and it is why the C spik
 checked only monomorphic programs. It is a known gap rather than a doubt about
 the design, but nothing built so far has exercised it.
 
+*Built 2026-09-27 — `m3-native.md` §NA19, D491–D493, D498.* `Core.Pass.Mono`
+does it without the two nodes, since every Core node carries its type, and it
+copies per **shape** rather than per type (D492): `Array.map` at `Array Token`
+and at `Array { name : String }` is one copy, since its code only moves the
+elements, and the element's size and register class are all it depends on. A
+variable nothing determines is `{}` (D493). It is native's pass only; the
+corpus runs through it on node (`geng-hs-mono`) with a flag that refuses a
+reachable binding with a type variable left in it, and the compiler's front end
+comes out 1.14× its bindings and 1.057× its bundle.
+
 #### Native: a conservative collector (D5, Boehm)
 
 A *precise* collector knows exactly which words in memory are pointers. A

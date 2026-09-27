@@ -1,0 +1,228 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Math
+  3 String
+
+extern pure byteCount : (String.String -> Basics.Int)
+  erlang "erlang" "byte_size"
+  body
+
+extern pure larger : (Basics.Int, Basics.Int -> Basics.Int)
+  erlang "erlang" "max"
+  body
+
+extern pure magnitude : (Basics.Int -> Basics.Int)
+  erlang "erlang" "abs"
+  body
+
+extern pure root : (Basics.Float -> Basics.Float)
+  erlang "math" "sqrt"
+  body
+
+
+byteCount : (String.String -> Basics.Int)
+byteCount =
+  \s ->
+    app
+      Bytes.length
+      app
+        Bytes.fromString
+        s
+
+larger : (Basics.Int, Basics.Int -> Basics.Int)
+larger =
+  \a, b ->
+    let
+      $m1 =
+        let
+          $m0 =
+            prim i32_lt
+              a
+              b
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              prim i32_lt
+                b
+                a
+
+    in
+      case
+        $m1
+      of
+        Basics.True#0 ->
+          a
+        Basics.False#1 ->
+          b
+
+
+magnitude : (Basics.Int -> Basics.Int)
+magnitude =
+  \n ->
+    let
+      $m1 =
+        prim i32_lt
+          n
+          0i32
+    in
+      case
+        $m1
+      of
+        Basics.True#0 ->
+          prim i32_sub
+            0i32
+            n
+        Basics.False#1 ->
+          let
+            $m0 =
+              prim i32_lt
+                0i32
+                n
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                n
+              Basics.False#1 ->
+                prim i32_sub
+                  0i32
+                  n
+
+
+
+root : (Basics.Float -> Basics.Float)
+root =
+  \x ->
+    prim f64_sqrt
+      x
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "erlang:abs(-7)"
+      .value =
+        let
+          $n0 =
+            app
+              Case.magnitude
+              -7i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "erlang:max(3, 9)"
+      .value =
+        let
+          $n2 =
+            app
+              Case.larger
+              3i32
+              9i32
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "math:sqrt(2.0)"
+      .value =
+        app
+          String.fromFloat
+          app
+            Case.root
+            2.0f64
+    record
+      .name =
+        "erlang:byte_size(caf\u{E9})"
+      .value =
+        let
+          $n4 =
+            app
+              Case.byteCount
+              "café"
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n4
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n5 =
+                    app
+                      String.intDigits
+                      $n4
+                in
+                  prim str_append
+                    "-"
+                    $n5
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n4
+
+

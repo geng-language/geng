@@ -1,0 +1,579 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Bytes.Encode
+  5 Bytes.Transient
+  6 Inspect
+  7 Maybe
+  8 String
+  9 UInt32
+
+four : (Basics.UInt8, Basics.UInt8, Basics.UInt8, Basics.UInt8 -> Bytes.Bytes)
+four =
+  \a, b, c, d ->
+    let
+      $n0 =
+        Bytes.Encode.unsignedInt8
+      $n1 =
+        array
+          a
+          b
+          c
+          d
+      $n2 =
+        prim arr_length
+          $n1
+      $n3 =
+        app
+          Array.mapHelp$kI1P
+          $n0
+          $n1
+          0i32
+          $n2
+          prim tr_new
+            $n2
+      $n4 =
+        prim tr_to_array
+          $n3
+      $n5 =
+        Bytes.Encode.Seq#8
+          record
+            .items =
+              $n4
+            .width =
+              app
+                Bytes.Encode.getLengths
+                0i32
+                $n4
+    in
+      let
+        $n9 =
+          app
+            Bytes.Encode.write
+            $n5
+            let
+              $n8 =
+                case
+                  $n5
+                of
+                  (Bytes.Encode.Seq#8 _) ->
+                    case
+                      $n5
+                    of
+                      (Bytes.Encode.Seq#8 { width = $n6 }) ->
+                        $n6
+
+
+            in
+              prim bt_new
+                $n8
+            0i32
+      in
+        prim bt_to_bytes
+          $n9
+
+read : (Bytes.Endianness, Bytes.Bytes -> String.String)
+read =
+  \endianness, bytes ->
+    app
+      Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+      app
+        Bytes.Decode.decode$kI4
+        app
+          Bytes.Decode.unsignedInt32
+          endianness
+        bytes
+
+top : Basics.UInt32
+top =
+  let
+    $n0 =
+      app
+        Bytes.Decode.decode$kI4
+        app
+          Bytes.Decode.unsignedInt32
+          Bytes.BE#1
+        app
+          Case.four
+          255i32
+          255i32
+          255i32
+          255i32
+  in
+    case
+      $n0
+    of
+      (Maybe.Just#0 _) ->
+        case
+          $n0
+        of
+          (Maybe.Just#0 $n2) ->
+            $n2
+
+      Maybe.Nothing#1 ->
+        0u32
+
+
+written : (Bytes.Endianness, Basics.UInt32 -> String.String)
+written =
+  \endianness, n ->
+    let
+      $n0 =
+        Bytes.Encode.U32#5
+          record
+            .endian =
+              endianness
+            .number =
+              n
+      $n4 =
+        app
+          Bytes.Encode.write
+          $n0
+          prim bt_new
+            4i32
+          0i32
+      bytes =
+        prim bt_to_bytes
+          $n4
+    in
+      app
+        Inspect.$i$Inspect$Maybe$inspect$sb00b8b2a
+        app
+          Bytes.Decode.decode$kP
+          app
+            Bytes.Decode.map4$kI1I1I1I1P
+            \a, b, c, d ->
+              let
+                $n5 =
+                  UInt8.toInt
+              in
+                let
+                  $n6 =
+                    array
+                      a
+                      b
+                      c
+                      d
+                in
+                  let
+                    $n7 =
+                      prim arr_length
+                        $n6
+                  in
+                    let
+                      $n8 =
+                        app
+                          Array.mapHelp$kI1I4
+                          $n5
+                          $n6
+                          0i32
+                          $n7
+                          prim tr_new
+                            $n7
+                    in
+                      prim tr_to_array
+                        $n8
+            Bytes.Decode.unsignedInt8
+            Bytes.Decode.unsignedInt8
+            Bytes.Decode.unsignedInt8
+            Bytes.Decode.unsignedInt8
+          bytes
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "read BE 00 00 00 01"
+      .value =
+        let
+          $n0 =
+            app
+              Case.four
+              0i32
+              0i32
+              0i32
+              1i32
+        in
+          app
+            Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.BE#1
+              $n0
+    record
+      .name =
+        "read LE 01 00 00 00"
+      .value =
+        let
+          $n1 =
+            app
+              Case.four
+              1i32
+              0i32
+              0i32
+              0i32
+        in
+          app
+            Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.LE#0
+              $n1
+    record
+      .name =
+        "read BE 7F FF FF FF"
+      .value =
+        let
+          $n2 =
+            app
+              Case.four
+              127i32
+              255i32
+              255i32
+              255i32
+        in
+          app
+            Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.BE#1
+              $n2
+    record
+      .name =
+        "read BE 80 00 00 00"
+      .value =
+        let
+          $n3 =
+            app
+              Case.four
+              128i32
+              0i32
+              0i32
+              0i32
+        in
+          app
+            Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.BE#1
+              $n3
+    record
+      .name =
+        "read BE FF FF FF FF"
+      .value =
+        let
+          $n4 =
+            app
+              Case.four
+              255i32
+              255i32
+              255i32
+              255i32
+        in
+          app
+            Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.BE#1
+              $n4
+    record
+      .name =
+        "read LE FE FF FF FF"
+      .value =
+        let
+          $n5 =
+            app
+              Case.four
+              254i32
+              255i32
+              255i32
+              255i32
+        in
+          app
+            Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.LE#0
+              $n5
+    record
+      .name =
+        "FF FF FF FF == (4294967295 : UInt32)"
+      .value =
+        let
+          $n6 =
+            Case.top
+          $n7 =
+            prim u32_eq
+              $n6
+              4294967295u32
+        in
+          case
+            $n7
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "FF FF FF FF + 0"
+      .value =
+        let
+          $n8 =
+            Case.top
+          $n9 =
+            prim u32_add
+              $n8
+              0u32
+        in
+          let
+            $n10 =
+              app
+                String.fromUInt32
+                $n9
+          in
+            let
+              $n11 =
+                prim str_append
+                  "UInt32"
+                  ")"
+              $n12 =
+                prim str_append
+                  " : "
+                  $n11
+              $n13 =
+                prim str_append
+                  $n10
+                  $n12
+            in
+              prim str_append
+                "("
+                $n13
+    record
+      .name =
+        "FF FF FF FF + 1"
+      .value =
+        let
+          $n14 =
+            Case.top
+          $n15 =
+            prim u32_add
+              $n14
+              1u32
+        in
+          let
+            $n16 =
+              app
+                String.fromUInt32
+                $n15
+          in
+            let
+              $n17 =
+                prim str_append
+                  "UInt32"
+                  ")"
+              $n18 =
+                prim str_append
+                  " : "
+                  $n17
+              $n19 =
+                prim str_append
+                  $n16
+                  $n18
+            in
+              prim str_append
+                "("
+                $n19
+    record
+      .name =
+        "FF FF FF FF > (2147483647 : UInt32)"
+      .value =
+        let
+          $n20 =
+            Case.top
+          $n21 =
+            let
+              $m0 =
+                prim u32_lt
+                  $n20
+                  2147483647u32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u32_lt
+                    2147483647u32
+                    $n20
+
+        in
+          case
+            $n21
+          of
+            Basics.True#0 ->
+              "True"
+            Basics.False#1 ->
+              "False"
+
+    record
+      .name =
+        "UInt32.toIntWrap of FF FF FF FF"
+      .value =
+        let
+          $n22 =
+            Case.top
+          $n23 =
+            prim u32_as_i32
+              $n22
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n23
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n24 =
+                    app
+                      String.intDigits
+                      $n23
+                in
+                  prim str_append
+                    "-"
+                    $n24
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n23
+
+    record
+      .name =
+        "write BE (4294967295 : UInt32)"
+      .value =
+        app
+          Case.written
+          Bytes.BE#1
+          4294967295u32
+    record
+      .name =
+        "write LE (2147483648 : UInt32)"
+      .value =
+        app
+          Case.written
+          Bytes.LE#0
+          2147483648u32
+    record
+      .name =
+        "write BE (16909060 : UInt32)"
+      .value =
+        app
+          Case.written
+          Bytes.BE#1
+          16909060u32
+    record
+      .name =
+        "write LE (0 : UInt32)"
+      .value =
+        app
+          Case.written
+          Bytes.LE#0
+          0u32
+    record
+      .name =
+        "three bytes"
+      .value =
+        let
+          $n25 =
+            Bytes.Encode.unsignedInt8
+          $n26 =
+            array
+              1i32
+              2i32
+              3i32
+          $n27 =
+            prim arr_length
+              $n26
+          $n28 =
+            app
+              Array.mapHelp$kI1P
+              $n25
+              $n26
+              0i32
+              $n27
+              prim tr_new
+                $n27
+          $n29 =
+            prim tr_to_array
+              $n28
+          $n30 =
+            Bytes.Encode.Seq#8
+              record
+                .items =
+                  $n29
+                .width =
+                  app
+                    Bytes.Encode.getLengths
+                    0i32
+                    $n29
+          $n34 =
+            app
+              Bytes.Encode.write
+              $n30
+              let
+                $n33 =
+                  case
+                    $n30
+                  of
+                    (Bytes.Encode.Seq#8 _) ->
+                      case
+                        $n30
+                      of
+                        (Bytes.Encode.Seq#8 { width = $n31 }) ->
+                          $n31
+
+
+              in
+                prim bt_new
+                  $n33
+              0i32
+          $n35 =
+            prim bt_to_bytes
+              $n34
+        in
+          app
+            Inspect.$i$Inspect$Maybe$inspect$s15f2cf17
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.unsignedInt32
+                Bytes.BE#1
+              $n35
+

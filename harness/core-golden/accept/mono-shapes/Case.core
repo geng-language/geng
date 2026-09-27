@@ -1,0 +1,476 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Colour
+  | 0 Case.Red
+  | 1 Case.Green
+  | 2 Case.Blue
+
+
+derived instance Basics.Eq Case.Colour
+  eq =
+    {(Case.Colour, Case.Colour -> Basics.Bool)} Case.$i$Eq$Colour$eq
+
+derived instance Basics.Ord Case.Colour
+  compare =
+    {(Case.Colour, Case.Colour -> Basics.Order)} Case.$i$Ord$Colour$compare
+
+derived instance Inspect.Inspect Case.Colour
+  inspect =
+    {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+  inspectAnnotation =
+    {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} Case.$i$Inspect$Colour$inspectAnnotation
+
+
+$i$Eq$Colour$eq : (Case.Colour, Case.Colour -> Basics.Bool)
+$i$Eq$Colour$eq =
+  {(Case.Colour, Case.Colour -> Basics.Bool)} \$0 : Case.Colour, $1 : Case.Colour ->
+    {Basics.Bool} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Red#0 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+      Case.Green#1 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Green#1 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+      Case.Blue#2 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Blue#2 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+
+
+$i$Eq$Colour : { eq : (Case.Colour, Case.Colour -> Basics.Bool) }
+$i$Eq$Colour =
+  {{ eq : (Case.Colour, Case.Colour -> Basics.Bool) }} record
+    .eq =
+      {(Case.Colour, Case.Colour -> Basics.Bool)} Case.$i$Eq$Colour$eq
+
+$i$Inspect$Colour$inspect : (Case.Colour -> String.String)
+$i$Inspect$Colour$inspect =
+  {(Case.Colour -> String.String)} \$0 : Case.Colour ->
+    {String.String} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {String.String} app
+          {(String.String, Array.Array String.String -> String.String)} Inspect.ctor
+          {String.String} "Red"
+          {Array.Array String.String} array
+      Case.Green#1 ->
+        {String.String} app
+          {(String.String, Array.Array String.String -> String.String)} Inspect.ctor
+          {String.String} "Green"
+          {Array.Array String.String} array
+      Case.Blue#2 ->
+        {String.String} app
+          {(String.String, Array.Array String.String -> String.String)} Inspect.ctor
+          {String.String} "Blue"
+          {Array.Array String.String} array
+
+
+$i$Inspect$Colour$inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)
+$i$Inspect$Colour$inspectAnnotation =
+  {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} \$0 : Inspect.Proxy Case.Colour ->
+    {Maybe.Maybe String.String} Inspect.none
+
+$i$Inspect$Colour : { inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }
+$i$Inspect$Colour =
+  {{ inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }} record
+    .inspect =
+      {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+    .inspectAnnotation =
+      {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} Case.$i$Inspect$Colour$inspectAnnotation
+
+$i$Ord$Colour$compare : (Case.Colour, Case.Colour -> Basics.Order)
+$i$Ord$Colour$compare =
+  {(Case.Colour, Case.Colour -> Basics.Order)} \$0 : Case.Colour, $1 : Case.Colour ->
+    {Basics.Order} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Red#0 ->
+            {Basics.Order} Basics.EQ#1
+          _ ->
+            {Basics.Order} Basics.LT#0
+
+      Case.Green#1 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Green#1 ->
+            {Basics.Order} Basics.EQ#1
+          Case.Red#0 ->
+            {Basics.Order} Basics.GT#2
+          _ ->
+            {Basics.Order} Basics.LT#0
+
+      Case.Blue#2 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Blue#2 ->
+            {Basics.Order} Basics.EQ#1
+          Case.Red#0 ->
+            {Basics.Order} Basics.GT#2
+          Case.Green#1 ->
+            {Basics.Order} Basics.GT#2
+
+
+
+$i$Ord$Colour : { compare : (Case.Colour, Case.Colour -> Basics.Order) }
+$i$Ord$Colour =
+  {{ compare : (Case.Colour, Case.Colour -> Basics.Order) }} record
+    .compare =
+      {(Case.Colour, Case.Colour -> Basics.Order)} Case.$i$Ord$Colour$compare
+
+colourName : (Case.Colour -> String.String)
+colourName =
+  {(Case.Colour -> String.String)} \colour : Case.Colour ->
+    {String.String} case
+      {Case.Colour} colour
+    of
+      Case.Red#0 ->
+        {String.String} "Red"
+      Case.Green#1 ->
+        {String.String} "Green"
+      Case.Blue#2 ->
+        {String.String} "Blue"
+
+
+pair : (a, b -> { first : a, second : b })
+pair =
+  {(a, b -> { first : a, second : b })} \x : a, y : b ->
+    {{ first : a, second : b }} record
+      .first =
+        {a} x
+      .second =
+        {b} y
+
+relabel : ({ r | label : String.String } -> { r | label : String.String })
+relabel =
+  {({ r | label : String.String } -> { r | label : String.String })} \record : { r | label : String.String } ->
+    {{ r | label : String.String }} update
+      {{ r | label : String.String }} record
+      .label =
+        {String.String} app
+          {(String.String, String.String -> String.String)} String.$i$Appendable$String$append
+          {String.String} access .label
+            {{ r | label : String.String }} record
+          {String.String} "!"
+
+same : (a -> a)
+same =
+  {(a -> a)} \x : a ->
+    {a} x
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  {Array.Array { name : String.String, value : String.String }} let
+    counted : { count : Basics.Int, label : String.String } =
+      {{ count : Basics.Int, label : String.String }} app
+        {({ count : Basics.Int, label : String.String } -> { count : Basics.Int, label : String.String })} Case.relabel
+        {{ count : Basics.Int, label : String.String }} record
+          .count =
+            {Basics.Int} 3i32
+          .label =
+            {String.String} "counted"
+  in
+    {Array.Array { name : String.String, value : String.String }} let
+      flagged : { flag : Basics.Bool, label : String.String } =
+        {{ flag : Basics.Bool, label : String.String }} app
+          {({ flag : Basics.Bool, label : String.String } -> { flag : Basics.Bool, label : String.String })} Case.relabel
+          {{ flag : Basics.Bool, label : String.String }} record
+            .flag =
+              {Basics.Bool} Basics.True#0
+            .label =
+              {String.String} "flagged"
+    in
+      {Array.Array { name : String.String, value : String.String }} let
+        unused : Maybe.Maybe a1 =
+          {Maybe.Maybe a1} app
+            {(Maybe.Maybe a1 -> Maybe.Maybe a1)} Case.same
+            {Maybe.Maybe a1} Maybe.Nothing#1
+      in
+        {Array.Array { name : String.String, value : String.String }} let
+          wrap : (c -> Array.Array c) =
+            {(c -> Array.Array c)} \x : c ->
+              {Array.Array c} array
+                {c} x
+                {c} x
+        in
+          {Array.Array { name : String.String, value : String.String }} array
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Int"
+              .value =
+                {String.String} app
+                  {(Basics.Int -> String.String)} String.fromInt
+                  {Basics.Int} app
+                    {(Basics.Int -> Basics.Int)} Case.same
+                    {Basics.Int} 1i32
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Char"
+              .value =
+                {String.String} app
+                  {(Char.Char -> String.String)} String.fromChar
+                  {Char.Char} app
+                    {(Char.Char -> Char.Char)} Case.same
+                    {Char.Char} char#99
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Bool"
+              .value =
+                {String.String} case
+                  {Basics.Bool} app
+                    {(Basics.Bool -> Basics.Bool)} Case.same
+                    {Basics.Bool} Basics.True#0
+                of
+                  Basics.True#0 ->
+                    {String.String} "True"
+                  Basics.False#1 ->
+                    {String.String} "False"
+
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Colour"
+              .value =
+                {String.String} app
+                  {(Case.Colour -> String.String)} Case.colourName
+                  {Case.Colour} app
+                    {(Case.Colour -> Case.Colour)} Case.same
+                    {Case.Colour} Case.Green#1
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Int64"
+              .value =
+                {String.String} app
+                  {(Basics.Int64 -> String.String)} String.fromInt64
+                  {Basics.Int64} app
+                    {(Basics.Int64 -> Basics.Int64)} Case.same
+                    {Basics.Int64} app
+                      {(Basics.Int -> Basics.Int64)} Int64.fromInt
+                      {Basics.Int} 64i32
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "UInt8"
+              .value =
+                {String.String} app
+                  {(Basics.Int -> String.String)} String.fromInt
+                  {Basics.Int} app
+                    {(Basics.UInt8 -> Basics.Int)} UInt8.toInt
+                    {Basics.UInt8} app
+                      {(Basics.UInt8 -> Basics.UInt8)} Case.same
+                      {Basics.UInt8} app
+                        {(Basics.Int -> Basics.UInt8)} UInt8.fromInt
+                        {Basics.Int} 8i32
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Int16"
+              .value =
+                {String.String} app
+                  {(Basics.Int -> String.String)} String.fromInt
+                  {Basics.Int} app
+                    {(Basics.Int16 -> Basics.Int)} Int16.toInt
+                    {Basics.Int16} app
+                      {(Basics.Int16 -> Basics.Int16)} Case.same
+                      {Basics.Int16} app
+                        {(Basics.Int -> Basics.Int16)} Int16.fromInt
+                        {Basics.Int} 16i32
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Float"
+              .value =
+                {String.String} app
+                  {(Basics.Float -> String.String)} String.fromFloat
+                  {Basics.Float} app
+                    {(Basics.Float -> Basics.Float)} Case.same
+                    {Basics.Float} 1.5f64
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Float32"
+              .value =
+                {String.String} app
+                  {(Basics.Float32 -> String.String)} String.fromFloat32
+                  {Basics.Float32} app
+                    {(Basics.Float32 -> Basics.Float32)} Case.same
+                    {Basics.Float32} app
+                      {(Basics.Float -> Basics.Float32)} Float32.fromFloat
+                      {Basics.Float} 2.5f64
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "{}"
+              .value =
+                {String.String} case
+                  {{  }} app
+                    {({  } -> {  })} Case.same
+                    {{  }} record
+                of
+                  {  } ->
+                    {String.String} "empty"
+
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "String"
+              .value =
+                {String.String} app
+                  {(String.String -> String.String)} Case.same
+                  {String.String} "text"
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "record"
+              .value =
+                {String.String} access .name
+                  {{ name : String.String }} app
+                    {({ name : String.String } -> { name : String.String })} Case.same
+                    {{ name : String.String }} record
+                      .name =
+                        {String.String} "named"
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Maybe"
+              .value =
+                {String.String} app
+                  {(String.String, Maybe.Maybe String.String -> String.String)} Maybe.withDefault
+                  {String.String} "none"
+                  {Maybe.Maybe String.String} app
+                    {(Maybe.Maybe String.String -> Maybe.Maybe String.String)} Case.same
+                    {Maybe.Maybe String.String} Maybe.Just#0
+                      {String.String} "some"
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "Array"
+              .value =
+                {String.String} app
+                  {(Basics.Int -> String.String)} String.fromInt
+                  {Basics.Int} app
+                    {(Array.Array Basics.Int -> Basics.Int)} Array.length
+                    {Array.Array Basics.Int} app
+                      {(Array.Array Basics.Int -> Array.Array Basics.Int)} Case.same
+                      {Array.Array Basics.Int} array
+                        {Basics.Int} 1i32
+                        {Basics.Int} 2i32
+                        {Basics.Int} 3i32
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "function"
+              .value =
+                {String.String} app
+                  {(Basics.Int -> String.String)} String.fromInt
+                  {Basics.Int} app
+                    {(Basics.Int -> Basics.Int)} app
+                      {((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)} Case.same
+                      {(Basics.Int -> Basics.Int)} \n : Basics.Int ->
+                        {Basics.Int} app
+                          {(Basics.Int, Basics.Int -> Basics.Int)} Basics.$i$Num$Int$add
+                          {Basics.Int} n
+                          {Basics.Int} 1i32
+                    {Basics.Int} 41i32
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "pair"
+              .value =
+                {String.String} app
+                  {(String.String, String.String -> String.String)} String.$i$Appendable$String$append
+                  {String.String} app
+                    {(Basics.Int -> String.String)} String.fromInt
+                    {Basics.Int} access .first
+                      {{ first : Basics.Int, second : String.String }} app
+                        {(Basics.Int, String.String -> { first : Basics.Int, second : String.String })} Case.pair
+                        {Basics.Int} 1i32
+                        {String.String} "one"
+                  {String.String} access .second
+                    {{ first : Char.Char, second : String.String }} app
+                      {(Char.Char, String.String -> { first : Char.Char, second : String.String })} Case.pair
+                      {Char.Char} char#120
+                      {String.String} "two"
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "row, count"
+              .value =
+                {String.String} app
+                  {(String.String, String.String -> String.String)} String.$i$Appendable$String$append
+                  {String.String} access .label
+                    {{ count : Basics.Int, label : String.String }} counted
+                  {String.String} app
+                    {(String.String, String.String -> String.String)} String.$i$Appendable$String$append
+                    {String.String} " "
+                    {String.String} app
+                      {(Basics.Int -> String.String)} String.fromInt
+                      {Basics.Int} access .count
+                        {{ count : Basics.Int, label : String.String }} counted
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "row, flag"
+              .value =
+                {String.String} app
+                  {(String.String, String.String -> String.String)} String.$i$Appendable$String$append
+                  {String.String} access .label
+                    {{ flag : Basics.Bool, label : String.String }} flagged
+                  {String.String} case
+                    {Basics.Bool} access .flag
+                      {{ flag : Basics.Bool, label : String.String }} flagged
+                  of
+                    Basics.True#0 ->
+                      {String.String} " on"
+                    Basics.False#1 ->
+                      {String.String} " off"
+
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "local"
+              .value =
+                {String.String} app
+                  {(String.String, String.String -> String.String)} String.$i$Appendable$String$append
+                  {String.String} app
+                    {(Basics.Int -> String.String)} String.fromInt
+                    {Basics.Int} app
+                      {(Array.Array Basics.Int -> Basics.Int)} Array.length
+                      {Array.Array Basics.Int} app
+                        {(Basics.Int -> Array.Array Basics.Int)} wrap
+                        {Basics.Int} 1i32
+                  {String.String} app
+                    {(String.String, Array.Array String.String -> String.String)} String.join
+                    {String.String} ""
+                    {Array.Array String.String} app
+                      {(String.String -> Array.Array String.String)} wrap
+                      {String.String} "w"
+            {{ name : String.String, value : String.String }} record
+              .name =
+                {String.String} "undetermined"
+              .value =
+                {String.String} case
+                  {Maybe.Maybe a2} unused
+                of
+                  Maybe.Nothing#1 ->
+                    {String.String} "Nothing"
+                  (Maybe.Just#0 _) ->
+                    {String.String} "Just"
+
+

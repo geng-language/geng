@@ -1,0 +1,1582 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 Dict
+  5 Inspect
+  6 String
+
+data Case.Colour
+  | 0 Case.Red
+  | 1 Case.Green
+  | 2 Case.Blue
+
+data Case.Pair
+  | 0 Case.Pair { a : Basics.Int, z : Basics.Int }
+
+data Case.Shape
+  | 0 Case.Dot
+  | 1 Case.Line { a : Basics.Int, b : Basics.Int }
+  | 2 Case.Named { name : String.String, size : Basics.Int }
+
+
+derived instance Basics.Eq Case.Colour
+  eq =
+    Case.$i$Eq$Colour$eq
+
+derived instance Basics.Eq Case.Shape
+  eq =
+    Case.$i$Eq$Shape$eq
+
+derived instance Basics.Ord Case.Colour
+  compare =
+    Case.$i$Ord$Colour$compare
+
+derived instance Basics.Ord Case.Pair
+  compare =
+    Case.$i$Ord$Pair$compare
+
+derived instance Basics.Ord Case.Shape
+  compare =
+    Case.$i$Ord$Shape$compare
+
+derived instance Inspect.Inspect Case.Colour
+  inspect =
+    Case.$i$Inspect$Colour$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Colour$inspectAnnotation
+
+
+$i$Eq$Colour$eq : (Case.Colour, Case.Colour -> Basics.Bool)
+$i$Eq$Colour$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Red#0 ->
+        case
+          $1
+        of
+          Case.Red#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Case.Green#1 ->
+        case
+          $1
+        of
+          Case.Green#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Case.Blue#2 ->
+        case
+          $1
+        of
+          Case.Blue#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Colour : { eq : (Case.Colour, Case.Colour -> Basics.Bool) }
+$i$Eq$Colour =
+  record
+    .eq =
+      Case.$i$Eq$Colour$eq
+
+$i$Eq$Shape$eq : (Case.Shape, Case.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        case
+          $1
+        of
+          Case.Dot#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Case.Line#1 _) ->
+        case
+          $0
+        of
+          (Case.Line#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Line#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Line#1 $r0) ->
+                    let
+                      $n0 =
+                        access .a
+                          $l0
+                      $n1 =
+                        access .a
+                          $r0
+                    in
+                      let
+                        $m0 =
+                          prim i32_eq
+                            $n0
+                            $n1
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n2 =
+                                access .b
+                                  $l0
+                            in
+                              let
+                                $n3 =
+                                  access .b
+                                    $r0
+                              in
+                                prim i32_eq
+                                  $n2
+                                  $n3
+                          Basics.False#1 ->
+                            Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Named#2 _) ->
+        case
+          $0
+        of
+          (Case.Named#2 $l0) ->
+            case
+              $1
+            of
+              (Case.Named#2 _) ->
+                case
+                  $1
+                of
+                  (Case.Named#2 $r0) ->
+                    let
+                      $n4 =
+                        access .name
+                          $l0
+                      $n5 =
+                        access .name
+                          $r0
+                    in
+                      let
+                        $m1 =
+                          prim str_eq
+                            $n4
+                            $n5
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n6 =
+                                access .size
+                                  $l0
+                            in
+                              let
+                                $n7 =
+                                  access .size
+                                    $r0
+                              in
+                                prim i32_eq
+                                  $n6
+                                  $n7
+                          Basics.False#1 ->
+                            Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Case.$i$Eq$Shape$eq
+
+$i$Inspect$Colour$inspect : (Case.Colour -> String.String)
+$i$Inspect$Colour$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Red#0 ->
+        let
+          $n0 =
+            array
+        in
+          let
+            $n1 =
+              prim arr_length
+                $n0
+          in
+            let
+              $m0 =
+                prim i32_eq
+                  $n1
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "Red"
+                Basics.False#1 ->
+                  let
+                    $n2 =
+                      app
+                        String.join
+                        " "
+                        $n0
+                    $n3 =
+                      prim str_append
+                        " "
+                        $n2
+                  in
+                    prim str_append
+                      "Red"
+                      $n3
+
+      Case.Green#1 ->
+        let
+          $n4 =
+            array
+        in
+          let
+            $n5 =
+              prim arr_length
+                $n4
+          in
+            let
+              $m1 =
+                prim i32_eq
+                  $n5
+                  0i32
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  "Green"
+                Basics.False#1 ->
+                  let
+                    $n6 =
+                      app
+                        String.join
+                        " "
+                        $n4
+                    $n7 =
+                      prim str_append
+                        " "
+                        $n6
+                  in
+                    prim str_append
+                      "Green"
+                      $n7
+
+      Case.Blue#2 ->
+        let
+          $n8 =
+            array
+        in
+          let
+            $n9 =
+              prim arr_length
+                $n8
+          in
+            let
+              $m2 =
+                prim i32_eq
+                  $n9
+                  0i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  "Blue"
+                Basics.False#1 ->
+                  let
+                    $n10 =
+                      app
+                        String.join
+                        " "
+                        $n8
+                    $n11 =
+                      prim str_append
+                        " "
+                        $n10
+                  in
+                    prim str_append
+                      "Blue"
+                      $n11
+
+
+
+$i$Inspect$Colour$inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)
+$i$Inspect$Colour$inspectAnnotation =
+  \$0 ->
+    Maybe.Nothing#1
+
+$i$Inspect$Colour : { inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }
+$i$Inspect$Colour =
+  record
+    .inspect =
+      Case.$i$Inspect$Colour$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Colour$inspectAnnotation
+
+$i$Ord$Colour$compare : (Case.Colour, Case.Colour -> Basics.Order)
+$i$Ord$Colour$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Red#0 ->
+        case
+          $1
+        of
+          Case.Red#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Case.Green#1 ->
+        case
+          $1
+        of
+          Case.Green#1 ->
+            Basics.EQ#1
+          Case.Red#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      Case.Blue#2 ->
+        case
+          $1
+        of
+          Case.Blue#2 ->
+            Basics.EQ#1
+          Case.Red#0 ->
+            Basics.GT#2
+          Case.Green#1 ->
+            Basics.GT#2
+
+
+
+$i$Ord$Colour : { compare : (Case.Colour, Case.Colour -> Basics.Order) }
+$i$Ord$Colour =
+  record
+    .compare =
+      Case.$i$Ord$Colour$compare
+
+$i$Ord$Pair$compare : (Case.Pair, Case.Pair -> Basics.Order)
+$i$Ord$Pair$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Pair#0 $r0) ->
+            let
+              $n0 =
+                access .a
+                  $l0
+              $n1 =
+                access .a
+                  $r0
+            in
+              let
+                $m4 =
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n0
+                        $n1
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        Basics.LT#0
+                      Basics.False#1 ->
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n1
+                              $n0
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.GT#2
+                            Basics.False#1 ->
+                              Basics.EQ#1
+
+
+              in
+                case
+                  $m4
+                of
+                  Basics.EQ#1 ->
+                    let
+                      $n2 =
+                        access .z
+                          $l0
+                    in
+                      let
+                        $n3 =
+                          access .z
+                            $r0
+                      in
+                        let
+                          $m3 =
+                            prim i32_lt
+                              $n2
+                              $n3
+                        in
+                          case
+                            $m3
+                          of
+                            Basics.True#0 ->
+                              Basics.LT#0
+                            Basics.False#1 ->
+                              let
+                                $m2 =
+                                  prim i32_lt
+                                    $n3
+                                    $n2
+                              in
+                                case
+                                  $m2
+                                of
+                                  Basics.True#0 ->
+                                    Basics.GT#2
+                                  Basics.False#1 ->
+                                    Basics.EQ#1
+
+
+                  _ ->
+                    case
+                      $m4
+                    of
+                      $o ->
+                        $o
+
+
+
+
+
+$i$Ord$Pair : { compare : (Case.Pair, Case.Pair -> Basics.Order) }
+$i$Ord$Pair =
+  record
+    .compare =
+      Case.$i$Ord$Pair$compare
+
+$i$Ord$Shape$compare : (Case.Shape, Case.Shape -> Basics.Order)
+$i$Ord$Shape$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        case
+          $1
+        of
+          Case.Dot#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      (Case.Line#1 _) ->
+        case
+          $0
+        of
+          (Case.Line#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Line#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Line#1 $r0) ->
+                    let
+                      $n0 =
+                        access .a
+                          $l0
+                      $n1 =
+                        access .a
+                          $r0
+                    in
+                      let
+                        $m4 =
+                          let
+                            $m1 =
+                              prim i32_lt
+                                $n0
+                                $n1
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      $n1
+                                      $n0
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.EQ#1 ->
+                            let
+                              $n2 =
+                                access .b
+                                  $l0
+                            in
+                              let
+                                $n3 =
+                                  access .b
+                                    $r0
+                              in
+                                let
+                                  $m3 =
+                                    prim i32_lt
+                                      $n2
+                                      $n3
+                                in
+                                  case
+                                    $m3
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.LT#0
+                                    Basics.False#1 ->
+                                      let
+                                        $m2 =
+                                          prim i32_lt
+                                            $n3
+                                            $n2
+                                      in
+                                        case
+                                          $m2
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.GT#2
+                                          Basics.False#1 ->
+                                            Basics.EQ#1
+
+
+                          _ ->
+                            case
+                              $m4
+                            of
+                              $o ->
+                                $o
+
+
+
+              Case.Dot#0 ->
+                Basics.GT#2
+              _ ->
+                Basics.LT#0
+
+
+      (Case.Named#2 _) ->
+        case
+          $0
+        of
+          (Case.Named#2 $l0) ->
+            case
+              $1
+            of
+              (Case.Named#2 _) ->
+                case
+                  $1
+                of
+                  (Case.Named#2 $r0) ->
+                    let
+                      $n4 =
+                        access .name
+                          $l0
+                      $n5 =
+                        access .name
+                          $r0
+                      $n6 =
+                        prim str_cmp
+                          $n4
+                          $n5
+                    in
+                      let
+                        $m10 =
+                          let
+                            $m7 =
+                              prim i32_lt
+                                $n6
+                                0i32
+                          in
+                            case
+                              $m7
+                            of
+                              Basics.True#0 ->
+                                Basics.LT#0
+                              Basics.False#1 ->
+                                let
+                                  $m6 =
+                                    let
+                                      $m5 =
+                                        prim i32_lt
+                                          $n6
+                                          0i32
+                                    in
+                                      case
+                                        $m5
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.False#1
+                                        Basics.False#1 ->
+                                          prim i32_lt
+                                            0i32
+                                            $n6
+
+                                in
+                                  case
+                                    $m6
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.GT#2
+                                    Basics.False#1 ->
+                                      Basics.EQ#1
+
+
+                      in
+                        case
+                          $m10
+                        of
+                          Basics.EQ#1 ->
+                            let
+                              $n7 =
+                                access .size
+                                  $l0
+                            in
+                              let
+                                $n8 =
+                                  access .size
+                                    $r0
+                              in
+                                let
+                                  $m9 =
+                                    prim i32_lt
+                                      $n7
+                                      $n8
+                                in
+                                  case
+                                    $m9
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.LT#0
+                                    Basics.False#1 ->
+                                      let
+                                        $m8 =
+                                          prim i32_lt
+                                            $n8
+                                            $n7
+                                      in
+                                        case
+                                          $m8
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.GT#2
+                                          Basics.False#1 ->
+                                            Basics.EQ#1
+
+
+                          _ ->
+                            case
+                              $m10
+                            of
+                              $o ->
+                                $o
+
+
+
+              Case.Dot#0 ->
+                Basics.GT#2
+              (Case.Line#1 _) ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Shape : { compare : (Case.Shape, Case.Shape -> Basics.Order) }
+$i$Ord$Shape =
+  record
+    .compare =
+      Case.$i$Ord$Shape$compare
+
+describe : (Maybe.Maybe String.String -> String.String)
+describe =
+  \found ->
+    case
+      found
+    of
+      (Maybe.Just#0 _) ->
+        case
+          found
+        of
+          (Maybe.Just#0 value) ->
+            value
+
+      Maybe.Nothing#1 ->
+        "nothing"
+
+
+describeColour : (Case.Colour -> String.String)
+describeColour =
+  \colour ->
+    case
+      colour
+    of
+      Case.Red#0 ->
+        "red"
+      Case.Green#1 ->
+        "green"
+      Case.Blue#2 ->
+        "blue"
+
+
+describeShape : (Case.Shape -> String.String)
+describeShape =
+  \shape ->
+    case
+      shape
+    of
+      Case.Dot#0 ->
+        "dot"
+      (Case.Line#1 _) ->
+        "line"
+      (Case.Named#2 _) ->
+        "named"
+
+
+shapes : Dict.Dict Case.Shape String.String
+shapes =
+  let
+    $n0 =
+      app
+        Dict.set$s80b8ad7d$kP
+        Case.Named#2
+          record
+            .name =
+              "a"
+            .size =
+              1i32
+        "named"
+    $n1 =
+      app
+        $n0
+        Dict.RBEmpty_gren_builtin#1
+    $n2 =
+      app
+        Dict.set$s80b8ad7d$kP
+        Case.Line#1
+          record
+            .a =
+              1i32
+            .b =
+              2i32
+        "line"
+    $n3 =
+      app
+        $n2
+        $n1
+  in
+    let
+      $m0 =
+        app
+          Dict.setHelp$scb525374$kP
+          Case.Dot#0
+          "dot"
+          $n3
+    in
+      join
+        $j1 =
+          case
+            $m0
+          of
+            $n9 ->
+              $n9
+
+      in
+        case
+          $m0
+        of
+          (Dict.RBNode_gren_builtin#0 $m2) ->
+            case
+              $m2
+            of
+              { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                case
+                  $m3
+                of
+                  Dict.Red#0 ->
+                    case
+                      $m0
+                    of
+                      (Dict.RBNode_gren_builtin#0 { key = $n5, left = $n6, right = $n7, value = $n8 }) ->
+                        Dict.RBNode_gren_builtin#0
+                          record
+                            .color =
+                              Dict.Black#1
+                            .key =
+                              $n5
+                            .left =
+                              $n6
+                            .right =
+                              $n7
+                            .value =
+                              $n8
+
+                  _ ->
+                    jump $j1
+
+
+          _ ->
+            jump $j1
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "same constructor, no payload"
+      .value =
+        let
+          $n0 =
+            app
+              Case.$i$Ord$Shape$compare
+              Case.Dot#0
+              Case.Dot#0
+        in
+          case
+            $n0
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "declaration order beats payload"
+      .value =
+        let
+          $n1 =
+            app
+              Case.$i$Ord$Shape$compare
+              Case.Dot#0
+              Case.Line#1
+                record
+                  .a =
+                    -99i32
+                  .b =
+                    -99i32
+        in
+          case
+            $n1
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "declaration order, the other way"
+      .value =
+        let
+          $n2 =
+            app
+              Case.$i$Ord$Shape$compare
+              Case.Named#2
+                record
+                  .name =
+                    "a"
+                  .size =
+                    1i32
+              Case.Dot#0
+        in
+          case
+            $n2
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "two Lines, first field decides"
+      .value =
+        let
+          $n3 =
+            app
+              Case.$i$Ord$Shape$compare
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    9i32
+              Case.Line#1
+                record
+                  .a =
+                    2i32
+                  .b =
+                    0i32
+        in
+          case
+            $n3
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "two Lines, first field ties"
+      .value =
+        let
+          $n4 =
+            app
+              Case.$i$Ord$Shape$compare
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    9i32
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    0i32
+        in
+          case
+            $n4
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "two Lines, equal"
+      .value =
+        let
+          $n5 =
+            app
+              Case.$i$Ord$Shape$compare
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    2i32
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    2i32
+        in
+          case
+            $n5
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "a String field"
+      .value =
+        let
+          $n6 =
+            app
+              Case.$i$Ord$Shape$compare
+              Case.Named#2
+                record
+                  .name =
+                    "a"
+                  .size =
+                    9i32
+              Case.Named#2
+                record
+                  .name =
+                    "b"
+                  .size =
+                    0i32
+        in
+          case
+            $n6
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "record fields are alphabetical, not declared"
+      .value =
+        let
+          $n7 =
+            app
+              Case.$i$Ord$Pair$compare
+              Case.Pair#0
+                record
+                  .a =
+                    2i32
+                  .z =
+                    1i32
+              Case.Pair#0
+                record
+                  .a =
+                    1i32
+                  .z =
+                    2i32
+        in
+          case
+            $n7
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "record fields, alphabetically first ties"
+      .value =
+        let
+          $n8 =
+            app
+              Case.$i$Ord$Pair$compare
+              Case.Pair#0
+                record
+                  .a =
+                    2i32
+                  .z =
+                    1i32
+              Case.Pair#0
+                record
+                  .a =
+                    2i32
+                  .z =
+                    2i32
+        in
+          case
+            $n8
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "record fields, equal"
+      .value =
+        let
+          $n9 =
+            app
+              Case.$i$Ord$Pair$compare
+              Case.Pair#0
+                record
+                  .a =
+                    2i32
+                  .z =
+                    1i32
+              Case.Pair#0
+                record
+                  .a =
+                    2i32
+                  .z =
+                    1i32
+        in
+          case
+            $n9
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "transparent type derives without asking"
+      .value =
+        "LT"
+    record
+      .name =
+        "transparent type, the other way"
+      .value =
+        "GT"
+    record
+      .name =
+        "transparent type, equal"
+      .value =
+        "EQ"
+    record
+      .name =
+        "derived Ord through Array's instance"
+      .value =
+        let
+          $n10 =
+            array
+              Case.Red#0
+              Case.Green#1
+          $n11 =
+            array
+              Case.Red#0
+              Case.Blue#2
+          $n12 =
+            app
+              Array.compareFrom$s4fc44876
+              0i32
+              $n10
+              $n11
+        in
+          case
+            $n12
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "derived Ord through Maybe's"
+      .value =
+        let
+          $n13 =
+            app
+              Maybe.$i$Ord$Maybe$compare$s72e0d833
+              Maybe.Just#0
+                Case.Red#0
+              Maybe.Just#0
+                Case.Blue#2
+        in
+          case
+            $n13
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Dict keyed by a derived type, get"
+      .value =
+        let
+          $n14 =
+            app
+              Dict.get$sa567cb22$kP
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    2i32
+              Case.shapes
+        in
+          case
+            $n14
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n14
+              of
+                (Maybe.Just#0 $n15) ->
+                  $n15
+
+            Maybe.Nothing#1 ->
+              "nothing"
+
+    record
+      .name =
+        "Dict keyed by a derived type, missing"
+      .value =
+        let
+          $n16 =
+            app
+              Dict.get$sa567cb22$kP
+              Case.Line#1
+                record
+                  .a =
+                    1i32
+                  .b =
+                    3i32
+              Case.shapes
+        in
+          case
+            $n16
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n16
+              of
+                (Maybe.Just#0 $n17) ->
+                  $n17
+
+            Maybe.Nothing#1 ->
+              "nothing"
+
+    record
+      .name =
+        "Dict keyed by a derived type, after remove"
+      .value =
+        let
+          $n24 =
+            app
+              Dict.get$sa567cb22$kP
+              Case.Dot#0
+              let
+                $n18 =
+                  Case.shapes
+              in
+                let
+                  $m0 =
+                    app
+                      Dict.removeHelp$sedcdea59$kP
+                      Case.Dot#0
+                      $n18
+                in
+                  join
+                    $j1 =
+                      case
+                        $m0
+                      of
+                        $n23 ->
+                          $n23
+
+                  in
+                    case
+                      $m0
+                    of
+                      (Dict.RBNode_gren_builtin#0 $m2) ->
+                        case
+                          $m2
+                        of
+                          { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                            case
+                              $m3
+                            of
+                              Dict.Red#0 ->
+                                case
+                                  $m0
+                                of
+                                  (Dict.RBNode_gren_builtin#0 { key = $n19, left = $n20, right = $n21, value = $n22 }) ->
+                                    Dict.RBNode_gren_builtin#0
+                                      record
+                                        .color =
+                                          Dict.Black#1
+                                        .key =
+                                          $n19
+                                        .left =
+                                          $n20
+                                        .right =
+                                          $n21
+                                        .value =
+                                          $n22
+
+                              _ ->
+                                jump $j1
+
+
+                      _ ->
+                        jump $j1
+
+        in
+          case
+            $n24
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n24
+              of
+                (Maybe.Just#0 $n25) ->
+                  $n25
+
+            Maybe.Nothing#1 ->
+              "nothing"
+
+    record
+      .name =
+        "Dict keyed by a derived type, count"
+      .value =
+        let
+          $n26 =
+            Case.shapes
+          $n27 =
+            app
+              Dict.countHelp$kPP
+              0i32
+              $n26
+        in
+          let
+            $m8 =
+              prim i32_lt
+                $n27
+                0i32
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $n28 =
+                    app
+                      String.intDigits
+                      $n27
+                in
+                  prim str_append
+                    "-"
+                    $n28
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n27
+
+    record
+      .name =
+        "Dict orders its keys by the derived instance"
+      .value =
+        app
+          String.join
+          " "
+          let
+            $n29 =
+              Case.describeShape
+          in
+            let
+              $n30 =
+                app
+                  Dict.keys$kPP
+                  Case.shapes
+            in
+              let
+                $n31 =
+                  prim arr_length
+                    $n30
+              in
+                let
+                  $n32 =
+                    app
+                      Array.mapHelp$kPP
+                      $n29
+                      $n30
+                      0i32
+                      $n31
+                      prim tr_new
+                        $n31
+                in
+                  prim tr_to_array
+                    $n32
+    record
+      .name =
+        "sorted by the derived instance"
+      .value =
+        app
+          String.join
+          " "
+          let
+            $n34 =
+              Case.describeColour
+          in
+            let
+              $n33 =
+                array
+                  Case.Blue#2
+                  Case.Red#0
+                  Case.Green#1
+                  Case.Red#0
+              $n35 =
+                app
+                  Array.sortWith$kI4
+                  Case.$i$Ord$Colour$compare
+                  $n33
+            in
+              let
+                $n36 =
+                  prim arr_length
+                    $n35
+              in
+                let
+                  $n37 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n34
+                      $n35
+                      0i32
+                      $n36
+                      prim tr_new
+                        $n36
+                in
+                  prim tr_to_array
+                    $n37
+    record
+      .name =
+        "bare record, alphabetical"
+      .value =
+        "GT"
+    record
+      .name =
+        "bare record, equal"
+      .value =
+        "EQ"
+    record
+      .name =
+        "bare record, empty"
+      .value =
+        "EQ"
+    record
+      .name =
+        "bare record through a witness"
+      .value =
+        let
+          $n62 =
+            array
+              record
+                .x =
+                  1i32
+          $n63 =
+            array
+              record
+                .x =
+                  2i32
+          $n64 =
+            app
+              Array.compareFrom$s5eddb09c
+              0i32
+              $n62
+              $n63
+        in
+          case
+            $n64
+          of
+            Basics.LT#0 ->
+              "LT"
+            Basics.EQ#1 ->
+              "EQ"
+            Basics.GT#2 ->
+              "GT"
+
+    record
+      .name =
+        "Bool, which core writes rather than derives"
+      .value =
+        "LT"
+    record
+      .name =
+        "Bool, the other way"
+      .value =
+        "GT"
+    record
+      .name =
+        "Bool, equal"
+      .value =
+        "EQ"
+
+show : (Basics.Order -> String.String)
+show =
+  \order ->
+    case
+      order
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+

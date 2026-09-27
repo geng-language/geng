@@ -1,0 +1,240 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      say$kP =
+        \text ->
+          let
+            $n0 =
+              app
+                write
+                text
+          in
+            app
+              Task.onError$kUPP
+              Basics.never$kP
+              $n0
+    in
+      let
+        caught$kU =
+          \task ->
+            let
+              $n3 =
+                app
+                  Task.map$kUUP
+                  \$0 ->
+                    record
+                  task
+              $n5 =
+                app
+                  Task.onError$kUPP
+                  \error ->
+                    app
+                      say$kP
+                      prim str_append
+                        "caught: "
+                        error
+                  $n3
+            in
+              app
+                Task.onError$kUPP
+                Basics.never$kP
+                $n5
+      in
+        let
+          nest$kU =
+            \depth, body ->
+              app
+                Task.bracket$kUUP
+                app
+                  say$kP
+                  let
+                    $n8 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            depth
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n7 =
+                                app
+                                  String.intDigits
+                                  depth
+                            in
+                              prim str_append
+                                "-"
+                                $n7
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                depth
+
+                  in
+                    prim str_append
+                      "acquire "
+                      $n8
+                \$0 ->
+                  app
+                    write
+                    let
+                      $n10 =
+                        let
+                          $m1 =
+                            prim i32_lt
+                              depth
+                              0i32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n9 =
+                                  app
+                                    String.intDigits
+                                    depth
+                              in
+                                prim str_append
+                                  "-"
+                                  $n9
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  depth
+
+                    in
+                      prim str_append
+                        "release "
+                        $n10
+                \$0 ->
+                  body
+        in
+          let
+            caughtInTheMiddle =
+              app
+                caught$kU
+                app
+                  nest$kU
+                  1i32
+                  let
+                    $n11 =
+                      app
+                        nest$kU
+                        2i32
+                        app
+                          Task.fail$kUP
+                          "from inside 2"
+                  in
+                    app
+                      Task.onError$kUPP
+                      \error ->
+                        app
+                          say$kP
+                          prim str_append
+                            "handled: "
+                            error
+                      $n11
+          in
+            let
+              failsInside =
+                app
+                  caught$kU
+                  app
+                    nest$kU
+                    1i32
+                    app
+                      nest$kU
+                      2i32
+                      app
+                        nest$kU
+                        3i32
+                        let
+                          $n13 =
+                            app
+                              say$kP
+                              "use 3"
+                        in
+                          app
+                            Task.andThen$kUUP
+                            \$0 ->
+                              app
+                                Task.fail$kUP
+                                "from inside 3"
+                            $n13
+            in
+              let
+                section =
+                  \name, task ->
+                    let
+                      $n15 =
+                        app
+                          write
+                          prim str_append
+                            "-- "
+                            name
+                    in
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          task
+                        $n15
+              in
+                let
+                  succeedsInside =
+                    app
+                      caught$kU
+                      app
+                        nest$kU
+                        1i32
+                        app
+                          nest$kU
+                          2i32
+                          app
+                            nest$kU
+                            3i32
+                            app
+                              say$kP
+                              "use 3"
+                in
+                  let
+                    $n17 =
+                      app
+                        section
+                        "failure"
+                        failsInside
+                    $n19 =
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            section
+                            "success"
+                            succeedsInside
+                        $n17
+                  in
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          section
+                          "caught between"
+                          caughtInTheMiddle
+                      $n19
+

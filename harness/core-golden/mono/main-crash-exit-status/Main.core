@@ -1,0 +1,74 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Basics
+
+main task
+
+
+deeper : (Basics.Int -> Basics.Int)
+deeper =
+  \n ->
+    let
+      $n0 =
+        app
+          Main.deeper
+          prim i32_add
+            n
+            1i32
+    in
+      prim i32_add
+        1i32
+        $n0
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    $n1 =
+      app
+        Console.write
+        "before the crash
+"
+  in
+    app
+      Task.map$kUUP
+      \$0 ->
+        let
+          $n0 =
+            app
+              Main.deeper
+              0i32
+        in
+          let
+            $m1 =
+              let
+                $m0 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    prim i32_lt
+                      0i32
+                      $n0
+
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                record
+              Basics.False#1 ->
+                record
+
+      $n1
+

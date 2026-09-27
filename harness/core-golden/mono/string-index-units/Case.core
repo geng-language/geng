@@ -1,0 +1,522 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 String
+
+clef : String.String
+clef =
+  "𝄞ab"
+
+needleAt : (String.String -> String.String)
+needleAt =
+  \needle ->
+    let
+      $n0 =
+        prim str_find
+          "𝄞ab"
+          needle
+          0i32
+    in
+      let
+        $m1 =
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Maybe.Nothing#1
+              Basics.False#1 ->
+                Maybe.Just#0
+                  prim str_offset_to_index
+                    "𝄞ab"
+                    $n0
+
+      in
+        case
+          $m1
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $m1
+            of
+              (Maybe.Just#0 i) ->
+                app
+                  String.slice
+                  i
+                  let
+                    $n1 =
+                      app
+                        String.count
+                        needle
+                  in
+                    prim i32_add
+                      i
+                      $n1
+                  "𝄞ab"
+
+          Maybe.Nothing#1 ->
+            "not found"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "slice at firstIndexOf a"
+      .value =
+        app
+          Case.needleAt
+          "a"
+    record
+      .name =
+        "slice at firstIndexOf b"
+      .value =
+        app
+          Case.needleAt
+          "b"
+    record
+      .name =
+        "slice at firstIndexOf the clef"
+      .value =
+        app
+          Case.needleAt
+          "𝄞"
+    record
+      .name =
+        "firstIndexOf a"
+      .value =
+        let
+          $n0 =
+            prim str_find
+              "𝄞ab"
+              "a"
+              0i32
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  $n0
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim str_offset_to_index
+                      "𝄞ab"
+                      $n0
+
+        in
+          case
+            $n1
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n1
+              of
+                (Maybe.Just#0 $n2) ->
+                  let
+                    $m1 =
+                      prim i32_lt
+                        $n2
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n3 =
+                            app
+                              String.intDigits
+                              $n2
+                        in
+                          prim str_append
+                            "-"
+                            $n3
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n2
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
+    record
+      .name =
+        "firstIndexOf b"
+      .value =
+        let
+          $n4 =
+            prim str_find
+              "𝄞ab"
+              "b"
+              0i32
+          $n5 =
+            let
+              $m2 =
+                prim i32_lt
+                  $n4
+                  0i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim str_offset_to_index
+                      "𝄞ab"
+                      $n4
+
+        in
+          case
+            $n5
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n5
+              of
+                (Maybe.Just#0 $n6) ->
+                  let
+                    $m3 =
+                      prim i32_lt
+                        $n6
+                        0i32
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n7 =
+                            app
+                              String.intDigits
+                              $n6
+                        in
+                          prim str_append
+                            "-"
+                            $n7
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n6
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
+    record
+      .name =
+        "lastIndexOf b"
+      .value =
+        let
+          $n8 =
+            prim str_end
+              "𝄞ab"
+          $n9 =
+            prim str_find_last
+              "𝄞ab"
+              "b"
+              $n8
+          $n10 =
+            let
+              $m4 =
+                prim i32_lt
+                  $n9
+                  0i32
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim str_offset_to_index
+                      "𝄞ab"
+                      $n9
+
+        in
+          case
+            $n10
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n10
+              of
+                (Maybe.Just#0 $n11) ->
+                  let
+                    $m5 =
+                      prim i32_lt
+                        $n11
+                        0i32
+                  in
+                    case
+                      $m5
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n12 =
+                            app
+                              String.intDigits
+                              $n11
+                        in
+                          prim str_append
+                            "-"
+                            $n12
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n11
+
+
+            Maybe.Nothing#1 ->
+              "-"
+
+    record
+      .name =
+        "indices b"
+      .value =
+        app
+          String.join
+          ","
+          let
+            $n14 =
+              String.fromInt
+          in
+            let
+              $n13 =
+                prim str_end
+                  "b"
+              $n15 =
+                let
+                  $m6 =
+                    prim i32_lt
+                      $n13
+                      1i32
+                in
+                  case
+                    $m6
+                  of
+                    Basics.True#0 ->
+                      array
+                    Basics.False#1 ->
+                      app
+                        String.indicesHelp
+                        "b"
+                        $n13
+                        "𝄞ab"
+                        String.Offset#0
+                          0i32
+                        0i32
+                        String.Offset#0
+                          0i32
+                        prim tr_new
+                          0i32
+
+            in
+              let
+                $n16 =
+                  prim arr_length
+                    $n15
+              in
+                let
+                  $n17 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n14
+                      $n15
+                      0i32
+                      $n16
+                      prim tr_new
+                        $n16
+                in
+                  prim tr_to_array
+                    $n17
+    record
+      .name =
+        "indices of a repeated needle"
+      .value =
+        app
+          String.join
+          ","
+          let
+            $n19 =
+              String.fromInt
+          in
+            let
+              $n18 =
+                prim str_end
+                  "𝄞"
+              $n20 =
+                let
+                  $m7 =
+                    prim i32_lt
+                      $n18
+                      1i32
+                in
+                  case
+                    $m7
+                  of
+                    Basics.True#0 ->
+                      array
+                    Basics.False#1 ->
+                      app
+                        String.indicesHelp
+                        "𝄞"
+                        $n18
+                        "𝄞a𝄞"
+                        String.Offset#0
+                          0i32
+                        0i32
+                        String.Offset#0
+                          0i32
+                        prim tr_new
+                          0i32
+
+            in
+              let
+                $n21 =
+                  prim arr_length
+                    $n20
+              in
+                let
+                  $n22 =
+                    app
+                      Array.mapHelp$kI4P
+                      $n19
+                      $n20
+                      0i32
+                      $n21
+                      prim tr_new
+                        $n21
+                in
+                  prim tr_to_array
+                    $n22
+    record
+      .name =
+        "slice 1 2"
+      .value =
+        app
+          String.slice
+          1i32
+          2i32
+          "𝄞ab"
+    record
+      .name =
+        "takeFirst 1"
+      .value =
+        app
+          String.slice
+          0i32
+          1i32
+          "𝄞ab"
+    record
+      .name =
+        "dropFirst 1"
+      .value =
+        app
+          String.slice
+          1i32
+          prim str_length
+            "𝄞ab"
+          "𝄞ab"
+    record
+      .name =
+        "count"
+      .value =
+        let
+          $n23 =
+            app
+              String.count
+              "𝄞ab"
+        in
+          let
+            $m8 =
+              prim i32_lt
+                $n23
+                0i32
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $n24 =
+                    app
+                      String.intDigits
+                      $n23
+                in
+                  prim str_append
+                    "-"
+                    $n24
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n23
+
+
+showIndex : (Maybe.Maybe Basics.Int -> String.String)
+showIndex =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            let
+              $m0 =
+                prim i32_lt
+                  n
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        n
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      n
+
+
+      Maybe.Nothing#1 ->
+        "-"
+
+
