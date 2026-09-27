@@ -1,7 +1,7 @@
 # M3 · The native survey
 
-Status: **survey, written 2026-09-27, before any backend code; three of
-§NA15's questions decided the same day (D488–D490, §NA17).** M2 closed the
+Status: **survey, written 2026-09-27, before any backend code; every one of
+§NA15's questions decided the same day (D488–D497, §NA17).** M2 closed the
 same morning (D487). `DESIGN.md` names M3 in one line — "Backend + GC + C ABI"
 — and a great deal has been decided for it since M0: C through `Low` (D3, D4),
 Boehm behind one `geng_alloc()` (D5, D6, D47), a trampoline (D14), a stack guard
@@ -678,8 +678,8 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
 
 ## NA17 · The decisions, 2026-09-27
 
-Gilbert took §NA15's leanings on questions 6, 7 and 8 the same day. The other
-seven are open.
+Gilbert took §NA15's leanings on questions 6, 7 and 8 first, and the other
+seven after them (D491–D497, below).
 
 ### D488 · Boehm's configuration
 
@@ -749,3 +749,46 @@ seven are open.
 - **Not decided here:** the default optimization level and how the output is
   cut into translation units (§NA10), both waiting on how much C the front
   end makes, and the compiler (question 9).
+
+### D491–D497 · The other seven, 2026-09-27
+
+Gilbert took the remaining leanings the same day. With them every question
+§NA15 asked is answered, and §NA16's steps are the plan.
+
+- **D491 · The C backend is Geng** (question 1): `packages/c-backend`, reading
+  the passed stage as `packages/beam-backend` does, with `Low` ported from the
+  spike and widened to §NA1's representations. The spike stays a gate until the
+  Geng backend passes its seven programs, and is then deleted with its kernel.
+  Monomorphization is a Haskell pass, `Core.Pass.Mono`, beside `Specialize`,
+  run for the `c` target; the backend never sees a type variable.
+- **D492 · Monomorphization is keyed by shape** (question 2): a copy per
+  definition and per the shape of each type argument — `I1`, `I2`, `I4`, `I8`,
+  `F4`, `F8`, `U`, or `P` for every pointer — with a row variable keyed by the
+  record's layout. A datatype's and a record's layout, and a closure's C
+  signature, are computed from shapes. The front end measures 1.06× its code
+  (§NA3). Amends R1, which named the extent a code-size knob and set it at
+  witnesses; for native it is set here.
+- **D493 · A type variable nothing determines is `{}`** (question 3), in every
+  copy, after every enclosing instantiation is applied. Its shape is `U`.
+- **D494 · `keepName` renames a flexible variable whose name another variable
+  has** (question 4), keeping rigid variables' names as §G26 needs, and it is
+  built first, with a corpus case of §NA3's eight lines. `mono.py`'s mismatch
+  column over the 175 programs is its measure: zero.
+- **D495 · The native runtime is §E18's scheduler** (question 5): one thread,
+  a run queue of processes, cancellation that runs release handlers, a heap
+  of timers for `Process.sleep` and `Time.every`, and stall detection; it
+  sleeps to the earliest deadline when nothing can run, and `poll` joins it
+  with the first `os` API that waits on a descriptor. **Amends D18** (its
+  "synchronously with blocking I/O" becomes "on one thread"), **`portable-core.md`
+  P7** (`concurrent` and `race` run as §E18 says, not sequentially; `Source.next`
+  parks as it does everywhere; `Process.sleep` and `Time.every` are `core`'s),
+  and **`concurrency-native.md` §N7.4** (cancellation exists at M3). D18's
+  Linux-only scope and portable `os` API stand.
+- **D496 · The toolchain is devbox's** (question 9): a C compiler, the libc it
+  links and Boehm come from `devbox.json` together, as OTP does for the BEAM.
+  **clang is the default compiler**; gcc is a second `geng-c` configuration in
+  the harness, since the two differ where D490 had to be explicit.
+- **D497 · The order** (question 10): the executable and `c` rows first, then
+  the `os` package, then the embedding ABI with Go as its first host, each of
+  the last two beginning as its own survey, and D19 on a host's thread
+  prototyped before anything is built on it (§NA11).

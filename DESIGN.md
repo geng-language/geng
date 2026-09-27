@@ -637,6 +637,11 @@ What M0 actually needs is not the scheduler but the *boundary* (O3):
   start — no integer file descriptors, no signal numbers, no `errno` values in
   any `runtime = "os"` signature — and only its Linux implementation is
   written at M3.
+  *Amended by D495 (2026-09-27, `docs/m3-native.md` §NA7): "synchronously
+  with blocking I/O" did not survive `race`, `Process.sleep` and `Time.every`
+  joining `core`. The runtime is §E18's scheduler on one thread, with a timer
+  heap and cancellation; the Linux-only scope and the portable `os` API
+  stand.*
 
 ### 3.5 Ports vs FFI — and killing the kernel splicer
 
@@ -1057,7 +1062,8 @@ gated on byte-identical Core.
   target").* *Closed 2026-09-27: every item built, and the pre-M3 gate's
   questions answered (D479–D487, `pre-m3-tail.md`, `pre-m3-js.md`).*
 - **M3 · Native.** Backend + GC + C ABI. *Surveyed 2026-09-27
-  (`docs/m3-native.md`); §NA15's questions are Gilbert's.*
+  (`docs/m3-native.md`), and every question it asked decided by Gilbert
+  the same day (D488–D497, §NA17); §NA16 is the order of the work.*
 - **M4 · Self-host the frontend**, incrementally, gated on byte-identical Core
   against the Haskell frontend per phase.
 - **M5 · WASM**, and the runtime/effect layer per target.
@@ -1241,7 +1247,7 @@ Independent of how §5's ordering question resolves:
 | D15 | Embedding v1 exposes **synchronous, pure entry points only**. Host-stepped scheduling is the later extension; an embedded runtime with its own thread is rejected | §4.3d |
 | D16 | Derived stringification is **`inspect`, available in optimized builds and in packages**, format documented as unstable across versions but **pinned per version** so §8's differential harness can compare it. `Debug.todo` stays dev-only | §3.3, `docs/classes.md` |
 | D17 | **No target-specific syntax.** BEAM processes, `receive`, links etc. are packages behind the FFI; Core is uniform across targets. Supersedes SEED.md's "we might need extra syntax for the BEAM" | §3.4 |
-| D18 | M3's native runtime interprets **`Task` synchronously with blocking I/O**, single-threaded, **Linux only**; macOS and Windows are post-M3 ports, kept cheap by designing the `os` API portable from the start | §3.4 |
+| D18 | M3's native runtime interprets **`Task` synchronously with blocking I/O**, single-threaded, **Linux only**; macOS and Windows are post-M3 ports, kept cheap by designing the `os` API portable from the start. *Amended by D495 (2026-09-27, `m3-native.md` §NA7, §NA17): the runtime is §E18's scheduler on one thread, with a timer heap and cancellation, since `race`, `Process.sleep` and `Time.every` joined `core`; blocking only where nothing else could be waiting* | §3.4 |
 | D19 | Native stack exhaustion: **large stack, guard page, signal handler** reporting a Geng-shaped crash, never a bare SIGSEGV. On Windows the same design via `SetThreadStackGuarantee` and a vectored exception handler, in the per-OS runtime | §4.3b |
 | D20 | Embedded runtime v1 is **single-entry behind a global lock**, like Lua | §4.3d |
 | D21 | **No exported entry point may abort**: every entry returns a status, the runtime `longjmp`s to the boundary. Shapes the natural C signatures | §4.3d |

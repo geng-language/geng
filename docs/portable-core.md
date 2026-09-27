@@ -316,7 +316,17 @@ This is the first real case of `classes.md` §2.5 outside `Dict` and `Set`, and
 it is worth a corpus entry precisely because the structural answer looks right
 and is not.
 
-## P7 · The M3 native `Task` interpreter (D18) — **DECIDED**
+## P7 · The M3 native `Task` interpreter (D18) — **DECIDED**, amended (D495)
+
+> **Amended 2026-09-27 by D495 (`m3-native.md` §NA7).** The table and the two
+> rules below predate `Task.race`, `Process.sleep` and `Time.every` in `core`
+> and cancellation that waits (D107, D108), and five portable corpus cases
+> fail under them. The native runtime is `m1b-bracket.md` §E18's scheduler on
+> one thread: `concurrent` and `race` run as §E18 says, not sequentially;
+> `Source.next` parks a reader as it does on every runtime; timers are
+> `core`'s, held in the scheduler's heap; and a stalled `main` exits 1. What
+> stands: one thread, Linux only, `os` I/O blocking where nothing else could
+> be waiting, and `concurrent`'s order unspecified. Original text follows.
 
 Single-threaded, blocking, Linux only. What it supports at M3:
 

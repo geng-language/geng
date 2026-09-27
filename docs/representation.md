@@ -65,6 +65,11 @@ unchanged. This is a first reading and not the answer: `core` has no constrained
 signatures yet beyond `Eq`'s instances, so verb 7's 246 is where the question is
 actually asked. The risk stays accepted rather than closed.
 
+*Set for native 2026-09-27 by D492 (`m3-native.md` §NA3, §NA17): whole-program
+monomorphization keyed by each type argument's **shape** — its size and register
+class, pointers apart, row variables by layout — rather than by type. The
+front end is 1.06× its code that way, against 2.67× copied per type.*
+
 ## R2 · Value representation per backend — **DECIDED**
 
 | | JS | BEAM | native |

@@ -224,7 +224,10 @@ assert on effect interleaving; this is the reason it matters.
 contract is that release runs on success, on failure *and on cancellation*. M3's
 single-threaded interpreter has no cancellation, so the third case is
 unreachable there — and the interpreter must still be written so that adding it
-is not a redesign. Concretely: release handlers hang off the process's state,
+is not a redesign. *Amended by D495 (`m3-native.md` §NA7): it has
+cancellation, because `race` and `Process.sleep` are `core`'s and the corpus
+cancels a sleeping child; the third case is reachable at M3, and the
+constraint below is met by §E18's process state.* Concretely: release handlers hang off the process's state,
 not off the C stack.
 
 ### 5. Hold `DESIGN.md` §4.3c's two reversibility conditions

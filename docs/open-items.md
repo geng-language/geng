@@ -6148,14 +6148,16 @@ backend's work begins rather than inside it.
 Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 §NA1–§NA14 measured and §NA15 the questions for Gilbert.
 
-- [ ] **§NA15's ten questions** — where the backend lives, monomorphizing by
+- [x] **§NA15's ten questions** — where the backend lives, monomorphizing by
       shape, `{}` for undetermined variables, `keepName`, amending D18/P7,
       Boehm's configuration, D19's thread, C's flags, the toolchain, and the
       order of the executable, `os` and the embedding ABI. Surveyed
       2026-09-27; nothing is built until they are answered.
       *Questions 6, 7 and 8 answered by Gilbert 2026-09-27 with the leanings:
       D488 (Boehm's configuration), D489 (D19 as a thread with a guarded
-      stack, exit 1), D490 (the rules for emitted C) — §NA17. Seven open.*
+      stack, exit 1), D490 (the rules for emitted C) — §NA17. The other seven
+      the same day, also with the leanings: D491–D497. §NA16's steps are the
+      plan.*
 - [ ] **Core records two flexible variables with one name** (§NA3). A `let`
       of `{ a = Nothing, b = Nothing }` is `{ a : Maybe a, b : Maybe a }` in
       Core where the checker has `a` and `a1`: `keepName` in `Type/Type.hs`
@@ -6163,12 +6165,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       Three programs of 175 show it (`accept/core-crypto`, `gren-format`, the
       front end). Harmless on JavaScript and the BEAM; a wrong layout under
       monomorphization. Found 2026-09-27.
-- [ ] **D18, `portable-core.md` P7 and `concurrency-native.md` §N7.4 are out
+- [x] **D18, `portable-core.md` P7 and `concurrency-native.md` §N7.4 are out
       of date** (§NA7). Since `race`, `Process.sleep`, `Time.every` and
       cancellation that waits, the portable corpus needs §E18's scheduler
       with a timer heap on native: five cases fail under P7's sequential
       interpretation and two sleep through waits they should cancel. To be
       amended when §NA15's fifth question is answered.
+      *Amended 2026-09-27 by D495 in DESIGN.md's D18, P7 and §N7.4.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
@@ -6193,6 +6196,8 @@ Not scheduled work, but constraints on scheduled work.
 - [ ] **Release handlers hang off the process state, not the C stack**, so that
       cancellation running `bracket` handlers (D57) is an extension rather than
       a redesign. Unreachable at M3, where there is no cancellation.
+      *Reachable at M3 since D495: the runtime is §E18's, whose release
+      handlers are process state.*
 - [ ] **§4.3c's two reversibility conditions hold**: all allocation behind
       `geng_alloc()`, and D6's ban on Cheney-on-the-MTA. These are now what keep
       D5's *successor* trigger — a multi-threaded native runtime — affordable.
