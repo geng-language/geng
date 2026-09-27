@@ -860,7 +860,7 @@ What is left, and where it may run:
 | the `browser` package, and TEA as a library over `Source` (D271) | registered, not scheduled |
 | `protobuf` steps 7–8: user schemas with `import`, a conformance runner | registered |
 | publishing a first-party package; `core` in an install (D307) | registered |
-| **M3 · native C**, which the M1a spike already proved Core carries | next milestone, and M2 is closed |
+| **M3 · native C**, which the M1a spike already proved Core carries | under way: surveyed and decided (`m3-native.md`, D488–D497), §NA16's first step built (D494) |
 | **M7 · before the public release**: the `geng` command reviewed, the standard library reviewed as one large collection of packages, and operating-system strings readable as bytes (D439, `open-items.md` "M7") | after M6, before Geng is public |
 
 ### 4.2 · The numbers

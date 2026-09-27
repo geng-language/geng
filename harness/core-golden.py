@@ -39,6 +39,12 @@ moves the passes to a Geng program at M2, and that program has to produce what
 compile that writes the link. Only accept cases have it: a probe has no `main`,
 so nothing runs the passes over it.
 
+**A case can ask for its types.** The dump leaves every node's type out, and
+JavaScript and the BEAM erase them, so a type Core records wrongly is seen by
+nothing until a pass lays a value out by it. A case whose `case.json` says
+`"core-types": true` has its own modules dumped with them (`GENG_DUMP_TYPES`
+names the module), `accept/record-nothing-fields` first (D494).
+
 **It is every pass's output, the BEAM's list.** Since D487 a `js` build leaves
 `inline` out (`docs/pre-m3-js.md` §JS12), so the Core the two backends read
 differs by that pass. These builds are `geng-hs`'s, which is `js`,
@@ -203,6 +209,7 @@ class Runner:
         self.compile_source("Warm", "module Warm exposing (x)\n\n\nx : Int\nx =\n    0\n", None)
 
     def compile_source(self, root: str, text: str, dump: Path | None) -> None:
+        self.typed = None
         src = self.dir / "src"
         if src.exists():
             shutil.rmtree(src)
@@ -241,6 +248,10 @@ class Runner:
         self.run("Harness.Runner", dump, program, output="app", link=link, prims=prims, passed=passed)
 
     def stage(self, item: Item) -> None:
+        # A case whose point is its types says so, and its own modules are
+        # dumped with every node's type; nothing else is, since a typed dump is
+        # a wall and a dependency's is digested once for every case.
+        self.typed = item.root if item.meta.get("core-types") else None
         src = self.dir / "src"
         if src.exists():
             shutil.rmtree(src)
@@ -281,6 +292,8 @@ class Runner:
         passed: Path | None = None,
     ) -> None:
         env = dict(self.env)
+        if self.typed:
+            env["GENG_DUMP_TYPES"] = self.typed
         if passed is not None:
             env["GENG_DUMP_PASSED"] = str(passed)
         if prims is not None:

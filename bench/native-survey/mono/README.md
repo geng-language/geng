@@ -24,3 +24,6 @@ nodes over the shape-keyed copies and the factor.
 
 `census.txt` is the run of 2026-09-27, at geng-lang f5ba91a and compiler
 92df3d42: 144 corpus programs, 30 suite programs, and the front end.
+`census-d494.txt` is the same run after D494 (`docs/m3-native.md` §NA18),
+with `accept/record-nothing-fields` added: the mismatch column is zero in
+every row.

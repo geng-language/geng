@@ -1,0 +1,105 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Maybe
+  3 String
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  {Array.Array { name : String.String, value : String.String }} let
+    defaults : { first : Maybe.Maybe a, second : Maybe.Maybe a1 } =
+      {{ first : Maybe.Maybe a, second : Maybe.Maybe a1 }} record
+        .first =
+          {Maybe.Maybe a} Maybe.Nothing#1
+        .second =
+          {Maybe.Maybe a1} Maybe.Nothing#1
+  in
+    {Array.Array { name : String.String, value : String.String }} let
+      filled : { first : Basics.Int, second : String.String } =
+        {{ first : Basics.Int, second : String.String }} record
+          .first =
+            {Basics.Int} let
+              $n0 : Maybe.Maybe Basics.Int =
+                {Maybe.Maybe Basics.Int} access .first
+                  {{ first : Maybe.Maybe Basics.Int, second : Maybe.Maybe a2 }} defaults
+            in
+              {Basics.Int} case
+                {Maybe.Maybe Basics.Int} $n0
+              of
+                (Maybe.Just#0 _) ->
+                  {Basics.Int} case
+                    {Maybe.Maybe Basics.Int} $n0
+                  of
+                    (Maybe.Just#0 $n1 : Basics.Int) ->
+                      {Basics.Int} $n1
+
+                Maybe.Nothing#1 ->
+                  {Basics.Int} 7i32
+
+          .second =
+            {String.String} let
+              $n2 : Maybe.Maybe String.String =
+                {Maybe.Maybe String.String} access .second
+                  {{ first : Maybe.Maybe a3, second : Maybe.Maybe String.String }} defaults
+            in
+              {String.String} case
+                {Maybe.Maybe String.String} $n2
+              of
+                (Maybe.Just#0 _) ->
+                  {String.String} case
+                    {Maybe.Maybe String.String} $n2
+                  of
+                    (Maybe.Just#0 $n3 : String.String) ->
+                      {String.String} $n3
+
+                Maybe.Nothing#1 ->
+                  {String.String} "none"
+
+    in
+      {Array.Array { name : String.String, value : String.String }} array
+        {{ name : String.String, value : String.String }} record
+          .name =
+            {String.String} "first"
+          .value =
+            {String.String} let
+              $n4 : Basics.Int =
+                {Basics.Int} access .first
+                  {{ first : Basics.Int, second : String.String }} filled
+            in
+              {String.String} let
+                $m0 : Basics.Bool =
+                  {Basics.Bool} prim i32_lt
+                    {Basics.Int} $n4
+                    {Basics.Int} 0i32
+              in
+                {String.String} case
+                  {Basics.Bool} $m0
+                of
+                  Basics.True#0 ->
+                    {String.String} let
+                      $n5 : String.String =
+                        {String.String} app
+                          {(Basics.Int -> String.String)} String.intDigits
+                          {Basics.Int} $n4
+                    in
+                      {String.String} prim str_append
+                        {String.String} "-"
+                        {String.String} $n5
+                  Basics.False#1 ->
+                    {String.String} app
+                      {(Basics.Int -> String.String)} String.intDigits
+                      {Basics.Int} prim i32_neg
+                        {Basics.Int} $n4
+
+        {{ name : String.String, value : String.String }} record
+          .name =
+            {String.String} "second"
+          .value =
+            {String.String} access .second
+              {{ first : Basics.Int, second : String.String }} filled
+

@@ -1,0 +1,25 @@
+module Main exposing (main)
+
+-- `classes.md` §0 and D494: whether a variable is ambiguous is a fact about
+-- that variable, not about what another one in the module is called.
+--
+-- `Maybe.andThen (\a -> Just a) Nothing` is a `Maybe a` that nothing decides,
+-- and `inspect` needs its `Inspect`, so `shown` is §0's ambiguity error, as
+-- `inspect []` is in `reject/ambiguous-type`. Until D494 it compiled whenever
+-- the module also held a numeric variable called `a`, as `counted` does: the
+-- two were recorded under one name, and the number's default, `Int`, closed
+-- them both.
+
+
+shown : String
+shown =
+    inspect (Result.firstOk [ Err "no" ])
+
+
+add a b =
+    a + b
+
+
+main : String
+main =
+    shown

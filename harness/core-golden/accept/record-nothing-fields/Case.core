@@ -1,0 +1,50 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  {Array.Array { name : String.String, value : String.String }} let
+    defaults : { first : Maybe.Maybe a, second : Maybe.Maybe a1 } =
+      {{ first : Maybe.Maybe a, second : Maybe.Maybe a1 }} record
+        .first =
+          {Maybe.Maybe a} Maybe.Nothing#1
+        .second =
+          {Maybe.Maybe a1} Maybe.Nothing#1
+  in
+    {Array.Array { name : String.String, value : String.String }} let
+      filled : { first : Basics.Int, second : String.String } =
+        {{ first : Basics.Int, second : String.String }} record
+          .first =
+            {Basics.Int} app
+              {(Basics.Int, Maybe.Maybe Basics.Int -> Basics.Int)} Maybe.withDefault
+              {Basics.Int} 7i32
+              {Maybe.Maybe Basics.Int} access .first
+                {{ first : Maybe.Maybe Basics.Int, second : Maybe.Maybe a2 }} defaults
+          .second =
+            {String.String} app
+              {(String.String, Maybe.Maybe String.String -> String.String)} Maybe.withDefault
+              {String.String} "none"
+              {Maybe.Maybe String.String} access .second
+                {{ first : Maybe.Maybe a3, second : Maybe.Maybe String.String }} defaults
+    in
+      {Array.Array { name : String.String, value : String.String }} array
+        {{ name : String.String, value : String.String }} record
+          .name =
+            {String.String} "first"
+          .value =
+            {String.String} app
+              {(Basics.Int -> String.String)} String.fromInt
+              {Basics.Int} access .first
+                {{ first : Basics.Int, second : String.String }} filled
+        {{ name : String.String, value : String.String }} record
+          .name =
+            {String.String} "second"
+          .value =
+            {String.String} access .second
+              {{ first : Basics.Int, second : String.String }} filled
+

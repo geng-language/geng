@@ -1,7 +1,8 @@
 # M3 · The native survey
 
 Status: **survey, written 2026-09-27, before any backend code; every one of
-§NA15's questions decided the same day (D488–D497, §NA17).** M2 closed the
+§NA15's questions decided the same day (D488–D497, §NA17); §NA16's first
+step built the same day (§NA18).** M2 closed the
 same morning (D487). `DESIGN.md` names M3 in one line — "Backend + GC + C ABI"
 — and a great deal has been decided for it since M0: C through `Low` (D3, D4),
 Boehm behind one `geng_alloc()` (D5, D6, D47), a trampoline (D14), a stack guard
@@ -773,7 +774,7 @@ Gilbert took the remaining leanings the same day. With them every question
 - **D494 · `keepName` renames a flexible variable whose name another variable
   has** (question 4), keeping rigid variables' names as §G26 needs, and it is
   built first, with a corpus case of §NA3's eight lines. `mono.py`'s mismatch
-  column over the 175 programs is its measure: zero.
+  column over the 175 programs is its measure: zero. *Built 2026-09-27 (§NA18).*
 - **D495 · The native runtime is §E18's scheduler** (question 5): one thread,
   a run queue of processes, cancellation that runs release handlers, a heap
   of timers for `Process.sleep` and `Time.every`, and stall detection; it
@@ -792,3 +793,87 @@ Gilbert took the remaining leanings the same day. With them every question
   the `os` package, then the embedding ABI with Go as its first host, each of
   the last two beginning as its own survey, and D19 on a host's thread
   prototyped before anything is built on it (§NA11).
+
+## NA18 · Step 1 built: a flexible variable is renamed on a clash (D494)
+
+Built 2026-09-27, compiler `ef2dcc61` and core `3431c52`.
+
+`Type.Type.toNodeTypes` no longer registers each name as it meets it. It
+collects every named variable in the module's node types first, then decides:
+
+- **kept** as it stands: a rigid variable, for §G26's reason, which `keepName`
+  gave and which still holds; and every variable a top-level annotation
+  reaches. `toAnnotation` has already named and published those, and the
+  elaborator matches an annotation's context against a node type by name
+  (`Type.Resolve.solverContext`), so renaming one there would move a published
+  constraint off its variable;
+- **renamed** on a clash: any other flexible variable whose name another
+  variable already has, by `addName`, as a message does (`a` becomes `a1`).
+  Its name was a hint copied from the scheme it was instantiated from, and two
+  `Nothing`s are two variables that both carry it.
+
+The kept names are registered before any renamed one, so a flexible variable
+never takes a name a signature uses later in the module, which in a `let`
+inside that signature's definition would be a clash in scope.
+
+### What it moved besides Core's types: three test lines in `core`
+
+The census found it before any gate did. `core`'s own suite stopped compiling
+at three lines: `Expect.equal Nothing (Maybe.andThen (\a -> Just a)
+Nothing)`, the same with `(\a -> Nothing) (Just 1)`, and `Expect.equal Nothing
+(Result.firstOk [ Err 1, Err 2, Err 3 ])`. Each compares a `Maybe` whose
+element type nothing decides, which `classes.md` §0 makes an ambiguity error,
+as `reject/ambiguous-type` holds. They compiled because the undetermined
+variable was named `a`, a numeric variable elsewhere in the module was named
+`a` too, and the elaborator's defaults are keyed by name (`_envDefaults`), so
+the number's default, `Int`, closed both. **Whether a program type-checked
+depended on what an unrelated variable was called.** That is the defect's
+second face, and the fix closes it with the first: the three lines now say
+`Maybe Int` through a helper, as the module's `equalWithStringError` already
+did for `Result` (core, 806 tests on node and on the BEAM, as before).
+
+`reject/ambiguous-beside-a-number` is that face as a case:
+`inspect (Result.firstOk [ Err "no" ])` beside an unannotated `add a b = a + b`.
+Built at compiler `92df3d42`, before the fix, the module compiles as far as its
+`main`; after it, the `inspect` is §0's ambiguity error at `Maybe a1`.
+
+### How the corpus holds it
+
+`accept/record-nothing-fields` is §NA3's eight lines, a `let` of
+`{ first = Nothing, second = Nothing }` used at `Int` and at `String`. It
+passes everywhere, before and after, because JavaScript and the BEAM erase
+types; what holds it is its Core. The dump leaves types out, so a case may now
+say `"core-types": true`, and `core-golden.py` has its own modules dumped with
+every node's and binder's type (`GENG_DUMP_TYPES`, which names modules, so no
+dependency's digest moves). Its golden reads `defaults : { first : Maybe.Maybe
+a, second : Maybe.Maybe a1 }`.
+
+### Measured: no mismatch in 176 programs
+
+`mono.py` over the census again (`bench/native-survey/mono/census-d494.txt`:
+the 175 programs and the new case): **mismatches 9 in 3 programs → 0**, the
+front end's 5, `core-crypto`'s 2 and `gren-format`'s 2 among them. The other
+columns say what the old names were hiding:
+
+- **Residue 678 nodes in 27 programs → 689 in 31.** The new case has 2, its
+  own undetermined `a2` and `a3`. Three node suites (`http-server`,
+  `http-client`'s server, `websocket`) have 3 each where they had none: a
+  `Task x1 {}` from a task that never fails, §NA3's first kind of residue,
+  which was called `x` like a bound variable in scope and so read as
+  determined. It was a wrong binding, not a closed one.
+- **Copies keyed by type** rise in fifteen programs (the most,
+  `core-integration`, 2,478 → 2,744), because an open instantiation is keyed
+  by its variables' names and they are distinct now. **Copies keyed by shape**,
+  what D492 builds, move by at most eight (`websocket` 84 → 92); the front
+  end's are 3,430 → 3,427, still 1.12× its definitions and 1.06× its code.
+
+### One message moved
+
+`reject/instance-context-not-discharged` says `Box (a1 -> a1)` where it said
+`Box (a -> a)`: `identity`'s instantiated `a` is flexible, and `Box a`'s
+parameter, which the derived instance's signature carries, is rigid and keeps
+`a`. The variable in the message is not `Box`'s, and it no longer shares its
+name. Renaming is module-wide, not scoped to a definition, so a flexible
+variable avoids every signature's names; that costs a digit in a message and
+nothing else, and scoping it would need the definition each node sits in,
+which the naming walk does not have.

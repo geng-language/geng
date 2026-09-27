@@ -62,6 +62,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/class-third-party` | `classes.md` §8.3, §8.4 | rejected — but as a parse error, since `class` is an ordinary identifier there |
 | `reject/higher-kinded-class` | `classes.md` §5, §8.3 | rejected — likewise |
 | `reject/instance-third-party` | `classes.md` §8.3, §8.4, §8.5 | rejected — likewise, `instance` being an ordinary identifier |
+| `reject/ambiguous-beside-a-number` | `classes.md` §0; D494; `m3-native.md` §NA18 | skipped on stock — needs classes. Compiled on the fork before D494, when an undetermined variable took the default of a numeric one that shared its name |
 | `reject/constraint-unknown-class` | D111 | rejected — likewise, `=>` not being in its type grammar |
 | `reject/derive-transparent` | `classes.md` §2.5, §8.1 | rejected — likewise, `@derive` not being an attribute there |
 | `reject/eq-without-derive` | `classes.md` §2.5, §8.5 | rejected — but as a naming error, stock having no `eq` |
@@ -112,6 +113,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/identifier-keyword-prefix` | D86 | passes |
 | `accept/partial-application` | C3 | passes |
 | `accept/pattern-shapes` | C4 | passes |
+| `accept/record-nothing-fields` | D494; `m3-native.md` §NA3, §NA18 | passes; its subject is the types in its Core, which `core-golden.py` pins with them (`"core-types"`) — two `Nothing`s in one record were one variable there |
 | `accept/bracket-release-on-failure` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/bracket-nested` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |

@@ -6158,13 +6158,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       stack, exit 1), D490 (the rules for emitted C) — §NA17. The other seven
       the same day, also with the leanings: D491–D497. §NA16's steps are the
       plan.*
-- [ ] **Core records two flexible variables with one name** (§NA3). A `let`
+- [x] **Core records two flexible variables with one name** (§NA3). A `let`
       of `{ a = Nothing, b = Nothing }` is `{ a : Maybe a, b : Maybe a }` in
       Core where the checker has `a` and `a1`: `keepName` in `Type/Type.hs`
       keeps a flexible variable's hint as it rightly keeps a rigid one's.
       Three programs of 175 show it (`accept/core-crypto`, `gren-format`, the
       front end). Harmless on JavaScript and the BEAM; a wrong layout under
       monomorphization. Found 2026-09-27.
+      *Fixed 2026-09-27 by D494 (§NA18): a flexible variable is renamed on a
+      clash. It was also why three lines of `core`'s tests type-checked: an
+      undetermined variable took a numeric one's default through the shared
+      name (`reject/ambiguous-beside-a-number`).*
 - [x] **D18, `portable-core.md` P7 and `concurrency-native.md` §N7.4 are out
       of date** (§NA7). Since `race`, `Process.sleep`, `Time.every` and
       cancellation that waits, the portable corpus needs §E18's scheduler

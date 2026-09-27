@@ -1,0 +1,26 @@
+module Case exposing (results)
+
+{-| D494: two `Nothing`s in one record are two type variables, and Core says so.
+
+`Nothing : Maybe a` used twice is two variables that both carry the hint `a`,
+and the checker keeps them apart: `defaults` is `{ first : Maybe a, second :
+Maybe b }`, and one use of it fills `first` with an `Int` and `second` with a
+`String`. The node types Core records used to name both `a`, which JavaScript
+and the BEAM never notice, since they erase types, and which a monomorphizer
+would lay out as two fields of one type (`m3-native.md` §NA3). The case's Core
+is pinned with its types (`"core-types"`), so the golden is what holds them.
+-}
+results : Array { name : String, value : String }
+results =
+    let
+        defaults =
+            { first = Nothing, second = Nothing }
+
+        filled =
+            { first = Maybe.withDefault 7 defaults.first
+            , second = Maybe.withDefault "none" defaults.second
+            }
+    in
+    [ { name = "first", value = String.fromInt filled.first }
+    , { name = "second", value = filled.second }
+    ]
