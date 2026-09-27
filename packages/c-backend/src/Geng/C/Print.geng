@@ -43,10 +43,12 @@ import Geng.C.Low as Low
 import Set exposing (Set)
 
 
-{-| `primPrototypes` is for checking the C before the kernel exists
-(§NA16 step 5): instead of including `geng_prim.h`, the program declares each
-primitive it calls, named by the signature it calls it at, so that it compiles
-without one; and a primitive called at more than one signature is reported.
+{-| `primPrototypes` is for checking C whose primitives the kernel has not all
+got yet (§NA16 step 5): after `geng_prim.h`, the program declares every
+primitive it calls, `static inline`, at the signature it calls it at. One the
+kernel defines is then held to its definition — a declaration that disagrees
+is a conflicting type — and one it does not is only declared, which a
+type check accepts and a link would not.
 -}
 type alias Options =
     { primPrototypes : Bool }
@@ -350,19 +352,20 @@ program options low =
     { text =
         String.join ""
             [ prologue low
+            , "#include \"geng_prim.h\"\n"
             , if options.primPrototypes then
-                "\n/* the primitives, declared by the signatures they are called at (no kernel yet) */\n"
+                "\n/* the primitives, declared by the signatures they are called at */\n"
                     ++ String.join ""
                         (Dict.foldl
                             (\name sigs acc ->
-                                acc ++ Array.map (\s -> ctype s.result ++ " " ++ primName options name s ++ "(" ++ params (Array.map ctype s.args) ++ ");\n") (Dict.values sigs)
+                                acc ++ Array.map (\s -> "static inline " ++ ctype s.result ++ " geng_prim_" ++ name ++ "(" ++ params (Array.map ctype s.args) ++ ");\n") (Dict.values sigs)
                             )
                             []
                             found.prims
                         )
 
               else
-                "#include \"geng_prim.h\"\n"
+                ""
             , "\n/* the c rows this program calls, by the signature each call makes (ffi.md F2, D499) */\n"
             , String.join ""
                 (Dict.foldl
@@ -1410,10 +1413,32 @@ isValue expr =
 value : Ctx -> String -> Low.Expr -> { pre : String, v : String }
 value ctx ind expr =
     let
+        -- D506: an argument that is a call is computed into a temporary
+        -- first, so a call's arguments run left to right, as they do on
+        -- JavaScript and the BEAM, and a log or a crash in two of them is
+        -- seen in the same order. A primitive is a value here and not a call,
+        -- but for `debug_log`: nothing else one does can be seen.
         all items =
             let
                 vs =
-                    Array.map (value ctx ind) items
+                    Array.map
+                        (\item ->
+                            let
+                                v =
+                                    value ctx ind item
+                            in
+                            when callId item is
+                                Just id ->
+                                    let
+                                        temp =
+                                            "geng_h_" ++ id
+                                    in
+                                    { pre = v.pre ++ ind ++ decl (Low.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n", v = temp }
+
+                                Nothing ->
+                                    v
+                        )
+                        items
             in
             { pre = String.join "" (Array.map .pre vs), vs = Array.map .v vs }
 
@@ -1548,6 +1573,33 @@ value ctx ind expr =
             }
 
 
+{-| A call's node, when an argument is one D506 hoists. -}
+callId : Low.Expr -> Maybe String
+callId expr =
+    when expr is
+        Low.XCallTop c ->
+            Just c.id
+
+        Low.XCallExtern c ->
+            Just c.id
+
+        Low.XApply a ->
+            Just a.id
+
+        Low.XCaf c ->
+            Just c.id
+
+        Low.XPrim p ->
+            if String.startsWith "debug_log" p.name then
+                Just p.id
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
 tempId : Low.Expr -> String
 tempId expr =
     when expr is
@@ -1577,12 +1629,8 @@ tempId expr =
 
 
 primName : Options -> String -> Sig -> String
-primName options name sig =
-    if options.primPrototypes then
-        "geng_prim_" ++ name ++ "__" ++ sigName sig
-
-    else
-        "geng_prim_" ++ name
+primName _ name _ =
+    "geng_prim_" ++ name
 
 
 -- LITERALS

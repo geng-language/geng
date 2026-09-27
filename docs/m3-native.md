@@ -1386,3 +1386,78 @@ among them. Two questions the step left were answered with them:
   wants an effect analysis in `Low`, and leaving the order unspecified. The
   temporaries cost nothing at `-O2`. To be built before step 6 runs the logging
   cases.
+
+## NA22 · Step 5, first group: the numeric kernel, and D505 and D506 built
+
+Built 2026-09-27. §NA16's fifth step is the kernel, and it lands a group at a
+time, as §BM19.5–§BM19.10 landed the BEAM's. This is the first: **`IntOp`,
+`FloatOp` and `ConvOp`, 120 primitives** — the four integer widths and
+`i32_clz`, both float widths, every conversion, D348's narrow widths and D391's
+words. `f64_from_decimal` takes a `String` and comes with `StrOp`.
+
+### How it is held: `harness/c-prim-diff`
+
+`beam-prim-diff/gen.js` already writes the table the BEAM was held to: the
+JavaScript the JS backend emits for each primitive, transcribed and run over
+each group's edge values — every width's boundaries and their neighbours, the
+products that pass 2⁵³, IEEE's zeros, infinities, NaN, subnormals and the
+single-precision boundary. `harness/c-prim-diff/check.c` reads that table and
+applies the C primitive of the same name. Since a primitive's C signature is
+its shapes (D501) and a `UInt32` travels in an `int32_t`, the checker's table
+says each argument's and result's Geng type, and decodes and prints by it.
+`native.py` builds and runs it under all three of its compiles. A row for a
+primitive the kernel does not have is counted and named, not failed.
+
+```
+35603 rows over 120 primitives: 0 disagreed        (clang -O2, gcc -O2, clang UBSan)
+2746 rows of 25 primitives not in the kernel yet
+```
+
+It agreed on the first run. What the C had to state that the JavaScript did
+not:
+
+- **Every wrapping operation is done in the unsigned type** (D490), and every
+  unsigned `Geng` type is stored in its signed twin, so `u32_lt` and `u64_lt`
+  compare through `uint32_t` and `uint64_t`, and `u8_to_i32` widens through
+  `uint8_t`. A same-width reinterpretation (`i32_as_u32` and the other three)
+  is the identity.
+- **A shift takes its count modulo the width**, as JavaScript's does; C's is
+  undefined at the width or past it. An arithmetic right shift is written as
+  one, since C leaves `>>` of a negative value to the implementation.
+- **A3's guards stay in the primitive**: a zero divisor answers 0 (a remainder,
+  the dividend), and `MIN / -1` is `MIN`, through the negation.
+- **A NaN's bits are the one quiet pattern.** x86 leaves `0xFFF8…` from `0/0`,
+  and `f64_bits` of it would have told the machine's NaN from JavaScript's;
+  `f64_bits`, `f32_bits` and the words answer `0x7FF8…` and `0x7FC0…` for every
+  NaN, as the BEAM does, whose `nan` has no bits to keep (A1).
+- **A `Float32` operation is done in `float`**, one rounding on SSE, which is
+  JavaScript's `Math.fround` of the double operation for `+ − × ÷ √`, since a
+  double holds more than twice a float's precision.
+
+### D505, built: a primitive per shape
+
+`Low` names each of the seven primitives §NA21 found at more than one signature
+by the shape that varies, as `Mono` names a copy: an array's or a transient's
+element (`arr_get_I4`, `arr_set_F8`, `tr_get`, `tr_set`, `tr_push`), a fold's
+accumulator (`str_foldl`, `str_foldr`), a task's value (`task_succeed`).
+Re-measured over the corpus, **no primitive is called at more than one
+signature**; `arr_get` alone is called at all eight shapes, by `prim-coverage`.
+
+`--prototypes` changed with it. The program includes the real `geng_prim.h` and
+then redeclares every primitive it calls, `static inline`, at the signature it
+calls it at: a primitive the kernel defines is held to its definition, since a
+declaration that disagrees is a conflicting type, and one it does not is only
+declared (`-Wno-undefined-internal`). So `geng-c`'s type check now holds every
+call the corpus makes to the 120 against the kernel, and still 118 of 118 pass.
+
+### D506, built: a call's arguments run left to right
+
+`Geng.C.Print` computes an argument that is itself a call — of a function, an
+extern, a closure or a CAF — into a temporary first, named for the call's node
+(`Low`'s call nodes carry the path now). A primitive is a value for this rule,
+except `debug_log`: nothing else a primitive does can be observed, and hoisting
+`i32_add` would change no program. Measured: 8,440 temporaries over the corpus,
+678,909 lines of C where there were 673,856 (+0.75%); `prim-coverage`
+compiles in 0.54 s at clang `-O0`. No case the native corpus builds calls
+`debug_log` — the cases that log need `node` — so the order is held by
+construction until step 6 runs one.

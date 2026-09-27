@@ -1219,8 +1219,10 @@ class GengC(GengHaskell):
     third is the C backend (§NA16 step 4, §NA21): the program linked from its
     `main`, lowered and printed, and refused if `Low` cannot lower all of it;
     and the fourth holds the C to clang's type checker with D490's flags and
-    `-Werror`, each primitive declared by the signature the program calls it
-    at, since there is no kernel to include until step 5 (`--prototypes`).
+    `-Werror` against the kernel: with `--prototypes` the program redeclares
+    each primitive it calls at the signature it calls it at, which the
+    kernel's definition has to agree with, and which stands in for one the
+    kernel does not have yet (`-Wno-undefined-internal`, step 5, §NA22).
     Then the case is skipped, since there is no runtime to run a `main` with
     until step 6; its skip says it built.
 
@@ -1283,7 +1285,7 @@ class GengC(GengHaskell):
             Step("c backend", [str(devbox_bin() / "node"), str(self.c_app), passed, f"{STAGE_DIR}/program.c", "--prototypes"]),
             Step(
                 "cc",
-                [str(devbox_bin() / "clang"), *C_FLAGS, "-Werror", "-Wno-unused-command-line-argument", "-fsyntax-only", f"-I{C_RUNTIME}", f"{STAGE_DIR}/program.c"],
+                [str(devbox_bin() / "clang"), *C_FLAGS, "-Werror", "-Wno-unused-command-line-argument", "-Wno-undefined-internal", "-fsyntax-only", f"-I{C_RUNTIME}", f"{STAGE_DIR}/program.c"],
             ),
         ]
 

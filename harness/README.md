@@ -122,6 +122,10 @@ must print the value a human wrote (D68), and the same application built by
 `divergence.txt`: `mutual-recursion` has one, where V8 has no tail calls, so
 ten million of them is a `RangeError` and there is no answer to compare.
 
+Before the programs it runs `harness/c-prim-diff` (§NA22): every primitive the
+kernel defines against the JavaScript, over `beam-prim-diff/gen.js`'s edge
+values, under the same three compiles.
+
 The corpus holds the rest of the backend from `run.py`: `geng-c` prints every
 case it builds as C and type-checks it (§NA21), which is where a node or a
 representation `Low` cannot lower is found.

@@ -29,6 +29,11 @@ root's value by its type instead. The same application built by `geng-hs` is
 the cross-check, as it was the spike's. Expectations are authored and never
 captured (D68).
 
+**The primitives are held first** (`harness/c-prim-diff`, §NA22): every one
+`geng_prim.h` defines, at every combination of `beam-prim-diff/gen.js`'s edge
+values, against the JavaScript the JS backend emits for it, under the same
+three compiles. A primitive the kernel does not have yet is named, not failed.
+
 **Every binary has to agree.** clang is the default compiler and gcc the
 second configuration (D496); the third is D490's UBSan build, with
 `-fno-sanitize-recover=all`, so undefined behaviour in emitted C or the
@@ -159,7 +164,7 @@ def check(c_app: Path, program: Program) -> str | None:
         binary = out / ("program-" + label.replace(" ", "-"))
         cc = sh(
             [str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
-             "-o", str(binary), str(c_file), str(run.C_RUNTIME / "geng.c")],
+             "-o", str(binary), str(c_file), str(run.C_RUNTIME / "geng.c"), "-lm"],
             out,
             {**os.environ, **run.c_env(), "PATH": f"{run.devbox_bin()}:{os.environ.get('PATH', '')}"},
         )
@@ -192,6 +197,37 @@ def check(c_app: Path, program: Program) -> str | None:
     return None
 
 
+PRIM_GEN = HERE / "beam-prim-diff" / "gen.js"
+PRIM_CHECK = HERE / "c-prim-diff" / "check.c"
+
+
+def prim_diff() -> str | None:
+    """`harness/c-prim-diff`: every primitive `geng_prim.h` has, against the
+    JavaScript the JS backend emits for it, over `beam-prim-diff/gen.js`'s edge
+    values, under each of the three compiles (§NA22)."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    table = WORK / "prim-rows.tsv"
+    gen = sh([str(run.devbox_bin() / "node"), str(PRIM_GEN)], WORK, dict(os.environ))
+    if gen.returncode != 0:
+        return "gen.js failed:\n" + indent(gen.stderr)
+    table.write_text(gen.stdout)
+    env = {**os.environ, **run.c_env()}
+    report = None
+    for label, compiler, flags in CONFIGS:
+        binary = WORK / ("prim-check-" + label.replace(" ", "-"))
+        cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
+                 "-o", str(binary), str(PRIM_CHECK), "-lm"], WORK, env)
+        if cc.returncode != 0 or cc.stderr.strip():
+            return f"{label} did not compile the checker cleanly:\n" + indent(cc.stdout + cc.stderr)
+        ran = sh([str(binary), str(table)], WORK, dict(os.environ))
+        if ran.returncode != 0:
+            return f"{label}: the primitives disagree with the JavaScript:\n" + indent(ran.stdout + ran.stderr)
+        report = ran.stdout
+    print("[  ok  ] the primitives, under all three:")
+    print(indent(report.strip()))
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-f", "--filter", help="only programs whose name contains this")
@@ -206,8 +242,14 @@ def main() -> int:
         raise SystemExit(f"geng-c: {unavailable}")
 
     WORK.mkdir(parents=True, exist_ok=True)
-    c_app = run.build_c_backend(run.TARGETS["geng-hs"], WORK / "c-backend")
     failures = 0
+    if not args.filter:
+        failure = prim_diff()
+        if failure:
+            failures += 1
+            print("[ FAIL ] the primitives")
+            print(indent(failure))
+    c_app = run.build_c_backend(run.TARGETS["geng-hs"], WORK / "c-backend")
     for program in programs:
         try:
             failure = check(c_app, program)

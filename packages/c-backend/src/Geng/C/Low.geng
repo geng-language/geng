@@ -187,14 +187,14 @@ type Expr
     -- A match on string literals, which C cannot switch on.
     | XStrCases { id : String, on : Expr, arms : Array Arm, default : Expr, shape : Shape }
     -- A saturated call of a top-level function: a direct call.
-    | XCallTop { fn : String, args : Array Expr, shape : Shape }
+    | XCallTop { id : String, fn : String, args : Array Expr, shape : Shape }
     -- A `c` row: the symbol, called as the C function it is (D499).
-    | XCallExtern { symbol : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
-    | XPrim { name : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
+    | XCallExtern { id : String, symbol : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
+    | XPrim { id : String, name : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
     -- A call through a closure, at the arity the call has: eval/apply,
     -- since the closure may take more or fewer arguments (§NA19).
-    | XApply { fn : Expr, args : Array Expr, argShapes : Array Shape, shape : Shape }
-    | XCaf { fn : String, shape : Shape }
+    | XApply { id : String, fn : Expr, args : Array Expr, argShapes : Array Shape, shape : Shape }
+    | XCaf { id : String, fn : String, shape : Shape }
     -- A lambda, lifted, and the values it captures.
     | XClosure { fun : Fun, captures : Array Expr }
     -- A top-level function as a value: its static closure.
@@ -887,7 +887,8 @@ lowerExpr ctx expr =
 
                 _ ->
                     XApply
-                        { fn = lowerExpr (at 0 ctx) app.fn
+                        { id = ctx.path
+                        , fn = lowerExpr (at 0 ctx) app.fn
                         , args = Array.indexedMap (\i a -> lowerExpr (at (i + 1) ctx) a) app.args
                         , argShapes = Array.map (\a -> shapeOf ctx.tables a.type_) app.args
                         , shape = shape
@@ -966,10 +967,15 @@ lowerExpr ctx expr =
         Core.EPrim p ->
             when Prim.name p.op is
                 Just name ->
+                    let
+                        argShapes =
+                            Array.map (\x -> shapeOf ctx.tables x.type_) p.args
+                    in
                     XPrim
-                        { name = name
+                        { id = ctx.path
+                        , name = name ++ primSuffix name argShapes shape
                         , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) p.args
-                        , argShapes = Array.map (\x -> shapeOf ctx.tables x.type_) p.args
+                        , argShapes = argShapes
                         , shape = shape
                         }
 
@@ -1017,6 +1023,48 @@ lowerExpr ctx expr =
 
                 Core.Unreachable ->
                     XCrash { crash = Because "unreachable", shape = shape }
+
+
+{-| D505: a primitive whose C signature changes with a shape is named by it,
+as `Mono` names a copy: `arr_get` at an `Int` element is `arr_get_I4`. The
+shape is the one that varies — an array's or a transient's element, a fold's
+accumulator, a task's value — and these seven are every one the corpus calls
+at more than one signature (§NA21). A new one shows up in `--prototypes`'
+report before it shows up anywhere else.
+-}
+primSuffix : String -> Array Shape -> Shape -> String
+primSuffix name args result =
+    let
+        argAt i =
+            "_" ++ shapeCode (Maybe.withDefault P (Array.get i args))
+    in
+    when name is
+        "arr_get" ->
+            "_" ++ shapeCode result
+
+        "tr_get" ->
+            "_" ++ shapeCode result
+
+        "arr_set" ->
+            argAt 2
+
+        "tr_set" ->
+            argAt 2
+
+        "tr_push" ->
+            argAt 1
+
+        "str_foldl" ->
+            argAt 1
+
+        "str_foldr" ->
+            argAt 1
+
+        "task_succeed" ->
+            argAt 0
+
+        _ ->
+            ""
 
 
 elementShape : Tables -> Core.Type -> Shape
@@ -1088,7 +1136,8 @@ global ctx q type_ args shape =
 
         rest m callee =
             XApply
-                { fn = callee
+                { id = ctx.path
+                , fn = callee
                 , args = Array.dropFirst m values
                 , argShapes = Array.dropFirst m (Array.map .shape args)
                 , shape = shape
@@ -1116,20 +1165,20 @@ global ctx q type_ args shape =
                         XTopClosure { fn = f.c }
 
                     else if n == m then
-                        XCallTop { fn = f.c, args = values, shape = shape }
+                        XCallTop { id = ctx.path, fn = f.c, args = values, shape = shape }
 
                     else if n > m then
-                        rest m (XCallTop { fn = f.c, args = Array.takeFirst m values, shape = P })
+                        rest m (XCallTop { id = ctx.path ++ "C", fn = f.c, args = Array.takeFirst m values, shape = P })
 
                     else
                         XPap { fn = f.c, args = values }
 
                 Just (GCaf caf) ->
                     if n == 0 then
-                        XCaf { fn = caf.c, shape = caf.shape }
+                        XCaf { id = ctx.path, fn = caf.c, shape = caf.shape }
 
                     else
-                        rest 0 (XCaf { fn = caf.c, shape = caf.shape })
+                        rest 0 (XCaf { id = ctx.path ++ "C", fn = caf.c, shape = caf.shape })
 
                 Just (GExtern e) ->
                     let
@@ -1141,10 +1190,10 @@ global ctx q type_ args shape =
                     -- use makes it, and the C function is declared by the
                     -- signature it is called at, as a primitive is.
                     if n == m then
-                        XCallExtern { symbol = e.symbol, args = values, argShapes = Array.map .shape args, shape = shape }
+                        XCallExtern { id = ctx.path, symbol = e.symbol, args = values, argShapes = Array.map .shape args, shape = shape }
 
                     else if n > m then
-                        rest m (XCallExtern { symbol = e.symbol, args = Array.takeFirst m values, argShapes = Array.map .shape (Array.takeFirst m args), shape = P })
+                        rest m (XCallExtern { id = ctx.path ++ "C", symbol = e.symbol, args = Array.takeFirst m values, argShapes = Array.map .shape (Array.takeFirst m args), shape = P })
 
                     else
                         let
@@ -1216,7 +1265,7 @@ externWrapper e =
             , captures = []
             , params = params
             , result = e.result
-            , body = XCallExtern { symbol = e.symbol, args = Array.map (\p -> XVar { name = p.name, shape = p.shape }) params, argShapes = e.params, shape = e.result }
+            , body = XCallExtern { id = "", symbol = e.symbol, args = Array.map (\p -> XVar { name = p.name, shape = p.shape }) params, argShapes = e.params, shape = e.result }
             }
         , captures = []
         }
