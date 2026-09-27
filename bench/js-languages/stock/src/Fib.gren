@@ -1,0 +1,29 @@
+module Fib exposing (main)
+
+import Node
+import Stream
+import Task
+import Work
+
+
+repeat : Int -> Int -> ({} -> Int) -> Int
+repeat k acc f =
+    if k == 0 then
+        acc
+
+    else
+        repeat (k - 1) (acc + f {}) f
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            let
+                txt =
+                    Work.text 200000
+            in
+            Stream.writeLineAsBytes (String.fromInt (repeat Work.rounds 0 (\_ -> Work.fib 32))) env.stdout
+                |> Task.onError (\_ -> Task.succeed env.stdout)
+                |> Node.endSimpleProgram
+        )

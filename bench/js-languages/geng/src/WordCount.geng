@@ -1,0 +1,23 @@
+module WordCount exposing (main)
+
+import Console
+import Task exposing (Task)
+import Work
+
+
+repeat : Int -> Int -> ({} -> Int) -> Int
+repeat k acc f =
+    if k == 0 then
+        acc
+
+    else
+        repeat (k - 1) (acc + f {}) f
+
+
+main : Task Never {}
+main =
+    let
+        txt =
+            Work.text 200000
+    in
+    Console.write (String.fromInt (repeat Work.rounds 0 (\_ -> Work.wordCount txt)) ++ "\n")

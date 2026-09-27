@@ -6092,6 +6092,19 @@ backend's work begins rather than inside it.
       variables in the next member's pattern `let` rather than the group's,
       stock's and Elm's code alike, and it is the cause of compiler#389 too.
       `accept/let-rec-generalize` holds it.*
+- [ ] **What M2 learned, asked of JavaScript** (`pre-m3-js.md`, surveyed
+      2026-09-26 at Gilbert's question). `bench/js-languages` puts
+      `bench/languages`' workloads on node beside stock Gren and plain
+      JavaScript: `fib` even with stock, `map_sum` ahead (0.84×), `split` 3.4×
+      and `word_count` 1.4× behind. D442's inliner, built for the BEAM, leaves
+      a `let` in expression position that the JS backend emits as an
+      immediately-invoked function: 7,988 in the compiler's front end against
+      621 without it, a bundle 36% larger, and `geng fmt --check` 17% slower
+      (4.9 s against 4.2). D446's `split` and D443's flat constructors transfer
+      as they stand; `_Str_cmp`'s regex is §T13's trade and stays. §JS6 asks
+      Gilbert four questions: float nested `let`s after `Inline`, a `js` row
+      for `split`, flat constructors on JavaScript, and `emit` answering
+      `closed` there.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

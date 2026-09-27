@@ -1,0 +1,71 @@
+module Work exposing (fib, mapSum, rounds, splitCount, text, wordCount)
+
+{-| `bench/languages`' three pure workloads (`m2-beam-toptier.md` §TT10), on
+node. `geng/src/Work.geng` is the same code against the fork's `core`, and
+`plain/ref.js` is idiomatic JavaScript. `pre-m3-js.md` §JS1 reads them.
+-}
+
+import Dict exposing (Dict)
+import Math exposing (modBy)
+
+
+rounds : Int
+rounds =
+    20
+
+
+fib : Int -> Int
+fib n =
+    if n < 2 then
+        n
+
+    else
+        fib (n - 1) + fib (n - 2)
+
+
+mapSum : Int -> Int
+mapSum n =
+    fill 1 n Dict.empty
+        |> Dict.foldl (\_ v s -> s + v) 0
+
+
+fill : Int -> Int -> Dict Int Int -> Dict Int Int
+fill i n d =
+    if i > n then
+        d
+
+    else
+        fill (i + 1) n (Dict.set i (modBy 1000 i) d)
+
+
+splitCount : String -> Int
+splitCount t =
+    Array.length (String.split " " t)
+
+
+wordCount : String -> Int
+wordCount t =
+    String.split " " t
+        |> Array.foldl
+            (\w d ->
+                Dict.update w
+                    (\found ->
+                        when found is
+                            Just c ->
+                                Just (c + 1)
+
+                            Nothing ->
+                                Just 1
+                    )
+                    d
+            )
+            Dict.empty
+        |> Dict.count
+
+
+{-| `n` words from a vocabulary of 5,000, joined by single spaces.
+-}
+text : Int -> String
+text n =
+    Array.initialize n 0 (\i -> "w" ++ String.fromInt (modBy 5000 (i * 7919) + 1))
+        |> String.join " "

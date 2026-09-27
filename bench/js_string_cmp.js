@@ -68,11 +68,46 @@ function cmpCodepoints(a, b) {
   return xs.length === ys.length ? 0 : xs.length < ys.length ? -1 : 1;
 }
 
+// Added 2026-09-26 for `docs/pre-m3-js.md` §JS3, where `guarded`'s two regex
+// tests are a tenth of `bench/js-languages`' word count:
+//
+//   lift        `scan` with `charCodeAt` at the difference, a surrogate lifted
+//               above U+FFFF. Two well-formed strings that agree up to i agree
+//               on whether i is inside a pair, so that is codepoint order.
+//   bounded     `lift` over the first 16 units; `guarded` when they are all
+//               equal, so a long shared prefix costs what it costs `guarded`.
+
+function lifted(u) {
+  return u >= 0xd800 && u <= 0xdfff ? u + 0x10000 : u;
+}
+
+function cmpLift(a, b) {
+  if (a === b) return 0;
+  const n = a.length < b.length ? a.length : b.length;
+  let i = 0;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  if (i === n) return a.length < b.length ? -1 : 1;
+  return lifted(a.charCodeAt(i)) < lifted(b.charCodeAt(i)) ? -1 : 1;
+}
+
+function cmpBounded(a, b) {
+  if (a === b) return 0;
+  const n = a.length < b.length ? a.length : b.length;
+  const k = n < 16 ? n : 16;
+  let i = 0;
+  while (i < k && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  if (i < k) return lifted(a.charCodeAt(i)) < lifted(b.charCodeAt(i)) ? -1 : 1;
+  if (i === n) return a.length < b.length ? -1 : 1;
+  return cmpGuarded(a, b);
+}
+
 const CANDIDATES = [
   ["native (wrong)", cmpNative],
   ["scan", cmpScan],
   ["guarded", cmpGuarded],
   ["codepoints", cmpCodepoints],
+  ["lift", cmpLift],
+  ["bounded", cmpBounded],
 ];
 
 // ---------- correctness, before speed ----------
@@ -221,6 +256,8 @@ const PAIRS = {
   "short ascii": ascii(2000, "k"),
   "long shared prefix": ascii(2000, "gren_lang_core_Basics_"),
   "one in eight astral": withAstral(ascii(2000, "k")),
+  // `bench/js-languages`' word count keys: "w" and 1 to 5000.
+  "word_count keys": Array.from({ length: 2000 }, (_, i) => "w" + (((i * 7919) % 5000) + 1)),
 };
 
 function timeIt(name, f) {
