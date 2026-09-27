@@ -668,7 +668,8 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
    2026-09-27 (§NA21).*
 5. **The kernel**: the primitives, group by group as §BM19.5–§BM19.9 did,
    `static inline`, with `prim-coverage` the case that says the table is done,
-   and a `geng-c` harness target running what it can.
+   and a `geng-c` harness target running what it can. *145 of the table built
+   2026-09-27 (§NA22, §NA23); the rest lands with step 6 (D508).*
 6. **The runtime**: Boehm behind `geng_alloc` and its atomic twin, D19's thread
    and guard, §E18's scheduler with the timer heap, the ten host rows; the 116
    portable cases pass, and the three the BEAM records as divergences should
@@ -1523,3 +1524,19 @@ table** (the other 40 are `TaskOp`'s, `debug_log` and the retired codes).
 
 What the corpus cannot do yet is run: every case is a `main`, and a `Task`
 wants §E18's scheduler, which is step 6's. `TaskOp` lands with it.
+
+### Gilbert's answers, 2026-09-27: D507 and D508
+
+- **D507 · A task's value is a shape-tagged slot.** The C scheduler (§E18,
+  D495) moves values of every shape and hands each to a Geng closure whose
+  signature is its shape (D501), so a node holds its value in a 64-bit union
+  beside the shape, which `task_succeed_I4` and the rest already know (D505),
+  and the scheduler calls a continuation through one switch over the eight
+  shapes. Rejected: boxing every scalar a task answers, which is simpler C at
+  an allocation per scalar result and a change to `Low` so that continuations
+  unbox.
+- **D508 · Step 5 closes at 145 primitives; `TaskOp`, `debug_log` and
+  `Terminal.Native` land with step 6's runtime**, so that the first `geng
+  make` of a native program makes a binary that runs, and the corpus starts
+  running on `geng-c` in the same step. §NA16's steps 5 and 6 are one piece of
+  work from here.
