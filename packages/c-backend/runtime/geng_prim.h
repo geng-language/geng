@@ -25,6 +25,7 @@
 #define GENG_PRIM_H
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "geng.h"
@@ -251,5 +252,419 @@ static inline int32_t geng_prim_f64_low_word(double a) {
 static inline double geng_prim_f64_from_words(int32_t high, int32_t low) {
     return geng_prim_f64_from_bits((int64_t) (((uint64_t) (uint32_t) high << 32) | (uint32_t) low));
 }
+
+/* ---- StrOp (D8, D206, §NA22) -------------------------------------------------
+ *
+ * A `String` is UTF-8 bytes (geng.h), and D206's offsets are opaque: a byte
+ * offset here, as on the BEAM, where JavaScript's is a code unit (§Z3). Every
+ * offset a primitive is given came from another in this group or from
+ * `str_end`, so it is on a character boundary, which is the precondition the
+ * decoding ones are written to. What UTF-8 buys is the BEAM's list (§BM19.8):
+ * `str_to_utf8` and `str_from_utf8` are the identity, `str_cmp` is `memcmp`,
+ * and `str_find` needs no boundary check, a needle's first byte being a lead
+ * byte. */
+
+static inline geng_bytes *geng_bytes_new(int32_t length) {
+    geng_bytes *it = geng_alloc(sizeof *it + (size_t) length);
+    it->length = length;
+    it->pad = 0;
+    it->data = (uint8_t *) (it + 1);
+    return it;
+}
+
+static inline geng_bytes *geng_bytes_view(geng_bytes *of, int32_t from, int32_t to) {
+    geng_bytes *it = geng_alloc(sizeof *it);
+    it->length = to - from;
+    it->pad = 0;
+    it->data = of->data + from;
+    return it;
+}
+
+/* Counting characters is counting the bytes that are not continuations. */
+static inline int32_t geng_utf8_count(const uint8_t *p, int32_t n) {
+    int32_t count = 0;
+    for (int32_t k = 0; k < n; k++) count += (p[k] & 0xC0) != 0x80;
+    return count;
+}
+
+/* The character that starts at `k`, and the offset after it. */
+static inline int32_t geng_utf8_decode(const uint8_t *p, int32_t *k) {
+    uint32_t c = p[*k];
+    if (c < 0x80) { *k += 1; return (int32_t) c; }
+    if (c < 0xE0) { c = ((c & 0x1F) << 6) | (p[*k + 1] & 0x3F); *k += 2; return (int32_t) c; }
+    if (c < 0xF0) { c = ((c & 0x0F) << 12) | ((p[*k + 1] & 0x3Fu) << 6) | (p[*k + 2] & 0x3F); *k += 3; return (int32_t) c; }
+    c = ((c & 0x07) << 18) | ((p[*k + 1] & 0x3Fu) << 12) | ((p[*k + 2] & 0x3Fu) << 6) | (p[*k + 3] & 0x3F);
+    *k += 4;
+    return (int32_t) c;
+}
+
+static inline int32_t geng_utf8_encode(uint32_t c, uint8_t *out) {
+    if (c < 0x80) { out[0] = (uint8_t) c; return 1; }
+    if (c < 0x800) { out[0] = (uint8_t) (0xC0 | (c >> 6)); out[1] = (uint8_t) (0x80 | (c & 0x3F)); return 2; }
+    if (c < 0x10000) {
+        out[0] = (uint8_t) (0xE0 | (c >> 12));
+        out[1] = (uint8_t) (0x80 | ((c >> 6) & 0x3F));
+        out[2] = (uint8_t) (0x80 | (c & 0x3F));
+        return 3;
+    }
+    out[0] = (uint8_t) (0xF0 | (c >> 18));
+    out[1] = (uint8_t) (0x80 | ((c >> 12) & 0x3F));
+    out[2] = (uint8_t) (0x80 | ((c >> 6) & 0x3F));
+    out[3] = (uint8_t) (0x80 | (c & 0x3F));
+    return 4;
+}
+
+static inline int32_t geng_prim_str_length(void *s) {
+    geng_bytes *x = s;
+    return geng_utf8_count(x->data, x->length);
+}
+
+static inline void *geng_prim_str_append(void *a, void *b) {
+    geng_bytes *x = a;
+    geng_bytes *y = b;
+    if (x->length == 0) return b;
+    if (y->length == 0) return a;
+    geng_bytes *it = geng_bytes_new(x->length + y->length);
+    memcpy(it->data, x->data, (size_t) x->length);
+    memcpy(it->data + x->length, y->data, (size_t) y->length);
+    return it;
+}
+
+static inline void *geng_prim_str_slice(void *s, int32_t from, int32_t to) { return geng_bytes_view(s, from, to); }
+static inline int32_t geng_prim_str_eq(void *a, void *b) { return GENG_BOOL(geng_string_equal(a, b)); }
+
+/* UTF-8's byte order is codepoint order (D8, §T13), a prefix first. */
+static inline int32_t geng_prim_str_cmp(void *a, void *b) {
+    geng_bytes *x = a;
+    geng_bytes *y = b;
+    int32_t n = x->length < y->length ? x->length : y->length;
+    int c = n == 0 ? 0 : memcmp(x->data, y->data, (size_t) n);
+    if (c != 0) return c < 0 ? -1 : 1;
+    return x->length == y->length ? 0 : x->length < y->length ? -1 : 1;
+}
+
+static inline void *geng_prim_str_from_codepoints(void *array) {
+    geng_array *a = array;
+    const int32_t *cs = (const int32_t *) GENG_ITEMS(a);
+    int32_t n = 0;
+    uint8_t scratch[4];
+    for (int32_t k = 0; k < a->length; k++) n += geng_utf8_encode((uint32_t) cs[k], scratch);
+    geng_bytes *it = geng_bytes_new(n);
+    int32_t at = 0;
+    for (int32_t k = 0; k < a->length; k++) at += geng_utf8_encode((uint32_t) cs[k], it->data + at);
+    return it;
+}
+
+static inline void *geng_prim_str_to_utf8(void *s) { return s; }
+static inline void *geng_prim_str_from_utf8(void *b) { return b; }
+
+/* Strict UTF-8, as `TextDecoder`'s `fatal` mode: no overlong form, no
+ * surrogate, nothing past U+10FFFF, no truncated sequence (D209). */
+static inline int32_t geng_prim_str_utf8_valid(void *b) {
+    geng_bytes *x = b;
+    const uint8_t *p = x->data;
+    int32_t n = x->length;
+    for (int32_t k = 0; k < n;) {
+        uint32_t c = p[k];
+        int32_t len;
+        uint32_t min;
+        if (c < 0x80) { k++; continue; }
+        else if (c >= 0xC2 && c <= 0xDF) { len = 2; min = 0x80; c &= 0x1F; }
+        else if (c >= 0xE0 && c <= 0xEF) { len = 3; min = 0x800; c &= 0x0F; }
+        else if (c >= 0xF0 && c <= 0xF4) { len = 4; min = 0x10000; c &= 0x07; }
+        else return GENG_FALSE;
+        if (k + len > n) return GENG_FALSE;
+        for (int32_t j = 1; j < len; j++) {
+            if ((p[k + j] & 0xC0) != 0x80) return GENG_FALSE;
+            c = (c << 6) | (p[k + j] & 0x3F);
+        }
+        if (c < min || c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return GENG_FALSE;
+        k += len;
+    }
+    return GENG_TRUE;
+}
+
+static inline int32_t geng_prim_str_end(void *s) { return ((geng_bytes *) s)->length; }
+
+static inline int32_t geng_clamp(int32_t n, int32_t len) { return n < 0 ? 0 : n > len ? len : n; }
+
+static inline int geng_bytes_at(const geng_bytes *s, const geng_bytes *needle, int32_t k) {
+    return memcmp(s->data + k, needle->data, (size_t) needle->length) == 0;
+}
+
+/* -1 when absent, and an empty needle found at the clamped offset, as
+ * `indexOf` answers. */
+static inline int32_t geng_prim_str_find(void *s, void *needle, int32_t from) {
+    geng_bytes *x = s;
+    geng_bytes *y = needle;
+    int32_t at = geng_clamp(from, x->length);
+    if (y->length == 0) return at;
+    for (int32_t k = at; k + y->length <= x->length; k++) {
+        if (geng_bytes_at(x, y, k)) return k;
+    }
+    return -1;
+}
+
+/* The last match whose start is at or before `from`, which may end past it:
+ * `lastIndexOf`, overlapping matches included (§BM19.8). */
+static inline int32_t geng_prim_str_find_last(void *s, void *needle, int32_t from) {
+    geng_bytes *x = s;
+    geng_bytes *y = needle;
+    int32_t at = geng_clamp(from, x->length);
+    if (y->length == 0) return at;
+    int32_t k = at + y->length > x->length ? x->length - y->length : at;
+    for (; k >= 0; k--) {
+        if (geng_bytes_at(x, y, k)) return k;
+    }
+    return -1;
+}
+
+/* §Z3's one conversion, to the codepoint index D8's API speaks in. */
+static inline int32_t geng_prim_str_offset_to_index(void *s, int32_t offset) {
+    return geng_utf8_count(((geng_bytes *) s)->data, offset);
+}
+
+static inline int32_t geng_prim_str_next(void *s, int32_t offset) {
+    uint8_t c = ((geng_bytes *) s)->data[offset];
+    return offset + (c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4);
+}
+
+static inline int32_t geng_prim_str_prev(void *s, int32_t offset) {
+    const uint8_t *p = ((geng_bytes *) s)->data;
+    int32_t k = offset - 1;
+    while ((p[k] & 0xC0) == 0x80) k--;
+    return k;
+}
+
+static inline int32_t geng_prim_str_char_at(void *s, int32_t offset) {
+    int32_t k = offset;
+    return geng_utf8_decode(((geng_bytes *) s)->data, &k);
+}
+
+/* D210: a decimal in R5's grammar to the nearest `Float`. glibc's `strtod` is
+ * correctly rounded in the `C` locale a program starts in and never leaves
+ * (§NA9, D490), and it reads every shape R5's grammar allows -- `1.`, `.5`,
+ * `+1`, `Infinity` -- answering an infinity on overflow and zero on
+ * underflow, as `Number` does. */
+static inline double geng_prim_f64_from_decimal(void *s) {
+    geng_bytes *x = s;
+    char *text = geng_alloc_atomic((size_t) x->length + 1);
+    memcpy(text, x->data, (size_t) x->length);
+    text[x->length] = 0;
+    return strtod(text, NULL);
+}
+
+/* The folds call a Geng closure of a `Char` and the accumulator, through an
+ * apply of their own: the program's `geng_apply_` helpers are the program's,
+ * and a closure here may take the two arguments at once, one at a time, or,
+ * when the accumulator is itself a function, more. */
+#define GENG_FOLD(S, T)                                                                                          \
+    static inline T geng_fold_apply_##S(void *f, int32_t c, T acc) {                                             \
+        geng_closure *k = f;                                                                                     \
+        if (k->info->arity == 2) return ((T(*)(void *, int32_t, T)) k->code)(f, c, acc);                         \
+        if (k->info->arity == 1) {                                                                               \
+            geng_closure *g = ((void *(*) (void *, int32_t)) k->code)(f, c);                                     \
+            if (g->info->arity == 1) return ((T(*)(void *, T)) g->code)(g, acc);                                 \
+        }                                                                                                        \
+        geng_crash("a fold's function of the wrong arity");                                                      \
+    }                                                                                                            \
+    static inline T geng_prim_str_foldl_##S(void *s, T acc, void *f) {                                           \
+        geng_bytes *x = s;                                                                                       \
+        for (int32_t k = 0; k < x->length;) acc = geng_fold_apply_##S(f, geng_utf8_decode(x->data, &k), acc);   \
+        return acc;                                                                                              \
+    }                                                                                                            \
+    static inline T geng_prim_str_foldr_##S(void *s, T acc, void *f) {                                           \
+        geng_bytes *x = s;                                                                                       \
+        int32_t end = x->length;                                                                                 \
+        while (end > 0) {                                                                                        \
+            int32_t start = end - 1;                                                                             \
+            while ((x->data[start] & 0xC0) == 0x80) start--;                                                     \
+            int32_t k = start;                                                                                   \
+            acc = geng_fold_apply_##S(f, geng_utf8_decode(x->data, &k), acc);                                    \
+            end = start;                                                                                         \
+        }                                                                                                        \
+        return acc;                                                                                              \
+    }
+
+GENG_FOLD(I1, int8_t)
+GENG_FOLD(I2, int16_t)
+GENG_FOLD(I4, int32_t)
+GENG_FOLD(I8, int64_t)
+GENG_FOLD(F4, float)
+GENG_FOLD(F8, double)
+GENG_FOLD(U, geng_unit)
+GENG_FOLD(P, void *)
+
+/* ---- BytesOp (D233) -------------------------------------------------------- *
+ *
+ * A `Bytes` is the `String` struct, a slice is a view, and equality is
+ * content (core#137). A bytes transient is a `Bytes` written in place and
+ * handed over as it is by `bt_to_bytes`, as JavaScript's `DataView` is. */
+
+static inline int32_t geng_prim_bytes_length(void *b) { return ((geng_bytes *) b)->length; }
+static inline int32_t geng_prim_bytes_get_u8(void *b, int32_t i) { return ((geng_bytes *) b)->data[i]; }
+static inline void *geng_prim_bytes_slice(void *b, int32_t from, int32_t to) { return geng_bytes_view(b, from, to); }
+static inline int32_t geng_prim_bytes_eq(void *a, void *b) { return GENG_BOOL(geng_string_equal(a, b)); }
+
+static inline void *geng_prim_bt_new(int32_t size) {
+    geng_bytes *it = geng_bytes_new(size);
+    memset(it->data, 0, (size_t) size);
+    return it;
+}
+
+static inline void *geng_prim_bt_set_u8(void *t, int32_t i, int32_t v) {
+    ((geng_bytes *) t)->data[i] = (uint8_t) v;
+    return t;
+}
+
+static inline void *geng_prim_bt_set_bytes(void *t, int32_t i, void *b) {
+    geng_bytes *y = b;
+    if (y->length > 0) memcpy(((geng_bytes *) t)->data + i, y->data, (size_t) y->length);
+    return t;
+}
+
+static inline void *geng_prim_bt_to_bytes(void *t) { return t; }
+
+/* ---- ArrOp (D236) ---------------------------------------------------------- *
+ *
+ * A flat block (geng.h), copied by every operation that makes a new one, as
+ * JavaScript's `with`, `slice`, `concat` and `toSpliced` copy. D239 puts every
+ * bound in Geng, so an index here is in range and a splice bound clamped. The
+ * three that take or give an element are named by its shape (D505). */
+
+static inline geng_array *geng_array_like(geng_array *a, int32_t length) {
+    return geng_array_alloc(length, a->size, !a->pointers);
+}
+
+static inline int32_t geng_prim_arr_length(void *a) { return ((geng_array *) a)->length; }
+
+static inline void *geng_prim_arr_slice(void *array, int32_t from, int32_t to) {
+    geng_array *a = array;
+    geng_array *it = geng_array_like(a, to - from);
+    if (to > from) memcpy(GENG_ITEMS(it), GENG_ITEMS(a) + (size_t) from * a->size, (size_t) (to - from) * a->size);
+    return it;
+}
+
+static inline void *geng_prim_arr_append(void *x, void *y) {
+    geng_array *a = x;
+    geng_array *b = y;
+    if (a->length == 0) return b;
+    if (b->length == 0) return a;
+    geng_array *it = geng_array_like(a, a->length + b->length);
+    memcpy(GENG_ITEMS(it), GENG_ITEMS(a), (size_t) a->length * a->size);
+    memcpy(GENG_ITEMS(it) + (size_t) a->length * a->size, GENG_ITEMS(b), (size_t) b->length * b->size);
+    return it;
+}
+
+static inline void *geng_prim_arr_remove(void *array, int32_t i) {
+    geng_array *a = array;
+    geng_array *it = geng_array_like(a, a->length - 1);
+    memcpy(GENG_ITEMS(it), GENG_ITEMS(a), (size_t) i * a->size);
+    memcpy(GENG_ITEMS(it) + (size_t) i * a->size, GENG_ITEMS(a) + (size_t) (i + 1) * a->size, (size_t) (a->length - i - 1) * a->size);
+    return it;
+}
+
+/* ---- TransientOp (D236, C7) ------------------------------------------------ *
+ *
+ * JavaScript's `_ArrayPrim_Transient`, transcribed (geng.h). Each write answers
+ * a new header and marks the one it was given escaped, so a header used again
+ * after being passed on copies before it writes. `tr_new`'s argument is a
+ * capacity hint, and a buffer learns its element's size from the first write,
+ * since `tr_new` is not told it. */
+
+static inline geng_transient *geng_transient_new(int32_t live, int32_t escaped, geng_array *buffer) {
+    geng_transient *it = geng_alloc(sizeof *it);
+    it->live = live;
+    it->escaped = escaped;
+    it->owner = &geng_main_thread;
+    it->buffer = buffer;
+    return it;
+}
+
+static inline void *geng_prim_tr_new(int32_t capacity) {
+    return geng_transient_new(0, 0, geng_array_alloc(capacity < 0 ? 0 : capacity, 0, 1));
+}
+
+static inline void *geng_prim_tr_from_array(void *a) {
+    return geng_transient_new(((geng_array *) a)->length, 1, a);
+}
+
+/* The buffer a write at `index` may use: `t`'s own when nothing else holds it
+ * and it is on this thread, has room and has the element's size, and
+ * otherwise a new one -- holding the live elements when the old one has
+ * escaped, as JavaScript's `slice(0, live)`, and all of it when it only grew. */
+static inline geng_array *geng_transient_writable(geng_transient *t, int32_t index, size_t size, int pointers) {
+    geng_array *old = t->buffer;
+    int shared = t->escaped || t->owner != &geng_main_thread;
+    t->escaped = 1;
+    if (!shared && old->size == size && old->length > index) return old;
+    int32_t keep = shared ? t->live : old->length;
+    int32_t capacity = old->length > t->live ? old->length : t->live;
+    if (capacity <= index) capacity = capacity * 2 > index ? capacity * 2 : index + 1;
+    if (capacity < 4) capacity = 4;
+    geng_array *fresh = geng_array_alloc(capacity, size, !pointers);
+    if (old->size == size && keep > 0) memcpy(GENG_ITEMS(fresh), GENG_ITEMS(old), (size_t) keep * size);
+    return fresh;
+}
+
+static inline int32_t geng_prim_tr_length(void *t) { return ((geng_transient *) t)->live; }
+
+static inline void *geng_prim_tr_to_array(void *transient) {
+    geng_transient *t = transient;
+    geng_array *buffer = t->buffer;
+    if (t->escaped || t->owner != &geng_main_thread) {
+        geng_array *it = geng_array_alloc(t->live, buffer->size, !buffer->pointers);
+        if (t->live > 0) memcpy(GENG_ITEMS(it), GENG_ITEMS(buffer), (size_t) t->live * buffer->size);
+        return it;
+    }
+    t->escaped = 1;
+    buffer->length = t->live;
+    return buffer;
+}
+
+/* The primitives that take or give an element, one per shape (D505). */
+#define GENG_ELEMENT(S, T, POINTERS)                                                                         \
+    static inline T geng_prim_arr_get_##S(void *a, int32_t i) { return ((T *) GENG_ITEMS(a))[i]; }           \
+    static inline void *geng_prim_arr_set_##S(void *array, int32_t i, T v) {                                 \
+        geng_array *a = array;                                                                               \
+        geng_array *it = geng_array_alloc(a->length, sizeof(T), !(POINTERS));                                \
+        memcpy(GENG_ITEMS(it), GENG_ITEMS(a), (size_t) a->length * sizeof(T));                               \
+        ((T *) GENG_ITEMS(it))[i] = v;                                                                       \
+        return it;                                                                                           \
+    }                                                                                                        \
+    static inline void *geng_prim_arr_insert_##S(void *array, int32_t i, T v) {                              \
+        geng_array *a = array;                                                                               \
+        geng_array *it = geng_array_alloc(a->length + 1, sizeof(T), !(POINTERS));                            \
+        T *from = (T *) GENG_ITEMS(a);                                                                       \
+        T *to = (T *) GENG_ITEMS(it);                                                                        \
+        if (i > 0) memcpy(to, from, (size_t) i * sizeof(T));                                                 \
+        to[i] = v;                                                                                           \
+        if (a->length > i) memcpy(to + i + 1, from + i, (size_t) (a->length - i) * sizeof(T));               \
+        return it;                                                                                           \
+    }                                                                                                        \
+    static inline T geng_prim_tr_get_##S(void *t, int32_t i) {                                               \
+        return ((T *) GENG_ITEMS(((geng_transient *) t)->buffer))[i];                                        \
+    }                                                                                                        \
+    static inline void *geng_prim_tr_push_##S(void *transient, T v) {                                        \
+        geng_transient *t = transient;                                                                       \
+        geng_array *buffer = geng_transient_writable(t, t->live, sizeof(T), POINTERS);                       \
+        ((T *) GENG_ITEMS(buffer))[t->live] = v;                                                             \
+        return geng_transient_new(t->live + 1, 0, buffer);                                                   \
+    }                                                                                                        \
+    static inline void *geng_prim_tr_set_##S(void *transient, int32_t i, T v) {                              \
+        geng_transient *t = transient;                                                                       \
+        geng_array *buffer = geng_transient_writable(t, i, sizeof(T), POINTERS);                             \
+        ((T *) GENG_ITEMS(buffer))[i] = v;                                                                   \
+        return geng_transient_new(t->live, 0, buffer);                                                       \
+    }
+
+GENG_ELEMENT(I1, int8_t, 0)
+GENG_ELEMENT(I2, int16_t, 0)
+GENG_ELEMENT(I4, int32_t, 0)
+GENG_ELEMENT(I8, int64_t, 0)
+GENG_ELEMENT(F4, float, 0)
+GENG_ELEMENT(F8, double, 0)
+GENG_ELEMENT(U, geng_unit, 0)
+GENG_ELEMENT(P, void *, 1)
 
 #endif

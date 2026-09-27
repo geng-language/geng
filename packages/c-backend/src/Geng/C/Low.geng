@@ -1028,9 +1028,10 @@ lowerExpr ctx expr =
 {-| D505: a primitive whose C signature changes with a shape is named by it,
 as `Mono` names a copy: `arr_get` at an `Int` element is `arr_get_I4`. The
 shape is the one that varies — an array's or a transient's element, a fold's
-accumulator, a task's value — and these seven are every one the corpus calls
-at more than one signature (§NA21). A new one shows up in `--prototypes`'
-report before it shows up anywhere else.
+accumulator, a task's value. Seven are every one the corpus calls at more than
+one signature (§NA21), and `arr_insert` and `str_foldr` vary the same way and
+are named with them (§NA22). A new one shows up in `--prototypes`' report
+before it shows up anywhere else.
 -}
 primSuffix : String -> Array Shape -> Shape -> String
 primSuffix name args result =
@@ -1046,6 +1047,9 @@ primSuffix name args result =
             "_" ++ shapeCode result
 
         "arr_set" ->
+            argAt 2
+
+        "arr_insert" ->
             argAt 2
 
         "tr_set" ->

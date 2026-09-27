@@ -100,10 +100,11 @@ sources the formatter cannot read *yet* and which go **stale** when it can.
 `./harness/native.py` is the C backend's gate (`docs/m3-native.md` §NA21).
 It is the M1a spike's gate (`docs/m1a-c-spike.md` §X9) with the spike taken
 out: the same seven programs, each written to force one layout question, and
-two more that force what the spike never reached — `apply-arity`, a closure
-called with more and fewer arguments than it takes (§NA19's eval/apply), and
+three more that force what the spike never reached — `apply-arity`, a closure
+called with more and fewer arguments than it takes (§NA19's eval/apply),
 `patterns`, a boxed constructor, an array's length, a string's literals and a
-nested pattern the case pass leaves whole.
+nested pattern the case pass leaves whole, and `strings`, `core`'s own string,
+array and float-printing code on the kernel (§NA23).
 
 ```bash
 ./harness/native.py                     # every program

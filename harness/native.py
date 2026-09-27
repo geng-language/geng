@@ -199,6 +199,7 @@ def check(c_app: Path, program: Program) -> str | None:
 
 PRIM_GEN = HERE / "beam-prim-diff" / "gen.js"
 PRIM_CHECK = HERE / "c-prim-diff" / "check.c"
+PRIM_RULES = HERE / "c-prim-diff" / "rules.c"
 
 
 def prim_diff() -> str | None:
@@ -214,15 +215,16 @@ def prim_diff() -> str | None:
     env = {**os.environ, **run.c_env()}
     report = None
     for label, compiler, flags in CONFIGS:
-        binary = WORK / ("prim-check-" + label.replace(" ", "-"))
-        cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
-                 "-o", str(binary), str(PRIM_CHECK), "-lm"], WORK, env)
-        if cc.returncode != 0 or cc.stderr.strip():
-            return f"{label} did not compile the checker cleanly:\n" + indent(cc.stdout + cc.stderr)
-        ran = sh([str(binary), str(table)], WORK, dict(os.environ))
-        if ran.returncode != 0:
-            return f"{label}: the primitives disagree with the JavaScript:\n" + indent(ran.stdout + ran.stderr)
-        report = ran.stdout
+        for source, argv in ((PRIM_CHECK, [str(table)]), (PRIM_RULES, [])):
+            binary = WORK / (source.stem + "-" + label.replace(" ", "-"))
+            cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
+                     "-o", str(binary), str(source), str(run.C_RUNTIME / "geng.c"), "-lm"], WORK, env)
+            if cc.returncode != 0 or cc.stderr.strip():
+                return f"{label} did not compile {source.name} cleanly:\n" + indent(cc.stdout + cc.stderr)
+            ran = sh([str(binary), *argv], WORK, dict(os.environ))
+            if ran.returncode != 0:
+                return f"{label}: {source.name} failed:\n" + indent(ran.stdout + ran.stderr)
+            report = ran.stdout if report is None or source == PRIM_CHECK else report + ran.stdout
     print("[  ok  ] the primitives, under all three:")
     print(indent(report.strip()))
     return None

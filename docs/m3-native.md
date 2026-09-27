@@ -1461,3 +1461,65 @@ except `debug_log`: nothing else a primitive does can be observed, and hoisting
 compiles in 0.54 s at clang `-O0`. No case the native corpus builds calls
 `debug_log` — the cases that log need `node` — so the order is held by
 construction until step 6 runs one.
+
+## NA23 · Step 5, second group: strings, bytes, arrays and transients
+
+Built 2026-09-27. `StrOp`, `BytesOp`, `ArrOp` and `TransientOp` land together,
+as §BM19.8–§BM19.9 did, because they meet: `str_from_codepoints` takes an
+`Array Char`, `str_to_utf8` answers `Bytes`, and every `Array` loop in `core`
+builds through a transient. With `f64_from_decimal` that is **145 of the
+table** (the other 40 are `TaskOp`'s, `debug_log` and the retired codes).
+
+### The representations, decided in the building within D8 and R2
+
+- **`String` and `Bytes` are one struct**: a length and a pointer to the
+  bytes, UTF-8 for a `String`. So `str_to_utf8` and `str_from_utf8` are the
+  identity, as on the BEAM (§BM19.8); `str_slice` and `bytes_slice` are views,
+  O(1), their parent's bytes kept alive by the interior pointer Boehm sees
+  (D488); and **a string literal is a static object** the program emits, where
+  `geng.c`'s stand-in allocated one each time it was evaluated. D206's offsets
+  are byte offsets, the BEAM's (§Z3).
+- **An `Array` is a flat block whose header holds the element's size and
+  whether elements are pointers.** The primitives that take or give an element
+  are named by its shape (D505) and know it; `arr_slice`, `arr_append` and
+  `arr_remove` do not change with it, so they read it from the header, and
+  step 6's allocator reads `pointers` to choose the atomic call.
+- **C7's transient is JavaScript's, transcribed**: a header of the live count,
+  whether its buffer has escaped, **§N7.1's owning thread** (§NA13 asked for it
+  from the first line) and the buffer. Every write answers a new header and
+  marks the one it was given escaped, so a transient used again after being
+  handed on copies before it writes — non-linear use is correct, and linear use
+  mutates. `tr_new`'s argument is a capacity hint and does not say the
+  element's size, so a buffer learns it from its first write. A bytes transient
+  is a `Bytes` written in place and handed over by `bt_to_bytes` as it is, as
+  JavaScript's `DataView` is.
+- **The two folds call their Geng closure through an apply of their own**, one
+  per accumulator shape: the program's `geng_apply_` helpers are the
+  program's, and the closure may take the character and the accumulator at
+  once or one at a time. `str_foldr` and `arr_insert` vary by shape as the
+  seven D505 named do, and are named with them.
+
+### How it is held
+
+- **`c-prim-diff`, extended**: `gen.js`'s every row, now including `StrOp`'s
+  ten that answer no offset, the arrays, the bytes, the two folds against a
+  fixed mixing closure, and the three compositions — `bt_build`,
+  `tr_build`, `tr_reverse` (the last is `Array.sort`'s shape, reading one
+  transient while writing through the next). **38,349 rows over 145
+  primitives, none disagreeing, under all three compiles, on the first run.**
+- **`c-prim-diff/rules.c`**, 25 rows: the eight `str_` primitives whose offsets
+  are the backend's, which the table cannot carry. Each is a row of
+  `geng_prim_rules.erl`'s, so the two UTF-8 backends answer the same byte
+  offsets; the corpus's compositions pin them to JavaScript.
+- **`harness/native/strings`**: `core`'s `String.split`, `Array.sort`,
+  `String.join`, `String.count`, `String.reverse` over a two-byte character,
+  `String.indices`, `Bytes.fromString`, `String.toFloat` and `String.fromFloat`
+  — which is Ryu written in Geng, over the first group — as one program
+  answering `brown,fox,quick,the 5 9 bña 1;3;5 0.1 5.0`, 6,655 lines of C.
+  It passed on its first run once its expectation was right: `5.0`, not the
+  `5` first written, is R5's layout, and `geng-hs` agrees.
+- **`geng-c`** type-checks every call the corpus makes to the 145 against
+  their definitions: 118 of 118.
+
+What the corpus cannot do yet is run: every case is a `main`, and a `Task`
+wants §E18's scheduler, which is step 6's. `TaskOp` lands with it.

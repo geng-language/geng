@@ -83,6 +83,7 @@ type alias Found =
     , applies : Dict String Sig
     , prims : Dict String (Dict String Sig)
     , externs : Dict String (Dict String Sig)
+    , strings : Set String
     }
 
 
@@ -96,6 +97,7 @@ nothingFound =
     , applies = Dict.empty
     , prims = Dict.empty
     , externs = Dict.empty
+    , strings = Set.empty
     }
 
 
@@ -177,6 +179,30 @@ collect expr found =
                             Dict.set p.name
                                 (Dict.set (sigName sig) sig (Maybe.withDefault Dict.empty (Dict.get p.name found.prims)))
                                 found.prims
+                    }
+
+                Low.XLit l ->
+                    when l.lit is
+                        Low.LString text ->
+                            { found | strings = Set.set text found.strings }
+
+                        _ ->
+                            found
+
+                Low.XStrCases c ->
+                    { found
+                        | strings =
+                            Array.foldl
+                                (\arm acc ->
+                                    when arm.label is
+                                        Low.LString text ->
+                                            Set.set text acc
+
+                                        _ ->
+                                            acc
+                                )
+                                found.strings
+                                c.arms
                     }
 
                 Low.XCallExtern c ->
@@ -331,8 +357,11 @@ program options low =
                 Dict.empty
                 low.groups
 
+        strings =
+            Set.toArray found.strings |> Array.indexedFoldl (\i text acc -> Dict.set text i acc) Dict.empty
+
         ctx =
-            { options = options, env = Nothing, groupOf = groupOf }
+            { options = options, env = Nothing, groupOf = groupOf, strings = strings }
 
         polymorphic table =
             Dict.foldl
@@ -379,6 +408,32 @@ program options low =
                     )
                     []
                     found.externs
+                )
+            , "\n/* string literals: static, since a String's bytes are never written (§NA22) */\n"
+            , String.join ""
+                (Dict.foldl
+                    (\text i acc ->
+                        let
+                            bytes =
+                                utf8 text
+                        in
+                        Array.pushLast
+                            ("static uint8_t geng_sd_"
+                                ++ String.fromInt i
+                                ++ "[] = "
+                                ++ bytes.text
+                                ++ ";\nstatic geng_bytes geng_sl_"
+                                ++ String.fromInt i
+                                ++ " = { "
+                                ++ String.fromInt bytes.length
+                                ++ ", 0, geng_sd_"
+                                ++ String.fromInt i
+                                ++ " };\n"
+                            )
+                            acc
+                    )
+                    []
+                    strings
                 )
             , "\n/* records */\n"
             , String.join "" (Array.map recordStruct (Dict.values found.records))
@@ -602,6 +657,7 @@ type alias Ctx =
     { options : Options
     , env : Maybe String
     , groupOf : Dict String { group : Low.Group, index : Int }
+    , strings : Dict String Int
     }
 
 
@@ -1159,7 +1215,7 @@ stmt ctx ind dest expr =
                         (\arm ->
                             ind
                                 ++ "case "
-                                ++ literal s.onShape arm.label
+                                ++ literal ctx s.onShape arm.label
                                 ++ ": {\n"
                                 ++ stmt ctx (ind ++ "    ") dest arm.body
                                 ++ ind
@@ -1207,7 +1263,7 @@ stmt ctx ind dest expr =
                                 ++ " (geng_string_equal("
                                 ++ temp
                                 ++ ", "
-                                ++ literal Low.P arm.label
+                                ++ literal ctx Low.P arm.label
                                 ++ ")) {\n"
                                 ++ stmt ctx (ind ++ "    ") dest arm.body
                         )
@@ -1447,7 +1503,7 @@ value ctx ind expr =
     in
     when expr is
         Low.XLit l ->
-            simple (literal l.shape l.lit)
+            simple (literal ctx l.shape l.lit)
 
         Low.XVar v ->
             simple v.name
@@ -1636,8 +1692,8 @@ primName _ name _ =
 -- LITERALS
 
 
-literal : Low.Shape -> Low.Lit -> String
-literal shape lit =
+literal : Ctx -> Low.Shape -> Low.Lit -> String
+literal ctx shape lit =
     when lit is
         Low.LInt n ->
             when shape is
@@ -1679,11 +1735,7 @@ literal shape lit =
             int32 c
 
         Low.LString s ->
-            let
-                bytes =
-                    utf8 s
-            in
-            "geng_string_literal(" ++ bytes.text ++ ", " ++ String.fromInt bytes.length ++ ")"
+            "((void *) &geng_sl_" ++ String.fromInt (Maybe.withDefault -1 (Dict.get s ctx.strings)) ++ ")"
 
         Low.LUnit ->
             "0"

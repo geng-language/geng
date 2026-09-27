@@ -50,7 +50,7 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 
 # In the order `CLAUDE.md` lists them. `run.py` has always taken `-j`; the other
 # gates that compile case after case took it when this driver was written, and
-# `native.py` has nine programs, three compiles each, and runs in a minute. `proto.py` runs the front
+# `native.py` has ten programs and the primitive differential, three compiles each, and runs in about two minutes. `proto.py` runs the front
 # end once per `.proto` file and takes about ten seconds (`m1b-protobuf.md` §Q17).
 # `suites.py` builds and runs seven packages' own suites, and `-j` is how many
 # of them at once. `beam.py` compiles the BEAM runtime and runs its rules, and

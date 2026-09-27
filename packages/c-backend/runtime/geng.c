@@ -52,52 +52,24 @@ _Noreturn void geng_crash(const char *message) {
     exit(1);
 }
 
-typedef struct geng_string {
-    int32_t length;
-    const char *bytes;
-} geng_string;
-
 _Noreturn void geng_crash_todo(const char *where, void *message) {
-    geng_string *text = message;
+    geng_bytes *text = message;
     fflush(stdout);
-    fprintf(stderr, "TODO in %s: %.*s\n", where, (int) text->length, text->bytes);
+    fprintf(stderr, "TODO in %s: %.*s\n", where, (int) text->length, text->data);
     exit(1);
 }
 
-/* STRINGS AND ARRAYS: stand-ins until the kernel's */
+/* ARRAYS */
 
-void *geng_string_literal(const char *bytes, int32_t length) {
-    geng_string *it = geng_alloc(sizeof *it);
-    it->length = length;
-    it->bytes = bytes;
-    return it;
-}
-
-int geng_string_equal(void *a, void *b) {
-    geng_string *x = a;
-    geng_string *y = b;
-    return x->length == y->length && memcmp(x->bytes, y->bytes, (size_t) x->length) == 0;
-}
-
-typedef struct geng_array {
-    int32_t length;
-    int32_t pad;
-    char items[];
-} geng_array;
+char geng_main_thread;
 
 void *geng_array_alloc(int32_t length, size_t size, int atomic) {
-    (void) atomic;
-    geng_array *it = geng_alloc(sizeof *it + (size_t) length * size);
+    size_t bytes = sizeof(geng_array) + (size_t) length * size;
+    geng_array *it = atomic ? geng_alloc_atomic(bytes) : geng_alloc(bytes);
     it->length = length;
+    it->size = (uint16_t) size;
+    it->pointers = (uint16_t) !atomic;
     return it;
-}
-
-int32_t geng_array_length(void *array) {
-    return ((geng_array *) array)->length;
-}
-
-void *geng_array_items(void *array) {
-    return ((geng_array *) array)->items;
 }
 
 /* ENTRIES */
@@ -119,8 +91,8 @@ void geng_print_f64(double value) {
 }
 
 void geng_print_string(void *value) {
-    geng_string *text = value;
-    fwrite(text->bytes, 1, (size_t) text->length, stdout);
+    geng_bytes *text = value;
+    fwrite(text->data, 1, (size_t) text->length, stdout);
     fputc('\n', stdout);
 }
 

@@ -24,7 +24,7 @@
 
 #include "geng_prim.h"
 
-typedef enum { T_I32, T_U32, T_I64, T_U64, T_I8, T_U8, T_I16, T_U16, T_F64, T_F32, T_B } ty;
+typedef enum { T_I32, T_U32, T_I64, T_U64, T_I8, T_U8, T_I16, T_U16, T_F64, T_F32, T_B, T_S, T_A } ty;
 
 typedef union {
     int32_t i32;
@@ -33,6 +33,7 @@ typedef union {
     int16_t i16;
     double f64;
     float f32;
+    void *p;
 } val;
 
 /* The union member each Geng type is stored in. */
@@ -47,6 +48,8 @@ typedef union {
 #define F_U16 i16
 #define F_F64 f64
 #define F_F32 f32
+#define F_S p
+#define F_A p
 
 /* Every primitive the kernel has, with its Geng types: X1(name, arg, result)
  * and X2(name, arg, arg, result). */
@@ -89,17 +92,79 @@ typedef union {
 #define DEF2(n, A, B, R) static void call_##n(val *a, val *o) { o->F_##R = geng_prim_##n(a[0].F_##A, a[1].F_##B); }
 PRIMS(DEF1, DEF2)
 
+/* §NA22's second group: the row's name, the C function (a D505 name where the
+ * primitive is named by its shape; every array in the table holds `Int`s),
+ * and the types. */
+#define HEAP(Y1, Y2, Y3) \
+    Y1(str_length, str_length, S, I32) Y1(str_to_utf8, str_to_utf8, S, S) Y1(str_from_utf8, str_from_utf8, S, S) \
+    Y1(str_utf8_valid, str_utf8_valid, S, B) Y2(str_append, str_append, S, S, S) Y2(str_eq, str_eq, S, S, B) \
+    Y2(str_cmp, str_cmp, S, S, I32) Y1(str_from_codepoints, str_from_codepoints, A, S) \
+    Y1(f64_from_decimal, f64_from_decimal, S, F64) \
+    Y1(arr_length, arr_length, A, I32) Y2(arr_get, arr_get_I4, A, I32, I32) Y3(arr_set, arr_set_I4, A, I32, I32, A) \
+    Y3(arr_insert, arr_insert_I4, A, I32, I32, A) Y2(arr_remove, arr_remove, A, I32, A) \
+    Y3(arr_slice, arr_slice, A, I32, I32, A) Y2(arr_append, arr_append, A, A, A) \
+    Y1(bytes_length, bytes_length, S, I32) Y2(bytes_get_u8, bytes_get_u8, S, I32, I32) \
+    Y3(bytes_slice, bytes_slice, S, I32, I32, S) Y2(bytes_eq, bytes_eq, S, S, B)
+
+#define HDEF1(n, c, A, R) static void call_##n(val *a, val *o) { o->F_##R = geng_prim_##c(a[0].F_##A); }
+#define HDEF2(n, c, A, B, R) static void call_##n(val *a, val *o) { o->F_##R = geng_prim_##c(a[0].F_##A, a[1].F_##B); }
+#define HDEF3(n, c, A, B, C, R) \
+    static void call_##n(val *a, val *o) { o->F_##R = geng_prim_##c(a[0].F_##A, a[1].F_##B, a[2].F_##C); }
+HEAP(HDEF1, HDEF2, HDEF3)
+
+/* The folds take a Geng function, which a table of text cannot carry, so the
+ * differential fixes one, as `check.erl` does: `acc * 1000003 + codepoint`,
+ * which no reordering of the characters can answer twice. It is a closure of
+ * two, as a Geng lambda of two is. */
+static int32_t mix_code(void *self, int32_t c, int32_t acc) {
+    (void) self;
+    return geng_prim_i32_add(geng_prim_i32_mul(acc, 1000003), c);
+}
+static const geng_info mix_info = {2, NULL};
+static geng_closure mix = {(geng_code) mix_code, &mix_info};
+
+static void call_str_foldl(val *a, val *o) { o->i32 = geng_prim_str_foldl_I4(a[0].p, 0, &mix); }
+static void call_str_foldr(val *a, val *o) { o->i32 = geng_prim_str_foldr_I4(a[0].p, 0, &mix); }
+
+/* `Array.map`'s shape: `tr_new`, a push per element, `tr_to_array`. */
+static void call_tr_build(val *a, val *o) {
+    geng_array *in = a[0].p;
+    void *t = geng_prim_tr_new(0);
+    for (int32_t k = 0; k < in->length; k++) t = geng_prim_tr_push_I4(t, ((int32_t *) GENG_ITEMS(in))[k]);
+    o->p = geng_prim_tr_to_array(t);
+}
+
+/* `Array.sort`'s: `tr_from_array`, then `tr_set` of `tr_get` from the other
+ * end, reading the one transient while writing through the next. */
+static void call_tr_reverse(val *a, val *o) {
+    geng_array *in = a[0].p;
+    int32_t n = in->length;
+    void *t = geng_prim_tr_from_array(in);
+    void *w = t;
+    for (int32_t k = 0; k < n; k++) w = geng_prim_tr_set_I4(w, k, geng_prim_tr_get_I4(t, n - 1 - k));
+    o->p = geng_prim_tr_to_array(w);
+}
+
 typedef struct {
     const char *name;
     int arity;
-    ty args[2];
+    ty args[3];
     ty result;
     void (*call)(val *, val *);
 } entry;
 
-#define ENT1(n, A, R) {#n, 1, {T_##A, T_I32}, T_##R, call_##n},
-#define ENT2(n, A, B, R) {#n, 2, {T_##A, T_##B}, T_##R, call_##n},
-static const entry table[] = {PRIMS(ENT1, ENT2)};
+#define ENT1(n, A, R) {#n, 1, {T_##A, T_I32, T_I32}, T_##R, call_##n},
+#define ENT2(n, A, B, R) {#n, 2, {T_##A, T_##B, T_I32}, T_##R, call_##n},
+#define HENT1(n, c, A, R) {#n, 1, {T_##A, T_I32, T_I32}, T_##R, call_##n},
+#define HENT2(n, c, A, B, R) {#n, 2, {T_##A, T_##B, T_I32}, T_##R, call_##n},
+#define HENT3(n, c, A, B, C, R) {#n, 3, {T_##A, T_##B, T_##C}, T_##R, call_##n},
+static const entry table[] = {
+    PRIMS(ENT1, ENT2) HEAP(HENT1, HENT2, HENT3)
+    {"str_foldl", 1, {T_S, T_I32, T_I32}, T_I32, call_str_foldl},
+    {"str_foldr", 1, {T_S, T_I32, T_I32}, T_I32, call_str_foldr},
+    {"tr_build", 1, {T_A, T_I32, T_I32}, T_A, call_tr_build},
+    {"tr_reverse", 1, {T_A, T_I32, T_I32}, T_A, call_tr_reverse},
+};
 #define TABLE_SIZE (sizeof table / sizeof table[0])
 
 /* The README's tags: `i` a decimal integer, `b1`/`b0` a Bool, `f` a double's
@@ -125,6 +190,28 @@ static int decode(const char *text, ty t, val *out) {
         out->i32 = text[1] == '1' ? GENG_TRUE : GENG_FALSE;
         return 1;
     }
+    if (text[0] == 's') {
+        size_t n = strlen(text + 1) / 2;
+        geng_bytes *b = geng_bytes_new((int32_t) n);
+        for (size_t k = 0; k < n; k++) {
+            char pair[3] = {text[1 + 2 * k], text[2 + 2 * k], 0};
+            b->data[k] = (uint8_t) strtoul(pair, NULL, 16);
+        }
+        out->p = b;
+        return 1;
+    }
+    if (text[0] == 'A') {
+        int32_t n = 0;
+        for (const char *c = text + 1; *c; c++) n += *c == 'i';
+        geng_array *a = geng_array_alloc(n, sizeof(int32_t), 1);
+        const char *c = text + 1;
+        for (int32_t k = 0; k < n; k++) {
+            c = strchr(c, 'i');
+            ((int32_t *) GENG_ITEMS(a))[k] = (int32_t) strtol(c + 1, (char **) &c, 10);
+        }
+        out->p = a;
+        return 1;
+    }
     if (text[0] == 'f') {
         uint64_t bits = strtoull(text + 1, NULL, 16);
         double d;
@@ -146,6 +233,20 @@ static void encode(val v, ty t, char *out, size_t size) {
     case T_I16: snprintf(out, size, "i%d", (int) v.i16); break;
     case T_U16: snprintf(out, size, "i%u", (unsigned) (uint16_t) v.i16); break;
     case T_B: snprintf(out, size, "%s", v.i32 == GENG_TRUE ? "b1" : v.i32 == GENG_FALSE ? "b0" : "b?"); break;
+    case T_S: {
+        geng_bytes *b = v.p;
+        size_t at = (size_t) snprintf(out, size, "s");
+        for (int32_t k = 0; k < b->length && at + 3 < size; k++) at += (size_t) snprintf(out + at, size - at, "%02x", b->data[k]);
+        break;
+    }
+    case T_A: {
+        geng_array *a = v.p;
+        size_t at = (size_t) snprintf(out, size, "A");
+        for (int32_t k = 0; k < a->length && at + 16 < size; k++) {
+            at += (size_t) snprintf(out + at, size - at, "%si%" PRId32, k ? ";" : "", ((int32_t *) GENG_ITEMS(a))[k]);
+        }
+        break;
+    }
     case T_F64:
     case T_F32: {
         double d = t == T_F32 ? (double) v.f32 : v.f64;
@@ -156,6 +257,30 @@ static void encode(val v, ty t, char *out, size_t size) {
         break;
     }
     }
+}
+
+/* `Bytes.Encode.encode`'s shape: `bt_new(size)`, a run of `bt_set_bytes`
+ * at `{offset, bytes}` pairs, `bt_to_bytes`. The row is text, since a write is
+ * a pair: `i<size>|A<i<at>;s<hex>>|…`. */
+static int bt_build(const char *args, const char *want) {
+    char copy[1 << 12];
+    snprintf(copy, sizeof copy, "%s", args);
+    char *part = strtok(copy, "|");
+    val size;
+    decode(part, T_I32, &size);
+    void *t = geng_prim_bt_new(size.i32);
+    while ((part = strtok(NULL, "|")) != NULL) {
+        char *semi = strchr(part, ';');
+        *semi = 0;
+        val at, chunk;
+        decode(part + 1, T_I32, &at);
+        decode(semi + 1, T_S, &chunk);
+        t = geng_prim_bt_set_bytes(t, at.i32, chunk.p);
+    }
+    val got = {.p = geng_prim_bt_to_bytes(t)};
+    char text[1 << 12];
+    encode(got, T_S, text, sizeof text);
+    return strcmp(text, want) == 0;
 }
 
 static const entry *find(const char *name) {
@@ -180,6 +305,7 @@ int main(int argc, char **argv) {
     }
     static char line[1 << 16];
     long rows = 0, checked = 0, bad = 0;
+    int bt_seen = 0;
     int seen[TABLE_SIZE] = {0};
     static char missing[MAX_MISSING][64];
     int nmissing = 0;
@@ -194,6 +320,15 @@ int main(int argc, char **argv) {
         char *want = strchr(args, '\t');
         if (want == NULL) continue;
         *want++ = 0;
+        if (strcmp(name, "bt_build") == 0) {
+            checked++;
+            if (!bt_build(args, want)) {
+                if (bad < SHOWN) printf("  bt_build(%s): the JavaScript answers %s\n", args, want);
+                bad++;
+            }
+            bt_seen = 1;
+            continue;
+        }
         const entry *e = find(name);
         if (e == NULL) {
             int known = 0;
@@ -202,7 +337,7 @@ int main(int argc, char **argv) {
             continue;
         }
         seen[e - table] = 1;
-        val in_args[2];
+        val in_args[3];
         char copy[1 << 12];
         snprintf(copy, sizeof copy, "%s", args);
         char *part = strtok(copy, "|");
@@ -214,7 +349,7 @@ int main(int argc, char **argv) {
         }
         val got;
         e->call(in_args, &got);
-        char text[64];
+        char text[1 << 12];
         encode(got, e->result, text, sizeof text);
         checked++;
         if (strcmp(text, want) != 0) {
@@ -222,11 +357,11 @@ int main(int argc, char **argv) {
             bad++;
         }
     }
-    int covered = 0;
+    int covered = bt_seen;
     for (size_t k = 0; k < TABLE_SIZE; k++) covered += seen[k];
     printf("%ld rows over %d primitives: %ld disagreed\n", checked, covered, bad);
-    if (covered != (int) TABLE_SIZE) {
-        printf("  %d primitives in the kernel have no rows\n", (int) TABLE_SIZE - covered);
+    if (covered != (int) TABLE_SIZE + 1) {
+        printf("  %d primitives in the kernel have no rows\n", (int) TABLE_SIZE + 1 - covered);
         bad++;
     }
     printf("%ld rows of %d primitives not in the kernel yet:", rows - checked, nmissing);

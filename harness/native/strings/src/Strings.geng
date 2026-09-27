@@ -1,0 +1,61 @@
+module Strings exposing (answer)
+
+{-| `core`'s own `String`, `Array` and `Bytes` code, on the kernel's second
+group (`docs/m3-native.md` §NA22): D8's UTF-8 string with its byte offsets,
+the flat array, the transient every `Array` loop builds through, and a
+`Bytes` view. And `String.fromFloat`, which is Ryu written in Geng over the
+first group, and `String.toFloat`, which is `f64_from_decimal`.
+
+Each part is written to be answered by reading the specification, not by
+running anything:
+
+  - `String.split` then `Array.sort`: "brown,fox,quick,the";
+  - `String.count` counts characters: "café🙂" is 5, and its `Bytes` are
+    3 + 2 + 4 = 9;
+  - `String.reverse "añb"` is "bña", a two-byte character moved whole;
+  - `String.indices "a" "banana"` is [1, 3, 5], codepoint indices out of D206's
+    byte offsets;
+  - `String.fromFloat 0.1` is "0.1", R5's shortest digits, and `String.toFloat
+    "2.5"` doubled is "5.0", R5's layout putting a digit either side of the
+    point.
+-}
+
+import Bytes
+
+
+answer : String
+answer =
+    let
+        sorted =
+            String.split " " "the quick brown fox"
+                |> Array.sort
+                |> String.join ","
+
+        counted =
+            String.fromInt (String.count "café🙂")
+
+        bytes =
+            String.fromInt (Bytes.length (Bytes.fromString "café🙂"))
+
+        found =
+            String.indices "a" "banana"
+                |> Array.map String.fromInt
+                |> String.join ";"
+
+        parsed =
+            when String.toFloat "2.5" is
+                Just f ->
+                    String.fromFloat (f * 2)
+
+                Nothing ->
+                    "none"
+    in
+    String.join " "
+        [ sorted
+        , counted
+        , bytes
+        , String.reverse "añb"
+        , found
+        , String.fromFloat 0.1
+        , parsed
+        ]

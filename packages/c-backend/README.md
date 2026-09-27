@@ -28,14 +28,16 @@ for a `native` target when `Terminal.Native` exists (step 5).
 
 The C every emitted program is compiled against. `geng.h` is the closure
 header, `geng_info`, the two allocators D488 names, the crash and the entries;
-`geng_prim.h` holds the primitives, `static inline` (D490), and has only the
-fifteen the spike's programs call until step 5 writes the table; `geng.c` is
-the spike's bump allocator and string and array stand-ins until step 6 puts
-Boehm and §E18's scheduler behind the same names.
+`geng_prim.h` holds the primitives, `static inline` (D490): 145 of the table
+since §NA22–§NA23, all but `TaskOp`'s and `debug_log`. `geng.h` has the data
+layouts — the string and bytes struct, the flat array, the transient — and
+`geng.c` is the spike's bump allocator until step 6 puts Boehm and §E18's
+scheduler behind the same names.
 
 ## How it is held
 
-- `./harness/native.py`: nine programs built natively, compiled by clang and
+- `./harness/native.py`: the primitive differential (`harness/c-prim-diff`)
+  and ten programs built natively, compiled by clang and
   gcc at `-O2` and by clang under UBSan, each run against the value a human
   wrote and against `geng-hs`.
 - `./harness/run.py -t geng-c`: every case the native target builds, printed

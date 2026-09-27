@@ -54,13 +54,57 @@ void *geng_alloc_atomic(size_t bytes);
 _Noreturn void geng_crash(const char *message);
 _Noreturn void geng_crash_todo(const char *where, void *message);
 
-/* STRINGS AND ARRAYS, as far as a literal needs them. D8's String and R2's
- * flat array are the kernel's (§NA16 step 5). */
-void *geng_string_literal(const char *bytes, int32_t length);
-int geng_string_equal(void *a, void *b);
+/* STRINGS AND BYTES (D8, §NA22). One struct for both: a length and a pointer
+ * to the bytes, which for a `String` are UTF-8. So `str_to_utf8` and
+ * `str_from_utf8` are the identity, as on the BEAM, and a slice is a view
+ * into the same bytes -- O(1), and kept alive by the interior pointer Boehm
+ * sees (D488). A literal is a static object the program emits. The bytes a
+ * `String` points at are never written; a bytes transient's are, in place, as
+ * JavaScript's `DataView` is. */
+typedef struct geng_bytes {
+    int32_t length;
+    int32_t pad;
+    uint8_t *data;
+} geng_bytes;
+
+static inline int geng_string_equal(void *a, void *b) {
+    geng_bytes *x = a;
+    geng_bytes *y = b;
+    return x->length == y->length && (x->length == 0 || __builtin_memcmp(x->data, y->data, (size_t) x->length) == 0);
+}
+
+/* ARRAYS (R2, C7, §NA22). A flat block: the length, the size of an element
+ * and whether elements are pointers, then the elements, eight-aligned. The
+ * element's size is in the header because `arr_slice`, `arr_append` and
+ * `arr_remove` do not change with the element's shape and so are not named
+ * by it (D505); `pointers` is what step 6 allocates an atomic block by. A
+ * transient's buffer is the same block, with `length` its capacity. */
+typedef struct geng_array {
+    int32_t length;
+    uint16_t size;
+    uint16_t pointers;
+} geng_array;
+
+#define GENG_ITEMS(a) ((char *) (a) + sizeof(geng_array))
+
 void *geng_array_alloc(int32_t length, size_t size, int atomic);
-int32_t geng_array_length(void *array);
-void *geng_array_items(void *array);
+
+static inline int32_t geng_array_length(void *array) { return ((geng_array *) array)->length; }
+static inline void *geng_array_items(void *array) { return GENG_ITEMS(array); }
+
+/* C7's transient, JavaScript's `_ArrayPrim_Transient`: the live count, whether
+ * the buffer has been handed on, and the buffer. A write through a transient
+ * whose buffer has escaped copies first, so a non-linear use is correct without
+ * anything checking linearity. `owner` is §N7.1's: the thread that may write in
+ * place, from the first line (§NA13), which on one thread always matches. */
+typedef struct geng_transient {
+    int32_t live;
+    int32_t escaped;
+    void *owner;
+    geng_array *buffer;
+} geng_transient;
+
+extern char geng_main_thread;
 
 /* ENTRIES. A program rooted at a value prints it; one rooted at `main` hands
  * the task to the runtime (§NA16 step 6). */
