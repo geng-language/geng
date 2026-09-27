@@ -6143,6 +6143,30 @@ backend's work begins rather than inside it.
       with the fix. A gate, or a target in `run.py`, would hold it.
       Registered 2026-09-26.
 
+### M3 — the native survey
+
+Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
+§NA1–§NA14 measured and §NA15 the questions for Gilbert.
+
+- [ ] **§NA15's ten questions** — where the backend lives, monomorphizing by
+      shape, `{}` for undetermined variables, `keepName`, amending D18/P7,
+      Boehm's configuration, D19's thread, C's flags, the toolchain, and the
+      order of the executable, `os` and the embedding ABI. Surveyed
+      2026-09-27; nothing is built until they are answered.
+- [ ] **Core records two flexible variables with one name** (§NA3). A `let`
+      of `{ a = Nothing, b = Nothing }` is `{ a : Maybe a, b : Maybe a }` in
+      Core where the checker has `a` and `a1`: `keepName` in `Type/Type.hs`
+      keeps a flexible variable's hint as it rightly keeps a rigid one's.
+      Three programs of 175 show it (`accept/core-crypto`, `gren-format`, the
+      front end). Harmless on JavaScript and the BEAM; a wrong layout under
+      monomorphization. Found 2026-09-27.
+- [ ] **D18, `portable-core.md` P7 and `concurrency-native.md` §N7.4 are out
+      of date** (§NA7). Since `race`, `Process.sleep`, `Time.every` and
+      cancellation that waits, the portable corpus needs §E18's scheduler
+      with a timer heap on native: five cases fail under P7's sequential
+      interpretation and two sleep through waits they should cancel. To be
+      amended when §NA15's fifth question is answered.
+
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
 Not scheduled work, but constraints on scheduled work.

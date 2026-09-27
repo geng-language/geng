@@ -1056,7 +1056,8 @@ gated on byte-identical Core.
   Gleam (`beam-production.md`, `open-items.md` "M2 — a top-tier BEAM
   target").* *Closed 2026-09-27: every item built, and the pre-M3 gate's
   questions answered (D479–D487, `pre-m3-tail.md`, `pre-m3-js.md`).*
-- **M3 · Native.** Backend + GC + C ABI.
+- **M3 · Native.** Backend + GC + C ABI. *Surveyed 2026-09-27
+  (`docs/m3-native.md`); §NA15's questions are Gilbert's.*
 - **M4 · Self-host the frontend**, incrementally, gated on byte-identical Core
   against the Haskell frontend per phase.
 - **M5 · WASM**, and the runtime/effect layer per target.

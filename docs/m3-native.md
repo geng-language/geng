@@ -1,0 +1,675 @@
+# M3 · The native survey
+
+Status: **survey, written 2026-09-27, before any backend code.** M2 closed the
+same morning (D487). `DESIGN.md` names M3 in one line — "Backend + GC + C ABI"
+— and a great deal has been decided for it since M0: C through `Low` (D3, D4),
+Boehm behind one `geng_alloc()` (D5, D6, D47), a trampoline (D14), a stack guard
+(D19), an embedding ABI (D7, D15, D20, D21, `ffi.md` F5), mandatory
+monomorphization (R2), an `os` runtime (D18, D24, `portable-core.md` P5–P7)
+and six constraints from `concurrency-native.md` §N7. Most of it was decided
+before there was a Core to measure, and the M1a spike (`m1a-c-spike.md`) was
+the one measurement: seven monomorphic programs. This document measures the
+rest against the tree as it is, at geng-lang `f5ba91a` and compiler
+`92df3d42`. As with `m2-beam.md` §BM1–§BM17, these sections stay as written
+when the work lands below them.
+
+What it built, all in `bench/native-survey/`:
+
+- **`mono/mono.py`**, which walks a program's passed Core from `main`, doing
+  what a monomorphizer would do without writing anything, and counts the
+  copies, their size, the layouts and what stays open (§NA3);
+- **`census/`**, which classifies every corpus case by what a native target
+  would need to run it, counts the primitive table per backend and lists
+  `core`'s host rows (§NA4, §NA5, §NA6);
+- **`spike-boehm/`, `alloc-heavy/`, `deep-stack/`**, the spike's programs and
+  an allocation-heavy one on Boehm, and D19 prototyped under Boehm (§NA8);
+- **`int-ub/`, `float/`, `compile-time/`**, what C's undefined behaviour,
+  its floating point and its compile times mean for the emitted code (§NA9,
+  §NA10).
+
+Governing decisions: **D1** (a backend after JavaScript is Geng reading
+serialized Core), **D3/D4** (C, through `Low`), **D5/D6/D47** (Boehm, no
+Cheney-on-the-MTA), **D7/D15/D20/D21** and `ffi.md` F5 (the embedding ABI),
+**D9** and `representation.md` R1–R4 (monomorphization terminates, and native
+has no uniform representation), **D14** (trampoline), **D18** and
+`portable-core.md` P7 (the `os` runtime interprets `Task`), **D19** (stack
+exhaustion is a Geng crash), **D24** (`os` is portable, Linux first),
+**D173** and `jvm.md` §V5 (held to the JVM), **D331** (values are the same on
+every platform; resource limits are not), **D350** and `m1b-bracket.md` §E18
+(the scheduler's specification).
+
+---
+
+## NA1 · What the spike left, and what it did not reach
+
+`harness/spike.py` is a gate and passes: seven programs through `Core.Low`
+(1,694 lines) and `Generate.LowC` (966), in the fork, each checked against a
+value a human wrote. Its finding is that **Core carries enough for the layout
+of monomorphic code**; `FINDING.txt` lists 22 things `Low` derived from Core,
+2 it had to compute (a lambda's captures, a join's renamed parameters) and
+nothing Core could not say.
+
+What it covers is small, on purpose (§X10). `Low`'s `Rep` has nine cases —
+`Int`, `Float`, `Char`, `String`, the empty record, an enum, a datatype, a
+record and a closure — and its C kernel supplies **15 of the 178 live
+primitives** (`i32` and `f64` add, sub, mul, neg, div, eq, lt, and `i32`
+rem). Not in it at all:
+
+| | what native needs |
+|---|---|
+| `Int64`, `UInt64`, `UInt32`, the narrow integers, `Float32` | a `Rep` each (R2.1) and their primitives |
+| `Array`, `Bytes`, the transient | a flat block (R2), `ArrOp`/`BytesOp`/`TransientOp`, and §N7.1's owning thread |
+| `String` as `core` has it | D8's UTF-8 with `StrOp`'s 18 primitives |
+| `Task`, `Source` | §E18's scheduler (§NA7) |
+| polymorphic code | §NA3 |
+| a collector | the spike never frees (§X8) |
+
+So the spike answers the question D22 put to it and is a small fraction of a
+backend: the BEAM's backend is 7,874 lines of Geng, and its primitive table and
+runtime another 2,000 of Erlang (§NA5).
+
+## NA2 · Where the backend lives
+
+The spike is Haskell in the fork. D1 put M2's backend in Geng — "proves the IR
+boundary is real, and builds the self-hosting muscle" — and `m2-seam.md` §DS7.1
+found that it was added on the far side of the seam without the Haskell side
+learning its name: a `beam` build stops at the passed stage, writes Core, and
+`packages/beam-backend` reads it.
+
+Three things lean the C backend the same way, and one is new:
+
+- **The seam is built and carries a backend.** A `c` target is a row in the
+  target table and a branch in the front end, as `beam` was (§BM23).
+- **`Low` is meant to outlive C.** D4 exists so that `Low` can feed a second
+  printer; M5's WasmGC backend will be Geng (D1), and a `Low` in Haskell would
+  be ported for it anyway, or duplicated.
+- **The backend is its own first real program.** A C backend written in Geng
+  compiles, at the end of M3, to a native executable of itself. M2 needed
+  `~/prj/beam-experiment` to find what the BEAM backend lacked (§EI21); M3 has a
+  compiler — if it is the BEAM backend's size, 8,000 lines of Geng with every
+  shape a compiler has — as its first user,
+  and a native `geng-c` against the same program on node is the benchmark M3 is
+  measured by. `gren-format`, 1,977 definitions and already Geng, is the second.
+
+What stays in Haskell is **the monomorphization pass** (§NA3), for the reason
+the specializer is there: the passes are the fork's (`Core.Pass`), they run
+before the passed stage is written, and `Core.Pass.Specialize` already has the
+matching and substitution a type-level pass needs (`matchT`, `substituteT`,
+exported for `Core.Pass.Inline`). A native build would run it and write
+monomorphic Core; the Geng backend never sees a type variable.
+
+**Leaning: `packages/c-backend`, Geng, reading the passed stage; `Low` ported
+from the spike rather than rewritten; monomorphization a Haskell pass that
+runs for the `c` target.** The spike stays as the gate it is until the Geng
+backend passes its seven programs, and is then deleted with its kernel.
+
+## NA3 · Monomorphization, measured
+
+R2 decides that native has no uniform boxed representation, so every
+polymorphic definition is copied per type. `state-of-geng.md` §3 records what
+is not built: the specializer copies only definitions a class witness rides on
+(D126), and nothing produces `ETyLam`/`ETyApp`, so "Native does need it, which
+makes it M3 work — and it is why the C spike checked only monomorphic
+programs." Nothing had measured what it would cost or whether Core can drive
+it.
+
+**Core can drive it without the two nodes.** Every expression carries its type
+(C2), so a use of a polymorphic global carries the type it is used at, and
+matching the definition's type against it is the instantiation. `mono.py` does
+exactly that from `main`, over 175 programs — the 144 corpus accept cases, the
+30 programs `suites.py` builds, and the compiler's front end — as the passed
+Core `bench/deep-tail-recursion/census.py dump` writes. Three things the walk
+had to learn about Core on the way, each a fact a real pass needs:
+
+1. **Quantification is implicit.** `Core.Lower.Expression` leaves binder types
+   unquantified — "a `TForall` with no `ETyLam` to bind is decoration" — at the
+   top level and in a `let` alike. A top-level definition's variables are the
+   free variables of its type, and a local's are what is still free in its type
+   once the enclosing instantiation is applied.
+2. **A use site's function type is not in the definition's arity shape.**
+   `Task.mapError` uses `composeL`, declared `(b -> c), (a -> b), a -> c`, at
+   `(b -> c), (a -> b) -> (a -> c)`; and `Json.Decode.map3` uses `map2` with
+   its `value` bound to a function, so the substituted type has an arrow
+   inside an arrow. C3's "maximal collapse" holds for a type as written and
+   has to be applied again after a substitution; matching flattens arrows.
+3. **One defect** — below.
+
+### What it costs
+
+`copies` is (definition, instantiation) pairs against the distinct definitions
+reached; `nodes` is expression nodes over every copy against every definition
+once. Medians and maxima per population:
+
+| | programs | definitions reached | copies × | nodes × |
+|---|---:|---:|---:|---:|
+| corpus | 144 | 100 (median) | 1.20 (max 2.59) | 1.08 (max 2.00) |
+| suites | 30 | 596 (median) | 1.84 (max 4.73) | 1.35 (max 2.30) |
+| the compiler's front end | 1 | 3,059 | **5.60** | **2.67** |
+
+The front end is the number that matters, and it is where the corpus stops
+being representative: 3,059 definitions become 17,120 copies, and 147,126 nodes
+become 392,650. The most copied are `Basics.apR` (`|>`, 1,888 types) and
+`apL` (`<|`, 1,109), which are two nodes each, then `String.Parser.Advanced.map2`
+(426), `Bytes.Decode.map` (422) and `Array.map`, `foldl` and their helpers
+(240 each). 2,423 distinct closed record types are reached, so 2,423 struct
+layouts.
+
+### Copying by shape, not by type
+
+A copy of `Array.map` at `Array { name : String }` and one at `Array Token`
+are the same C: after the specializer, a polymorphic definition does nothing
+with a value of type `a` but move it — store it, load it, pass it, return it —
+so what its code depends on is the value's **size and register class**, not
+its type. The witness path is what makes that true: anything that inspects an
+`a` (`==`, `compare`, `inspect`, arithmetic) does so through a witness, and the
+specializer has already made those copies per type (D126). Go stencils its
+generics by "GC shape" for the same reason.
+
+`mono.py` keys a copy by the shape of each type argument as well: `I1`, `I2`,
+`I4` (`Int`, `UInt32`, `Char`, and an all-nullary datatype, which the spike made
+its tag), `I8` (`Int64`, `UInt64`), `F4`, `F8`, `U` (the empty record) and `P`
+(every pointer: a record, a datatype with a field, a closure, a string, an
+array). A **row variable** is keyed by the record's layout — each field's name
+and shape — because it fixes the offsets of the fields beside it; that moved
+the front end by one copy. Pointers are kept apart from `I8` although they are
+the same size under Boehm, so that a precise collector could still be given a
+pointer map (`DESIGN.md` §4.3c's reversibility).
+
+| | copies × by type | by shape | nodes × by type | by shape |
+|---|---:|---:|---:|---:|
+| corpus, median (max) | 1.20 (2.59) | 1.08 (1.76) | 1.08 (2.00) | 1.04 (1.51) |
+| suites, median (max) | 1.84 (4.73) | 1.11 (1.31) | 1.35 (2.30) | 1.04 (1.19) |
+| the front end | 5.60 | **1.12** | 2.67 | **1.06** |
+
+**Keyed by shape, monomorphization costs the front end 6% more code**, where
+keyed by type it costs 167%. R1 already calls the extent a code-size knob and
+not a semantic choice, and the knob has a setting nobody had measured.
+
+What shape-keying asks of `Low`: a copy is named by its shapes, a datatype's or
+record's layout is computed from its fields' shapes (so `Maybe { name : String }`
+and `Maybe Token` are one layout, a tag and a pointer), and a closure's C
+signature is its parameters' and result's shapes. It is also the right key for
+the two targets after C: on WasmGC and the JVM every `P` is one reference type
+(`anyref`, `Object`), so the same key gives each a copy per primitive shape and
+one for everything else, which is what those runtimes want (`jvm.md` §V5).
+
+### What stays open: 26 programs, all of one kind
+
+A **residue** is a node whose type is still open once every enclosing
+instantiation is applied. 16 corpus programs, 10 suite programs and the front
+end have some (678 nodes in all). Every one read is a variable that nothing
+in the program determines:
+
+- the error type of a task that never fails — `Task x {}` from
+  `Console.write`, `Task error Bytes` in `core`'s crypto tests;
+- the success type of one that never succeeds — `Task.fail` into
+  `Task.andThen`, `bracket`'s resource where acquiring fails;
+- the message type of a `Source` nothing emits to, an empty `[]`, a
+  `Result` that is never `Ok`, a `Decoder b` whose value is thrown away.
+
+No value of such a type is ever built, so any layout serves, as long as every
+occurrence of the variable gets the same one. **Leaning: default an
+undetermined variable to `{}`**, `U`, which is GHC's `Any` and costs no storage;
+it is the only rule that needs no analysis.
+
+### The defect: two variables with one name
+
+Three programs fail to match rather than stay open, and all three are one
+defect. In `accept/core-crypto`'s `aesGcm`,
+
+```gren
+defaults =
+    { iv = twelve, additionalData = Nothing, tagLength = Nothing }
+```
+
+is recorded in Core as `{ additionalData : Maybe a, iv : Bytes, tagLength :
+Maybe a }` — **one variable where the checker has two**; the error message for
+the same binding says `{ a : Maybe a1, b : Maybe a }`. Eight lines reproduce it
+(`{ a = Nothing, b = Nothing }` in a `let`). The same happens in `gren-format`'s
+`renderGluedLambdaField` (`comment` and `lambdaBodyBox`, both `Maybe a`) and in
+the front end's `latestVersion` (four `Dict`s recorded as one `Dict k v`).
+
+The cause is `keepName` in `Type/Type.hs`, which `toNodeTypes` uses to name the
+variables of every node type in a module at once. It keeps a variable's own
+name rather than renaming on a clash, on purpose: two definitions that each
+write `a` in their signature are not a clash, and renaming would make a body's
+type disagree with its signature, which is how a witness parameter is looked up
+(§G26). The reasoning is right for **rigid** variables, which are scoped to one
+definition. A **flexible** variable named from a constructor's own parameter —
+`Nothing : Maybe a`, instantiated twice — is two variables with the hint `a`,
+and `keepName` makes them one. Node types are the fork's alone
+(`m1a-node-types.md`), so this is not stock's, and nothing but a pass that
+reads types can see it: JavaScript and the BEAM erase them. §MT5's defect was
+the same class — a Core type looser or tighter than the checker's — found the
+same way, by a pass that believed the types.
+
+Natively it is a wrong layout, not a crash: the monomorphizer would bind `a` to
+the first field's type and lay out the second field with it. **It is to be
+fixed before monomorphization is built**, and `mono.py`'s mismatch column is
+the test: zero across the 175 programs.
+
+## NA4 · The corpus a native target can run: 116 of 144
+
+`census/corpus.py` classifies every accept case by what running it needs. A case
+declares no runtime of its own — the harness writes one into the manifest
+(`run.py`) — so what decides is its `requires` and what it imports.
+
+| | accept cases |
+|---|---:|
+| **portable: `core`'s effects only** | **116** (100 `pure`, 12 `task`, 4 `main`) |
+| needs a `c` row of its own (`inbound-round-trip`, `outbound-round-trip`) | 2 |
+| needs `c` rows in a package (`log-lines`: `Log`, and `core`'s `Outbound.out`) | 1 |
+| JavaScript only — the 25 `geng-beam` does not run | 25 |
+
+Of the 116, 104 link no host extern but `Console.write`; the other 12 link
+`Process.sleep` (8), `Time.now` (2), `Time.every` (2) and one each of the rest
+(§NA6). The BEAM runs 119: these 116 and the three with `erlang` rows. Three of
+the BEAM's are recorded divergences — `bytes-widths` (A1's non-finite floats),
+`main-stalled-exit-status` and `time-every-closed-source` (D372's stall
+detection) — and a native runtime, with IEEE floats and one process, should
+pass all three.
+
+The 25 are ten FFI cases that are about `js` (`ffi-roundtrip`, `source-fan-in`,
+`task-cancel-stops` …), whose native twins are `c` rows rather than an `os`
+package, and fifteen `node` and package cases:
+
+| | cases | native needs |
+|---|---|---|
+| P5's `os` modules as written | `node-filepath`, `node-filehandle-metadata`, `node-process`, `node-childprocess` | `Os.Path`, `Os.File`, `Os.Env`, `Os.Process` (`node-process` also asks for the platform and architecture, which P5 does not list) |
+| `os` with streaming reads | `node-filesystem`, `node-childprocess-spawn` | a `Stream` over a file or a pipe, and a timer beside a child |
+| outside P5 | `node-filesystem-watch`, `node-signals`, `node-http-server`, `node-httpclient`, `core-stream`, `core-crypto`, `core-crypto-unreleased`, `inspect-core-types`, `main-crash-exit-status` | `Os.Net` is post-M3; signals are not portable (P5 rule 3); crypto and Web Streams have `js` rows only; the crash case's expected text is V8's |
+
+So **the portable corpus is M3's floor and the `os` package is its second
+half**, as the `beam` package was M2's.
+
+## NA5 · The primitive table: 178 live, and what each backend spent on it
+
+`Core.Prim.allPrims` has 186 entries (`Core/Prim.hs`), 7 of them retired and
+`DebugLog` without a type, so **178 live primitives** — D73's "~150" has grown
+with `Task`'s context and map (D449, D477) and the float-word conversions.
+`census/prims.py` compiled every accept case with `GENG_DUMP_PRIMS` and
+`census/sizes.py` counted each group's implementation (lines, then lines of
+code):
+
+| group | live | the corpus reaches | JavaScript | BEAM `geng_prim.erl` |
+|---|---:|---:|---:|---:|
+| `IntOp` | 59 | 59 | 142 / 78 | 212 / 65 |
+| `FloatOp` | 28 | 22 | 42 / 25 | 253 / 130 |
+| `ConvOp` | 34 | 34 | 132 / 65 | 212 / 106 |
+| `StrOp` | 18 | 18 | 140 / 107 | 175 / 77 |
+| `BytesOp` | 8 | 8 | 63 / 38 | 80 / 29 |
+| `ArrOp` + `TransientOp` | 7 + 7 | 7 + 6 | 107 / 72 | 69 / 18 |
+| `TaskOp` | 17 | 17 | 736 / 480 (the scheduler) | 74 / 26 (the scheduler is `geng_rt`) |
+
+The seven the corpus never reaches are exactly `prim-coverage`'s own
+`prims-unreachable` list (`f32_abs`, `ceil`, `floor`, `sqrt`, `trunc`,
+`f64_abs`, `tr_length`), and eight more are reached only by `prim-coverage`.
+A native case reaches between 7 and 171 primitives, median 26, so **a C kernel
+of about 30 primitives runs half the corpus**, and `prim-coverage` is the case
+that says the table is complete, as it was on the BEAM (§BM19.5–§BM19.10).
+
+What C makes different from both hosts, group by group, is §NA9's: `IntOp` is
+where C's undefined behaviour lives, `FloatOp` and `ConvOp` are where its
+floating point and its locale do, and `StrOp`'s semantics are the BEAM's —
+both are UTF-8 with byte offsets (D8), so `geng_prim.erl`'s `StrOp` rows are
+the specification to port rather than JavaScript's.
+
+## NA6 · `core`'s host rows: ten, and none of them is hard
+
+`census/externs.py`: `core` has 18 externs. Five `@externPure` have a Geng body
+every backend compiles (`Bytes.Decode.guard`, `Json.Value.parseWith`, both
+`shortestDigits`, and `String.split`, which also has `js` and `erlang` rows),
+so native needs nothing for them. Three are the BEAM boundary's
+(`Inbound.check`, `Outbound.out`, `Migrate.check`) and are reached only by the
+three cases in §NA4 that need `c` rows. **The ten `@extern`s are what a C
+runtime has to supply:**
+
+| extern | C |
+|---|---|
+| `Console.write`, `Console.writeErr` | `write(2)` in a loop until every byte is written |
+| `Time.now` | `clock_gettime(CLOCK_REALTIME)`, milliseconds as `Int64` |
+| `Time.here` | `localtime_r`'s `tm_gmtoff` |
+| `Time.getZoneName` | `TZ`, then `/etc/localtime`'s link, then `/etc/timezone`, then the offset — `geng_core_time.erl`'s order |
+| `Time.every`, `Time.cancel` | a timer in the scheduler's heap, emitting into a `Source` and retired when `emit` answers `closed` (D486) |
+| `Process.sleep` | a timer in the same heap, cancellable (§NA7) |
+| `Random.entropy` | `getrandom(2)` |
+| `Bytes.hostEndianness` | a constant |
+
+**No `c` row exists anywhere** — in `core` or any package; the three in the
+tree are corpus cases (`accept/ffi-extern-body`, which has a body, and two
+rejects). `Core.Target` already maps `ExternC` to `Native`. The rows above are
+543 lines of JavaScript and Erlang together in `core/src/Ext` today; `Time.js`
+is 41 lines and `geng_core_time.erl` 121.
+
+## NA7 · The runtime: D18's premise has not held since `race`
+
+D18 (2026-09-04) says "M3's native runtime interprets `Task` synchronously with
+blocking I/O, single-threaded", and `portable-core.md` P7 spells it out:
+`Task.concurrent` runs its children **sequentially**, `Source.next` with no
+pending emitter is a crash "since nothing in a single-threaded blocking runtime
+could ever wake it", and timers are packages the `os` runtime does not provide.
+§N7.2 already amended the first part — the interpreter is to be "a scheduler
+with one process, not a direct recursive evaluator" — and §N7.4 says "M3's
+single-threaded interpreter has no cancellation".
+
+**The corpus contradicts all three**, and the reason is what M1b added after
+D18: `Task.race`, `Process.sleep` and `Time.every` in `core` (D339's table of
+P1's effects), cancellation that waits for release handlers (D107, D108), and
+`Source` (D71). Portable cases a sequential evaluator gets wrong:
+
+| case | what a sequential, blocking runtime does |
+|---|---|
+| `task-race` | the first child, a bracketed `sleep 5000`, wins; the loser is never started, so "released the loser" is missing |
+| `task-parallel` | a child waits on a `Source` a later child closes: deadlock in argument order; and a `race` must cancel a child asleep for 5 s |
+| `task-context` | a loser listed first sleeps 5,000 ms and wins; a spawned child closes a gate its parent waits on |
+| `task-combinators` | `map2` must answer the second child's failure; a killed sleeping process runs on |
+| `time-every` | two tickers fan into one `Source` while the reader is parked — P7's crash rule kills it |
+| `time-every-closed-source`, `main-stalled-exit-status` | need stall detection: an empty run queue and no live timer is exit 1 with §E18's line |
+| `concurrent-cancel-waits`, `prim-coverage` | right output, after sleeping through 5 s waits instead of cancelling them |
+
+So the native runtime is **§E18 itself**, as JavaScript's and the BEAM's are:
+process trees of §E18.1's nodes, a run queue drained in batches, waits with
+tokens, kills that collect release handlers, `concurrent` and `race` as a scope
+that settles once, and `Source` with one parked reader. The JavaScript helpers
+that implement it are 575 lines (374 of code) plus 84 for `Source`
+(`Generate/CoreJS/Prim.hs`); `geng_rt.erl` is 1,650 but carries OTP too.
+
+**What it waits on is only a clock.** None of the 116 portable cases needs a
+file descriptor's readiness: the one external wake is a timer, and a console
+write may block. So the loop is: drain the run queue; if it is empty and a timer
+is live, `clock_nanosleep` to the earliest deadline and fire it; if it is empty
+and none is, `main` has stalled. That is simpler than an event loop and is
+still not D18's blocking evaluator. **`poll` arrives with the `os` package**,
+the day something waits on a pipe, a child, `inotify` or a socket beside a
+timer (`node-childprocess-spawn`, `node-filesystem-watch`, `node-http-server`),
+and not before.
+
+This amends D18, P7 and §N7.4, which are to say what §N7.2 already does:
+one thread, one scheduler, §E18's semantics, and a blocking call only where
+nothing else could be waiting. §N7's other obligations are unchanged and are
+cheaper for it — release handlers already hang off the process state in §E18
+(§N7.4's "not the C stack"), and `concurrent`'s order stays unspecified (§N7.3).
+
+## NA8 · Boehm and the stack, measured
+
+**D5 holds; its cost is object size, not collection.** `alloc-heavy/` is C in
+the shapes `Low` emits, best of three at `-O2` (seconds, and ns an
+allocation):
+
+| workload | never free | `GC_malloc` | `GC_malloc_atomic` where there is no pointer |
+|---|---|---|---|
+| a list of 10 × 10M cells, folded | 1.16, 11.6 ns (RSS 2.3 GB) | 1.71, 17.1 ns (23 collections, 425 ms, RSS 484 MB) | — |
+| a tree, 42M allocations | 0.76, 18.0 ns | 1.08, 25.7 ns | — |
+| 100M closures over one `Int` | 0.85, 8.5 ns | 0.78, 7.8 ns | 0.64, 6.4 ns |
+| 200M boxed `{ x, y }` | 1.62, 8.1 ns | 2.85, 14.3 ns | 2.01, 10.1 ns |
+| 240 MB live and nine lists of garbage | 1.16 | 2.23 (heap 922 MiB) | — |
+
+So Boehm costs 1.4–1.9× a heap that never frees, and the arena is not free
+either (half a second to a second of page faults per 1–3 GB). Three findings a
+decision has to take:
+
+- **An atomic twin of `geng_alloc`.** Pointer-free objects — a record of
+  scalars, a string, a byte block, a closure whose environment holds no heap
+  pointer (its code pointer is into the text) — are 1.4× faster allocated
+  atomic, and `Low` knows which they are from their representations.
+- **Object size is the largest effect.** The spike lays out `Cons Int` in 24 B
+  (a tag, four bytes of padding, then the payload); moving a leading 4-byte
+  field into the tag's padding makes it 16 B, which Boehm still puts in a 32 B
+  slot while all-interior-pointers is on (its default adds a byte to every
+  object). Both together take the list from 1.68 to 0.96 s and its heap from 434
+  to 154 MiB. Turning interior pointers off needs a rule that emitted code never
+  holds only an interior pointer to a live object, or `GC_REGISTER_DISPLACEMENT`
+  for the offsets it does hold, and an optimizer that keeps a derived pointer
+  and drops the base is the risk.
+- **Parallel marking is off unless asked for, and should stay off.** It halved
+  the tree's collections (199 → 91 ms) and made small frequent ones 2.5× slower
+  (the records, 2.9 → 7.1 s); a list does not parallelize.
+
+**The toolchain.** The nix store's Boehm 8.2.12 is linked against nix's glibc
+2.42 and will not load into a program linked by the system's gcc against glibc
+2.39; `build-boehm.sh` builds the release against the system's. A backend that
+emits C needs the C compiler, its libc and Boehm to come from one place, which
+for this repository is `devbox.json`, as OTP 27 is for the BEAM (§BM24.1).
+
+**D19, prototyped with Boehm** (`deep-stack/`). `main` calls `GC_INIT()`, then
+runs the program on a thread `GC_pthread_create` makes with a 1 GiB stack and a
+1 MiB guard; the thread installs its own `sigaltstack` and a `SIGSEGV` handler
+that checks the fault address against the guard, writes the message with
+`write(2)` and exits 3. It works:
+
+| | |
+|---|---|
+| the default 8 MiB stack, a naive `sum` over a million | `SIGSEGV`, 139 |
+| 1 GiB: `sum` over 1M, 10M, 60M | 0.05, 0.52, 2.8 s |
+| 1 GiB: `sum` over 70M, 100M | the message, exit 3 |
+| 2 GiB: `sum` over 100M | 4.7 s |
+
+A 16-byte frame is about 67 million a GiB and a 128-byte one 8.4 million.
+Boehm scans only the used part of a stack, conservatively, at 50–90 ms a GiB
+on one core, and every cell held only from a deep stack survived a collection;
+the negative control, a disguised pointer, is collected as it should be. Four
+things the prototype found: a thread Boehm was not told about aborts the
+program the first time it allocates, so the program thread must be Boehm's; the
+stack's pages stay resident after a deep recursion returns (`madvise` would
+give them back); a frame larger than the guard is the one hole, closed by gcc's
+default `-fstack-clash-protection` and to be passed explicitly to clang; and
+Ubuntu's gcc adds a stack-protector canary to a frame that takes a local's
+address, which doubles a small frame.
+
+The alternative — raise `RLIMIT_STACK` and re-exec — also works, and passes the
+huge limit on to every child process. **Leaning: the thread.**
+
+## NA9 · What C's semantics ask of the emitted code
+
+**Integers** (`int-ub/`). Wrapping `+`, `-`, `*` and `negate` done in the
+unsigned type and cast back is byte-identical to signed arithmetic under
+`-fwrapv`, in gcc and clang at `-O2`, and without either both compilers fold
+`i + 1 > i` to true. The one cost found is an `Int` loop counter clang would
+vectorize if overflow were undefined (7.5 ms against 35.5), which generated code
+rarely has and the hand-written kernel avoids by indexing with `size_t`.
+`INT_MIN / -1`, `INT_MIN % -1` and a division by zero are `SIGFPE` on x86 for
+all eight widths; A3's guards cost nothing measurable (1.26 → 1.24 ns). A shift
+of a negative value left, or by the width or more, is undefined; `shl` and
+`ushr` shift the unsigned type. A float-to-integer cast out of range is
+undefined, and A10 saturates in Geng before the primitive, whose precondition
+is "in range". The spike's seven programs are clean under
+`-fsanitize=undefined,float-cast-overflow`.
+
+The spike's primitives are out-of-line calls into `geng_kernel.c`, so every `+`
+is a call: 1.04 ns against 0.18 inline. **The kernel's primitives are
+`static inline` in a header.**
+
+**Floating point** (`float/`). Four rules, each with the measurement that
+makes it one:
+
+- **`-ffp-contract=off`, always, explicitly.** gcc with `-std=gnu17` and
+  `-march=native` fuses `a * b + c` into an FMA — in one expression, across
+  `static inline` primitives, across two statements — and changes fdlibm's
+  answers (sin 140 differences over 20,027 inputs, cos 77, tan 162, pow 6 …);
+  clang fuses a single expression even under `-std=c11`, and on aarch64 at its
+  default target. `-std=c11` alone stops gcc and not clang; gcc ignores
+  `#pragma STDC FP_CONTRACT OFF`. With the flag both compilers give zero
+  differences, which is D331 and `m2-fdlibm.md`'s bit-for-bit rule on one
+  more target.
+- **Never `-ffast-math`**, and x86-64's SSE (`FLT_EVAL_METHOD` 0) rather than
+  x87, which `-m32` would emit.
+- **Never `setlocale`.** Under a `de_DE` `LC_NUMERIC`, `strtod("3.25")` is 3
+  and `printf` writes `3,25`. A program starts in the `C` locale and the
+  runtime leaves it there; Geng's strings are UTF-8 and need none. This is
+  the C half of M7's EUC-KR item: the locale is the program's data, not the
+  runtime's mode.
+- **glibc's `strtod` is correctly rounded** — it matched Python's `float` on
+  all 249,995 strings tried, hard cases and 50,000 exact midpoints among them
+  — so `ConvOp`'s parse can be it, in the `C` locale.
+
+**What could not be measured:** i386 and aarch64 at run time, musl's `strtod`,
+and Windows.
+
+## NA10 · Compile time, and how the output is cut
+
+`compile-time/` times gcc and clang on generated C of `Low`'s shape (wall
+seconds; peak memory):
+
+| | 100k lines, one unit | 100k, 16 units at once | 1M lines, one unit | 1M, 16 units |
+|---|---|---|---|---|
+| gcc `-O0` | 2.8 | 0.47 | 29.7 (1.8 GB) | 4.4 |
+| gcc `-O2` | 12.3 | 1.48 | 149.8 (2.8 GB) | 13.5 |
+| clang `-O0` | 1.2 | 0.32 | 10.6 | 1.9 |
+| clang `-O2` | 11.1 | 1.41 | 108.7 | 13.5 |
+
+Time is linear in size, and 16 units at once cost 1.7–2× the CPU (the header
+is read in every unit) and a seventh to a tenth of the wall time. A program's
+C is therefore **cut into units and compiled in parallel**, which costs
+inlining across units unless LTO is on, and the header of types and prototypes
+grows with the program (35,000 lines at a million). How many lines of C the
+front end's 155,807 shape-keyed nodes make is not known until `Low` exists;
+it is the number that decides the default optimization level for `geng make`.
+
+## NA11 · The C ABI: both directions, and D19 in someone else's process
+
+"Backend + GC + C ABI" is M3's line, and the ABI is two things `ffi.md` decided
+without a backend to hold them to.
+
+**Calling out: `c` rows.** F1's syntax takes `c` today and `Core.Target` maps it
+to `Native`; nothing implements it. On JavaScript and the BEAM what crosses an
+extern is the host's own types, checked on the BEAM (D401, `Inbound`/
+`Outbound`); in C there is no host type for a record or a custom type, so F2's
+"handles" is what crosses, and F2's scalar rows (`int32_t`, `double`, a
+`uint8_t` buffer and a length for `Bytes`, UTF-8 for `String`) are what a `c`
+row sees. The two corpus cases in §NA4 (`inbound-round-trip`,
+`outbound-round-trip`) and `log-lines` are the first users, and `ffi-roundtrip`
+and its siblings want `c` twins.
+
+**Calling in: F5's embedding ABI**, a `.so` with a generated header, status
+returns (D21) and a handle table rooted in Boehm (D7). Two things this survey
+found against it:
+
+- **D19 was written for an executable.** An embedded library runs on the host's
+  thread, whose stack Geng did not size and whose guard page and signal
+  handlers are the host's — Go's runtime installs its own `SIGSEGV` handler,
+  and a Go host's cgo calls run on a system stack of its choosing. The executable's design does not
+  carry. What would is running each entry point on a stack Geng owns — a
+  `swapcontext` onto it, which is not a thread and so not what D15 rejected —
+  registered with Boehm and guarded as §NA8's is, with D21's `longjmp` back to
+  the boundary from the handler. That is a prototype, not a measurement, and
+  it is not done.
+- **§NA8's thread rule is D20's global lock from the other side.** Boehm aborts
+  on an allocation from a thread it does not know; a host calls in from
+  whichever thread it likes, so every entry point registers its thread
+  (`GC_register_my_thread`) under the lock. F5 has the lock and not the
+  registration.
+
+**Leaning: `c` rows and the executable at M3's first half, the embedding ABI
+at its second**, with Go as the first host, as `DESIGN.md` §4.3d says ("the one
+we prove against, not the one we get to last").
+
+## NA12 · The `os` package
+
+P5 designed the `os` surface's shape — `Os.Path`, `Os.File`, `Os.Directory`,
+`Os.Env`, `Os.Process`, no descriptors, no `errno`, Rust's `ErrorKind` — and §NA4
+shows which of the corpus's `node` cases it would carry: four as written, two
+more with streaming reads. Three things have moved since P5 was written:
+
+- **`Stream`** (`packages/stream`) exists and is `node`'s answer to a file or
+  a pipe read in pieces; `os` has to decide whether its `File` reads answer a
+  `Stream`, which is D24's first package that is `any` in its API and per-runtime
+  in its rows.
+- **M7's operating-system strings.** `Os.Env` is where environment variables and
+  arguments are first read on native, and M7 registered that they are bytes
+  before they are a `String` (Gilbert may run in an EUC-KR locale). Designing
+  `Os.Env` at M3 answering `String` only would be building what M7 is to undo.
+- **Capabilities** (P4, D258): `node` mints its tokens in `main`; `os` needs the
+  same shape, and the rule that only the application mints.
+
+Leaning: **`os` is M3's second half and starts as its own survey**, as
+`geng/beam` did (`m2-interop.md`), with the six `node` cases as its first
+corpus.
+
+## NA13 · Held to the JVM and WasmGC (D173, `jvm.md` §V5)
+
+- **`Low` does not become C-shaped.** §NA3's shape key is the first thing to
+  hold to it: on WasmGC and the JVM every `P` is one reference type, so the same
+  key gives those targets a copy per primitive shape and one for all references,
+  which is what their runtimes want. What is C's alone — the atomic twin, the
+  tag packing, interior pointers — stays in the printer and the runtime, not in
+  `Low`'s representation.
+- **No semantics on `musttail` or `goto`**: the trampoline stays D14's (D479
+  made local mutual tail groups loops on every backend already).
+- **Nothing observable on pointer identity** (D141), which a flat array and a
+  struct-per-record make no easier to break than today.
+- **§N7.1's transient owner** is a field of the transient from the first line.
+
+## NA14 · What M3 is measured against
+
+M2 had `bench/languages`: fib, `map_sum`, `word_count` and `split`, against
+Erlang, Elixir and Gleam (§TT10), and `bench/js-languages` on node. The same
+four workloads natively, against hand-written C as the ceiling and **Go**
+(`go1.27.1` is installed) as the peer — a garbage-collected native language
+whose programs look like Geng's — and against Geng's own node and BEAM
+numbers, is the micro half. The macro half is §NA2's: the C backend compiling
+itself, native against node, and `gren-format` over the 1.3 MB `geng fmt
+--check` measures on JavaScript (4.17 s, §JS12). OCaml, the closer peer, is not
+installed; nix has it, and whether it is worth the toolchain is Gilbert's.
+
+## NA15 · What blocks the work — for Gilbert
+
+1. **Where the backend lives.** `packages/c-backend` in Geng reading the passed
+   stage, with `Low` ported from the spike (§NA2)? *Leaning: yes; the
+   monomorphization pass in Haskell, beside `Specialize`.*
+2. **Monomorphize by shape.** Copies keyed by each type argument's size and
+   register class, pointers apart, row variables by layout — 1.06× the front
+   end's code where copying by type is 2.67× (§NA3)? *Leaning: yes, and R1's
+   "a code-size knob" is where it is recorded.*
+3. **Undetermined variables default to `{}`** (§NA3)? *Leaning: yes.*
+4. **Fix `keepName` for flexible variables first** (§NA3's defect)? *Leaning:
+   yes, as the first commit, with `mono.py`'s mismatch column at zero as the
+   test and a corpus case of the eight lines.*
+5. **Amend D18, P7 and §N7.4**: the native runtime is §E18's scheduler on one
+   thread, with a timer heap and stall detection, and `poll` when the `os`
+   package needs it (§NA7)? *Leaning: yes.*
+6. **Boehm's configuration** (§NA8): an atomic `geng_alloc`, the tag-padding
+   packing, serial marking; interior pointers left on until `Low` can promise
+   to keep base pointers. *Leaning: the first three now, interior pointers
+   measured again on real programs.*
+7. **D19 as a thread with a big stack**, 1 GiB and a 1 MiB guard, exit 3 and a
+   message in §E18's shape (§NA8)? *Leaning: yes; the size to be settled against
+   D331's floor with a corpus case.*
+8. **C's flags and rules** (§NA9): unsigned arithmetic, not `-fwrapv`;
+   `static inline` primitives; `-ffp-contract=off -fno-fast-math
+   -fstack-clash-protection`; no `setlocale`; a UBSan build of the corpus as a
+   gate. *Leaning: all of them.*
+9. **The toolchain in `devbox.json`**: one C compiler, its libc and Boehm from
+   nix together (§NA8)? And gcc or clang as the default? *Leaning: clang,
+   which is quicker at `-O0` (1.2 against 2.8 s a 100k lines) and
+   `-O2` (108.7 against 149.8 s a million); gcc kept in the harness as a
+   second compiler, as `geng-hs-nopasses` is a second pipeline.*
+10. **Scope and order**: the executable and `c` rows first, then the `os`
+    package, then the embedding ABI with Go as its host (§NA11, §NA12)?
+    *Leaning: yes, each of the last two starting as its own survey.*
+
+## NA16 · The steps, in order
+
+1. **`keepName`** for flexible variables, and `accept/record-nothing-fields`
+   (the eight lines) — the corpus holds the checker and Core to the same
+   variables. `mono.py` reads zero mismatches over 175 programs.
+2. **`Core.Pass.Mono`**, shape-keyed, for the `c` target, with `{}` for what
+   nothing determines; `core-golden.py` pins its output for the corpus, and a
+   strict flag says no reachable binding has a type variable, as
+   `GENG_SPECIALIZE_STRICT` does for witnesses.
+3. **The `c` target** in the fork's table and the front end, stopping at the
+   passed stage (`m2-seam.md`), and `devbox.json`'s C toolchain.
+4. **`packages/c-backend`: `Low`**, ported from the spike and widened to
+   every representation §NA1 lists, and the printer; the spike's seven
+   programs pass through it, and the spike and its kernel are deleted.
+5. **The kernel**: the primitives, group by group as §BM19.5–§BM19.9 did,
+   `static inline`, with `prim-coverage` the case that says the table is done,
+   and a `geng-c` harness target running what it can.
+6. **The runtime**: Boehm behind `geng_alloc` and its atomic twin, D19's thread
+   and guard, §E18's scheduler with the timer heap, the ten host rows; the 116
+   portable cases pass, and the three the BEAM records as divergences should
+   pass here too.
+7. **`c` rows** for a package's externs, and the three cases that need them.
+8. **The benchmark** (§NA14), and the backend compiling itself.
+9. **`os`**, a survey first.
+10. **The embedding ABI**, a survey first, with D19 on a host's thread
+    prototyped before anything is built on it.
