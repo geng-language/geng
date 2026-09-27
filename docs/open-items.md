@@ -6227,11 +6227,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `str_foldl` by accumulator, `task_succeed` by value. Step 5's kernel
       names them by shape; every other primitive has one signature in the
       corpus.
+      *Decided 2026-09-27 as D505 (§NA21): a name per shape, `static inline`.
+      To be built in step 5.*
 - [ ] **C evaluates a call's arguments in an unspecified order** (§NA21).
       `Geng.C.Print` writes a nested call as an argument, so two arguments
       that log or crash may do it in a different order from JavaScript and the
       BEAM. To be settled before step 6 runs the logging cases: hoist every
       call that is not pure into a temporary, or show none is reached.
+      *Decided 2026-09-27 as D506 (§NA21): every argument that is a call is
+      hoisted, so arguments run left to right. To be built before step 6.*
 - [ ] **D483's `|>` rewrite does not fire on native** (§NA21). `Inline.pipe`
       matches `Basics.apR` by name and `mono` has renamed it `apR$kPP`, so a
       pipeline is the general inlining of a copy, which D483 measured at a

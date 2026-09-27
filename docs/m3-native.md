@@ -1367,3 +1367,22 @@ three §NA4 names are refused at the gate for want of rows, as before, and the
   `Basics.apR` by name, and `mono` has renamed it `apR$kPP` by the time `inline`
   runs, so a pipeline on native is the general inlining of a copy, which D483
   measured as a closure per step on node. Registered, for step 8's benchmark.
+
+### Gilbert's answers, 2026-09-27
+
+**D501–D504 are accepted as written**, D503's change to `Inline.bindAll`
+among them. Two questions the step left were answered with them:
+
+- **D505 · A primitive called at more than one signature has a C name per
+  shape**, as `Mono` names a copy: `geng_prim_arr_get_I4`, `…_P`, each `static
+  inline` at its exact types (D490), and only the ones a program calls are
+  compiled. Rejected: one function taking the element's size at run time,
+  which moves the value as bytes rather than as its C type. The seven §NA21
+  measured are the list today; `--prototypes`' report is what finds a new one.
+- **D506 · Every argument that is itself a call is computed into a temporary
+  first**, so a call's arguments run left to right, as they do on JavaScript
+  and the BEAM, and a `Debug.log` or a crash in two of them is observed in the
+  same order everywhere. Rejected: hoisting only what can log or crash, which
+  wants an effect analysis in `Low`, and leaving the order unspecified. The
+  temporaries cost nothing at `-O2`. To be built before step 6 runs the logging
+  cases.
