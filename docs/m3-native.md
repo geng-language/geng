@@ -919,7 +919,8 @@ before `inline`, so that what the inliner copies is monomorphic already.
   one-constructor, one-field datatype, its shape would stop being `P` here too.
 
 Decided in the building, not asked: it is the representation D492 left open,
-and the C backend is the first reader it has.
+and the C backend is the first reader it has. *Accepted by Gilbert as written,
+2026-09-27.*
 
 ### What it found on the way
 
