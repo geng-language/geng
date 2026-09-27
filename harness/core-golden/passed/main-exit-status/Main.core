@@ -5,7 +5,6 @@ module Main
 
 -- files
   0 Main
-  1 Basics
 
 main task
 
@@ -16,27 +15,19 @@ extern leaveTimerOpen : Task.Internal.Task x {  }
 
 main : Task.Internal.Task x {  }
 main =
-  let
-    $n2 =
-      let
-        $n0 =
-          app
-            Console.write
-            "before the timer
+  app
+    Task.andThen
+    \$0 ->
+      app
+        Console.write
+        "after the timer, and main completes
 "
-      in
-        app
-          Task.andThen
-          \$0 ->
-            Main.leaveTimerOpen
-          $n0
-  in
     app
       Task.andThen
       \$0 ->
-        app
-          Console.write
-          "after the timer, and main completes
+        Main.leaveTimerOpen
+      app
+        Console.write
+        "before the timer
 "
-      $n2
 

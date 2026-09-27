@@ -12,176 +12,144 @@ module Case
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    let
-      $n19 =
-        let
-          $n17 =
-            let
-              $n15 =
-                let
-                  $n8 =
-                    let
-                      $n6 =
-                        let
-                          $n3 =
-                            let
-                              $n1 =
-                                Node.getPlatform
-                            in
-                              app
-                                Task.andThen
-                                \platform ->
-                                  app
-                                    write
-                                    let
-                                      $n0 =
-                                        case
-                                          platform
-                                        of
-                                          (Node.UnknownPlatform#7 _) ->
-                                            "False"
-                                          _ ->
-                                            "True"
-
-                                    in
-                                      prim str_append
-                                        "platform is named: "
-                                        $n0
-                                $n1
-                        in
-                          app
-                            Task.andThen
-                            \$0 ->
-                              Node.getCpuArchitecture
-                            $n3
-                    in
-                      app
-                        Task.andThen
-                        \arch ->
-                          app
-                            write
-                            let
-                              $n5 =
-                                case
-                                  arch
-                                of
-                                  (Node.UnknownArchitecture#10 _) ->
-                                    "False"
-                                  _ ->
-                                    "True"
-
-                            in
-                              prim str_append
-                                "architecture is named: "
-                                $n5
-                        $n6
-                in
-                  app
-                    Task.andThen
-                    \$0 ->
-                      Node.getEnvironmentVariables
-                    $n8
-            in
-              app
-                Task.andThen
-                \env ->
-                  let
-                    $n13 =
-                      app
-                        write
-                        let
-                          $n10 =
-                            case
-                              env
-                            of
-                              Dict.RBEmpty_gren_builtin#1 ->
-                                "True"
-                              (Dict.RBNode_gren_builtin#0 _) ->
-                                "False"
-
-                        in
-                          prim str_append
-                            "environment is empty: "
-                            $n10
-                  in
-                    app
-                      Task.andThen
-                      \$0 ->
-                        app
-                          write
-                          let
-                            $n12 =
-                              let
-                                $m2 =
-                                  app
-                                    Dict.get$sa649b667
-                                    "PATH"
-                                    env
-                              in
-                                case
-                                  $m2
-                                of
-                                  (Maybe.Just#0 _) ->
-                                    case
-                                      $m2
-                                    of
-                                      (Maybe.Just#0 path) ->
-                                        let
-                                          $m1 =
-                                            let
-                                              $n11 =
-                                                prim str_find
-                                                  path
-                                                  "/"
-                                                  0i32
-                                            in
-                                              let
-                                                $m0 =
-                                                  prim i32_lt
-                                                    $n11
-                                                    0i32
-                                              in
-                                                case
-                                                  $m0
-                                                of
-                                                  Basics.True#0 ->
-                                                    Basics.False#1
-                                                  Basics.False#1 ->
-                                                    Basics.True#0
-
-                                        in
-                                          case
-                                            $m1
-                                          of
-                                            Basics.True#0 ->
-                                              "True"
-                                            Basics.False#1 ->
-                                              "False"
-
-
-                                  Maybe.Nothing#1 ->
-                                    "no PATH"
-
-                          in
-                            prim str_append
-                              "PATH holds a directory: "
-                              $n12
-                      $n13
-                $n15
-        in
-          app
-            Task.andThen
-            \$0 ->
-              app
-                Node.setExitCode
-                0i32
-            $n17
-    in
+    app
+      Task.andThen
+      \$0 ->
+        app
+          write
+          "exit code set"
       app
         Task.andThen
         \$0 ->
           app
-            write
-            "exit code set"
-        $n19
+            Node.setExitCode
+            0i32
+        app
+          Task.andThen
+          \env ->
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  write
+                  let
+                    $n4 =
+                      let
+                        $m2 =
+                          app
+                            Dict.get$sa649b667
+                            "PATH"
+                            env
+                      in
+                        case
+                          $m2
+                        of
+                          (Maybe.Just#0 _) ->
+                            case
+                              $m2
+                            of
+                              (Maybe.Just#0 path) ->
+                                let
+                                  $n3 =
+                                    prim str_find
+                                      path
+                                      "/"
+                                      0i32
+                                in
+                                  let
+                                    $m1 =
+                                      let
+                                        $m0 =
+                                          prim i32_lt
+                                            $n3
+                                            0i32
+                                      in
+                                        case
+                                          $m0
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.False#1
+                                          Basics.False#1 ->
+                                            Basics.True#0
+
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        "True"
+                                      Basics.False#1 ->
+                                        "False"
+
+
+                          Maybe.Nothing#1 ->
+                            "no PATH"
+
+                  in
+                    prim str_append
+                      "PATH holds a directory: "
+                      $n4
+              app
+                write
+                let
+                  $n2 =
+                    case
+                      env
+                    of
+                      Dict.RBEmpty_gren_builtin#1 ->
+                        "True"
+                      (Dict.RBNode_gren_builtin#0 _) ->
+                        "False"
+
+                in
+                  prim str_append
+                    "environment is empty: "
+                    $n2
+          app
+            Task.andThen
+            \$0 ->
+              Node.getEnvironmentVariables
+            app
+              Task.andThen
+              \arch ->
+                app
+                  write
+                  let
+                    $n1 =
+                      case
+                        arch
+                      of
+                        (Node.UnknownArchitecture#10 _) ->
+                          "False"
+                        _ ->
+                          "True"
+
+                  in
+                    prim str_append
+                      "architecture is named: "
+                      $n1
+              app
+                Task.andThen
+                \$0 ->
+                  Node.getCpuArchitecture
+                app
+                  Task.andThen
+                  \platform ->
+                    app
+                      write
+                      let
+                        $n0 =
+                          case
+                            platform
+                          of
+                            (Node.UnknownPlatform#7 _) ->
+                              "False"
+                            _ ->
+                              "True"
+
+                      in
+                        prim str_append
+                          "platform is named: "
+                          $n0
+                  Node.getPlatform
 

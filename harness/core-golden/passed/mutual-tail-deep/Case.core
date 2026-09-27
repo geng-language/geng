@@ -403,30 +403,24 @@ stepped =
                 k
         in
           let
+            $n0 =
+              app
+                ping$s0
+                n
+            $n1 =
+              prim i32_mul
+                $n0
+                10i32
+            $n2 =
+              app
+                ping$s0
+                prim i32_add
+                  n
+                  1i32
             both =
-              let
-                $n1 =
-                  let
-                    $n0 =
-                      app
-                        ping$s0
-                        n
-                  in
-                    prim i32_mul
-                      $n0
-                      10i32
-              in
-                let
-                  $n2 =
-                    app
-                      ping$s0
-                      prim i32_add
-                        n
-                        1i32
-                in
-                  prim i32_add
-                    $n1
-                    $n2
+              prim i32_add
+                $n1
+                $n2
           in
             both
 
@@ -437,29 +431,27 @@ words =
       isSpace$s0 =
         \i ->
           let
+            $n1 =
+              prim i32_rem
+                i
+                5i32
             $n2 =
               let
-                $n1 =
-                  prim i32_rem
-                    i
+                $m0 =
+                  app
+                    Basics.signsDisagree
+                    $n1
                     5i32
               in
-                let
-                  $m0 =
-                    app
-                      Basics.signsDisagree
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    prim i32_add
                       $n1
                       5i32
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      prim i32_add
-                        $n1
-                        5i32
-                    Basics.False#1 ->
-                      $n1
+                  Basics.False#1 ->
+                    $n1
 
           in
             prim i32_eq

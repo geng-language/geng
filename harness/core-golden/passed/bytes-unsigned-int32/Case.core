@@ -19,49 +19,39 @@ four : (Basics.UInt8, Basics.UInt8, Basics.UInt8, Basics.UInt8 -> Bytes.Bytes)
 four =
   \a, b, c, d ->
     let
+      $n0 =
+        Bytes.Encode.unsignedInt8
+      $n1 =
+        array
+          a
+          b
+          c
+          d
+      $n2 =
+        prim arr_length
+          $n1
+      $n3 =
+        app
+          Array.mapHelp
+          $n0
+          $n1
+          0i32
+          $n2
+          prim tr_new
+            $n2
+      $n4 =
+        prim tr_to_array
+          $n3
       $n5 =
-        let
-          $n4 =
-            let
-              $n0 =
-                Bytes.Encode.unsignedInt8
-            in
-              let
-                $n1 =
-                  array
-                    a
-                    b
-                    c
-                    d
-              in
-                let
-                  $n2 =
-                    prim arr_length
-                      $n1
-                in
-                  let
-                    $n3 =
-                      app
-                        Array.mapHelp
-                        $n0
-                        $n1
-                        0i32
-                        $n2
-                        prim tr_new
-                          $n2
-                  in
-                    prim tr_to_array
-                      $n3
-        in
-          Bytes.Encode.Seq#8
-            record
-              .items =
+        Bytes.Encode.Seq#8
+          record
+            .items =
+              $n4
+            .width =
+              app
+                Bytes.Encode.getLengths
+                0i32
                 $n4
-              .width =
-                app
-                  Bytes.Encode.getLengths
-                  0i32
-                  $n4
     in
       let
         $n9 =
@@ -124,8 +114,8 @@ top =
         case
           $n0
         of
-          (Maybe.Just#0 $n2) ->
-            $n2
+          (Maybe.Just#0 $n1) ->
+            $n1
 
       Maybe.Nothing#1 ->
         0u32
@@ -135,27 +125,23 @@ written : (Bytes.Endianness, Basics.UInt32 -> String.String)
 written =
   \endianness, n ->
     let
+      $n0 =
+        Bytes.Encode.U32#5
+          record
+            .endian =
+              endianness
+            .number =
+              n
+      $n4 =
+        app
+          Bytes.Encode.write
+          $n0
+          prim bt_new
+            4i32
+          0i32
       bytes =
-        let
-          $n0 =
-            Bytes.Encode.U32#5
-              record
-                .endian =
-                  endianness
-                .number =
-                  n
-        in
-          let
-            $n4 =
-              app
-                Bytes.Encode.write
-                $n0
-                prim bt_new
-                  4i32
-                0i32
-          in
-            prim bt_to_bytes
-              $n4
+        prim bt_to_bytes
+          $n4
     in
       app
         Inspect.$i$Inspect$Maybe$inspect$sb00b8b2a
@@ -334,14 +320,12 @@ results =
         "FF FF FF FF == (4294967295 : UInt32)"
       .value =
         let
+          $n6 =
+            Case.top
           $n7 =
-            let
-              $n6 =
-                Case.top
-            in
-              prim u32_eq
-                $n6
-                4294967295u32
+            prim u32_eq
+              $n6
+              4294967295u32
         in
           case
             $n7
@@ -356,14 +340,12 @@ results =
         "FF FF FF FF + 0"
       .value =
         let
+          $n8 =
+            Case.top
           $n9 =
-            let
-              $n8 =
-                Case.top
-            in
-              prim u32_add
-                $n8
-                0u32
+            prim u32_add
+              $n8
+              0u32
         in
           let
             $n10 =
@@ -372,22 +354,18 @@ results =
                 $n9
           in
             let
+              $n11 =
+                prim str_append
+                  "UInt32"
+                  ")"
+              $n12 =
+                prim str_append
+                  " : "
+                  $n11
               $n13 =
-                let
-                  $n12 =
-                    let
-                      $n11 =
-                        prim str_append
-                          "UInt32"
-                          ")"
-                    in
-                      prim str_append
-                        " : "
-                        $n11
-                in
-                  prim str_append
-                    $n10
-                    $n12
+                prim str_append
+                  $n10
+                  $n12
             in
               prim str_append
                 "("
@@ -397,14 +375,12 @@ results =
         "FF FF FF FF + 1"
       .value =
         let
+          $n14 =
+            Case.top
           $n15 =
-            let
-              $n14 =
-                Case.top
-            in
-              prim u32_add
-                $n14
-                1u32
+            prim u32_add
+              $n14
+              1u32
         in
           let
             $n16 =
@@ -413,22 +389,18 @@ results =
                 $n15
           in
             let
+              $n17 =
+                prim str_append
+                  "UInt32"
+                  ")"
+              $n18 =
+                prim str_append
+                  " : "
+                  $n17
               $n19 =
-                let
-                  $n18 =
-                    let
-                      $n17 =
-                        prim str_append
-                          "UInt32"
-                          ")"
-                    in
-                      prim str_append
-                        " : "
-                        $n17
-                in
-                  prim str_append
-                    $n16
-                    $n18
+                prim str_append
+                  $n16
+                  $n18
             in
               prim str_append
                 "("
@@ -438,26 +410,24 @@ results =
         "FF FF FF FF > (2147483647 : UInt32)"
       .value =
         let
+          $n20 =
+            Case.top
           $n21 =
             let
-              $n20 =
-                Case.top
+              $m0 =
+                prim u32_lt
+                  $n20
+                  2147483647u32
             in
-              let
-                $m0 =
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
                   prim u32_lt
-                    $n20
                     2147483647u32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    prim u32_lt
-                      2147483647u32
-                      $n20
+                    $n20
 
         in
           case
@@ -473,13 +443,11 @@ results =
         "UInt32.toIntWrap of FF FF FF FF"
       .value =
         let
+          $n22 =
+            Case.top
           $n23 =
-            let
-              $n22 =
-                Case.top
-            in
-              prim u32_as_i32
-                $n22
+            prim u32_as_i32
+              $n22
         in
           let
             $m1 =
@@ -543,76 +511,62 @@ results =
         "three bytes"
       .value =
         let
-          $n35 =
-            let
-              $n30 =
-                let
-                  $n29 =
-                    let
-                      $n25 =
-                        Bytes.Encode.unsignedInt8
-                    in
-                      let
-                        $n26 =
-                          array
-                            1i32
-                            2i32
-                            3i32
-                      in
-                        let
-                          $n27 =
-                            prim arr_length
-                              $n26
-                        in
-                          let
-                            $n28 =
-                              app
-                                Array.mapHelp
-                                $n25
-                                $n26
-                                0i32
-                                $n27
-                                prim tr_new
-                                  $n27
-                          in
-                            prim tr_to_array
-                              $n28
-                in
-                  Bytes.Encode.Seq#8
-                    record
-                      .items =
-                        $n29
-                      .width =
-                        app
-                          Bytes.Encode.getLengths
-                          0i32
-                          $n29
-            in
-              let
-                $n34 =
+          $n25 =
+            Bytes.Encode.unsignedInt8
+          $n26 =
+            array
+              1i32
+              2i32
+              3i32
+          $n27 =
+            prim arr_length
+              $n26
+          $n28 =
+            app
+              Array.mapHelp
+              $n25
+              $n26
+              0i32
+              $n27
+              prim tr_new
+                $n27
+          $n29 =
+            prim tr_to_array
+              $n28
+          $n30 =
+            Bytes.Encode.Seq#8
+              record
+                .items =
+                  $n29
+                .width =
                   app
-                    Bytes.Encode.write
-                    $n30
-                    let
-                      $n33 =
-                        case
-                          $n30
-                        of
-                          (Bytes.Encode.Seq#8 _) ->
-                            case
-                              $n30
-                            of
-                              (Bytes.Encode.Seq#8 { width = $n31 }) ->
-                                $n31
-
-
-                    in
-                      prim bt_new
-                        $n33
+                    Bytes.Encode.getLengths
                     0i32
+                    $n29
+          $n34 =
+            app
+              Bytes.Encode.write
+              $n30
+              let
+                $n33 =
+                  case
+                    $n30
+                  of
+                    (Bytes.Encode.Seq#8 _) ->
+                      case
+                        $n30
+                      of
+                        (Bytes.Encode.Seq#8 { width = $n31 }) ->
+                          $n31
+
+
               in
-                prim bt_to_bytes
-                  $n34
+                prim bt_new
+                  $n33
+              0i32
+          $n35 =
+            prim bt_to_bytes
+              $n34
         in
           app
             Inspect.$i$Inspect$Maybe$inspect$s15f2cf17

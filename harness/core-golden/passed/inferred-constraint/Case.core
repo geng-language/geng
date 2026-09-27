@@ -14,32 +14,44 @@ module Case
 firstOver : Basics.Int
 firstOver =
   let
-    $n7 =
-      let
-        $n3 =
-          \item, acc ->
+    $n3 =
+      record
+        .found =
+          -1i32
+        .i =
+          0i32
+    $n4 =
+      array
+        4i32
+        5i32
+        9i32
+        2i32
+    $n6 =
+      app
+        Array.foldlHelp
+        \item, acc ->
+          let
+            $n0 =
+              access .found
+                acc
+          in
             let
               $m2 =
                 let
                   $m1 =
                     let
-                      $n0 =
-                        access .found
-                          acc
+                      $m0 =
+                        prim i32_lt
+                          $n0
+                          0i32
                     in
-                      let
-                        $m0 =
-                          prim i32_lt
-                            $n0
-                            0i32
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            Basics.False#1
-                          Basics.False#1 ->
-                            Basics.True#0
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
 
                 in
                   case
@@ -83,60 +95,33 @@ firstOver =
                           $n2
                           1i32
 
-      in
-        let
-          $n4 =
-            record
-              .found =
-                -1i32
-              .i =
-                0i32
-        in
-          let
-            $n5 =
-              array
-                4i32
-                5i32
-                9i32
-                2i32
-          in
-            app
-              Array.foldlHelp
-              $n3
-              $n4
-              $n5
-              0i32
-              prim arr_length
-                $n5
+        $n3
+        $n4
+        0i32
+        prim arr_length
+          $n4
   in
     let
-      $n8 =
-        \acc ->
-          let
-            $m3 =
-              let
-                $n6 =
-                  access .found
-                    acc
-              in
-                prim i32_lt
-                  $n6
-                  0i32
-          in
-            case
-              $m3
-            of
-              Basics.True#0 ->
-                access .i
-                  acc
-              Basics.False#1 ->
-                access .found
-                  acc
-
+      $n7 =
+        access .found
+          $n6
     in
-      app
-        $n8
-        $n7
+      let
+        $m3 =
+          prim i32_lt
+            $n7
+            0i32
+      in
+        case
+          $m3
+        of
+          Basics.True#0 ->
+            access .i
+              $n6
+          Basics.False#1 ->
+            access .found
+              $n6
+
 
 show : (Array.Array Basics.Int -> String.String)
 show =
@@ -199,30 +184,24 @@ showFloats =
 sorted : Array.Array Basics.Int
 sorted =
   let
+    $n0 =
+      array
+        3i32
+        1i32
+        2i32
+    $n1 =
+      Set.set$s2518dbb5
+    $n2 =
+      Set.empty
     $n3 =
-      let
-        $n0 =
-          array
-            3i32
-            1i32
-            2i32
-      in
-        let
-          $n1 =
-            Set.set$s2518dbb5
-        in
-          let
-            $n2 =
-              Set.empty
-          in
-            app
-              Array.foldlHelp
-              $n1
-              $n2
-              $n0
-              0i32
-              prim arr_length
-                $n0
+      app
+        Array.foldlHelp
+        $n1
+        $n2
+        $n0
+        0i32
+        prim arr_length
+          $n0
   in
     case
       $n3
@@ -487,24 +466,20 @@ results =
         "and the use agrees"
       .value =
         let
+          $n26 =
+            Case.firstOver
+          $n27 =
+            array
+              5i32
+              6i32
+              7i32
           $n28 =
-            let
-              $n26 =
-                Case.firstOver
-            in
-              let
-                $n27 =
-                  array
-                    5i32
-                    6i32
-                    7i32
-              in
-                app
-                  Array.slice
-                  $n26
-                  prim arr_length
-                    $n27
-                  $n27
+            app
+              Array.slice
+              $n26
+              prim arr_length
+                $n27
+              $n27
         in
           app
             String.join

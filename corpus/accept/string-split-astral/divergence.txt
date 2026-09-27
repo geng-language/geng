@@ -1,0 +1,23 @@
+# targets: stock-gren
+# why: `core#163`, already recorded by `accept/string-kernel-edges` and
+# docs/upstream/core-split-empty-separator-cuts-characters.md: stock's
+# `split ""` is JavaScript's `split("")`, which cuts U+1F600, U+10000 and
+# U+10FFFF each into their two surrogates. Every row with a non-empty
+# separator agrees with the fork, astral separators and astral text included,
+# which is the argument D484 rests on: JavaScript's `split` is right for any
+# separator but the empty one.
+astral separator at both ends and doubled = [<>|97|<>|98|<>] 5
+astral separator sharing its high surrogate with its neighbours = [128512|128514] 2
+astral text, none of it the separator, one high surrogate throughout = [128512,128514,128512] 1
+astral separator between the surrogate block's neighbours = [55295|57344] 2
+separator of the last scalar and a comma = [97|98,1114111|99] 3
+ASCII separator between astral characters = [128512|65536|<>|1114111] 4
+two-astral separator, overlapping matches = [<>|128512] 2
+separator longer than the text = [128512] 1
+separator the whole text = [<>|<>] 2
+BMP separator in astral text = [128514|128514] 2
+empty separator over astral characters = [97|55357|56832|55296|56320|98] 6
+empty separator over the last scalar alone = [56319|57343] 2
+empty separator over an empty text = [] 0
+astral separator over an empty text = [<>] 1
+join of split is the text, every row = yes

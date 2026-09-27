@@ -156,22 +156,18 @@ results =
                 $n4
           in
             let
+              $n6 =
+                prim str_append
+                  "UInt32"
+                  ")"
+              $n7 =
+                prim str_append
+                  " : "
+                  $n6
               $n8 =
-                let
-                  $n7 =
-                    let
-                      $n6 =
-                        prim str_append
-                          "UInt32"
-                          ")"
-                    in
-                      prim str_append
-                        " : "
-                        $n6
-                in
-                  prim str_append
-                    $n5
-                    $n7
+                prim str_append
+                  $n5
+                  $n7
             in
               prim str_append
                 "("
@@ -211,22 +207,18 @@ results =
                 $n9
           in
             let
+              $n11 =
+                prim str_append
+                  "UInt64"
+                  ")"
+              $n12 =
+                prim str_append
+                  " : "
+                  $n11
               $n13 =
-                let
-                  $n12 =
-                    let
-                      $n11 =
-                        prim str_append
-                          "UInt64"
-                          ")"
-                    in
-                      prim str_append
-                        " : "
-                        $n11
-                in
-                  prim str_append
-                    $n10
-                    $n12
+                prim str_append
+                  $n10
+                  $n12
             in
               prim str_append
                 "("
@@ -245,53 +237,41 @@ results =
         "Float32"
       .value =
         let
-          $n20 =
-            let
-              $n14 =
-                app
-                  Case.float32
-                  prim f64_to_f32
-                    0.1f64
-            in
-              let
-                $n15 =
-                  prim f64_to_f32
-                    0.1f64
-              in
-                let
-                  $n16 =
-                    prim f32_eq
-                      $n14
-                      $n15
-                in
-                  let
-                    $n19 =
-                      let
-                        $n17 =
-                          prim f32_isnan
-                            $n14
-                      in
-                        let
-                          $n18 =
-                            prim f32_isnan
-                              $n15
-                        in
-                          case
-                            $n17
-                          of
-                            Basics.True#0 ->
-                              $n18
-                            Basics.False#1 ->
-                              Basics.False#1
+          $n14 =
+            app
+              Case.float32
+              prim f64_to_f32
+                0.1f64
+          $n15 =
+            prim f64_to_f32
+              0.1f64
+          $n16 =
+            prim f32_eq
+              $n14
+              $n15
+          $n17 =
+            prim f32_isnan
+              $n14
+          $n18 =
+            prim f32_isnan
+              $n15
+          $n19 =
+            case
+              $n17
+            of
+              Basics.True#0 ->
+                $n18
+              Basics.False#1 ->
+                Basics.False#1
 
-                  in
-                    case
-                      $n16
-                    of
-                      Basics.True#0 ->
-                        Basics.True#0
-                      Basics.False#1 ->
-                        $n19
+          $n20 =
+            case
+              $n16
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n19
 
         in
           case
@@ -331,17 +311,15 @@ results =
               char#128512
         in
           let
+            $n23 =
+              app
+                Inspect.escape
+                char#39
+                $n22
             $n24 =
-              let
-                $n23 =
-                  app
-                    Inspect.escape
-                    char#39
-                    $n22
-              in
-                prim str_append
-                  $n23
-                  "'"
+              prim str_append
+                $n23
+                "'"
           in
             prim str_append
               "'"
@@ -421,52 +399,44 @@ results =
         "Array Bytes"
       .value =
         let
+          $n26 =
+            app
+              Case.bytesArray
+              array
+                app
+                  Bytes.fromString
+                  "x"
+                Bytes.empty
+          $n27 =
+            array
+              app
+                Bytes.fromString
+                "x"
+              Bytes.empty
+          $n28 =
+            prim arr_length
+              $n26
+          $n29 =
+            prim arr_length
+              $n27
           $n30 =
             let
-              $n26 =
-                app
-                  Case.bytesArray
-                  array
-                    app
-                      Bytes.fromString
-                      "x"
-                    Bytes.empty
+              $m2 =
+                prim i32_eq
+                  $n28
+                  $n29
             in
-              let
-                $n27 =
-                  array
-                    app
-                      Bytes.fromString
-                      "x"
-                    Bytes.empty
-              in
-                let
-                  $m2 =
-                    let
-                      $n28 =
-                        prim arr_length
-                          $n26
-                    in
-                      let
-                        $n29 =
-                          prim arr_length
-                            $n27
-                      in
-                        prim i32_eq
-                          $n28
-                          $n29
-                in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      app
-                        Array.eqFrom$s950d172c
-                        0i32
-                        $n26
-                        $n27
-                    Basics.False#1 ->
-                      Basics.False#1
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  app
+                    Array.eqFrom$s950d172c
+                    0i32
+                    $n26
+                    $n27
+                Basics.False#1 ->
+                  Basics.False#1
 
         in
           case

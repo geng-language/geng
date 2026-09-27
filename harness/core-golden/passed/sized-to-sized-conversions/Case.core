@@ -16,86 +16,80 @@ digitsInt64 : (Basics.Int64 -> String.String)
 digitsInt64 =
   \n ->
     let
-      digit =
+      $n0 =
+        prim i64_rem
+          n
+          10i64
+      $n1 =
+        prim i64_neg
+          $n0
+      $n2 =
         let
-          $n2 =
+          $m2 =
             let
-              $n1 =
-                let
-                  $n0 =
-                    prim i64_rem
-                      n
-                      10i64
-                in
-                  prim i64_neg
-                    $n0
+              $m0 =
+                prim i64_lt
+                  $n1
+                  2147483647i64
             in
-              let
-                $m2 =
-                  let
-                    $m0 =
-                      prim i64_lt
-                        $n1
-                        2147483647i64
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim i64_lt
-                          2147483647i64
-                          $n1
-
-              in
-                case
-                  $m2
-                of
-                  Basics.True#0 ->
-                    2147483647i32
-                  Basics.False#1 ->
-                    let
-                      $m1 =
-                        prim i64_lt
-                          $n1
-                          -2147483648i64
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          -2147483648i32
-                        Basics.False#1 ->
-                          prim i64_to_i32
-                            $n1
-
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim i64_lt
+                    2147483647i64
+                    $n1
 
         in
-          let
-            $m3 =
-              prim i32_lt
-                $n2
-                0i32
-          in
-            case
-              $m3
-            of
-              Basics.True#0 ->
-                let
-                  $n3 =
-                    app
-                      String.intDigits
-                      $n2
-                in
-                  prim str_append
-                    "-"
-                    $n3
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $m1 =
+                  prim i64_lt
+                    $n1
+                    -2147483648i64
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    -2147483648i32
+                  Basics.False#1 ->
+                    prim i64_to_i32
+                      $n1
+
+
+      digit =
+        let
+          $m3 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
                     $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
 
     in
       let
@@ -219,68 +213,64 @@ showUInt32 : (Basics.UInt32 -> String.String)
 showUInt32 =
   \n ->
     let
-      digit =
+      $n0 =
+        prim u32_rem
+          n
+          10u32
+      $n1 =
         let
-          $n1 =
+          $m1 =
             let
-              $n0 =
-                prim u32_rem
-                  n
-                  10u32
+              $m0 =
+                prim u32_lt
+                  $n0
+                  2147483647u32
             in
-              let
-                $m1 =
-                  let
-                    $m0 =
-                      prim u32_lt
-                        $n0
-                        2147483647u32
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim u32_lt
-                          2147483647u32
-                          $n0
-
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    2147483647i32
-                  Basics.False#1 ->
-                    prim u32_as_i32
-                      $n0
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u32_lt
+                    2147483647u32
+                    $n0
 
         in
-          let
-            $m2 =
-              prim i32_lt
-                $n1
-                0i32
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                let
-                  $n2 =
-                    app
-                      String.intDigits
-                      $n1
-                in
-                  prim str_append
-                    "-"
-                    $n2
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              prim u32_as_i32
+                $n0
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n1
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  app
+                    String.intDigits
                     $n1
+              in
+                prim str_append
+                  "-"
+                  $n2
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n1
 
     in
       let
@@ -341,73 +331,69 @@ showUInt64 : (Basics.UInt64 -> String.String)
 showUInt64 =
   \n ->
     let
-      digit =
+      $n0 =
+        prim u64_rem
+          n
+          10u64
+      $n2 =
         let
-          $n2 =
+          $m1 =
             let
-              $n0 =
-                prim u64_rem
-                  n
-                  10u64
+              $m0 =
+                prim u64_lt
+                  $n0
+                  2147483647u64
             in
-              let
-                $m1 =
-                  let
-                    $m0 =
-                      prim u64_lt
-                        $n0
-                        2147483647u64
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim u64_lt
-                          2147483647u64
-                          $n0
-
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    2147483647i32
-                  Basics.False#1 ->
-                    let
-                      $n1 =
-                        prim u64_to_u32
-                          $n0
-                    in
-                      prim u32_as_i32
-                        $n1
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u64_lt
+                    2147483647u64
+                    $n0
 
         in
-          let
-            $m2 =
-              prim i32_lt
-                $n2
-                0i32
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                let
-                  $n3 =
-                    app
-                      String.intDigits
-                      $n2
-                in
-                  prim str_append
-                    "-"
-                    $n3
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $n1 =
+                  prim u64_to_u32
+                    $n0
+              in
+                prim u32_as_i32
+                  $n1
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
                     $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
 
     in
       let
@@ -484,44 +470,40 @@ toInt64Rows =
         "u64->i64 Int64.fromUInt64 42"
       .value =
         let
+          $n1 =
+            prim i32_to_i64
+              42i32
+          $n2 =
+            prim i64_as_u64
+              $n1
           $n3 =
             let
-              $n2 =
+              $m1 =
                 let
-                  $n1 =
-                    prim i32_to_i64
-                      42i32
-                in
-                  prim i64_as_u64
-                    $n1
-            in
-              let
-                $m1 =
-                  let
-                    $m0 =
-                      prim u64_lt
-                        $n2
-                        9223372036854775807u64
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim u64_lt
-                          9223372036854775807u64
-                          $n2
-
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    9223372036854775807i64
-                  Basics.False#1 ->
-                    prim u64_as_i64
+                  $m0 =
+                    prim u64_lt
                       $n2
+                      9223372036854775807u64
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      prim u64_lt
+                        9223372036854775807u64
+                        $n2
+
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  9223372036854775807i64
+                Basics.False#1 ->
+                  prim u64_as_i64
+                    $n2
 
         in
           let
@@ -670,45 +652,41 @@ toInt64Rows =
         "u64->i64 Int64.fromUInt64Checked 42"
       .value =
         let
+          $n14 =
+            prim i32_to_i64
+              42i32
+          $n15 =
+            prim i64_as_u64
+              $n14
           $n16 =
             let
-              $n15 =
+              $m7 =
                 let
-                  $n14 =
-                    prim i32_to_i64
-                      42i32
+                  $m6 =
+                    prim u64_lt
+                      $n15
+                      9223372036854775807u64
                 in
-                  prim i64_as_u64
-                    $n14
-            in
-              let
-                $m7 =
-                  let
-                    $m6 =
+                  case
+                    $m6
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
                       prim u64_lt
-                        $n15
                         9223372036854775807u64
-                  in
-                    case
-                      $m6
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim u64_lt
-                          9223372036854775807u64
-                          $n15
-
-              in
-                case
-                  $m7
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim u64_as_i64
                         $n15
+
+            in
+              case
+                $m7
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim u64_as_i64
+                      $n15
 
         in
           case
@@ -1063,57 +1041,55 @@ toUInt32Rows =
         "i64->u32 UInt32.fromInt64Checked -1"
       .value =
         let
+          $n25 =
+            prim i32_to_i64
+              -1i32
           $n27 =
             let
-              $n25 =
-                prim i32_to_i64
-                  -1i32
+              $m8 =
+                prim i64_lt
+                  $n25
+                  0i64
             in
-              let
-                $m8 =
-                  prim i64_lt
-                    $n25
-                    0i64
-              in
-                case
-                  $m8
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    let
-                      $m7 =
-                        let
-                          $m6 =
+              case
+                $m8
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  let
+                    $m7 =
+                      let
+                        $m6 =
+                          prim i64_lt
+                            $n25
+                            4294967295i64
+                      in
+                        case
+                          $m6
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
                             prim i64_lt
-                              $n25
                               4294967295i64
-                        in
-                          case
-                            $m6
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i64_lt
-                                4294967295i64
-                                $n25
+                              $n25
 
-                    in
-                      case
-                        $m7
-                      of
-                        Basics.True#0 ->
-                          Maybe.Nothing#1
-                        Basics.False#1 ->
-                          Maybe.Just#0
-                            let
-                              $n26 =
-                                prim i64_to_i32
-                                  $n25
-                            in
-                              prim i32_as_u32
-                                $n26
+                  in
+                    case
+                      $m7
+                    of
+                      Basics.True#0 ->
+                        Maybe.Nothing#1
+                      Basics.False#1 ->
+                        Maybe.Just#0
+                          let
+                            $n26 =
+                              prim i64_to_i32
+                                $n25
+                          in
+                            prim i32_as_u32
+                              $n26
 
 
         in
@@ -1300,14 +1276,12 @@ toUInt64Rows =
         "i64->u64->i64 reinterpret round trip"
       .value =
         let
+          $n3 =
+            prim i64_as_u64
+              -9223372036854775808i64
           $n4 =
-            let
-              $n3 =
-                prim i64_as_u64
-                  -9223372036854775808i64
-            in
-              prim u64_as_i64
-                $n3
+            prim u64_as_i64
+              $n3
         in
           let
             $m2 =
@@ -1564,28 +1538,20 @@ results =
       Case.wideningRows
   in
     let
+      $n2 =
+        Case.toInt64Rows
+      $n0 =
+        Case.toUInt32Rows
+      $n1 =
+        Case.toUInt64Rows
+      $n3 =
+        prim arr_append
+          $n0
+          $n1
       $n5 =
-        let
-          $n2 =
-            Case.toInt64Rows
-        in
-          let
-            $n3 =
-              let
-                $n0 =
-                  Case.toUInt32Rows
-              in
-                let
-                  $n1 =
-                    Case.toUInt64Rows
-                in
-                  prim arr_append
-                    $n0
-                    $n1
-          in
-            prim arr_append
-              $n2
-              $n3
+        prim arr_append
+          $n2
+          $n3
     in
       prim arr_append
         $n4

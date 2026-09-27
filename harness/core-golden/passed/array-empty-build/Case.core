@@ -14,77 +14,71 @@ shape : (Array.Array Basics.Int -> String.String)
 shape =
   \array ->
     let
+      $n0 =
+        prim arr_length
+          array
       $n7 =
         let
-          $n0 =
-            prim arr_length
-              array
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
         in
-          let
-            $m0 =
-              prim i32_lt
-                $n0
-                0i32
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $n1 =
-                    app
-                      String.intDigits
-                      $n0
-                in
-                  prim str_append
-                    "-"
-                    $n1
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
                     $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
 
     in
       let
-        $n8 =
-          let
-            $n6 =
+        $n5 =
+          app
+            String.join
+            ","
+            let
+              $n2 =
+                String.fromInt
+            in
               let
-                $n5 =
-                  app
-                    String.join
-                    ","
-                    let
-                      $n2 =
-                        String.fromInt
-                    in
-                      let
-                        $n3 =
-                          prim arr_length
-                            array
-                      in
-                        let
-                          $n4 =
-                            app
-                              Array.mapHelp
-                              $n2
-                              array
-                              0i32
-                              $n3
-                              prim tr_new
-                                $n3
-                        in
-                          prim tr_to_array
-                            $n4
+                $n3 =
+                  prim arr_length
+                    array
               in
-                prim str_append
-                  $n5
-                  "]"
-          in
-            prim str_append
-              " ["
-              $n6
+                let
+                  $n4 =
+                    app
+                      Array.mapHelp
+                      $n2
+                      array
+                      0i32
+                      $n3
+                      prim tr_new
+                        $n3
+                in
+                  prim tr_to_array
+                    $n4
+        $n6 =
+          prim str_append
+            $n5
+            "]"
+        $n8 =
+          prim str_append
+            " ["
+            $n6
       in
         prim str_append
           $n7

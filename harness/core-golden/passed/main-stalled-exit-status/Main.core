@@ -5,38 +5,25 @@ module Main
 
 -- files
   0 Main
-  1 Basics
 
 main task
 
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  let
-    $n4 =
-      let
-        $n2 =
-          let
-            $n0 =
-              app
-                Console.write
-                "before the wait
-"
-          in
-            app
-              Task.andThen
-              \$0 ->
-                Source.new
-              $n0
-      in
-        app
-          Task.andThen
-          Source.next
-          $n2
-  in
+  app
+    Task.map
+    \$0 ->
+      record
     app
-      Task.map
-      \$0 ->
-        record
-      $n4
+      Task.andThen
+      Source.next
+      app
+        Task.andThen
+        \$0 ->
+          Source.new
+        app
+          Console.write
+          "before the wait
+"
 

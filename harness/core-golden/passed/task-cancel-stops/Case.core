@@ -24,406 +24,298 @@ run =
     let
       say =
         \text ->
-          let
-            $n0 =
-              app
-                write
-                text
-          in
+          app
+            Task.onError
+            Basics.never
             app
-              Task.onError
-              Basics.never
-              $n0
+              write
+              text
     in
       let
         caught =
           \task ->
-            let
-              $n3 =
+            app
+              Task.onError
+              \error ->
                 app
-                  Task.map
-                  \$0 ->
-                    record
-                  task
-            in
+                  say
+                  prim str_append
+                    "caught: "
+                    error
               app
-                Task.onError
-                \error ->
-                  app
-                    say
-                    prim str_append
-                      "caught: "
-                      error
-                $n3
+                Task.map
+                \$0 ->
+                  record
+                task
       in
         let
           section =
             \name, task ->
-              let
-                $n5 =
-                  app
-                    write
-                    prim str_append
-                      "-- "
-                      name
-              in
+              app
+                Task.andThen
+                \$0 ->
+                  task
                 app
-                  Task.andThen
-                  \$0 ->
-                    task
-                  $n5
+                  write
+                  prim str_append
+                    "-- "
+                    name
         in
           let
             yield =
-              let
-                $n7 =
-                  app
-                    Process.sleep
-                    0.0f64
-              in
+              app
+                Task.onError
+                Basics.never
                 app
-                  Task.onError
-                  Basics.never
-                  $n7
+                  Process.sleep
+                  0.0f64
           in
             let
               wakeAll =
-                let
-                  $n12 =
-                    Case.wake
-                in
-                  app
-                    Task.andThen
-                    \n ->
-                      app
-                        Task.andThen
-                        \$0 ->
-                          app
-                            say
-                            let
-                              $n10 =
-                                let
-                                  $m0 =
-                                    prim i32_lt
-                                      n
-                                      0i32
-                                in
-                                  case
-                                    $m0
-                                  of
-                                    Basics.True#0 ->
-                                      let
-                                        $n9 =
-                                          app
-                                            String.intDigits
-                                            n
-                                      in
-                                        prim str_append
-                                          "-"
-                                          $n9
-                                    Basics.False#1 ->
-                                      app
-                                        String.intDigits
-                                        prim i32_neg
+                app
+                  Task.andThen
+                  \n ->
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          say
+                          let
+                            $n1 =
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    n
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n0 =
+                                        app
+                                          String.intDigits
                                           n
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n0
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        n
 
-                            in
-                              prim str_append
-                                "woke "
-                                $n10
-                        yield
-                    $n12
+                          in
+                            prim str_append
+                              "woke "
+                              $n1
+                      yield
+                  Case.wake
             in
               let
                 killed =
-                  let
-                    $n21 =
-                      let
-                        $n19 =
-                          let
-                            $n17 =
+                  app
+                    Task.andThen
+                    \$0 ->
+                      wakeAll
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          say
+                          "kill answered"
+                      app
+                        Task.andThen
+                        \id ->
+                          app
+                            Task.andThen
+                            \$0 ->
                               app
-                                Process.spawn
-                                let
-                                  $n14 =
-                                    app
-                                      Case.park
-                                      "killed"
-                                in
-                                  app
-                                    Task.andThen
-                                    \$0 ->
-                                      app
-                                        say
-                                        "the killed process ran on"
-                                    $n14
-                          in
+                                Process.kill
+                                id
+                            yield
+                        app
+                          Process.spawn
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                say
+                                "the killed process ran on"
+                            app
+                              Case.park
+                              "killed"
+              in
+                let
+                  loser =
+                    app
+                      Task.andThen
+                      \$0 ->
+                        wakeAll
+                      app
+                        caught
+                        app
+                          Task.race
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                say
+                                "the losing task ran on"
+                            app
+                              Case.park
+                              "loser"
+                          array
                             app
                               Task.andThen
-                              \id ->
+                              \$0 ->
                                 app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      Process.kill
-                                      id
-                                  yield
-                              $n17
-                      in
+                                  Task.fail
+                                  "the deadline"
+                              yield
+                in
+                  let
+                    released =
+                      app
+                        Task.andThen
+                        \$0 ->
+                          wakeAll
                         app
                           Task.andThen
                           \$0 ->
                             app
                               say
                               "kill answered"
-                          $n19
-                  in
-                    app
-                      Task.andThen
-                      \$0 ->
-                        wakeAll
-                      $n21
-              in
-                let
-                  loser =
-                    let
-                      $n26 =
-                        app
-                          caught
                           app
-                            Task.race
-                            let
-                              $n23 =
-                                app
-                                  Case.park
-                                  "loser"
-                            in
+                            Task.andThen
+                            \id ->
                               app
                                 Task.andThen
+                                \$0 ->
+                                  app
+                                    Process.kill
+                                    id
+                                yield
+                            app
+                              Process.spawn
+                              app
+                                Task.bracket
+                                app
+                                  Task.succeed
+                                  record
                                 \$0 ->
                                   app
                                     say
-                                    "the losing task ran on"
-                                $n23
-                            array
-                              app
-                                Task.andThen
+                                    "released"
                                 \$0 ->
                                   app
-                                    Task.fail
-                                    "the deadline"
-                                yield
-                    in
-                      app
-                        Task.andThen
-                        \$0 ->
-                          wakeAll
-                        $n26
-                in
-                  let
-                    released =
-                      let
-                        $n33 =
-                          let
-                            $n31 =
-                              let
-                                $n29 =
-                                  app
-                                    Process.spawn
-                                    app
-                                      Task.bracket
-                                      app
-                                        Task.succeed
-                                        record
-                                      \$0 ->
-                                        app
-                                          say
-                                          "released"
-                                      \$0 ->
-                                        app
-                                          Case.park
-                                          "held"
-                              in
-                                app
-                                  Task.andThen
-                                  \id ->
-                                    app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          Process.kill
-                                          id
-                                      yield
-                                  $n29
-                          in
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  say
-                                  "kill answered"
-                              $n31
-                      in
+                                    Case.park
+                                    "held"
+                  in
+                    let
+                      shared =
                         app
                           Task.andThen
                           \$0 ->
                             wakeAll
-                          $n33
-                  in
-                    let
-                      shared =
-                        let
-                          $n47 =
-                            let
-                              $n45 =
-                                let
-                                  $n43 =
-                                    app
-                                      Process.spawn
-                                      let
-                                        $n35 =
-                                          Case.parkShared
-                                      in
-                                        app
-                                          Task.andThen
-                                          \$0 ->
-                                            app
-                                              say
-                                              "the killed process ran on"
-                                          $n35
-                                in
-                                  app
-                                    Task.andThen
-                                    \first ->
-                                      let
-                                        $n41 =
-                                          let
-                                            $n39 =
-                                              app
-                                                Process.spawn
-                                                let
-                                                  $n37 =
-                                                    Case.parkShared
-                                                in
-                                                  app
-                                                    Task.andThen
-                                                    \$0 ->
-                                                      app
-                                                        say
-                                                        "the other process finished"
-                                                    $n37
-                                          in
-                                            app
-                                              Task.andThen
-                                              \$0 ->
-                                                yield
-                                              $n39
-                                      in
-                                        app
-                                          Task.andThen
-                                          \$0 ->
-                                            app
-                                              Process.kill
-                                              first
-                                          $n41
-                                    $n43
-                            in
-                              app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    say
-                                    "kill answered"
-                                $n45
-                        in
                           app
                             Task.andThen
                             \$0 ->
-                              wakeAll
-                            $n47
-                    in
-                      let
-                        sibling =
-                          let
-                            $n52 =
                               app
-                                caught
+                                say
+                                "kill answered"
+                            app
+                              Task.andThen
+                              \first ->
                                 app
-                                  Task.concurrent
-                                  array
-                                    let
-                                      $n49 =
-                                        app
-                                          Case.park
-                                          "sibling"
-                                    in
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Process.kill
+                                      first
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      yield
+                                    app
+                                      Process.spawn
                                       app
                                         Task.andThen
                                         \$0 ->
                                           app
                                             say
-                                            "the cancelled sibling ran on"
-                                        $n49
+                                            "the other process finished"
+                                        Case.parkShared
+                              app
+                                Process.spawn
+                                app
+                                  Task.andThen
+                                  \$0 ->
                                     app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          Task.fail
-                                          "the other task failed"
-                                      yield
-                          in
+                                      say
+                                      "the killed process ran on"
+                                  Case.parkShared
+                    in
+                      let
+                        sibling =
+                          app
+                            Task.andThen
+                            \$0 ->
+                              wakeAll
                             app
-                              Task.andThen
-                              \$0 ->
-                                wakeAll
-                              $n52
-                      in
-                        let
-                          $n60 =
-                            let
-                              $n58 =
-                                let
-                                  $n56 =
-                                    let
-                                      $n54 =
-                                        app
-                                          section
-                                          "killed"
-                                          killed
-                                    in
-                                      app
-                                        Task.andThen
-                                        \$0 ->
-                                          app
-                                            section
-                                            "a sibling failed"
-                                            sibling
-                                        $n54
-                                in
+                              caught
+                              app
+                                Task.concurrent
+                                array
                                   app
                                     Task.andThen
                                     \$0 ->
                                       app
-                                        section
-                                        "lost a race"
-                                        loser
-                                    $n56
-                            in
-                              app
-                                Task.andThen
-                                \$0 ->
+                                        say
+                                        "the cancelled sibling ran on"
+                                    app
+                                      Case.park
+                                      "sibling"
                                   app
-                                    section
-                                    "two processes on one node"
-                                    shared
-                                $n58
-                        in
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        Task.fail
+                                        "the other task failed"
+                                    yield
+                      in
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              section
+                              "killed inside a bracket"
+                              released
                           app
                             Task.andThen
                             \$0 ->
                               app
                                 section
-                                "killed inside a bracket"
-                                released
-                            $n60
+                                "two processes on one node"
+                                shared
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  section
+                                  "lost a race"
+                                  loser
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    section
+                                    "a sibling failed"
+                                    sibling
+                                app
+                                  section
+                                  "killed"
+                                  killed
 

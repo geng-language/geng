@@ -38,49 +38,41 @@ offsetAfter : (String.Parser.Advanced.Parser {  } String.Parser.Problem a, Strin
 offsetAfter =
   \parser, src ->
     let
-      $n4 =
+      $n0 =
         String.fromInt
     in
       let
-        $n5 =
+        $n1 =
           app
             String.Parser.run
-            let
-              $n2 =
-                let
-                  $n0 =
-                    app
-                      String.Parser.succeed
-                      Basics.identity
-                in
-                  app
-                    String.Parser.skip
-                    parser
-                    $n0
-            in
+            app
+              String.Parser.keep
+              String.Parser.getOffset
               app
-                String.Parser.keep
-                String.Parser.getOffset
-                $n2
+                String.Parser.skip
+                parser
+                app
+                  String.Parser.succeed
+                  Basics.identity
             src
       in
         case
-          $n5
+          $n1
         of
           (Result.Ok#0 _) ->
             case
-              $n5
+              $n1
             of
-              (Result.Ok#0 $n6) ->
+              (Result.Ok#0 $n2) ->
                 let
-                  $n7 =
+                  $n3 =
                     app
-                      $n4
-                      $n6
+                      $n0
+                      $n2
                 in
                   prim str_append
                     "Ok "
-                    $n7
+                    $n3
 
           (Result.Err#1 _) ->
             "Err"
@@ -122,38 +114,36 @@ position =
 
         in
           let
-            $n4 =
+            $n2 =
               let
-                $n2 =
-                  let
-                    $m1 =
-                      prim i32_lt
-                        col
-                        0i32
-                  in
-                    case
-                      $m1
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n1 =
-                            app
-                              String.intDigits
-                              col
-                        in
-                          prim str_append
-                            "-"
-                            $n1
-                      Basics.False#1 ->
+                $m1 =
+                  prim i32_lt
+                    col
+                    0i32
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
                         app
                           String.intDigits
-                          prim i32_neg
-                            col
+                          col
+                    in
+                      prim str_append
+                        "-"
+                        $n1
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        col
 
-              in
-                prim str_append
-                  ":"
-                  $n2
+            $n4 =
+              prim str_append
+                ":"
+                $n2
           in
             prim str_append
               $n3
@@ -164,49 +154,41 @@ positionAfter : (String.Parser.Advanced.Parser {  } String.Parser.Problem a, Str
 positionAfter =
   \parser, src ->
     let
-      $n4 =
+      $n0 =
         Case.position
     in
       let
-        $n5 =
+        $n1 =
           app
             String.Parser.run
-            let
-              $n2 =
-                let
-                  $n0 =
-                    app
-                      String.Parser.succeed
-                      Basics.identity
-                in
-                  app
-                    String.Parser.skip
-                    parser
-                    $n0
-            in
+            app
+              String.Parser.keep
+              String.Parser.getPosition
               app
-                String.Parser.keep
-                String.Parser.getPosition
-                $n2
+                String.Parser.skip
+                parser
+                app
+                  String.Parser.succeed
+                  Basics.identity
             src
       in
         case
-          $n5
+          $n1
         of
           (Result.Ok#0 _) ->
             case
-              $n5
+              $n1
             of
-              (Result.Ok#0 $n6) ->
+              (Result.Ok#0 $n2) ->
                 let
-                  $n7 =
+                  $n3 =
                     app
-                      $n4
-                      $n6
+                      $n0
+                      $n2
                 in
                   prim str_append
                     "Ok "
-                    $n7
+                    $n3
 
           (Result.Err#1 _) ->
             "Err"
@@ -315,54 +297,50 @@ results =
         "chompIf the codepoint U+1F600"
       .value =
         let
-          $n7 =
-            let
-              $n6 =
-                \c ->
-                  let
-                    $n5 =
-                      prim char_to_i32
-                        c
-                  in
-                    prim i32_eq
-                      $n5
-                      128512i32
-            in
-              app
-                String.Parser.Advanced.chompIf
-                $n6
-                String.Parser.UnexpectedChar#5
+          $n6 =
+            app
+              String.Parser.Advanced.chompIf
+              \c ->
+                let
+                  $n5 =
+                    prim char_to_i32
+                      c
+                in
+                  prim i32_eq
+                    $n5
+                    128512i32
+              String.Parser.UnexpectedChar#5
         in
           let
-            $n8 =
+            $n7 =
               Case.quoted
           in
             let
-              $n9 =
+              $n8 =
                 app
                   String.Parser.run
                   app
                     String.Parser.getChompedString
-                    $n7
+                    $n6
                   "😀b"
             in
               case
-                $n9
+                $n8
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n9
+                    $n8
                   of
-                    (Result.Ok#0 $n10) ->
+                    (Result.Ok#0 $n9) ->
                       let
-                        $n11 =
+                        $n10 =
                           app
-                            $n8
-                            $n10
+                            $n7
+                            $n9
                       in
                         prim str_append
                           "Ok "
-                          $n11
+                          $n10
 
                 (Result.Err#1 _) ->
                   "Err"
@@ -372,54 +350,50 @@ results =
         "chompIf its lead surrogate 0xD83D"
       .value =
         let
-          $n14 =
-            let
-              $n13 =
-                \c ->
-                  let
-                    $n12 =
-                      prim char_to_i32
-                        c
-                  in
-                    prim i32_eq
-                      $n12
-                      55357i32
-            in
-              app
-                String.Parser.Advanced.chompIf
-                $n13
-                String.Parser.UnexpectedChar#5
+          $n12 =
+            app
+              String.Parser.Advanced.chompIf
+              \c ->
+                let
+                  $n11 =
+                    prim char_to_i32
+                      c
+                in
+                  prim i32_eq
+                    $n11
+                    55357i32
+              String.Parser.UnexpectedChar#5
         in
           let
-            $n15 =
+            $n13 =
               Case.quoted
           in
             let
-              $n16 =
+              $n14 =
                 app
                   String.Parser.run
                   app
                     String.Parser.getChompedString
-                    $n14
+                    $n12
                   "😀b"
             in
               case
-                $n16
+                $n14
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n16
+                    $n14
                   of
-                    (Result.Ok#0 $n17) ->
+                    (Result.Ok#0 $n15) ->
                       let
-                        $n18 =
+                        $n16 =
                           app
+                            $n13
                             $n15
-                            $n17
                       in
                         prim str_append
                           "Ok "
-                          $n18
+                          $n16
 
                 (Result.Err#1 _) ->
                   "Err"
@@ -429,15 +403,15 @@ results =
         "variable starting with an astral letter"
       .value =
         let
-          $n20 =
+          $n18 =
             Case.quoted
         in
           let
-            $n21 =
+            $n19 =
               app
                 String.Parser.run
                 let
-                  $n19 =
+                  $n17 =
                     record
                       .inner =
                         Char.isAlpha
@@ -451,29 +425,29 @@ results =
                         String.Parser.ExpectingVariable#2
                       .inner =
                         access .inner
-                          $n19
+                          $n17
                       .start =
                         access .start
-                          $n19
+                          $n17
                 "𝐚bc = 1"
           in
             case
-              $n21
+              $n19
             of
               (Result.Ok#0 _) ->
                 case
-                  $n21
+                  $n19
                 of
-                  (Result.Ok#0 $n22) ->
+                  (Result.Ok#0 $n20) ->
                     let
-                      $n23 =
+                      $n21 =
                         app
+                          $n18
                           $n20
-                          $n22
                     in
                       prim str_append
                         "Ok "
-                        $n23
+                        $n21
 
               (Result.Err#1 _) ->
                 "Err"
@@ -483,42 +457,42 @@ results =
         "chompWhile anything, across an astral character"
       .value =
         let
-          $n24 =
+          $n22 =
             app
               String.Parser.chompWhile
               \$0 ->
                 Basics.True#0
         in
           let
-            $n25 =
+            $n23 =
               Case.quoted
           in
             let
-              $n26 =
+              $n24 =
                 app
                   String.Parser.run
                   app
                     String.Parser.getChompedString
-                    $n24
+                    $n22
                   "a😀b"
             in
               case
-                $n26
+                $n24
               of
                 (Result.Ok#0 _) ->
                   case
-                    $n26
+                    $n24
                   of
-                    (Result.Ok#0 $n27) ->
+                    (Result.Ok#0 $n25) ->
                       let
-                        $n28 =
+                        $n26 =
                           app
+                            $n23
                             $n25
-                            $n27
                       in
                         prim str_append
                           "Ok "
-                          $n28
+                          $n26
 
                 (Result.Err#1 _) ->
                   "Err"
@@ -529,15 +503,11 @@ results =
       .value =
         app
           Case.offsetAfter
-          let
-            $n29 =
-              \$0 ->
-                Basics.True#0
-          in
-            app
-              String.Parser.Advanced.chompIf
-              $n29
-              String.Parser.UnexpectedChar#5
+          app
+            String.Parser.Advanced.chompIf
+            \$0 ->
+              Basics.True#0
+            String.Parser.UnexpectedChar#5
           "😀b"
     record
       .name =
@@ -568,52 +538,28 @@ results =
         "end after one astral character"
       .value =
         let
-          $n33 =
-            \$0 ->
-              "{}"
-        in
-          let
-            $n34 =
+          $n27 =
+            app
+              String.Parser.run
               app
-                String.Parser.run
-                let
-                  $n31 =
-                    let
-                      $n30 =
-                        \$0 ->
-                          Basics.True#0
-                    in
-                      app
-                        String.Parser.Advanced.chompIf
-                        $n30
-                        String.Parser.UnexpectedChar#5
-                in
-                  app
-                    String.Parser.skip
-                    String.Parser.end
-                    $n31
-                "😀"
-          in
-            case
-              $n34
-            of
-              (Result.Ok#0 _) ->
-                case
-                  $n34
-                of
-                  (Result.Ok#0 $n35) ->
-                    let
-                      $n36 =
-                        app
-                          $n33
-                          $n35
-                    in
-                      prim str_append
-                        "Ok "
-                        $n36
-
-              (Result.Err#1 _) ->
-                "Err"
+                String.Parser.skip
+                String.Parser.end
+                app
+                  String.Parser.Advanced.chompIf
+                  \$0 ->
+                    Basics.True#0
+                  String.Parser.UnexpectedChar#5
+              "😀"
+        in
+          case
+            $n27
+          of
+            (Result.Ok#0 _) ->
+              prim str_append
+                "Ok "
+                "{}"
+            (Result.Err#1 _) ->
+              "Err"
 
     record
       .name =
@@ -621,15 +567,11 @@ results =
       .value =
         app
           Case.positionAfter
-          let
-            $n37 =
-              \$0 ->
-                Basics.True#0
-          in
-            app
-              String.Parser.Advanced.chompIf
-              $n37
-              String.Parser.UnexpectedChar#5
+          app
+            String.Parser.Advanced.chompIf
+            \$0 ->
+              Basics.True#0
+            String.Parser.UnexpectedChar#5
           "😀b"
     record
       .name =
@@ -662,7 +604,7 @@ results =
         app
           Case.positionAfter
           let
-            $n38 =
+            $n30 =
               String.Parser.Expecting#0
                 "--"
           in
@@ -675,7 +617,7 @@ results =
               app
                 String.Parser.Advanced.token
                 "--"
-                $n38
+                $n30
           "-- 😀
 x"
     record

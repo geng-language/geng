@@ -18,86 +18,80 @@ digitsInt64 : (Basics.Int64 -> String.String)
 digitsInt64 =
   \n ->
     let
-      digit =
+      $n0 =
+        prim i64_rem
+          n
+          10i64
+      $n1 =
+        prim i64_neg
+          $n0
+      $n2 =
         let
-          $n2 =
+          $m2 =
             let
-              $n1 =
-                let
-                  $n0 =
-                    prim i64_rem
-                      n
-                      10i64
-                in
-                  prim i64_neg
-                    $n0
+              $m0 =
+                prim i64_lt
+                  $n1
+                  2147483647i64
             in
-              let
-                $m2 =
-                  let
-                    $m0 =
-                      prim i64_lt
-                        $n1
-                        2147483647i64
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim i64_lt
-                          2147483647i64
-                          $n1
-
-              in
-                case
-                  $m2
-                of
-                  Basics.True#0 ->
-                    2147483647i32
-                  Basics.False#1 ->
-                    let
-                      $m1 =
-                        prim i64_lt
-                          $n1
-                          -2147483648i64
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          -2147483648i32
-                        Basics.False#1 ->
-                          prim i64_to_i32
-                            $n1
-
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim i64_lt
+                    2147483647i64
+                    $n1
 
         in
-          let
-            $m3 =
-              prim i32_lt
-                $n2
-                0i32
-          in
-            case
-              $m3
-            of
-              Basics.True#0 ->
-                let
-                  $n3 =
-                    app
-                      String.intDigits
-                      $n2
-                in
-                  prim str_append
-                    "-"
-                    $n3
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $m1 =
+                  prim i64_lt
+                    $n1
+                    -2147483648i64
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    -2147483648i32
+                  Basics.False#1 ->
+                    prim i64_to_i32
+                      $n1
+
+
+      digit =
+        let
+          $m3 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m3
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
                     $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
 
     in
       let
@@ -173,16 +167,14 @@ int64Rows =
         "Int64.floor -1.5"
       .value =
         let
+          $n2 =
+            prim f64_neg
+              1.5f64
           $n3 =
-            let
-              $n2 =
-                prim f64_neg
-                  1.5f64
-            in
-              app
-                Int64.fromIntegralFloat
-                prim f64_floor
-                  $n2
+            app
+              Int64.fromIntegralFloat
+              prim f64_floor
+                $n2
         in
           let
             $m1 =
@@ -214,17 +206,15 @@ int64Rows =
         "Int64.round -1.5"
       .value =
         let
+          $n5 =
+            prim f64_neg
+              1.5f64
           $n6 =
-            let
-              $n5 =
-                prim f64_neg
-                  1.5f64
-            in
+            app
+              Int64.fromIntegralFloat
               app
-                Int64.fromIntegralFloat
-                app
-                  Int64.roundFloat
-                  $n5
+                Int64.roundFloat
+                $n5
         in
           let
             $m2 =
@@ -328,16 +318,14 @@ int64Rows =
         "Int64.truncate -9223372036854775808.0"
       .value =
         let
+          $n12 =
+            prim f64_neg
+              9.223372036854776e18f64
           $n13 =
-            let
-              $n12 =
-                prim f64_neg
-                  9.223372036854776e18f64
-            in
-              app
-                Int64.fromIntegralFloat
-                prim f64_trunc
-                  $n12
+            app
+              Int64.fromIntegralFloat
+              prim f64_trunc
+                $n12
         in
           let
             $m5 =
@@ -369,16 +357,14 @@ int64Rows =
         "Int64.truncate -9223372036854777856.0"
       .value =
         let
+          $n15 =
+            prim f64_neg
+              9.223372036854778e18f64
           $n16 =
-            let
-              $n15 =
-                prim f64_neg
-                  9.223372036854778e18f64
-            in
-              app
-                Int64.fromIntegralFloat
-                prim f64_trunc
-                  $n15
+            app
+              Int64.fromIntegralFloat
+              prim f64_trunc
+                $n15
         in
           let
             $m6 =
@@ -446,16 +432,14 @@ int64Rows =
         "Int64.floor -1.0e30"
       .value =
         let
+          $n20 =
+            prim f64_neg
+              1.0e30f64
           $n21 =
-            let
-              $n20 =
-                prim f64_neg
-                  1.0e30f64
-            in
-              app
-                Int64.fromIntegralFloat
-                prim f64_floor
-                  $n20
+            app
+              Int64.fromIntegralFloat
+              prim f64_floor
+                $n20
         in
           let
             $m8 =
@@ -636,16 +620,14 @@ intBoundRows =
         "Math.truncate -2147483648.0"
       .value =
         let
+          $n8 =
+            prim f64_neg
+              2.147483648e9f64
           $n9 =
-            let
-              $n8 =
-                prim f64_neg
-                  2.147483648e9f64
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_trunc
-                  $n8
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                $n8
         in
           let
             $m4 =
@@ -677,16 +659,14 @@ intBoundRows =
         "Math.truncate -2147483649.0"
       .value =
         let
+          $n11 =
+            prim f64_neg
+              2.147483649e9f64
           $n12 =
-            let
-              $n11 =
-                prim f64_neg
-                  2.147483649e9f64
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_trunc
-                  $n11
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                $n11
         in
           let
             $m5 =
@@ -754,16 +734,14 @@ intBoundRows =
         "Math.floor -1.0e30"
       .value =
         let
+          $n16 =
+            prim f64_neg
+              1.0e30f64
           $n17 =
-            let
-              $n16 =
-                prim f64_neg
-                  1.0e30f64
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_floor
-                  $n16
+            app
+              Math.fromIntegralFloat
+              prim f64_floor
+                $n16
         in
           let
             $m7 =
@@ -875,68 +853,64 @@ showUInt32 : (Basics.UInt32 -> String.String)
 showUInt32 =
   \n ->
     let
-      digit =
+      $n0 =
+        prim u32_rem
+          n
+          10u32
+      $n1 =
         let
-          $n1 =
+          $m1 =
             let
-              $n0 =
-                prim u32_rem
-                  n
-                  10u32
+              $m0 =
+                prim u32_lt
+                  $n0
+                  2147483647u32
             in
-              let
-                $m1 =
-                  let
-                    $m0 =
-                      prim u32_lt
-                        $n0
-                        2147483647u32
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim u32_lt
-                          2147483647u32
-                          $n0
-
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    2147483647i32
-                  Basics.False#1 ->
-                    prim u32_as_i32
-                      $n0
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u32_lt
+                    2147483647u32
+                    $n0
 
         in
-          let
-            $m2 =
-              prim i32_lt
-                $n1
-                0i32
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                let
-                  $n2 =
-                    app
-                      String.intDigits
-                      $n1
-                in
-                  prim str_append
-                    "-"
-                    $n2
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              prim u32_as_i32
+                $n0
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n1
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n2 =
+                  app
+                    String.intDigits
                     $n1
+              in
+                prim str_append
+                  "-"
+                  $n2
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n1
 
     in
       let
@@ -972,73 +946,69 @@ showUInt64 : (Basics.UInt64 -> String.String)
 showUInt64 =
   \n ->
     let
-      digit =
+      $n0 =
+        prim u64_rem
+          n
+          10u64
+      $n2 =
         let
-          $n2 =
+          $m1 =
             let
-              $n0 =
-                prim u64_rem
-                  n
-                  10u64
+              $m0 =
+                prim u64_lt
+                  $n0
+                  2147483647u64
             in
-              let
-                $m1 =
-                  let
-                    $m0 =
-                      prim u64_lt
-                        $n0
-                        2147483647u64
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        prim u64_lt
-                          2147483647u64
-                          $n0
-
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    2147483647i32
-                  Basics.False#1 ->
-                    let
-                      $n1 =
-                        prim u64_to_u32
-                          $n0
-                    in
-                      prim u32_as_i32
-                        $n1
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim u64_lt
+                    2147483647u64
+                    $n0
 
         in
-          let
-            $m2 =
-              prim i32_lt
-                $n2
-                0i32
-          in
-            case
-              $m2
-            of
-              Basics.True#0 ->
-                let
-                  $n3 =
-                    app
-                      String.intDigits
-                      $n2
-                in
-                  prim str_append
-                    "-"
-                    $n3
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              2147483647i32
+            Basics.False#1 ->
+              let
+                $n1 =
+                  prim u64_to_u32
+                    $n0
+              in
+                prim u32_as_i32
+                  $n1
+
+      digit =
+        let
+          $m2 =
+            prim i32_lt
+              $n2
+              0i32
+        in
+          case
+            $m2
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  app
+                    String.intDigits
                     $n2
+              in
+                prim str_append
+                  "-"
+                  $n3
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n2
 
     in
       let
@@ -1212,16 +1182,14 @@ nonFiniteRows =
         "Math.round NaN"
       .value =
         let
+          $n0 =
+            Case.notANumber
           $n1 =
-            let
-              $n0 =
-                Case.notANumber
-            in
+            app
+              Math.fromIntegralFloat
               app
-                Math.fromIntegralFloat
-                app
-                  Math.roundFloat
-                  $n0
+                Math.roundFloat
+                $n0
         in
           let
             $m0 =
@@ -1253,15 +1221,13 @@ nonFiniteRows =
         "Math.floor Infinity"
       .value =
         let
+          $n3 =
+            Case.positiveInfinity
           $n4 =
-            let
-              $n3 =
-                Case.positiveInfinity
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_floor
-                  $n3
+            app
+              Math.fromIntegralFloat
+              prim f64_floor
+                $n3
         in
           let
             $m1 =
@@ -1293,15 +1259,13 @@ nonFiniteRows =
         "Math.ceiling -Infinity"
       .value =
         let
+          $n6 =
+            Case.negativeInfinity
           $n7 =
-            let
-              $n6 =
-                Case.negativeInfinity
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_ceil
-                  $n6
+            app
+              Math.fromIntegralFloat
+              prim f64_ceil
+                $n6
         in
           let
             $m2 =
@@ -1333,16 +1297,14 @@ nonFiniteRows =
         "Int64.round NaN"
       .value =
         let
+          $n9 =
+            Case.notANumber
           $n10 =
-            let
-              $n9 =
-                Case.notANumber
-            in
+            app
+              Int64.fromIntegralFloat
               app
-                Int64.fromIntegralFloat
-                app
-                  Int64.roundFloat
-                  $n9
+                Int64.roundFloat
+                $n9
         in
           let
             $m3 =
@@ -1374,15 +1336,13 @@ nonFiniteRows =
         "Int64.floor Infinity"
       .value =
         let
+          $n12 =
+            Case.positiveInfinity
           $n13 =
-            let
-              $n12 =
-                Case.positiveInfinity
-            in
-              app
-                Int64.fromIntegralFloat
-                prim f64_floor
-                  $n12
+            app
+              Int64.fromIntegralFloat
+              prim f64_floor
+                $n12
         in
           let
             $m4 =
@@ -1414,15 +1374,13 @@ nonFiniteRows =
         "Int64.ceiling -Infinity"
       .value =
         let
+          $n15 =
+            Case.negativeInfinity
           $n16 =
-            let
-              $n15 =
-                Case.negativeInfinity
-            in
-              app
-                Int64.fromIntegralFloat
-                prim f64_ceil
-                  $n15
+            app
+              Int64.fromIntegralFloat
+              prim f64_ceil
+                $n15
         in
           let
             $m5 =
@@ -1601,17 +1559,15 @@ signRows =
         "Math.round -1.5"
       .value =
         let
+          $n4 =
+            prim f64_neg
+              1.5f64
           $n5 =
-            let
-              $n4 =
-                prim f64_neg
-                  1.5f64
-            in
+            app
+              Math.fromIntegralFloat
               app
-                Math.fromIntegralFloat
-                app
-                  Math.roundFloat
-                  $n4
+                Math.roundFloat
+                $n4
         in
           let
             $m2 =
@@ -1643,17 +1599,15 @@ signRows =
         "Math.round -2.5"
       .value =
         let
+          $n7 =
+            prim f64_neg
+              2.5f64
           $n8 =
-            let
-              $n7 =
-                prim f64_neg
-                  2.5f64
-            in
+            app
+              Math.fromIntegralFloat
               app
-                Math.fromIntegralFloat
-                app
-                  Math.roundFloat
-                  $n7
+                Math.roundFloat
+                $n7
         in
           let
             $m3 =
@@ -1721,16 +1675,14 @@ signRows =
         "Math.floor -1.2"
       .value =
         let
+          $n12 =
+            prim f64_neg
+              1.2f64
           $n13 =
-            let
-              $n12 =
-                prim f64_neg
-                  1.2f64
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_floor
-                  $n12
+            app
+              Math.fromIntegralFloat
+              prim f64_floor
+                $n12
         in
           let
             $m5 =
@@ -1798,16 +1750,14 @@ signRows =
         "Math.ceiling -1.2"
       .value =
         let
+          $n17 =
+            prim f64_neg
+              1.2f64
           $n18 =
-            let
-              $n17 =
-                prim f64_neg
-                  1.2f64
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_ceil
-                  $n17
+            app
+              Math.fromIntegralFloat
+              prim f64_ceil
+                $n17
         in
           let
             $m7 =
@@ -1875,16 +1825,14 @@ signRows =
         "Math.truncate -1.2"
       .value =
         let
+          $n22 =
+            prim f64_neg
+              1.2f64
           $n23 =
-            let
-              $n22 =
-                prim f64_neg
-                  1.2f64
-            in
-              app
-                Math.fromIntegralFloat
-                prim f64_trunc
-                  $n22
+            app
+              Math.fromIntegralFloat
+              prim f64_trunc
+                $n22
         in
           let
             $m9 =
@@ -2072,22 +2020,18 @@ widenedRows =
         "Math.round (Float32.toFloat (Float32.fromFloat 2.5))"
       .value =
         let
+          $n0 =
+            prim f64_to_f32
+              2.5f64
+          $n1 =
+            prim f32_to_f64
+              $n0
           $n2 =
-            let
-              $n1 =
-                let
-                  $n0 =
-                    prim f64_to_f32
-                      2.5f64
-                in
-                  prim f32_to_f64
-                    $n0
-            in
+            app
+              Math.fromIntegralFloat
               app
-                Math.fromIntegralFloat
-                app
-                  Math.roundFloat
-                  $n1
+                Math.roundFloat
+                $n1
         in
           let
             $m0 =
@@ -2119,22 +2063,18 @@ widenedRows =
         "Int64.round (Float32.toFloat (Float32.fromFloat 16777217.0))"
       .value =
         let
+          $n4 =
+            prim f64_to_f32
+              1.6777217e7f64
+          $n5 =
+            prim f32_to_f64
+              $n4
           $n6 =
-            let
-              $n5 =
-                let
-                  $n4 =
-                    prim f64_to_f32
-                      1.6777217e7f64
-                in
-                  prim f32_to_f64
-                    $n4
-            in
+            app
+              Int64.fromIntegralFloat
               app
-                Int64.fromIntegralFloat
-                app
-                  Int64.roundFloat
-                  $n5
+                Int64.roundFloat
+                $n5
         in
           let
             $m1 =
@@ -2169,68 +2109,44 @@ results =
       Case.signRows
   in
     let
+      $n10 =
+        Case.halfwayRows
+      $n8 =
+        Case.intBoundRows
+      $n6 =
+        Case.int64Rows
+      $n4 =
+        Case.uint32Rows
+      $n2 =
+        Case.uint64Rows
+      $n0 =
+        Case.nonFiniteRows
+      $n1 =
+        Case.widenedRows
+      $n3 =
+        prim arr_append
+          $n0
+          $n1
+      $n5 =
+        prim arr_append
+          $n2
+          $n3
+      $n7 =
+        prim arr_append
+          $n4
+          $n5
+      $n9 =
+        prim arr_append
+          $n6
+          $n7
+      $n11 =
+        prim arr_append
+          $n8
+          $n9
       $n13 =
-        let
-          $n10 =
-            Case.halfwayRows
-        in
-          let
-            $n11 =
-              let
-                $n8 =
-                  Case.intBoundRows
-              in
-                let
-                  $n9 =
-                    let
-                      $n6 =
-                        Case.int64Rows
-                    in
-                      let
-                        $n7 =
-                          let
-                            $n4 =
-                              Case.uint32Rows
-                          in
-                            let
-                              $n5 =
-                                let
-                                  $n2 =
-                                    Case.uint64Rows
-                                in
-                                  let
-                                    $n3 =
-                                      let
-                                        $n0 =
-                                          Case.nonFiniteRows
-                                      in
-                                        let
-                                          $n1 =
-                                            Case.widenedRows
-                                        in
-                                          prim arr_append
-                                            $n0
-                                            $n1
-                                  in
-                                    prim arr_append
-                                      $n2
-                                      $n3
-                            in
-                              prim arr_append
-                                $n4
-                                $n5
-                      in
-                        prim arr_append
-                          $n6
-                          $n7
-                in
-                  prim arr_append
-                    $n8
-                    $n9
-          in
-            prim arr_append
-              $n10
-              $n11
+        prim arr_append
+          $n10
+          $n11
     in
       prim arr_append
         $n12

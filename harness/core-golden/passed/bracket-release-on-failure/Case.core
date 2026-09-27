@@ -5,8 +5,7 @@ module Case
 
 -- files
   0 Case
-  1 Basics
-  2 String
+  1 String
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
@@ -14,44 +13,32 @@ run =
     let
       say =
         \text ->
-          let
-            $n0 =
-              app
-                write
-                text
-          in
+          app
+            Task.onError
+            Basics.never
             app
-              Task.onError
-              Basics.never
-              $n0
+              write
+              text
     in
       let
         caught =
           \task ->
-            let
-              $n5 =
-                let
-                  $n3 =
-                    app
-                      Task.map
-                      \$0 ->
-                        record
-                      task
-                in
-                  app
-                    Task.onError
-                    \error ->
-                      app
-                        say
-                        prim str_append
-                          "caught: "
-                          error
-                    $n3
-            in
+            app
+              Task.onError
+              Basics.never
               app
                 Task.onError
-                Basics.never
-                $n5
+                \error ->
+                  app
+                    say
+                    prim str_append
+                      "caught: "
+                      error
+                app
+                  Task.map
+                  \$0 ->
+                    record
+                  task
       in
         let
           acquireFails =
@@ -59,19 +46,15 @@ run =
               caught
               app
                 Task.bracket
-                let
-                  $n7 =
+                app
+                  Task.andThen
+                  \$0 ->
                     app
-                      say
-                      "acquiring"
-                in
+                      Task.fail
+                      "acquire failed"
                   app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        Task.fail
-                        "acquire failed"
-                    $n7
+                    say
+                    "acquiring"
                 \$0 ->
                   app
                     write
@@ -90,143 +73,107 @@ run =
                   app
                     write
                     "cleanup"
-                  let
-                    $n9 =
+                  app
+                    Task.andThen
+                    \$0 ->
                       app
-                        say
-                        "body"
-                  in
+                        Task.fail
+                        "still the body's error"
                     app
-                      Task.andThen
-                      \$0 ->
-                        app
-                          Task.fail
-                          "still the body's error"
-                      $n9
+                      say
+                      "body"
           in
             let
               fails =
                 app
                   caught
-                  let
-                    $n13 =
+                  app
+                    Task.andThen
+                    \$0 ->
                       app
-                        Task.bracket
-                        app
-                          say
-                          "acquire"
-                        \$0 ->
-                          app
-                            write
-                            "release"
-                        \$0 ->
-                          let
-                            $n11 =
-                              app
-                                say
-                                "use"
-                          in
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  Task.fail
-                                  "the body's error"
-                              $n11
-                  in
+                        say
+                        "unreachable: the body failed"
                     app
-                      Task.andThen
+                      Task.bracket
+                      app
+                        say
+                        "acquire"
                       \$0 ->
                         app
-                          say
-                          "unreachable: the body failed"
-                      $n13
-            in
-              let
-                section =
-                  \name, task ->
-                    let
-                      $n15 =
-                        app
                           write
-                          prim str_append
-                            "-- "
-                            name
-                    in
-                      app
-                        Task.andThen
-                        \$0 ->
-                          task
-                        $n15
-              in
-                let
-                  succeeds =
-                    let
-                      $n19 =
-                        let
-                          $n17 =
-                            app
-                              Task.bracket
-                              app
-                                say
-                                "acquire"
-                              \$0 ->
-                                app
-                                  write
-                                  "release"
-                              \$0 ->
-                                app
-                                  say
-                                  "use"
-                        in
-                          app
-                            Task.andThen
-                            \$0 ->
-                              app
-                                say
-                                "the body's value"
-                            $n17
-                    in
-                      app
-                        Task.onError
-                        Basics.never
-                        $n19
-                in
-                  let
-                    $n25 =
-                      let
-                        $n23 =
-                          let
-                            $n21 =
-                              app
-                                section
-                                "success"
-                                succeeds
-                          in
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  section
-                                  "failure"
-                                  fails
-                              $n21
-                      in
+                          "release"
+                      \$0 ->
                         app
                           Task.andThen
                           \$0 ->
                             app
-                              section
-                              "finally"
-                              cleansUp
-                          $n23
-                  in
+                              Task.fail
+                              "the body's error"
+                          app
+                            say
+                            "use"
+            in
+              let
+                section =
+                  \name, task ->
+                    app
+                      Task.andThen
+                      \$0 ->
+                        task
+                      app
+                        write
+                        prim str_append
+                          "-- "
+                          name
+              in
+                let
+                  succeeds =
+                    app
+                      Task.onError
+                      Basics.never
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            say
+                            "the body's value"
+                        app
+                          Task.bracket
+                          app
+                            say
+                            "acquire"
+                          \$0 ->
+                            app
+                              write
+                              "release"
+                          \$0 ->
+                            app
+                              say
+                              "use"
+                in
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        section
+                        "acquire fails"
+                        acquireFails
                     app
                       Task.andThen
                       \$0 ->
                         app
                           section
-                          "acquire fails"
-                          acquireFails
-                      $n25
+                          "finally"
+                          cleansUp
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            section
+                            "failure"
+                            fails
+                        app
+                          section
+                          "success"
+                          succeeds
 

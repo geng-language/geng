@@ -400,16 +400,14 @@ results =
         "xor is its own inverse"
       .value =
         let
+          $n22 =
+            prim i32_xor
+              12345i32
+              6789i32
           $n23 =
-            let
-              $n22 =
-                prim i32_xor
-                  12345i32
-                  6789i32
-            in
-              prim i32_xor
-                $n22
-                6789i32
+            prim i32_xor
+              $n22
+              6789i32
         in
           let
             $m11 =
@@ -441,27 +439,23 @@ results =
         "partially applied"
       .value =
         let
+          $n25 =
+            Bitwise.$i$Bits$Int$or
+          $n26 =
+            array
+              1i32
+              2i32
+              4i32
+              8i32
           $n27 =
-            let
-              $n25 =
-                Bitwise.$i$Bits$Int$or
-            in
-              let
-                $n26 =
-                  array
-                    1i32
-                    2i32
-                    4i32
-                    8i32
-              in
-                app
-                  Array.foldlHelp
-                  $n25
-                  0i32
-                  $n26
-                  0i32
-                  prim arr_length
-                    $n26
+            app
+              Array.foldlHelp
+              $n25
+              0i32
+              $n26
+              0i32
+              prim arr_length
+                $n26
         in
           let
             $m12 =
@@ -493,39 +487,33 @@ results =
         "complement as a value"
       .value =
         let
-          $n32 =
-            let
-              $n30 =
-                \n, acc ->
-                  let
-                    $n29 =
-                      prim i32_not
-                        n
-                  in
-                    prim i32_add
-                      acc
-                      $n29
-            in
-              let
-                $n31 =
-                  array
-                    0i32
-                    1i32
-                    2i32
-              in
-                app
-                  Array.foldlHelp
-                  $n30
-                  0i32
-                  $n31
-                  0i32
-                  prim arr_length
-                    $n31
+          $n30 =
+            array
+              0i32
+              1i32
+              2i32
+          $n31 =
+            app
+              Array.foldlHelp
+              \n, acc ->
+                let
+                  $n29 =
+                    prim i32_not
+                      n
+                in
+                  prim i32_add
+                    acc
+                    $n29
+              0i32
+              $n30
+              0i32
+              prim arr_length
+                $n30
         in
           let
             $m13 =
               prim i32_lt
-                $n32
+                $n31
                 0i32
           in
             case
@@ -533,18 +521,18 @@ results =
             of
               Basics.True#0 ->
                 let
-                  $n33 =
+                  $n32 =
                     app
                       String.intDigits
-                      $n32
+                      $n31
                 in
                   prim str_append
                     "-"
-                    $n33
+                    $n32
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n32
+                    $n31
 
 

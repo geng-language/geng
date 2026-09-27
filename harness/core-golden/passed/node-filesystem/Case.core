@@ -40,75 +40,63 @@ failure : (FileSystem.Error -> String.String)
 failure =
   \error ->
     let
-      $n10 =
+      $n8 =
+        case
+          error
+        of
+          (FileSystem.Error#0 { code = $n0 }) ->
+            $n0
+
+      $n2 =
+        case
+          error
+        of
+          (FileSystem.Error#0 { path = $n1 }) ->
+            $n1
+
+      $n3 =
+        access .extension
+          $n2
+      $n7 =
         let
-          $n8 =
-            case
-              error
-            of
-              (FileSystem.Error#0 { code = $n0 }) ->
-                $n0
-
+          $m0 =
+            prim str_eq
+              $n3
+              ""
         in
-          let
-            $n9 =
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              access .filename
+                $n2
+            Basics.False#1 ->
               let
-                $n7 =
-                  let
-                    $n2 =
-                      case
-                        error
-                      of
-                        (FileSystem.Error#0 { path = $n1 }) ->
-                          $n1
-
-                  in
-                    let
-                      $m0 =
-                        let
-                          $n3 =
-                            access .extension
-                              $n2
-                        in
-                          prim str_eq
-                            $n3
-                            ""
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          access .filename
-                            $n2
-                        Basics.False#1 ->
-                          let
-                            $n4 =
-                              access .filename
-                                $n2
-                          in
-                            let
-                              $n6 =
-                                let
-                                  $n5 =
-                                    access .extension
-                                      $n2
-                                in
-                                  prim str_append
-                                    "."
-                                    $n5
-                            in
-                              prim str_append
-                                $n4
-                                $n6
-
+                $n4 =
+                  access .filename
+                    $n2
               in
-                prim str_append
-                  " at "
-                  $n7
-          in
-            prim str_append
-              $n8
-              $n9
+                let
+                  $n5 =
+                    access .extension
+                      $n2
+                  $n6 =
+                    prim str_append
+                      "."
+                      $n5
+                in
+                  prim str_append
+                    $n4
+                    $n6
+
+      $n9 =
+        prim str_append
+          " at "
+          $n7
+      $n10 =
+        prim str_append
+          $n8
+          $n9
     in
       prim str_append
         "failed "
@@ -142,8 +130,8 @@ text =
           case
             $n0
           of
-            (Maybe.Just#0 $n2) ->
-              $n2
+            (Maybe.Just#0 $n1) ->
+              $n1
 
         Maybe.Nothing#1 ->
           "<not UTF-8>"
@@ -155,33 +143,29 @@ run =
     let
       row =
         \name, task ->
-          let
-            $n2 =
+          app
+            Task.andThen
+            \answer ->
               app
-                Task.onError
-                \error ->
-                  app
-                    Task.succeed
-                    app
-                      Case.failure
-                      error
-                task
-          in
-            app
-              Task.andThen
-              \answer ->
-                app
-                  write
-                  let
-                    $n1 =
-                      prim str_append
-                        ": "
-                        answer
-                  in
+                write
+                let
+                  $n0 =
                     prim str_append
-                      name
-                      $n1
-              $n2
+                      ": "
+                      answer
+                in
+                  prim str_append
+                    name
+                    $n0
+            app
+              Task.onError
+              \error ->
+                app
+                  Task.succeed
+                  app
+                    Case.failure
+                    error
+              task
     in
       let
         steps =
@@ -190,7 +174,7 @@ run =
               at =
                 \name ->
                   let
-                    $n4 =
+                    $n1 =
                       app
                         FileSystem.Path.fromPosixString
                         name
@@ -198,1108 +182,848 @@ run =
                     app
                       FileSystem.Path.prepend
                       dir
-                      $n4
+                      $n1
             in
-              let
-                $n161 =
-                  let
-                    $n157 =
-                      let
-                        $n153 =
-                          let
-                            $n149 =
-                              let
-                                $n143 =
-                                  let
-                                    $n133 =
-                                      let
-                                        $n94 =
-                                          let
-                                            $n88 =
-                                              let
-                                                $n84 =
-                                                  let
-                                                    $n79 =
-                                                      let
-                                                        $n75 =
-                                                          let
-                                                            $n69 =
-                                                              let
-                                                                $n63 =
-                                                                  let
-                                                                    $n59 =
-                                                                      let
-                                                                        $n55 =
-                                                                          let
-                                                                            $n34 =
-                                                                              let
-                                                                                $n30 =
-                                                                                  let
-                                                                                    $n26 =
-                                                                                      let
-                                                                                        $n22 =
-                                                                                          let
-                                                                                            $n13 =
-                                                                                              app
-                                                                                                row
-                                                                                                "write then read"
-                                                                                                let
-                                                                                                  $n7 =
-                                                                                                    let
-                                                                                                      $n5 =
-                                                                                                        app
-                                                                                                          FileSystem.writeFile
-                                                                                                          fs
-                                                                                                          app
-                                                                                                            Bytes.fromString
-                                                                                                            "hello"
-                                                                                                          app
-                                                                                                            at
-                                                                                                            "a.txt"
-                                                                                                    in
-                                                                                                      app
-                                                                                                        Task.andThen
-                                                                                                        app
-                                                                                                          FileSystem.readFile
-                                                                                                          fs
-                                                                                                        $n5
-                                                                                                in
-                                                                                                  app
-                                                                                                    Task.map
-                                                                                                    Case.text
-                                                                                                    $n7
-                                                                                          in
-                                                                                            app
-                                                                                              Task.andThen
-                                                                                              \$0 ->
-                                                                                                app
-                                                                                                  row
-                                                                                                  "append"
-                                                                                                  let
-                                                                                                    $n11 =
-                                                                                                      let
-                                                                                                        $n9 =
-                                                                                                          app
-                                                                                                            FileSystem.appendToFile
-                                                                                                            fs
-                                                                                                            app
-                                                                                                              Bytes.fromString
-                                                                                                              " world"
-                                                                                                            app
-                                                                                                              at
-                                                                                                              "a.txt"
-                                                                                                      in
-                                                                                                        app
-                                                                                                          Task.andThen
-                                                                                                          app
-                                                                                                            FileSystem.readFile
-                                                                                                            fs
-                                                                                                          $n9
-                                                                                                  in
-                                                                                                    app
-                                                                                                      Task.map
-                                                                                                      Case.text
-                                                                                                      $n11
-                                                                                              $n13
-                                                                                      in
-                                                                                        app
-                                                                                          Task.andThen
-                                                                                          \$0 ->
-                                                                                            app
-                                                                                              row
-                                                                                              "metadata"
-                                                                                              let
-                                                                                                $n20 =
-                                                                                                  app
-                                                                                                    FileSystem.metadata
-                                                                                                    fs
-                                                                                                    record
-                                                                                                      .resolveLink =
-                                                                                                        Basics.True#0
-                                                                                                    app
-                                                                                                      at
-                                                                                                      "a.txt"
-                                                                                              in
-                                                                                                app
-                                                                                                  Task.map
-                                                                                                  \m ->
-                                                                                                    let
-                                                                                                      $n18 =
-                                                                                                        let
-                                                                                                          $n15 =
-                                                                                                            access .entityType
-                                                                                                              m
-                                                                                                        in
-                                                                                                          case
-                                                                                                            $n15
-                                                                                                          of
-                                                                                                            FileSystem.File#0 ->
-                                                                                                              "file"
-                                                                                                            FileSystem.Directory#1 ->
-                                                                                                              "directory"
-                                                                                                            FileSystem.Socket#2 ->
-                                                                                                              "socket"
-                                                                                                            FileSystem.Symlink#3 ->
-                                                                                                              "symlink"
-                                                                                                            FileSystem.Device#4 ->
-                                                                                                              "device"
-                                                                                                            FileSystem.Pipe#5 ->
-                                                                                                              "pipe"
-
-                                                                                                    in
-                                                                                                      let
-                                                                                                        $n19 =
-                                                                                                          let
-                                                                                                            $n17 =
-                                                                                                              let
-                                                                                                                $m0 =
-                                                                                                                  let
-                                                                                                                    $n16 =
-                                                                                                                      access .byteSize
-                                                                                                                        m
-                                                                                                                  in
-                                                                                                                    prim i64_eq
-                                                                                                                      $n16
-                                                                                                                      11i64
-                                                                                                              in
-                                                                                                                case
-                                                                                                                  $m0
-                                                                                                                of
-                                                                                                                  Basics.True#0 ->
-                                                                                                                    "True"
-                                                                                                                  Basics.False#1 ->
-                                                                                                                    "False"
-
-                                                                                                          in
-                                                                                                            prim str_append
-                                                                                                              ", 11 bytes: "
-                                                                                                              $n17
-                                                                                                      in
-                                                                                                        prim str_append
-                                                                                                          $n18
-                                                                                                          $n19
-                                                                                                  $n20
-                                                                                          $n22
-                                                                                  in
-                                                                                    app
-                                                                                      Task.andThen
-                                                                                      \$0 ->
-                                                                                        app
-                                                                                          row
-                                                                                          "check access"
-                                                                                          let
-                                                                                            $n24 =
-                                                                                              app
-                                                                                                FileSystem.checkAccess
-                                                                                                fs
-                                                                                                array
-                                                                                                  FileSystem.Read#0
-                                                                                                  FileSystem.Write#1
-                                                                                                app
-                                                                                                  at
-                                                                                                  "a.txt"
-                                                                                          in
-                                                                                            app
-                                                                                              Task.map
-                                                                                              FileSystem.Path.filenameWithExtension
-                                                                                              $n24
-                                                                                      $n26
-                                                                              in
-                                                                                app
-                                                                                  Task.andThen
-                                                                                  \$0 ->
-                                                                                    app
-                                                                                      row
-                                                                                      "check access, missing"
-                                                                                      let
-                                                                                        $n28 =
-                                                                                          app
-                                                                                            FileSystem.checkAccess
-                                                                                            fs
-                                                                                            array
-                                                                                            app
-                                                                                              at
-                                                                                              "missing.txt"
-                                                                                      in
-                                                                                        app
-                                                                                          Task.map
-                                                                                          FileSystem.Path.filenameWithExtension
-                                                                                          $n28
-                                                                                  $n30
-                                                                          in
-                                                                            app
-                                                                              Task.andThen
-                                                                              \$0 ->
-                                                                                app
-                                                                                  row
-                                                                                  "make directories"
-                                                                                  let
-                                                                                    $n32 =
-                                                                                      app
-                                                                                        FileSystem.makeDirectory
-                                                                                        fs
-                                                                                        record
-                                                                                          .recursive =
-                                                                                            Basics.True#0
-                                                                                        app
-                                                                                          at
-                                                                                          "sub/x/y"
-                                                                                  in
-                                                                                    app
-                                                                                      Task.map
-                                                                                      FileSystem.Path.filenameWithExtension
-                                                                                      $n32
-                                                                              $n34
-                                                                      in
-                                                                        app
-                                                                          Task.andThen
-                                                                          \$0 ->
-                                                                            app
-                                                                              row
-                                                                              "list"
-                                                                              let
-                                                                                $n53 =
-                                                                                  app
-                                                                                    FileSystem.listDirectory
-                                                                                    fs
-                                                                                    dir
-                                                                              in
-                                                                                app
-                                                                                  Task.map
-                                                                                  \entries ->
-                                                                                    let
-                                                                                      $n51 =
-                                                                                        let
-                                                                                          $n49 =
-                                                                                            let
-                                                                                              $n46 =
-                                                                                                \e ->
-                                                                                                  let
-                                                                                                    $n43 =
-                                                                                                      let
-                                                                                                        $n36 =
-                                                                                                          access .path
-                                                                                                            e
-                                                                                                      in
-                                                                                                        let
-                                                                                                          $m1 =
-                                                                                                            let
-                                                                                                              $n37 =
-                                                                                                                access .extension
-                                                                                                                  $n36
-                                                                                                            in
-                                                                                                              prim str_eq
-                                                                                                                $n37
-                                                                                                                ""
-                                                                                                        in
-                                                                                                          case
-                                                                                                            $m1
-                                                                                                          of
-                                                                                                            Basics.True#0 ->
-                                                                                                              access .filename
-                                                                                                                $n36
-                                                                                                            Basics.False#1 ->
-                                                                                                              let
-                                                                                                                $n38 =
-                                                                                                                  access .filename
-                                                                                                                    $n36
-                                                                                                              in
-                                                                                                                let
-                                                                                                                  $n40 =
-                                                                                                                    let
-                                                                                                                      $n39 =
-                                                                                                                        access .extension
-                                                                                                                          $n36
-                                                                                                                    in
-                                                                                                                      prim str_append
-                                                                                                                        "."
-                                                                                                                        $n39
-                                                                                                                in
-                                                                                                                  prim str_append
-                                                                                                                    $n38
-                                                                                                                    $n40
-
-                                                                                                  in
-                                                                                                    let
-                                                                                                      $n44 =
-                                                                                                        let
-                                                                                                          $n42 =
-                                                                                                            let
-                                                                                                              $n41 =
-                                                                                                                access .entityType
-                                                                                                                  e
-                                                                                                            in
-                                                                                                              case
-                                                                                                                $n41
-                                                                                                              of
-                                                                                                                FileSystem.File#0 ->
-                                                                                                                  "file"
-                                                                                                                FileSystem.Directory#1 ->
-                                                                                                                  "directory"
-                                                                                                                FileSystem.Socket#2 ->
-                                                                                                                  "socket"
-                                                                                                                FileSystem.Symlink#3 ->
-                                                                                                                  "symlink"
-                                                                                                                FileSystem.Device#4 ->
-                                                                                                                  "device"
-                                                                                                                FileSystem.Pipe#5 ->
-                                                                                                                  "pipe"
-
-                                                                                                        in
-                                                                                                          prim str_append
-                                                                                                            " "
-                                                                                                            $n42
-                                                                                                    in
-                                                                                                      prim str_append
-                                                                                                        $n43
-                                                                                                        $n44
-                                                                                            in
-                                                                                              let
-                                                                                                $n47 =
-                                                                                                  prim arr_length
-                                                                                                    entries
-                                                                                              in
-                                                                                                let
-                                                                                                  $n48 =
-                                                                                                    app
-                                                                                                      Array.mapHelp
-                                                                                                      $n46
-                                                                                                      entries
-                                                                                                      0i32
-                                                                                                      $n47
-                                                                                                      prim tr_new
-                                                                                                        $n47
-                                                                                                in
-                                                                                                  prim tr_to_array
-                                                                                                    $n48
-                                                                                        in
-                                                                                          app
-                                                                                            Array.sortWith
-                                                                                            String.$i$Ord$String$compare
-                                                                                            $n49
-                                                                                    in
-                                                                                      app
-                                                                                        String.join
-                                                                                        ", "
-                                                                                        $n51
-                                                                                  $n53
-                                                                          $n55
-                                                                  in
-                                                                    app
-                                                                      Task.andThen
-                                                                      \$0 ->
-                                                                        app
-                                                                          row
-                                                                          "move"
-                                                                          let
-                                                                            $n57 =
-                                                                              app
-                                                                                FileSystem.move
-                                                                                fs
-                                                                                app
-                                                                                  at
-                                                                                  "b.txt"
-                                                                                app
-                                                                                  at
-                                                                                  "a.txt"
-                                                                          in
-                                                                            app
-                                                                              Task.map
-                                                                              FileSystem.Path.filenameWithExtension
-                                                                              $n57
-                                                                      $n59
-                                                              in
-                                                                app
-                                                                  Task.andThen
-                                                                  \$0 ->
-                                                                    app
-                                                                      row
-                                                                      "read what moved"
-                                                                      let
-                                                                        $n61 =
-                                                                          app
-                                                                            FileSystem.readFile
-                                                                            fs
-                                                                            app
-                                                                              at
-                                                                              "a.txt"
-                                                                      in
-                                                                        app
-                                                                          Task.map
-                                                                          Case.text
-                                                                          $n61
-                                                                  $n63
-                                                          in
-                                                            app
-                                                              Task.andThen
-                                                              \$0 ->
-                                                                app
-                                                                  row
-                                                                  "copy"
-                                                                  let
-                                                                    $n67 =
-                                                                      let
-                                                                        $n65 =
-                                                                          app
-                                                                            FileSystem.copyFile
-                                                                            fs
-                                                                            app
-                                                                              at
-                                                                              "c.txt"
-                                                                            app
-                                                                              at
-                                                                              "b.txt"
-                                                                      in
-                                                                        app
-                                                                          Task.andThen
-                                                                          app
-                                                                            FileSystem.readFile
-                                                                            fs
-                                                                          $n65
-                                                                  in
-                                                                    app
-                                                                      Task.map
-                                                                      Case.text
-                                                                      $n67
-                                                              $n69
-                                                      in
-                                                        app
-                                                          Task.andThen
-                                                          \$0 ->
-                                                            app
-                                                              row
-                                                              "soft link, read"
-                                                              let
-                                                                $n73 =
-                                                                  let
-                                                                    $n71 =
-                                                                      app
-                                                                        FileSystem.softLink
-                                                                        fs
-                                                                        app
-                                                                          at
-                                                                          "link"
-                                                                        app
-                                                                          at
-                                                                          "b.txt"
-                                                                  in
-                                                                    app
-                                                                      Task.andThen
-                                                                      app
-                                                                        FileSystem.readLink
-                                                                        fs
-                                                                      $n71
-                                                              in
-                                                                app
-                                                                  Task.map
-                                                                  FileSystem.Path.filenameWithExtension
-                                                                  $n73
-                                                          $n75
-                                                  in
-                                                    app
-                                                      Task.andThen
-                                                      \$0 ->
-                                                        app
-                                                          row
-                                                          "soft link, real path"
-                                                          let
-                                                            $n77 =
-                                                              app
-                                                                FileSystem.realPath
-                                                                fs
-                                                                app
-                                                                  at
-                                                                  "link"
-                                                          in
-                                                            app
-                                                              Task.map
-                                                              FileSystem.Path.filenameWithExtension
-                                                              $n77
-                                                      $n79
-                                              in
-                                                app
-                                                  Task.andThen
-                                                  \$0 ->
-                                                    app
-                                                      row
-                                                      "link metadata"
-                                                      let
-                                                        $n82 =
-                                                          app
-                                                            FileSystem.metadata
-                                                            fs
-                                                            record
-                                                              .resolveLink =
-                                                                Basics.False#1
-                                                            app
-                                                              at
-                                                              "link"
-                                                      in
-                                                        app
-                                                          Task.map
-                                                          \m ->
-                                                            let
-                                                              $n81 =
-                                                                access .entityType
-                                                                  m
-                                                            in
-                                                              case
-                                                                $n81
-                                                              of
-                                                                FileSystem.File#0 ->
-                                                                  "file"
-                                                                FileSystem.Directory#1 ->
-                                                                  "directory"
-                                                                FileSystem.Socket#2 ->
-                                                                  "socket"
-                                                                FileSystem.Symlink#3 ->
-                                                                  "symlink"
-                                                                FileSystem.Device#4 ->
-                                                                  "device"
-                                                                FileSystem.Pipe#5 ->
-                                                                  "pipe"
-
-                                                          $n82
-                                                  $n84
-                                          in
-                                            app
-                                              Task.andThen
-                                              \$0 ->
-                                                app
-                                                  row
-                                                  "unlink"
-                                                  let
-                                                    $n86 =
-                                                      app
-                                                        FileSystem.unlink
-                                                        fs
-                                                        app
-                                                          at
-                                                          "link"
-                                                  in
-                                                    app
-                                                      Task.map
-                                                      FileSystem.Path.filenameWithExtension
-                                                      $n86
-                                              $n88
-                                      in
-                                        app
-                                          Task.andThen
-                                          \$0 ->
-                                            app
-                                              row
-                                              "truncate"
-                                              let
-                                                $n92 =
-                                                  let
-                                                    $n90 =
-                                                      app
-                                                        FileSystem.truncateFile
-                                                        fs
-                                                        4i64
-                                                        app
-                                                          at
-                                                          "c.txt"
-                                                  in
-                                                    app
-                                                      Task.andThen
-                                                      app
-                                                        FileSystem.readFile
-                                                        fs
-                                                      $n90
-                                              in
-                                                app
-                                                  Task.map
-                                                  Case.text
-                                                  $n92
-                                          $n94
-                                  in
-                                    app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          row
-                                          "a handle"
-                                          let
-                                            $n131 =
-                                              let
-                                                $n118 =
-                                                  let
-                                                    $n108 =
-                                                      let
-                                                        $n104 =
-                                                          let
-                                                            $n98 =
-                                                              let
-                                                                $n96 =
-                                                                  app
-                                                                    at
-                                                                    "b.txt"
-                                                              in
-                                                                app
-                                                                  FileSystem.FileHandle.openImpl
-                                                                  "r+"
-                                                                  $n96
-                                                          in
-                                                            app
-                                                              Task.andThen
-                                                              \fh ->
-                                                                app
-                                                                  FileSystem.FileHandle.writeFromOffset
-                                                                  fh
-                                                                  6i64
-                                                                  app
-                                                                    Bytes.fromString
-                                                                    "WORLD"
-                                                              $n98
-                                                      in
-                                                        app
-                                                          Task.andThen
-                                                          \fh ->
-                                                            let
-                                                              $n102 =
-                                                                app
-                                                                  FileSystem.FileHandle.readFromOffset
-                                                                  fh
-                                                                  record
-                                                                    .length =
-                                                                      -1i32
-                                                                    .offset =
-                                                                      0i64
-                                                            in
-                                                              app
-                                                                Task.map
-                                                                \bytes ->
-                                                                  record
-                                                                    .fh =
-                                                                      fh
-                                                                    .first =
-                                                                      let
-                                                                        $n100 =
-                                                                          let
-                                                                            $m2 =
-                                                                              prim str_utf8_valid
-                                                                                bytes
-                                                                          in
-                                                                            case
-                                                                              $m2
-                                                                            of
-                                                                              Basics.True#0 ->
-                                                                                Maybe.Just#0
-                                                                                  prim str_from_utf8
-                                                                                    bytes
-                                                                              Basics.False#1 ->
-                                                                                Maybe.Nothing#1
-
-                                                                      in
-                                                                        case
-                                                                          $n100
-                                                                        of
-                                                                          (Maybe.Just#0 _) ->
-                                                                            case
-                                                                              $n100
-                                                                            of
-                                                                              (Maybe.Just#0 $n101) ->
-                                                                                $n101
-
-                                                                          Maybe.Nothing#1 ->
-                                                                            "<not UTF-8>"
-
-                                                                $n102
-                                                          $n104
-                                                  in
-                                                    app
-                                                      Task.andThen
-                                                      \r ->
-                                                        let
-                                                          $n106 =
-                                                            app
-                                                              FileSystem.FileHandle.truncate
-                                                              5i64
-                                                              access .fh
-                                                                r
-                                                        in
-                                                          app
-                                                            Task.map
-                                                            \fh ->
-                                                              record
-                                                                .fh =
-                                                                  fh
-                                                                .first =
-                                                                  access .first
-                                                                    r
-                                                            $n106
-                                                      $n108
-                                              in
-                                                app
-                                                  Task.andThen
-                                                  \r ->
-                                                    let
-                                                      $n116 =
-                                                        let
-                                                          $n110 =
-                                                            access .fh
-                                                              r
-                                                        in
-                                                          app
-                                                            FileSystem.FileHandle.readFromOffset
-                                                            $n110
-                                                            record
-                                                              .length =
-                                                                -1i32
-                                                              .offset =
-                                                                0i64
-                                                    in
-                                                      app
-                                                        Task.map
-                                                        \bytes ->
-                                                          record
-                                                            .answer =
-                                                              let
-                                                                $n114 =
-                                                                  access .first
-                                                                    r
-                                                              in
-                                                                let
-                                                                  $n115 =
-                                                                    let
-                                                                      $n113 =
-                                                                        let
-                                                                          $n111 =
-                                                                            let
-                                                                              $m3 =
-                                                                                prim str_utf8_valid
-                                                                                  bytes
-                                                                            in
-                                                                              case
-                                                                                $m3
-                                                                              of
-                                                                                Basics.True#0 ->
-                                                                                  Maybe.Just#0
-                                                                                    prim str_from_utf8
-                                                                                      bytes
-                                                                                Basics.False#1 ->
-                                                                                  Maybe.Nothing#1
-
-                                                                        in
-                                                                          case
-                                                                            $n111
-                                                                          of
-                                                                            (Maybe.Just#0 _) ->
-                                                                              case
-                                                                                $n111
-                                                                              of
-                                                                                (Maybe.Just#0 $n112) ->
-                                                                                  $n112
-
-                                                                            Maybe.Nothing#1 ->
-                                                                              "<not UTF-8>"
-
-                                                                    in
-                                                                      prim str_append
-                                                                        " then "
-                                                                        $n113
-                                                                in
-                                                                  prim str_append
-                                                                    $n114
-                                                                    $n115
-                                                            .fh =
-                                                              access .fh
-                                                                r
-                                                        $n116
-                                                  $n118
-                                          in
-                                            app
-                                              Task.andThen
-                                              \r ->
-                                                let
-                                                  $n129 =
-                                                    let
-                                                      $n124 =
-                                                        let
-                                                          $n121 =
-                                                            app
-                                                              FileSystem.FileHandle.close
-                                                              access .fh
-                                                                r
-                                                        in
-                                                          app
-                                                            Task.andThen
-                                                            \$0 ->
-                                                              let
-                                                                $n120 =
-                                                                  access .fh
-                                                                    r
-                                                              in
-                                                                app
-                                                                  FileSystem.FileHandle.readFromOffset
-                                                                  $n120
-                                                                  record
-                                                                    .length =
-                                                                      -1i32
-                                                                    .offset =
-                                                                      0i64
-                                                            $n121
-                                                    in
-                                                      app
-                                                        Task.map
-                                                        \$0 ->
-                                                          let
-                                                            $n123 =
-                                                              access .answer
-                                                                r
-                                                          in
-                                                            prim str_append
-                                                              $n123
-                                                              ", read after close worked"
-                                                        $n124
-                                                in
-                                                  app
-                                                    Task.onError
-                                                    \e ->
-                                                      app
-                                                        Task.succeed
-                                                        let
-                                                          $n127 =
-                                                            access .answer
-                                                              r
-                                                        in
-                                                          let
-                                                            $n128 =
-                                                              let
-                                                                $n126 =
-                                                                  app
-                                                                    Case.failure
-                                                                    e
-                                                              in
-                                                                prim str_append
-                                                                  ", read after close "
-                                                                  $n126
-                                                          in
-                                                            prim str_append
-                                                              $n127
-                                                              $n128
-                                                    $n129
-                                              $n131
-                                      $n133
-                              in
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      row
-                                      "a read stream"
-                                      let
-                                        $n141 =
-                                          app
-                                            FileSystem.readFileStream
-                                            fs
-                                            FileSystem.From#1
-                                              1i32
-                                            app
-                                              at
-                                              "b.txt"
-                                      in
-                                        app
-                                          Task.andThen
-                                          \stream ->
-                                            let
-                                              $n139 =
-                                                let
-                                                  $n138 =
-                                                    \chunk, acc ->
-                                                      Result.Ok#0
-                                                        let
-                                                          $n137 =
-                                                            let
-                                                              $n135 =
-                                                                let
-                                                                  $m4 =
-                                                                    prim str_utf8_valid
-                                                                      chunk
-                                                                in
-                                                                  case
-                                                                    $m4
-                                                                  of
-                                                                    Basics.True#0 ->
-                                                                      Maybe.Just#0
-                                                                        prim str_from_utf8
-                                                                          chunk
-                                                                    Basics.False#1 ->
-                                                                      Maybe.Nothing#1
-
-                                                            in
-                                                              case
-                                                                $n135
-                                                              of
-                                                                (Maybe.Just#0 _) ->
-                                                                  case
-                                                                    $n135
-                                                                  of
-                                                                    (Maybe.Just#0 $n136) ->
-                                                                      $n136
-
-                                                                Maybe.Nothing#1 ->
-                                                                  "<not UTF-8>"
-
-                                                        in
-                                                          prim str_append
-                                                            acc
-                                                            $n137
-                                                in
-                                                  app
-                                                    Stream.readUntilClosedHelper
-                                                    $n138
-                                                    ""
-                                                    stream
-                                            in
-                                              app
-                                                Task.onError
-                                                \$0 ->
-                                                  app
-                                                    Task.succeed
-                                                    "<stream failed>"
-                                                $n139
-                                          $n141
-                                  $n143
-                          in
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  row
-                                  "remove"
-                                  let
-                                    $n147 =
-                                      let
-                                        $n145 =
-                                          app
-                                            FileSystem.remove
-                                            fs
-                                            record
-                                              .recursive =
-                                                Basics.True#0
-                                            app
-                                              at
-                                              "sub"
-                                      in
-                                        let
-                                          $n146 =
-                                            app
-                                              Task.andThen
-                                              app
-                                                FileSystem.checkAccess
-                                                fs
-                                                array
-                                        in
-                                          app
-                                            $n146
-                                            $n145
-                                  in
-                                    app
-                                      Task.map
-                                      FileSystem.Path.filenameWithExtension
-                                      $n147
-                              $n149
-                      in
-                        app
-                          Task.andThen
-                          \$0 ->
-                            app
-                              row
-                              "dev null"
-                              let
-                                $n151 =
-                                  app
-                                    FileSystem.devNull
-                                    fs
-                              in
-                                app
-                                  Task.map
-                                  FileSystem.Path.toPosixString
-                                  $n151
-                          $n153
-                  in
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    row
+                    "a temporary directory under nothing"
                     app
-                      Task.andThen
+                      Task.map
                       \$0 ->
-                        app
-                          row
-                          "clean up"
-                          let
-                            $n155 =
-                              app
-                                FileSystem.remove
-                                fs
-                                record
-                                  .recursive =
-                                    Basics.True#0
-                                dir
-                          in
-                            app
-                              Task.map
-                              \$0 ->
-                                "done"
-                              $n155
-                      $n157
-              in
+                        "made"
+                      app
+                        FileSystem.makeTempDirectory
+                        fs
+                        "no-such-directory-geng/x"
                 app
                   Task.andThen
                   \$0 ->
                     app
                       row
-                      "a temporary directory under nothing"
-                      let
-                        $n159 =
-                          app
-                            FileSystem.makeTempDirectory
-                            fs
-                            "no-such-directory-geng/x"
-                      in
+                      "clean up"
+                      app
+                        Task.map
+                        \$0 ->
+                          "done"
+                        app
+                          FileSystem.remove
+                          fs
+                          record
+                            .recursive =
+                              Basics.True#0
+                          dir
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        row
+                        "dev null"
                         app
                           Task.map
-                          \$0 ->
-                            "made"
-                          $n159
-                  $n161
-      in
-        let
-          $n168 =
-            let
-              $n166 =
-                let
-                  $n163 =
-                    app
-                      FileSystem.makeTempDirectory
-                      fs
-                      "geng-case-"
-                in
-                  app
-                    Task.map
-                    steps
-                    $n163
-            in
-              app
-                Task.onError
-                \error ->
-                  app
-                    Task.succeed
-                    app
-                      write
-                      let
-                        $n165 =
+                          FileSystem.Path.toPosixString
                           app
-                            Case.failure
-                            error
-                      in
-                        prim str_append
-                          "no temporary directory: "
-                          $n165
-                $n166
-        in
+                            FileSystem.devNull
+                            fs
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          row
+                          "remove"
+                          app
+                            Task.map
+                            FileSystem.Path.filenameWithExtension
+                            let
+                              $n48 =
+                                app
+                                  FileSystem.remove
+                                  fs
+                                  record
+                                    .recursive =
+                                      Basics.True#0
+                                  app
+                                    at
+                                    "sub"
+                            in
+                              let
+                                $n49 =
+                                  app
+                                    Task.andThen
+                                    app
+                                      FileSystem.checkAccess
+                                      fs
+                                      array
+                              in
+                                app
+                                  $n49
+                                  $n48
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            row
+                            "a read stream"
+                            app
+                              Task.andThen
+                              \stream ->
+                                app
+                                  Task.onError
+                                  \$0 ->
+                                    app
+                                      Task.succeed
+                                      "<stream failed>"
+                                  app
+                                    Stream.readUntilClosedHelper
+                                    \chunk, acc ->
+                                      Result.Ok#0
+                                        let
+                                          $n45 =
+                                            let
+                                              $m0 =
+                                                prim str_utf8_valid
+                                                  chunk
+                                            in
+                                              case
+                                                $m0
+                                              of
+                                                Basics.True#0 ->
+                                                  Maybe.Just#0
+                                                    prim str_from_utf8
+                                                      chunk
+                                                Basics.False#1 ->
+                                                  Maybe.Nothing#1
+
+                                          $n47 =
+                                            case
+                                              $n45
+                                            of
+                                              (Maybe.Just#0 _) ->
+                                                case
+                                                  $n45
+                                                of
+                                                  (Maybe.Just#0 $n46) ->
+                                                    $n46
+
+                                              Maybe.Nothing#1 ->
+                                                "<not UTF-8>"
+
+                                        in
+                                          prim str_append
+                                            acc
+                                            $n47
+                                    ""
+                                    stream
+                              app
+                                FileSystem.readFileStream
+                                fs
+                                FileSystem.From#1
+                                  1i32
+                                app
+                                  at
+                                  "b.txt"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              row
+                              "a handle"
+                              app
+                                Task.andThen
+                                \r ->
+                                  app
+                                    Task.onError
+                                    \e ->
+                                      app
+                                        Task.succeed
+                                        let
+                                          $n43 =
+                                            access .answer
+                                              r
+                                        in
+                                          let
+                                            $n42 =
+                                              app
+                                                Case.failure
+                                                e
+                                            $n44 =
+                                              prim str_append
+                                                ", read after close "
+                                                $n42
+                                          in
+                                            prim str_append
+                                              $n43
+                                              $n44
+                                    app
+                                      Task.map
+                                      \$0 ->
+                                        let
+                                          $n41 =
+                                            access .answer
+                                              r
+                                        in
+                                          prim str_append
+                                            $n41
+                                            ", read after close worked"
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          let
+                                            $n40 =
+                                              access .fh
+                                                r
+                                          in
+                                            app
+                                              FileSystem.FileHandle.readFromOffset
+                                              $n40
+                                              record
+                                                .length =
+                                                  -1i32
+                                                .offset =
+                                                  0i64
+                                        app
+                                          FileSystem.FileHandle.close
+                                          access .fh
+                                            r
+                                app
+                                  Task.andThen
+                                  \r ->
+                                    app
+                                      Task.map
+                                      \bytes ->
+                                        record
+                                          .answer =
+                                            let
+                                              $n38 =
+                                                access .first
+                                                  r
+                                            in
+                                              let
+                                                $n35 =
+                                                  let
+                                                    $m1 =
+                                                      prim str_utf8_valid
+                                                        bytes
+                                                  in
+                                                    case
+                                                      $m1
+                                                    of
+                                                      Basics.True#0 ->
+                                                        Maybe.Just#0
+                                                          prim str_from_utf8
+                                                            bytes
+                                                      Basics.False#1 ->
+                                                        Maybe.Nothing#1
+
+                                                $n37 =
+                                                  case
+                                                    $n35
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $n35
+                                                      of
+                                                        (Maybe.Just#0 $n36) ->
+                                                          $n36
+
+                                                    Maybe.Nothing#1 ->
+                                                      "<not UTF-8>"
+
+                                                $n39 =
+                                                  prim str_append
+                                                    " then "
+                                                    $n37
+                                              in
+                                                prim str_append
+                                                  $n38
+                                                  $n39
+                                          .fh =
+                                            access .fh
+                                              r
+                                      let
+                                        $n34 =
+                                          access .fh
+                                            r
+                                      in
+                                        app
+                                          FileSystem.FileHandle.readFromOffset
+                                          $n34
+                                          record
+                                            .length =
+                                              -1i32
+                                            .offset =
+                                              0i64
+                                  app
+                                    Task.andThen
+                                    \r ->
+                                      app
+                                        Task.map
+                                        \fh ->
+                                          record
+                                            .fh =
+                                              fh
+                                            .first =
+                                              access .first
+                                                r
+                                        app
+                                          FileSystem.FileHandle.truncate
+                                          5i64
+                                          access .fh
+                                            r
+                                    app
+                                      Task.andThen
+                                      \fh ->
+                                        app
+                                          Task.map
+                                          \bytes ->
+                                            record
+                                              .fh =
+                                                fh
+                                              .first =
+                                                let
+                                                  $n32 =
+                                                    let
+                                                      $m2 =
+                                                        prim str_utf8_valid
+                                                          bytes
+                                                    in
+                                                      case
+                                                        $m2
+                                                      of
+                                                        Basics.True#0 ->
+                                                          Maybe.Just#0
+                                                            prim str_from_utf8
+                                                              bytes
+                                                        Basics.False#1 ->
+                                                          Maybe.Nothing#1
+
+                                                in
+                                                  case
+                                                    $n32
+                                                  of
+                                                    (Maybe.Just#0 _) ->
+                                                      case
+                                                        $n32
+                                                      of
+                                                        (Maybe.Just#0 $n33) ->
+                                                          $n33
+
+                                                    Maybe.Nothing#1 ->
+                                                      "<not UTF-8>"
+
+                                          app
+                                            FileSystem.FileHandle.readFromOffset
+                                            fh
+                                            record
+                                              .length =
+                                                -1i32
+                                              .offset =
+                                                0i64
+                                      app
+                                        Task.andThen
+                                        \fh ->
+                                          app
+                                            FileSystem.FileHandle.writeFromOffset
+                                            fh
+                                            6i64
+                                            app
+                                              Bytes.fromString
+                                              "WORLD"
+                                        let
+                                          $n30 =
+                                            app
+                                              at
+                                              "b.txt"
+                                        in
+                                          app
+                                            FileSystem.FileHandle.openImpl
+                                            "r+"
+                                            $n30
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                row
+                                "truncate"
+                                app
+                                  Task.map
+                                  Case.text
+                                  let
+                                    $n28 =
+                                      app
+                                        FileSystem.truncateFile
+                                        fs
+                                        4i64
+                                        app
+                                          at
+                                          "c.txt"
+                                  in
+                                    app
+                                      Task.andThen
+                                      app
+                                        FileSystem.readFile
+                                        fs
+                                      $n28
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  row
+                                  "unlink"
+                                  app
+                                    Task.map
+                                    FileSystem.Path.filenameWithExtension
+                                    app
+                                      FileSystem.unlink
+                                      fs
+                                      app
+                                        at
+                                        "link"
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    row
+                                    "link metadata"
+                                    app
+                                      Task.map
+                                      \m ->
+                                        let
+                                          $n27 =
+                                            access .entityType
+                                              m
+                                        in
+                                          case
+                                            $n27
+                                          of
+                                            FileSystem.File#0 ->
+                                              "file"
+                                            FileSystem.Directory#1 ->
+                                              "directory"
+                                            FileSystem.Socket#2 ->
+                                              "socket"
+                                            FileSystem.Symlink#3 ->
+                                              "symlink"
+                                            FileSystem.Device#4 ->
+                                              "device"
+                                            FileSystem.Pipe#5 ->
+                                              "pipe"
+
+                                      app
+                                        FileSystem.metadata
+                                        fs
+                                        record
+                                          .resolveLink =
+                                            Basics.False#1
+                                        app
+                                          at
+                                          "link"
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      row
+                                      "soft link, real path"
+                                      app
+                                        Task.map
+                                        FileSystem.Path.filenameWithExtension
+                                        app
+                                          FileSystem.realPath
+                                          fs
+                                          app
+                                            at
+                                            "link"
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        row
+                                        "soft link, read"
+                                        app
+                                          Task.map
+                                          FileSystem.Path.filenameWithExtension
+                                          let
+                                            $n25 =
+                                              app
+                                                FileSystem.softLink
+                                                fs
+                                                app
+                                                  at
+                                                  "link"
+                                                app
+                                                  at
+                                                  "b.txt"
+                                          in
+                                            app
+                                              Task.andThen
+                                              app
+                                                FileSystem.readLink
+                                                fs
+                                              $n25
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          row
+                                          "copy"
+                                          app
+                                            Task.map
+                                            Case.text
+                                            let
+                                              $n23 =
+                                                app
+                                                  FileSystem.copyFile
+                                                  fs
+                                                  app
+                                                    at
+                                                    "c.txt"
+                                                  app
+                                                    at
+                                                    "b.txt"
+                                            in
+                                              app
+                                                Task.andThen
+                                                app
+                                                  FileSystem.readFile
+                                                  fs
+                                                $n23
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            row
+                                            "read what moved"
+                                            app
+                                              Task.map
+                                              Case.text
+                                              app
+                                                FileSystem.readFile
+                                                fs
+                                                app
+                                                  at
+                                                  "a.txt"
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            app
+                                              row
+                                              "move"
+                                              app
+                                                Task.map
+                                                FileSystem.Path.filenameWithExtension
+                                                app
+                                                  FileSystem.move
+                                                  fs
+                                                  app
+                                                    at
+                                                    "b.txt"
+                                                  app
+                                                    at
+                                                    "a.txt"
+                                          app
+                                            Task.andThen
+                                            \$0 ->
+                                              app
+                                                row
+                                                "list"
+                                                app
+                                                  Task.map
+                                                  \entries ->
+                                                    app
+                                                      String.join
+                                                      ", "
+                                                      let
+                                                        $n20 =
+                                                          prim arr_length
+                                                            entries
+                                                        $n21 =
+                                                          app
+                                                            Array.mapHelp
+                                                            \e ->
+                                                              let
+                                                                $n11 =
+                                                                  access .path
+                                                                    e
+                                                                $n12 =
+                                                                  access .extension
+                                                                    $n11
+                                                                $n18 =
+                                                                  let
+                                                                    $m3 =
+                                                                      prim str_eq
+                                                                        $n12
+                                                                        ""
+                                                                  in
+                                                                    case
+                                                                      $m3
+                                                                    of
+                                                                      Basics.True#0 ->
+                                                                        access .filename
+                                                                          $n11
+                                                                      Basics.False#1 ->
+                                                                        let
+                                                                          $n13 =
+                                                                            access .filename
+                                                                              $n11
+                                                                        in
+                                                                          let
+                                                                            $n14 =
+                                                                              access .extension
+                                                                                $n11
+                                                                            $n15 =
+                                                                              prim str_append
+                                                                                "."
+                                                                                $n14
+                                                                          in
+                                                                            prim str_append
+                                                                              $n13
+                                                                              $n15
+
+                                                              in
+                                                                let
+                                                                  $n16 =
+                                                                    access .entityType
+                                                                      e
+                                                                  $n17 =
+                                                                    case
+                                                                      $n16
+                                                                    of
+                                                                      FileSystem.File#0 ->
+                                                                        "file"
+                                                                      FileSystem.Directory#1 ->
+                                                                        "directory"
+                                                                      FileSystem.Socket#2 ->
+                                                                        "socket"
+                                                                      FileSystem.Symlink#3 ->
+                                                                        "symlink"
+                                                                      FileSystem.Device#4 ->
+                                                                        "device"
+                                                                      FileSystem.Pipe#5 ->
+                                                                        "pipe"
+
+                                                                  $n19 =
+                                                                    prim str_append
+                                                                      " "
+                                                                      $n17
+                                                                in
+                                                                  prim str_append
+                                                                    $n18
+                                                                    $n19
+                                                            entries
+                                                            0i32
+                                                            $n20
+                                                            prim tr_new
+                                                              $n20
+                                                        $n22 =
+                                                          prim tr_to_array
+                                                            $n21
+                                                      in
+                                                        app
+                                                          Array.sortWith
+                                                          String.$i$Ord$String$compare
+                                                          $n22
+                                                  app
+                                                    FileSystem.listDirectory
+                                                    fs
+                                                    dir
+                                            app
+                                              Task.andThen
+                                              \$0 ->
+                                                app
+                                                  row
+                                                  "make directories"
+                                                  app
+                                                    Task.map
+                                                    FileSystem.Path.filenameWithExtension
+                                                    app
+                                                      FileSystem.makeDirectory
+                                                      fs
+                                                      record
+                                                        .recursive =
+                                                          Basics.True#0
+                                                      app
+                                                        at
+                                                        "sub/x/y"
+                                              app
+                                                Task.andThen
+                                                \$0 ->
+                                                  app
+                                                    row
+                                                    "check access, missing"
+                                                    app
+                                                      Task.map
+                                                      FileSystem.Path.filenameWithExtension
+                                                      app
+                                                        FileSystem.checkAccess
+                                                        fs
+                                                        array
+                                                        app
+                                                          at
+                                                          "missing.txt"
+                                                app
+                                                  Task.andThen
+                                                  \$0 ->
+                                                    app
+                                                      row
+                                                      "check access"
+                                                      app
+                                                        Task.map
+                                                        FileSystem.Path.filenameWithExtension
+                                                        app
+                                                          FileSystem.checkAccess
+                                                          fs
+                                                          array
+                                                            FileSystem.Read#0
+                                                            FileSystem.Write#1
+                                                          app
+                                                            at
+                                                            "a.txt"
+                                                  app
+                                                    Task.andThen
+                                                    \$0 ->
+                                                      app
+                                                        row
+                                                        "metadata"
+                                                        app
+                                                          Task.map
+                                                          \m ->
+                                                            let
+                                                              $n6 =
+                                                                access .entityType
+                                                                  m
+                                                              $n9 =
+                                                                case
+                                                                  $n6
+                                                                of
+                                                                  FileSystem.File#0 ->
+                                                                    "file"
+                                                                  FileSystem.Directory#1 ->
+                                                                    "directory"
+                                                                  FileSystem.Socket#2 ->
+                                                                    "socket"
+                                                                  FileSystem.Symlink#3 ->
+                                                                    "symlink"
+                                                                  FileSystem.Device#4 ->
+                                                                    "device"
+                                                                  FileSystem.Pipe#5 ->
+                                                                    "pipe"
+
+                                                            in
+                                                              let
+                                                                $n7 =
+                                                                  access .byteSize
+                                                                    m
+                                                                $n8 =
+                                                                  let
+                                                                    $m4 =
+                                                                      prim i64_eq
+                                                                        $n7
+                                                                        11i64
+                                                                  in
+                                                                    case
+                                                                      $m4
+                                                                    of
+                                                                      Basics.True#0 ->
+                                                                        "True"
+                                                                      Basics.False#1 ->
+                                                                        "False"
+
+                                                                $n10 =
+                                                                  prim str_append
+                                                                    ", 11 bytes: "
+                                                                    $n8
+                                                              in
+                                                                prim str_append
+                                                                  $n9
+                                                                  $n10
+                                                          app
+                                                            FileSystem.metadata
+                                                            fs
+                                                            record
+                                                              .resolveLink =
+                                                                Basics.True#0
+                                                            app
+                                                              at
+                                                              "a.txt"
+                                                    app
+                                                      Task.andThen
+                                                      \$0 ->
+                                                        app
+                                                          row
+                                                          "append"
+                                                          app
+                                                            Task.map
+                                                            Case.text
+                                                            let
+                                                              $n4 =
+                                                                app
+                                                                  FileSystem.appendToFile
+                                                                  fs
+                                                                  app
+                                                                    Bytes.fromString
+                                                                    " world"
+                                                                  app
+                                                                    at
+                                                                    "a.txt"
+                                                            in
+                                                              app
+                                                                Task.andThen
+                                                                app
+                                                                  FileSystem.readFile
+                                                                  fs
+                                                                $n4
+                                                      app
+                                                        row
+                                                        "write then read"
+                                                        app
+                                                          Task.map
+                                                          Case.text
+                                                          let
+                                                            $n2 =
+                                                              app
+                                                                FileSystem.writeFile
+                                                                fs
+                                                                app
+                                                                  Bytes.fromString
+                                                                  "hello"
+                                                                app
+                                                                  at
+                                                                  "a.txt"
+                                                          in
+                                                            app
+                                                              Task.andThen
+                                                              app
+                                                                FileSystem.readFile
+                                                                fs
+                                                              $n2
+      in
+        app
+          Task.andThen
+          \task ->
+            task
           app
-            Task.andThen
-            \task ->
-              task
-            $n168
+            Task.onError
+            \error ->
+              app
+                Task.succeed
+                app
+                  write
+                  let
+                    $n50 =
+                      app
+                        Case.failure
+                        error
+                  in
+                    prim str_append
+                      "no temporary directory: "
+                      $n50
+            app
+              Task.map
+              steps
+              app
+                FileSystem.makeTempDirectory
+                fs
+                "geng-case-"
 

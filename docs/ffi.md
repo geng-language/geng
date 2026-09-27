@@ -540,15 +540,18 @@ Rules:
 - **Closed is a value.** `next` after `close` returns `Nothing`, never a crash;
   `close` twice is a no-op.
 - **A source lasts as long as the tree that made it** (D430, `m2-interop.md`
-  §EI28). On the BEAM that is the Erlang process running the outermost tree —
-  a server, `main`'s, a worker's, or the Erlang caller of a library root, and a
+  §EI28). On the BEAM that is the Erlang process running the outermost tree — a
+  server, `main`'s, a worker's, or the Erlang caller of a library root, and a
   `Task.parallel` child is handed its parent's — and the source ends with it,
-  open or not. Every Geng reader of it has ended too. An implementation's
-  `emit` into an ended source is dropped and answers `closed` where it answers
-  `ok` otherwise, so an implementation that emits for as long as it is let —
+  open or not. Every Geng reader of it has ended too. An implementation's `emit`
+  into an ended source is dropped and answers `closed` where it answers `ok`
+  otherwise, so an implementation that emits for as long as it is let —
   `Time.every`'s ticker — stops there instead of filling a queue nobody can
   read, which is what a server keeping a timer in its state did before
-  (§EI27.2). On JavaScript a program is one tree, and `emit` answers nothing.
+  (§EI27.2). On JavaScript a program is one tree, so a source ends only when it
+  is closed, and `emit` answers the string `'closed'` then and `'ok'` otherwise,
+  the BEAM's two atoms (D486, `pre-m3-js.md` §JS10); `Time.every`'s ticker
+  clears its interval on `'closed'`.
 - **This is not a fifth effect.** `Source.new` allocates and `next` blocks, but
   neither reaches outside the process; they are scheduler primitives, and they
   join `Task.andThen` in `core.md` C13's `task_*` group. Every runtime that

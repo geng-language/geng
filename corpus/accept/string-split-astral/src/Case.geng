@@ -1,0 +1,93 @@
+module Case exposing (results)
+
+{-| `String.split` where an astral character (above U+FFFF) is the separator,
+is in the text, or both, and the empty separator over astral characters
+(D484, `pre-m3-js.md` §JS8).
+
+On JavaScript a `String` is UTF-16, so an astral character is two code units,
+and `String.prototype.split` works on code units. What makes it right for a
+non-empty separator is that a `String` holds no lone surrogate (D209): a
+separator starts and ends on a whole codepoint, so it cannot match half of a
+pair. The rows try to catch it doing so anyway: U+1F600, U+1F601 and U+1F602
+share their high surrogate (U+D83D), so a separator that matched on units alone
+would still find nothing to cut here, and the neighbours of the surrogate block
+(U+D7FF, U+E000) and the last scalar (U+10FFFF) stand beside the separator.
+
+The empty separator answers one piece per codepoint, never a surrogate.
+
+Each piece is shown as its codepoints, so a surrogate cannot pass for a
+character: `[128512|97]` is two pieces, `<>` an empty one.
+-}
+
+
+piece : String -> String
+piece s =
+    if String.isEmpty s then
+        "<>"
+
+    else
+        String.join "," (String.foldl (\c acc -> Array.pushLast (String.fromInt (Char.toCode c)) acc) [] s)
+
+
+pieces : Array String -> String
+pieces ss =
+    "[" ++ String.join "|" (Array.map piece ss) ++ "] " ++ String.fromInt (Array.length ss)
+
+
+row : String -> String -> String -> { name : String, value : String }
+row name sep text =
+    { name = name, value = pieces (String.split sep text) }
+
+
+roundTrip : String -> String -> Bool
+roundTrip sep text =
+    String.join sep (String.split sep text) == text
+
+
+grin : String
+grin =
+    "\u{1F600}"
+
+
+beam : String
+beam =
+    "\u{1F601}"
+
+
+joy : String
+joy =
+    "\u{1F602}"
+
+
+results : Array { name : String, value : String }
+results =
+    [ row "astral separator at both ends and doubled" grin (grin ++ "a" ++ grin ++ grin ++ "b" ++ grin)
+    , row "astral separator sharing its high surrogate with its neighbours" beam (grin ++ beam ++ joy)
+    , row "astral text, none of it the separator, one high surrogate throughout" beam (grin ++ joy ++ grin)
+    , row "astral separator between the surrogate block's neighbours" grin ("\u{D7FF}" ++ grin ++ "\u{E000}")
+    , row "separator of the last scalar and a comma" "\u{10FFFF}," ("a\u{10FFFF},b\u{10FFFF}\u{10FFFF},c")
+    , row "ASCII separator between astral characters" "," (grin ++ ",\u{10000},,\u{10FFFF}")
+    , row "two-astral separator, overlapping matches" (grin ++ grin) (grin ++ grin ++ grin)
+    , row "separator longer than the text" (grin ++ grin) grin
+    , row "separator the whole text" (grin ++ beam) (grin ++ beam)
+    , row "BMP separator in astral text" "\u{E000}" (joy ++ "\u{E000}" ++ joy)
+    , row "empty separator over astral characters" "" ("a" ++ grin ++ "\u{10000}b")
+    , row "empty separator over the last scalar alone" "" "\u{10FFFF}"
+    , row "empty separator over an empty text" "" ""
+    , row "astral separator over an empty text" grin ""
+    , { name = "join of split is the text, every row"
+      , value =
+            if
+                roundTrip grin (grin ++ "a" ++ grin ++ grin ++ "b" ++ grin)
+                    && roundTrip beam (grin ++ beam ++ joy)
+                    && roundTrip "\u{10FFFF}," "a\u{10FFFF},b\u{10FFFF}\u{10FFFF},c"
+                    && roundTrip (grin ++ grin) (grin ++ grin ++ grin)
+                    && roundTrip "" ("a" ++ grin ++ "\u{10000}b")
+                    && roundTrip "\u{E000}" (joy ++ "\u{E000}" ++ joy)
+            then
+                "yes"
+
+            else
+                "no"
+      }
+    ]

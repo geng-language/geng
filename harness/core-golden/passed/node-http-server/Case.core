@@ -28,427 +28,323 @@ extern start : (String.String, Basics.Int, String.String, String.String, Basics.
 afterRemove : (Basics.Int, Source.Source Case.Msg, HttpServer.Listener -> Task.Internal.Task x String.String)
 afterRemove =
   \port_, requests, listener ->
-    let
-      $n13 =
-        let
-          $n4 =
+    app
+      Task.andThen
+      \client ->
+        app
+          Task.map
+          \msg ->
             let
-              $n2 =
-                let
-                  $n0 =
-                    app
-                      HttpServer.removeListener
-                      listener
-                in
-                  app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        HttpServer.removeListener
-                        listener
-                    $n0
+              $n1 =
+                case
+                  msg
+                of
+                  (Maybe.Just#0 _) ->
+                    "delivered"
+                  Maybe.Nothing#1 ->
+                    "nothing delivered"
+
             in
-              app
-                Task.andThen
-                \$0 ->
+              let
+                $n0 =
                   app
-                    Case.start
-                    "GET"
-                    port_
-                    "/unheard"
-                    ""
-                    300i32
-                $n2
-        in
+                    String.join
+                    " "
+                    client
+                $n2 =
+                  prim str_append
+                    ", client "
+                    $n0
+              in
+                prim str_append
+                  $n1
+                  $n2
           app
             Task.andThen
-            Case.finish
-            $n4
-    in
-      app
-        Task.andThen
-        \client ->
-          let
-            $n11 =
-              let
-                $n6 =
-                  app
-                    Source.close
-                    requests
-              in
-                app
-                  Task.andThen
-                  \$0 ->
-                    app
-                      Task.map
-                      Array.first
-                      app
-                        Source.nextPrim
-                        requests
-                  $n6
-          in
-            app
-              Task.map
-              \msg ->
-                let
-                  $n9 =
-                    case
-                      msg
-                    of
-                      (Maybe.Just#0 _) ->
-                        "delivered"
-                      Maybe.Nothing#1 ->
-                        "nothing delivered"
-
-                in
-                  let
-                    $n10 =
-                      let
-                        $n8 =
-                          app
-                            String.join
-                            " "
-                            client
-                      in
-                        prim str_append
-                          ", client "
-                          $n8
-                  in
-                    prim str_append
-                      $n9
-                      $n10
-              $n11
-        $n13
-
-describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } } -> String.String)
-describe =
-  \request ->
-    let
-      $n25 =
-        let
-          $n0 =
-            access .method
-              request
-        in
-          case
-            $n0
-          of
-            HttpServer.GET#0 ->
-              "GET"
-            HttpServer.HEAD#1 ->
-              "HEAD"
-            HttpServer.POST#2 ->
-              "POST"
-            HttpServer.PUT#3 ->
-              "PUT"
-            HttpServer.DELETE#4 ->
-              "DELETE"
-            HttpServer.CONNECT#5 ->
-              "CONNECT"
-            HttpServer.TRACE#6 ->
-              "TRACE"
-            HttpServer.PATCH#7 ->
-              "PATCH"
-            (HttpServer.UNKNOWN#8 _) ->
-              case
-                $n0
-              of
-                (HttpServer.UNKNOWN#8 $n1) ->
-                  $n1
-
-
-    in
-      let
-        $n26 =
-          let
-            $n24 =
-              let
-                $n22 =
-                  access .path
-                    access .url
-                      request
-              in
-                let
-                  $n23 =
-                    let
-                      $n20 =
-                        let
-                          $n6 =
-                            let
-                              $n2 =
-                                access .query
-                                  access .url
-                                    request
-                            in
-                              let
-                                $n4 =
-                                  \q ->
-                                    prim str_append
-                                      "?"
-                                      q
-                              in
-                                case
-                                  $n2
-                                of
-                                  (Maybe.Just#0 _) ->
-                                    case
-                                      $n2
-                                    of
-                                      (Maybe.Just#0 $n5) ->
-                                        Maybe.Just#0
-                                          app
-                                            $n4
-                                            $n5
-
-                                  Maybe.Nothing#1 ->
-                                    Maybe.Nothing#1
-
-                        in
-                          case
-                            $n6
-                          of
-                            (Maybe.Just#0 _) ->
-                              case
-                                $n6
-                              of
-                                (Maybe.Just#0 $n8) ->
-                                  $n8
-
-                            Maybe.Nothing#1 ->
-                              ""
-
-                    in
-                      let
-                        $n21 =
-                          let
-                            $n19 =
-                              let
-                                $n17 =
-                                  let
-                                    $n10 =
-                                      let
-                                        $n9 =
-                                          access .body
-                                            request
-                                      in
-                                        let
-                                          $m0 =
-                                            prim str_utf8_valid
-                                              $n9
-                                        in
-                                          case
-                                            $m0
-                                          of
-                                            Basics.True#0 ->
-                                              Maybe.Just#0
-                                                prim str_from_utf8
-                                                  $n9
-                                            Basics.False#1 ->
-                                              Maybe.Nothing#1
-
-                                  in
-                                    case
-                                      $n10
-                                    of
-                                      (Maybe.Just#0 _) ->
-                                        case
-                                          $n10
-                                        of
-                                          (Maybe.Just#0 $n12) ->
-                                            $n12
-
-                                      Maybe.Nothing#1 ->
-                                        "<not UTF-8>"
-
-                              in
-                                let
-                                  $n18 =
-                                    let
-                                      $n16 =
-                                        let
-                                          $n13 =
-                                            app
-                                              Dict.get$sa649b667
-                                              "x-geng"
-                                              access .headers
-                                                request
-                                        in
-                                          case
-                                            $n13
-                                          of
-                                            (Maybe.Just#0 _) ->
-                                              case
-                                                $n13
-                                              of
-                                                (Maybe.Just#0 $n15) ->
-                                                  $n15
-
-                                            Maybe.Nothing#1 ->
-                                              "<none>"
-
-                                    in
-                                      prim str_append
-                                        " x-geng="
-                                        $n16
-                                in
-                                  prim str_append
-                                    $n17
-                                    $n18
-                          in
-                            prim str_append
-                              " body="
-                              $n19
-                      in
-                        prim str_append
-                          $n20
-                          $n21
-                in
-                  prim str_append
-                    $n22
-                    $n23
-          in
-            prim str_append
-              " "
-              $n24
-      in
-        prim str_append
-          $n25
-          $n26
-
-exchange : (Basics.Int, Source.Source Case.Msg, String.String, String.String, String.String, (Internal.Response.Response -> Internal.Response.Response) -> Task.Internal.Task x String.String)
-exchange =
-  \port_, requests, method, path, body, respond ->
-    let
-      $n9 =
-        app
-          Case.start
-          method
-          port_
-          path
-          body
-          5000i32
-    in
-      app
-        Task.andThen
-        \answer ->
-          let
-            $n7 =
+            \$0 ->
               app
                 Task.map
                 Array.first
                 app
                   Source.nextPrim
                   requests
-          in
             app
-              Task.andThen
-              \msg ->
+              Source.close
+              requests
+      app
+        Task.andThen
+        Case.finish
+        app
+          Task.andThen
+          \$0 ->
+            app
+              Case.start
+              "GET"
+              port_
+              "/unheard"
+              ""
+              300i32
+          app
+            Task.andThen
+            \$0 ->
+              app
+                HttpServer.removeListener
+                listener
+            app
+              HttpServer.removeListener
+              listener
+
+describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } } -> String.String)
+describe =
+  \request ->
+    let
+      $n0 =
+        access .method
+          request
+      $n20 =
+        case
+          $n0
+        of
+          HttpServer.GET#0 ->
+            "GET"
+          HttpServer.HEAD#1 ->
+            "HEAD"
+          HttpServer.POST#2 ->
+            "POST"
+          HttpServer.PUT#3 ->
+            "PUT"
+          HttpServer.DELETE#4 ->
+            "DELETE"
+          HttpServer.CONNECT#5 ->
+            "CONNECT"
+          HttpServer.TRACE#6 ->
+            "TRACE"
+          HttpServer.PATCH#7 ->
+            "PATCH"
+          (HttpServer.UNKNOWN#8 _) ->
+            case
+              $n0
+            of
+              (HttpServer.UNKNOWN#8 $n1) ->
+                $n1
+
+
+    in
+      let
+        $n17 =
+          access .path
+            access .url
+              request
+        $n2 =
+          access .query
+            access .url
+              request
+        $n4 =
+          case
+            $n2
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n2
+              of
+                (Maybe.Just#0 $n3) ->
+                  Maybe.Just#0
+                    prim str_append
+                      "?"
+                      $n3
+
+            Maybe.Nothing#1 ->
+              Maybe.Nothing#1
+
+        $n15 =
+          case
+            $n4
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n4
+              of
+                (Maybe.Just#0 $n5) ->
+                  $n5
+
+            Maybe.Nothing#1 ->
+              ""
+
+        $n6 =
+          access .body
+            request
+        $n7 =
+          let
+            $m0 =
+              prim str_utf8_valid
+                $n6
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                Maybe.Just#0
+                  prim str_from_utf8
+                    $n6
+              Basics.False#1 ->
+                Maybe.Nothing#1
+
+        $n12 =
+          case
+            $n7
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n7
+              of
+                (Maybe.Just#0 $n8) ->
+                  $n8
+
+            Maybe.Nothing#1 ->
+              "<not UTF-8>"
+
+        $n9 =
+          app
+            Dict.get$sa649b667
+            "x-geng"
+            access .headers
+              request
+        $n11 =
+          case
+            $n9
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n9
+              of
+                (Maybe.Just#0 $n10) ->
+                  $n10
+
+            Maybe.Nothing#1 ->
+              "<none>"
+
+        $n13 =
+          prim str_append
+            " x-geng="
+            $n11
+        $n14 =
+          prim str_append
+            $n12
+            $n13
+        $n16 =
+          prim str_append
+            " body="
+            $n14
+        $n18 =
+          prim str_append
+            $n15
+            $n16
+        $n19 =
+          prim str_append
+            $n17
+            $n18
+        $n21 =
+          prim str_append
+            " "
+            $n19
+      in
+        prim str_append
+          $n20
+          $n21
+
+exchange : (Basics.Int, Source.Source Case.Msg, String.String, String.String, String.String, (Internal.Response.Response -> Internal.Response.Response) -> Task.Internal.Task x String.String)
+exchange =
+  \port_, requests, method, path, body, respond ->
+    app
+      Task.andThen
+      \answer ->
+        app
+          Task.andThen
+          \msg ->
+            case
+              msg
+            of
+              (Maybe.Just#0 _) ->
                 case
                   msg
                 of
-                  (Maybe.Just#0 _) ->
-                    case
-                      msg
-                    of
-                      (Maybe.Just#0 (Case.Got#0 { request = request, response = response })) ->
-                        let
-                          $n5 =
-                            let
-                              $n0 =
-                                app
-                                  HttpServer.Response.send
-                                  app
-                                    respond
-                                    response
-                            in
-                              app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    Case.finish
-                                    answer
-                                $n0
-                        in
-                          app
-                            Task.map
-                            \client ->
-                              let
-                                $n3 =
-                                  app
-                                    Case.describe
-                                    request
-                              in
-                                let
-                                  $n4 =
-                                    let
-                                      $n2 =
-                                        app
-                                          String.join
-                                          " "
-                                          client
-                                    in
-                                      prim str_append
-                                        " -> "
-                                        $n2
-                                in
-                                  prim str_append
-                                    $n3
-                                    $n4
-                            $n5
-
-                  Maybe.Nothing#1 ->
+                  (Maybe.Just#0 (Case.Got#0 { request = request, response = response })) ->
                     app
-                      Task.succeed
-                      "closed"
+                      Task.map
+                      \client ->
+                        let
+                          $n1 =
+                            app
+                              Case.describe
+                              request
+                        in
+                          let
+                            $n0 =
+                              app
+                                String.join
+                                " "
+                                client
+                            $n2 =
+                              prim str_append
+                                " -> "
+                                $n0
+                          in
+                            prim str_append
+                              $n1
+                              $n2
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Case.finish
+                            answer
+                        app
+                          HttpServer.Response.send
+                          app
+                            respond
+                            response
 
-              $n7
-        $n9
+              Maybe.Nothing#1 ->
+                app
+                  Task.succeed
+                  "closed"
+
+          app
+            Task.map
+            Array.first
+            app
+              Source.nextPrim
+              requests
+      app
+        Case.start
+        method
+        port_
+        path
+        body
+        5000i32
 
 listen : (HttpServer.Permission, Basics.Int -> Task.Internal.Task HttpServer.ServerError { port_ : Basics.Int, server : HttpServer.Server })
 listen =
   \http, port_ ->
-    let
-      $n3 =
-        let
-          $n0 =
-            app
-              HttpServer.createServer
-              http
-              record
-                .host =
-                  "127.0.0.1"
-                .port_ =
-                  port_
-        in
-          app
-            Task.map
-            \server ->
-              record
-                .port_ =
-                  port_
-                .server =
-                  server
-            $n0
-    in
-      app
-        Task.onError
-        \$0 ->
-          case
-            $0
-          of
-            (HttpServer.ServerError#0 e) ->
+    app
+      Task.onError
+      \$0 ->
+        case
+          $0
+        of
+          (HttpServer.ServerError#0 e) ->
+            let
+              $n0 =
+                access .code
+                  e
+            in
               let
                 $m1 =
                   let
                     $m0 =
-                      let
-                        $n2 =
-                          access .code
-                            e
-                      in
-                        prim str_eq
-                          $n2
-                          "EADDRINUSE"
+                      prim str_eq
+                        $n0
+                        "EADDRINUSE"
                   in
                     case
                       $m0
@@ -478,154 +374,141 @@ listen =
                         e
 
 
-        $n3
+      app
+        Task.map
+        \server ->
+          record
+            .port_ =
+              port_
+            .server =
+              server
+        app
+          HttpServer.createServer
+          http
+          record
+            .host =
+              "127.0.0.1"
+            .port_ =
+              port_
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), HttpServer.Permission -> Task.Internal.Task Basics.Never {  })
 run =
   \write, http ->
-    let
-      $n15 =
-        let
-          $n13 =
+    app
+      Task.map
+      \$0 ->
+        record
+      app
+        Task.andThen
+        \lines ->
+          app
+            Task.sequence
             let
-              $n9 =
-                let
-                  $n6 =
-                    app
-                      Case.listen
-                      http
-                      39100i32
-                in
-                  app
-                    Task.andThen
-                    \$0 ->
-                      case
-                        $0
-                      of
-                        { port_ = port_, server = server } ->
-                          let
-                            $n4 =
-                              Source.new
-                          in
-                            app
-                              Task.andThen
-                              \requests ->
-                                let
-                                  $n2 =
-                                    app
-                                      HttpServer.onRequest
-                                      server
-                                      requests
-                                      \request, response ->
-                                        Case.Got#0
-                                          record
-                                            .request =
-                                              request
-                                            .response =
-                                              response
-                                in
-                                  app
-                                    Task.andThen
-                                    \listener ->
-                                      let
-                                        $n0 =
-                                          array
-                                            app
-                                              Case.exchange
-                                              port_
-                                              requests
-                                              "POST"
-                                              "/echo?q=1"
-                                              "hello"
-                                              app
-                                                Basics.composeR
-                                                app
-                                                  HttpServer.Response.setStatus
-                                                  201i32
-                                                app
-                                                  Basics.composeR
-                                                  app
-                                                    HttpServer.Response.setHeader
-                                                    "content-type"
-                                                    "text/plain"
-                                                  app
-                                                    HttpServer.Response.setBody
-                                                    "hi"
-                                            app
-                                              Case.exchange
-                                              port_
-                                              requests
-                                              "GET"
-                                              "/bytes"
-                                              ""
-                                              app
-                                                HttpServer.Response.setBodyAsBytes
-                                                app
-                                                  Bytes.fromString
-                                                  "as bytes"
-                                            app
-                                              Case.afterRemove
-                                              port_
-                                              requests
-                                              listener
-                                      in
-                                        app
-                                          Task.sequence
-                                          $n0
-                                    $n2
-                              $n4
-
-                    $n6
+              $n1 =
+                prim arr_length
+                  lines
             in
-              app
-                Task.onError
-                \$0 ->
-                  case
-                    $0
-                  of
-                    (HttpServer.ServerError#0 e) ->
-                      app
-                        Task.succeed
-                        array
-                          let
-                            $n8 =
-                              access .code
-                                e
-                          in
-                            prim str_append
-                              "no server: "
-                              $n8
+              let
+                $n2 =
+                  app
+                    Array.mapHelp
+                    write
+                    lines
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
+        app
+          Task.onError
+          \$0 ->
+            case
+              $0
+            of
+              (HttpServer.ServerError#0 e) ->
+                app
+                  Task.succeed
+                  array
+                    let
+                      $n0 =
+                        access .code
+                          e
+                    in
+                      prim str_append
+                        "no server: "
+                        $n0
 
-                $n9
-        in
           app
             Task.andThen
-            \lines ->
-              app
-                Task.sequence
-                let
-                  $n11 =
-                    prim arr_length
-                      lines
-                in
-                  let
-                    $n12 =
+            \$0 ->
+              case
+                $0
+              of
+                { port_ = port_, server = server } ->
+                  app
+                    Task.andThen
+                    \requests ->
                       app
-                        Array.mapHelp
-                        write
-                        lines
-                        0i32
-                        $n11
-                        prim tr_new
-                          $n11
-                  in
-                    prim tr_to_array
-                      $n12
-            $n13
-    in
-      app
-        Task.map
-        \$0 ->
-          record
-        $n15
+                        Task.andThen
+                        \listener ->
+                          app
+                            Task.sequence
+                            array
+                              app
+                                Case.exchange
+                                port_
+                                requests
+                                "POST"
+                                "/echo?q=1"
+                                "hello"
+                                app
+                                  Basics.composeR
+                                  app
+                                    HttpServer.Response.setStatus
+                                    201i32
+                                  app
+                                    Basics.composeR
+                                    app
+                                      HttpServer.Response.setHeader
+                                      "content-type"
+                                      "text/plain"
+                                    app
+                                      HttpServer.Response.setBody
+                                      "hi"
+                              app
+                                Case.exchange
+                                port_
+                                requests
+                                "GET"
+                                "/bytes"
+                                ""
+                                app
+                                  HttpServer.Response.setBodyAsBytes
+                                  app
+                                    Bytes.fromString
+                                    "as bytes"
+                              app
+                                Case.afterRemove
+                                port_
+                                requests
+                                listener
+                        app
+                          HttpServer.onRequest
+                          server
+                          requests
+                          \request, response ->
+                            Case.Got#0
+                              record
+                                .request =
+                                  request
+                                .response =
+                                  response
+                    Source.new
+
+            app
+              Case.listen
+              http
+              39100i32
 

@@ -7,7 +7,6 @@ module Case
   0 Case
   1 Array
   2 Array.Transient
-  3 Basics
 
 noInts : Array.Array Basics.Int
 noInts =
@@ -30,13 +29,22 @@ show =
 shown : (Array.Array (Array.Array Basics.Int) -> String.String)
 shown =
   \arrays ->
-    let
-      $n9 =
+    app
+      String.join
+      " | "
+      let
+        $n3 =
+          prim arr_length
+            arrays
+      in
         let
-          $n6 =
-            \each ->
-              let
-                $n3 =
+          $n4 =
+            app
+              Array.mapHelp
+              \each ->
+                app
+                  String.join
+                  ","
                   let
                     $n0 =
                       String.fromInt
@@ -59,35 +67,14 @@ shown =
                       in
                         prim tr_to_array
                           $n2
-              in
-                app
-                  String.join
-                  ","
-                  $n3
+              arrays
+              0i32
+              $n3
+              prim tr_new
+                $n3
         in
-          let
-            $n7 =
-              prim arr_length
-                arrays
-          in
-            let
-              $n8 =
-                app
-                  Array.mapHelp
-                  $n6
-                  arrays
-                  0i32
-                  $n7
-                  prim tr_new
-                    $n7
-            in
-              prim tr_to_array
-                $n8
-    in
-      app
-        String.join
-        " | "
-        $n9
+          prim tr_to_array
+            $n4
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -102,26 +89,22 @@ results =
         "Array Int, differing"
       .value =
         let
+          $n0 =
+            array
+              1i32
+              2i32
+              3i32
+          $n1 =
+            array
+              1i32
+              3i32
+              3i32
           $n2 =
-            let
-              $n0 =
-                array
-                  1i32
-                  2i32
-                  3i32
-            in
-              let
-                $n1 =
-                  array
-                    1i32
-                    3i32
-                    3i32
-              in
-                app
-                  Array.compareFrom$s49365843
-                  0i32
-                  $n0
-                  $n1
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n0
+              $n1
         in
           case
             $n2
@@ -138,26 +121,22 @@ results =
         "Array Int, equal"
       .value =
         let
+          $n3 =
+            array
+              1i32
+              2i32
+              3i32
+          $n4 =
+            array
+              1i32
+              2i32
+              3i32
           $n5 =
-            let
-              $n3 =
-                array
-                  1i32
-                  2i32
-                  3i32
-            in
-              let
-                $n4 =
-                  array
-                    1i32
-                    2i32
-                    3i32
-              in
-                app
-                  Array.compareFrom$s49365843
-                  0i32
-                  $n3
-                  $n4
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n3
+              $n4
         in
           case
             $n5
@@ -174,25 +153,21 @@ results =
         "Array Int, a prefix sorts first"
       .value =
         let
+          $n6 =
+            array
+              1i32
+              2i32
+          $n7 =
+            array
+              1i32
+              2i32
+              3i32
           $n8 =
-            let
-              $n6 =
-                array
-                  1i32
-                  2i32
-            in
-              let
-                $n7 =
-                  array
-                    1i32
-                    2i32
-                    3i32
-              in
-                app
-                  Array.compareFrom$s49365843
-                  0i32
-                  $n6
-                  $n7
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n6
+              $n7
         in
           case
             $n8
@@ -209,20 +184,16 @@ results =
         "Array Int, empty"
       .value =
         let
+          $n9 =
+            Case.noInts
+          $n10 =
+            Case.noInts
           $n11 =
-            let
-              $n9 =
-                Case.noInts
-            in
-              let
-                $n10 =
-                  Case.noInts
-              in
-                app
-                  Array.compareFrom$s49365843
-                  0i32
-                  $n9
-                  $n10
+            app
+              Array.compareFrom$s49365843
+              0i32
+              $n9
+              $n10
         in
           case
             $n11
@@ -239,28 +210,24 @@ results =
         "Array (Array Int)"
       .value =
         let
+          $n12 =
+            array
+              array
+                1i32
+              array
+                2i32
+          $n13 =
+            array
+              array
+                1i32
+              array
+                3i32
           $n14 =
-            let
-              $n12 =
-                array
-                  array
-                    1i32
-                  array
-                    2i32
-            in
-              let
-                $n13 =
-                  array
-                    array
-                      1i32
-                    array
-                      3i32
-              in
-                app
-                  Array.compareFrom$s5ef47ad3
-                  0i32
-                  $n12
-                  $n13
+            app
+              Array.compareFrom$s5ef47ad3
+              0i32
+              $n12
+              $n13
         in
           case
             $n14
@@ -277,28 +244,24 @@ results =
         "Array (Array Int), equal"
       .value =
         let
+          $n15 =
+            array
+              array
+                1i32
+              array
+                2i32
+          $n16 =
+            array
+              array
+                1i32
+              array
+                2i32
           $n17 =
-            let
-              $n15 =
-                array
-                  array
-                    1i32
-                  array
-                    2i32
-            in
-              let
-                $n16 =
-                  array
-                    array
-                      1i32
-                    array
-                      2i32
-              in
-                app
-                  Array.compareFrom$s5ef47ad3
-                  0i32
-                  $n15
-                  $n16
+            app
+              Array.compareFrom$s5ef47ad3
+              0i32
+              $n15
+              $n16
         in
           case
             $n17
@@ -315,24 +278,20 @@ results =
         "Array String"
       .value =
         let
+          $n18 =
+            array
+              "a"
+              "b"
+          $n19 =
+            array
+              "a"
+              "c"
           $n20 =
-            let
-              $n18 =
-                array
-                  "a"
-                  "b"
-            in
-              let
-                $n19 =
-                  array
-                    "a"
-                    "c"
-              in
-                app
-                  Array.compareFrom$seae4ae9c
-                  0i32
-                  $n18
-                  $n19
+            app
+              Array.compareFrom$seae4ae9c
+              0i32
+              $n18
+              $n19
         in
           case
             $n20

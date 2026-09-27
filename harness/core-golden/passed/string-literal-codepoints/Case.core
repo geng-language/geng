@@ -19,86 +19,72 @@ row =
       .name =
         name
       .value =
-        let
-          $n10 =
+        app
+          String.join
+          "+"
+          let
+            $n0 =
+              Array.Builder.pushLast
+            $n1 =
+              prim tr_new
+                0i32
+            $n2 =
+              prim str_foldl
+                text
+                $n1
+                $n0
+            $n5 =
+              prim tr_to_array
+                $n2
+          in
             let
-              $n5 =
-                let
-                  $n2 =
-                    let
-                      $n0 =
-                        Array.Builder.pushLast
-                    in
-                      let
-                        $n1 =
-                          prim tr_new
-                            0i32
-                      in
-                        prim str_foldl
-                          text
-                          $n1
-                          $n0
-                in
-                  prim tr_to_array
-                    $n2
+              $n6 =
+                prim arr_length
+                  $n5
             in
               let
                 $n7 =
-                  \char ->
-                    let
-                      $n3 =
-                        prim char_to_i32
-                          char
-                    in
+                  app
+                    Array.mapHelp
+                    \char ->
                       let
-                        $m0 =
-                          prim i32_lt
-                            $n3
-                            0i32
+                        $n3 =
+                          prim char_to_i32
+                            char
                       in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n4 =
-                                app
-                                  String.intDigits
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n3
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n4 =
+                                  app
+                                    String.intDigits
+                                    $n3
+                              in
+                                prim str_append
+                                  "-"
+                                  $n4
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
                                   $n3
-                            in
-                              prim str_append
-                                "-"
-                                $n4
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                $n3
 
+                    $n5
+                    0i32
+                    $n6
+                    prim tr_new
+                      $n6
               in
-                let
-                  $n8 =
-                    prim arr_length
-                      $n5
-                in
-                  let
-                    $n9 =
-                      app
-                        Array.mapHelp
-                        $n7
-                        $n5
-                        0i32
-                        $n8
-                        prim tr_new
-                          $n8
-                  in
-                    prim tr_to_array
-                      $n9
-        in
-          app
-            String.join
-            "+"
-            $n10
+                prim tr_to_array
+                  $n7
 
 results : Array.Array { name : String.String, value : String.String }
 results =

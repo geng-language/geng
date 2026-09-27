@@ -17,7 +17,7 @@ for w in "${workloads[@]}"; do
   (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
     node "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
   (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
-    GENG_CORE_PASSES=specialize,mutual,case,tailcall node "$app" make "$w" --output="noinline-$w" >/dev/null) || exit 1
+    GENG_CORE_PASSES=specialize,float,mutual,case,tailcall node "$app" make "$w" --output="noinline-$w" >/dev/null) || exit 1
   (cd "$here/stock" && env -u GREN_BIN -u GENG_BIN gren make "$w" --output="app-$w" >/dev/null) || exit 1
 done
 capped() { systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 "$@"; }

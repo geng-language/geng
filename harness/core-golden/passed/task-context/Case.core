@@ -7,12 +7,11 @@ module Case
   0 Case
   1 Array
   2 Array.Transient
-  3 Basics
-  4 Dict
-  5 Maybe
-  6 Source
-  7 String
-  8 Task.Context
+  3 Dict
+  4 Maybe
+  5 Source
+  6 String
+  7 Task.Context
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
@@ -20,19 +19,15 @@ run =
     let
       section =
         \name, task ->
-          let
-            $n0 =
-              app
-                write
-                prim str_append
-                  "-- "
-                  name
-          in
+          app
+            Task.andThen
+            \$0 ->
+              task
             app
-              Task.andThen
-              \$0 ->
-                task
-              $n0
+              write
+              prim str_append
+                "-- "
+                name
     in
       let
         shown =
@@ -45,28 +40,24 @@ run =
               (Dict.RBNode_gren_builtin#0 _) ->
                 app
                   Dict.foldl
-                  \$n5, $n6, $n7 ->
+                  \$n3, $n4, $n5 ->
                     let
-                      $n10 =
-                        let
-                          $n9 =
-                            let
-                              $n8 =
-                                prim str_append
-                                  "="
-                                  $n6
-                            in
-                              prim str_append
-                                $n5
-                                $n8
-                        in
-                          prim str_append
-                            " "
-                            $n9
+                      $n6 =
+                        prim str_append
+                          "="
+                          $n4
+                      $n7 =
+                        prim str_append
+                          $n3
+                          $n6
+                      $n8 =
+                        prim str_append
+                          " "
+                          $n7
                     in
                       prim str_append
-                        $n7
-                        $n10
+                        $n5
+                        $n8
                   ""
                   context
 
@@ -74,38 +65,28 @@ run =
         let
           now =
             \label ->
-              let
-                $n15 =
-                  let
-                    $n13 =
-                      Task.Context.current
-                  in
-                    app
-                      Task.andThen
-                      \context ->
-                        app
-                          write
-                          let
-                            $n12 =
-                              let
-                                $n11 =
-                                  app
-                                    shown
-                                    context
-                              in
-                                prim str_append
-                                  ":"
-                                  $n11
-                          in
-                            prim str_append
-                              label
-                              $n12
-                      $n13
-              in
+              app
+                Task.onError
+                Basics.never
                 app
-                  Task.onError
-                  Basics.never
-                  $n15
+                  Task.andThen
+                  \context ->
+                    app
+                      write
+                      let
+                        $n9 =
+                          app
+                            shown
+                            context
+                        $n10 =
+                          prim str_append
+                            ":"
+                            $n9
+                      in
+                        prim str_append
+                          label
+                          $n10
+                  Task.Context.current
         in
           let
             with =
@@ -137,303 +118,251 @@ run =
                   app
                     section
                     "set for a task"
-                    let
-                      $n17 =
+                    app
+                      Task.andThen
+                      \$0 ->
                         app
-                          with
-                          "request"
-                          "r1"
-                          app
-                            now
-                            "inside"
-                    in
+                          now
+                          "after"
+                      app
+                        with
+                        "request"
+                        "r1"
+                        app
+                          now
+                          "inside"
+                  app
+                    section
+                    "get"
+                    app
+                      Task.andThen
+                      \found ->
+                        app
+                          write
+                          let
+                            $n14 =
+                              case
+                                found
+                              of
+                                (Maybe.Just#0 _) ->
+                                  case
+                                    found
+                                  of
+                                    (Maybe.Just#0 $n13) ->
+                                      $n13
+
+                                Maybe.Nothing#1 ->
+                                  "unset"
+
+                          in
+                            prim str_append
+                              "and after, "
+                              $n14
                       app
                         Task.andThen
                         \$0 ->
                           app
-                            now
-                            "after"
-                        $n17
+                            Task.map
+                            app
+                              Dict.get$sa649b667
+                              "request"
+                            Task.Context.current
+                        app
+                          Task.andThen
+                          \found ->
+                            app
+                              write
+                              let
+                                $n12 =
+                                  case
+                                    found
+                                  of
+                                    (Maybe.Just#0 _) ->
+                                      case
+                                        found
+                                      of
+                                        (Maybe.Just#0 $n11) ->
+                                          $n11
+
+                                    Maybe.Nothing#1 ->
+                                      "unset"
+
+                              in
+                                prim str_append
+                                  "request is "
+                                  $n12
+                          app
+                            with
+                            "request"
+                            "r2"
+                            app
+                              Task.map
+                              app
+                                Dict.get$sa649b667
+                                "request"
+                              Task.Context.current
                   app
                     section
-                    "get"
-                    let
-                      $n27 =
-                        let
-                          $n23 =
-                            let
-                              $n21 =
-                                app
-                                  with
-                                  "request"
-                                  "r2"
-                                  app
-                                    Task.map
-                                    app
-                                      Dict.get$sa649b667
-                                      "request"
-                                    Task.Context.current
-                            in
-                              app
-                                Task.andThen
-                                \found ->
-                                  app
-                                    write
-                                    let
-                                      $n20 =
-                                        case
-                                          found
-                                        of
-                                          (Maybe.Just#0 _) ->
-                                            case
-                                              found
-                                            of
-                                              (Maybe.Just#0 $n19) ->
-                                                $n19
-
-                                          Maybe.Nothing#1 ->
-                                            "unset"
-
-                                    in
-                                      prim str_append
-                                        "request is "
-                                        $n20
-                                $n21
-                        in
+                    "nested"
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          now
+                          "after"
+                      app
+                        with
+                        "request"
+                        "outer"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              now
+                              "outer again"
                           app
                             Task.andThen
                             \$0 ->
                               app
-                                Task.map
-                                app
-                                  Dict.get$sa649b667
-                                  "request"
-                                Task.Context.current
-                            $n23
-                    in
-                      app
-                        Task.andThen
-                        \found ->
-                          app
-                            write
-                            let
-                              $n26 =
-                                case
-                                  found
-                                of
-                                  (Maybe.Just#0 _) ->
-                                    case
-                                      found
-                                    of
-                                      (Maybe.Just#0 $n25) ->
-                                        $n25
-
-                                  Maybe.Nothing#1 ->
-                                    "unset"
-
-                            in
-                              prim str_append
-                                "and after, "
-                                $n26
-                        $n27
-                  app
-                    section
-                    "nested"
-                    let
-                      $n33 =
-                        app
-                          with
-                          "request"
-                          "outer"
-                          let
-                            $n31 =
-                              let
-                                $n29 =
-                                  app
-                                    with
-                                    "user"
-                                    "u1"
-                                    app
-                                      now
-                                      "both"
-                              in
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      with
-                                      "request"
-                                      "inner"
-                                      app
-                                        now
-                                        "replaced"
-                                  $n29
-                          in
-                            app
-                              Task.andThen
-                              \$0 ->
+                                with
+                                "request"
+                                "inner"
                                 app
                                   now
-                                  "outer again"
-                              $n31
-                    in
-                      app
-                        Task.andThen
-                        \$0 ->
-                          app
-                            now
-                            "after"
-                        $n33
+                                  "replaced"
+                            app
+                              with
+                              "user"
+                              "u1"
+                              app
+                                now
+                                "both"
                   app
                     section
                     "across a wait"
-                    let
-                      $n37 =
+                    app
+                      Task.andThen
+                      \$0 ->
                         app
-                          with
-                          "request"
-                          "r3"
-                          let
-                            $n35 =
-                              app
-                                Process.sleep
-                                0.0f64
-                          in
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  now
-                                  "after sleeping"
-                              $n35
-                    in
+                          now
+                          "after"
                       app
-                        Task.andThen
-                        \$0 ->
+                        with
+                        "request"
+                        "r3"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              now
+                              "after sleeping"
                           app
-                            now
-                            "after"
-                        $n37
+                            Process.sleep
+                            0.0f64
                   app
                     section
                     "after a failure"
-                    let
-                      $n41 =
-                        let
-                          $n39 =
-                            app
-                              with
-                              "request"
-                              "r4"
-                              app
-                                Task.fail
-                                "boom"
-                        in
-                          app
-                            Task.onError
-                            \error ->
-                              app
-                                write
-                                prim str_append
-                                  "caught "
-                                  error
-                            $n39
-                    in
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          now
+                          "after"
                       app
-                        Task.andThen
-                        \$0 ->
+                        Task.onError
+                        \error ->
                           app
-                            now
-                            "after"
-                        $n41
+                            write
+                            prim str_append
+                              "caught "
+                              error
+                        app
+                          with
+                          "request"
+                          "r4"
+                          app
+                            Task.fail
+                            "boom"
                   app
                     section
                     "concurrent children inherit, and a child's own is its own"
-                    let
-                      $n45 =
+                    app
+                      Task.andThen
+                      \contexts ->
                         app
-                          with
-                          "request"
-                          "r5"
+                          write
                           app
-                            Task.concurrent
-                            array
-                              app
-                                with
-                                "child"
-                                "a"
-                                Task.Context.current
-                              Task.Context.current
-                    in
-                      app
-                        Task.andThen
-                        \contexts ->
-                          app
-                            write
-                            app
-                              String.join
-                              " |"
+                            String.join
+                            " |"
+                            let
+                              $n15 =
+                                prim arr_length
+                                  contexts
+                            in
                               let
-                                $n43 =
-                                  prim arr_length
+                                $n16 =
+                                  app
+                                    Array.mapHelp
+                                    shown
                                     contexts
+                                    0i32
+                                    $n15
+                                    prim tr_new
+                                      $n15
                               in
-                                let
-                                  $n44 =
-                                    app
-                                      Array.mapHelp
-                                      shown
-                                      contexts
-                                      0i32
-                                      $n43
-                                      prim tr_new
-                                        $n43
-                                in
-                                  prim tr_to_array
-                                    $n44
-                        $n45
+                                prim tr_to_array
+                                  $n16
+                      app
+                        with
+                        "request"
+                        "r5"
+                        app
+                          Task.concurrent
+                          array
+                            app
+                              with
+                              "child"
+                              "a"
+                              Task.Context.current
+                            Task.Context.current
                   app
                     section
                     "parallel children inherit"
-                    let
-                      $n49 =
+                    app
+                      Task.andThen
+                      \contexts ->
                         app
-                          with
-                          "request"
-                          "r6"
+                          write
                           app
-                            Task.parallel
-                            array
-                              Task.Context.current
-                              Task.Context.current
-                    in
-                      app
-                        Task.andThen
-                        \contexts ->
-                          app
-                            write
-                            app
-                              String.join
-                              " |"
+                            String.join
+                            " |"
+                            let
+                              $n17 =
+                                prim arr_length
+                                  contexts
+                            in
                               let
-                                $n47 =
-                                  prim arr_length
+                                $n18 =
+                                  app
+                                    Array.mapHelp
+                                    shown
                                     contexts
+                                    0i32
+                                    $n17
+                                    prim tr_new
+                                      $n17
                               in
-                                let
-                                  $n48 =
-                                    app
-                                      Array.mapHelp
-                                      shown
-                                      contexts
-                                      0i32
-                                      $n47
-                                      prim tr_new
-                                        $n47
-                                in
-                                  prim tr_to_array
-                                    $n48
-                        $n49
+                                prim tr_to_array
+                                  $n18
+                      app
+                        with
+                        "request"
+                        "r6"
+                        app
+                          Task.parallel
+                          array
+                            Task.Context.current
+                            Task.Context.current
                   app
                     section
                     "a spawned process inherits"
@@ -442,120 +371,98 @@ run =
                       Source.new
                       Source.close
                       \gate ->
-                        let
-                          $n55 =
-                            let
-                              $n53 =
-                                app
-                                  with
-                                  "request"
-                                  "r7"
-                                  app
-                                    Process.spawn
-                                    let
-                                      $n51 =
-                                        app
-                                          now
-                                          "spawned"
-                                    in
-                                      app
-                                        Task.andThen
-                                        \$0 ->
-                                          app
-                                            Source.close
-                                            gate
-                                        $n51
-                            in
-                              app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    Task.map
-                                    Array.first
-                                    app
-                                      Source.nextPrim
-                                      gate
-                                $n53
-                        in
+                        app
+                          Task.map
+                          \$0 ->
+                            record
                           app
-                            Task.map
+                            Task.andThen
                             \$0 ->
-                              record
-                            $n55
-                  app
-                    section
-                    "a race's loser takes nothing with it"
-                    let
-                      $n62 =
-                        let
-                          $n60 =
+                              app
+                                Task.map
+                                Array.first
+                                app
+                                  Source.nextPrim
+                                  gate
                             app
                               with
                               "request"
-                              "r8"
+                              "r7"
                               app
-                                Task.race
+                                Process.spawn
                                 app
-                                  with
-                                  "loser"
-                                  "yes"
-                                  let
-                                    $n57 =
-                                      app
-                                        Process.sleep
-                                        5000.0f64
-                                  in
+                                  Task.andThen
+                                  \$0 ->
                                     app
-                                      Task.andThen
-                                      \$0 ->
-                                        Task.Context.current
-                                      $n57
-                                array
+                                      Source.close
+                                      gate
                                   app
-                                    with
-                                    "winner"
-                                    "yes"
-                                    Task.Context.current
-                        in
-                          app
-                            Task.andThen
-                            \context ->
-                              app
-                                write
-                                let
-                                  $n59 =
-                                    app
-                                      shown
-                                      context
-                                in
-                                  prim str_append
-                                    "won:"
-                                    $n59
-                            $n60
-                    in
+                                    now
+                                    "spawned"
+                  app
+                    section
+                    "a race's loser takes nothing with it"
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          now
+                          "after"
                       app
                         Task.andThen
-                        \$0 ->
+                        \context ->
                           app
-                            now
-                            "after"
-                        $n62
+                            write
+                            let
+                              $n19 =
+                                app
+                                  shown
+                                  context
+                            in
+                              prim str_append
+                                "won:"
+                                $n19
+                        app
+                          with
+                          "request"
+                          "r8"
+                          app
+                            Task.race
+                            app
+                              with
+                              "loser"
+                              "yes"
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  Task.Context.current
+                                app
+                                  Process.sleep
+                                  5000.0f64
+                            array
+                              app
+                                with
+                                "winner"
+                                "yes"
+                                Task.Context.current
             in
               let
-                $n65 =
+                $n20 =
                   app
-                    Array.foldl
-                    \task, acc ->
-                      app
-                        Task.andThen
-                        \$0 ->
-                          task
-                        acc
-                    app
-                      Task.succeed
-                      record
+                    Task.succeed
+                    record
               in
                 app
-                  $n65
+                  Array.foldlHelp
+                  \task, acc ->
+                    app
+                      Task.andThen
+                      \$0 ->
+                        task
+                      acc
+                  $n20
                   sections
+                  0i32
+                  prim arr_length
+                    sections
 

@@ -1,0 +1,34 @@
+module Main exposing (main)
+
+{-| A ticker into a closed source stops (D486).
+
+`main` starts a `Time.every` into a source, reads one tick, closes the source
+without cancelling the timer, and then waits on a second source nothing emits
+into. On JavaScript `emit` answers `'closed'` now and the ticker clears its
+interval at its next tick, so node's event loop empties and D263 reports the
+stall with status 1. Before D486 the interval fired into the closed source for
+as long as the program ran, the loop never emptied, and this program hung.
+
+The lines are what `main` did before the wait, and they have to arrive.
+-}
+
+import Console
+import Source
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Source.new
+        |> Task.andThen
+            (\ticks ->
+                Time.every 5 ticks identity
+                    |> Task.andThen (\_ -> Source.next ticks)
+                    |> Task.andThen (\_ -> Console.write "one tick\n")
+                    |> Task.andThen (\_ -> Source.close ticks)
+                    |> Task.andThen (\_ -> Console.write "closed without cancelling\n")
+            )
+        |> Task.andThen (\_ -> Source.new)
+        |> Task.andThen Source.next
+        |> Task.map (\_ -> {})

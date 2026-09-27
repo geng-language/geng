@@ -130,18 +130,16 @@ results =
         "2 ^ 10"
       .value =
         let
+          $n6 =
+            app
+              Basics.powFloat
+              prim f32_to_f64
+                2.0f32
+              prim f32_to_f64
+                10.0f32
           $n7 =
-            let
-              $n6 =
-                app
-                  Basics.powFloat
-                  prim f32_to_f64
-                    2.0f32
-                  prim f32_to_f64
-                    10.0f32
-            in
-              prim f64_to_f32
-                $n6
+            prim f64_to_f32
+              $n6
         in
           app
             String.fromFloat
@@ -165,15 +163,13 @@ results =
         "isNaN (0 / 0)"
       .value =
         let
+          $n9 =
+            prim f32_div
+              0.0f32
+              0.0f32
           $n10 =
-            let
-              $n9 =
-                prim f32_div
-                  0.0f32
-                  0.0f32
-            in
-              prim f32_isnan
-                $n9
+            prim f32_isnan
+              $n9
         in
           case
             $n10
@@ -205,15 +201,13 @@ results =
         "isInfinite (1 / 0)"
       .value =
         let
+          $n12 =
+            prim f32_div
+              1.0f32
+              0.0f32
           $n13 =
-            let
-              $n12 =
-                prim f32_div
-                  1.0f32
-                  0.0f32
-            in
-              prim f32_isinf
-                $n12
+            prim f32_isinf
+              $n12
         in
           case
             $n13
@@ -228,53 +222,41 @@ results =
         "nan == nan"
       .value =
         let
-          $n20 =
-            let
-              $n14 =
-                prim f32_div
-                  0.0f32
-                  0.0f32
-            in
-              let
-                $n15 =
-                  prim f32_div
-                    0.0f32
-                    0.0f32
-              in
-                let
-                  $n16 =
-                    prim f32_eq
-                      $n14
-                      $n15
-                in
-                  let
-                    $n19 =
-                      let
-                        $n17 =
-                          prim f32_isnan
-                            $n14
-                      in
-                        let
-                          $n18 =
-                            prim f32_isnan
-                              $n15
-                        in
-                          case
-                            $n17
-                          of
-                            Basics.True#0 ->
-                              $n18
-                            Basics.False#1 ->
-                              Basics.False#1
+          $n14 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n15 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n16 =
+            prim f32_eq
+              $n14
+              $n15
+          $n17 =
+            prim f32_isnan
+              $n14
+          $n18 =
+            prim f32_isnan
+              $n15
+          $n19 =
+            case
+              $n17
+            of
+              Basics.True#0 ->
+                $n18
+              Basics.False#1 ->
+                Basics.False#1
 
-                  in
-                    case
-                      $n16
-                    of
-                      Basics.True#0 ->
-                        Basics.True#0
-                      Basics.False#1 ->
-                        $n19
+          $n20 =
+            case
+              $n16
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n19
 
         in
           case
@@ -290,47 +272,37 @@ results =
         "nan == 1"
       .value =
         let
-          $n26 =
-            let
-              $n21 =
-                prim f32_div
-                  0.0f32
-                  0.0f32
-            in
-              let
-                $n22 =
-                  prim f32_eq
-                    $n21
-                    1.0f32
-              in
-                let
-                  $n25 =
-                    let
-                      $n23 =
-                        prim f32_isnan
-                          $n21
-                    in
-                      let
-                        $n24 =
-                          prim f32_isnan
-                            1.0f32
-                      in
-                        case
-                          $n23
-                        of
-                          Basics.True#0 ->
-                            $n24
-                          Basics.False#1 ->
-                            Basics.False#1
+          $n21 =
+            prim f32_div
+              0.0f32
+              0.0f32
+          $n22 =
+            prim f32_eq
+              $n21
+              1.0f32
+          $n23 =
+            prim f32_isnan
+              $n21
+          $n24 =
+            prim f32_isnan
+              1.0f32
+          $n25 =
+            case
+              $n23
+            of
+              Basics.True#0 ->
+                $n24
+              Basics.False#1 ->
+                Basics.False#1
 
-                in
-                  case
-                    $n22
-                  of
-                    Basics.True#0 ->
-                      Basics.True#0
-                    Basics.False#1 ->
-                      $n25
+          $n26 =
+            case
+              $n22
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n25
 
         in
           case
@@ -346,62 +318,60 @@ results =
         "nan > 1"
       .value =
         let
+          $n27 =
+            prim f32_div
+              0.0f32
+              0.0f32
           $n28 =
             let
-              $n27 =
-                prim f32_div
-                  0.0f32
-                  0.0f32
+              $m3 =
+                prim f32_isnan
+                  $n27
             in
-              let
-                $m3 =
-                  prim f32_isnan
-                    $n27
-              in
-                case
-                  $m3
-                of
-                  Basics.True#0 ->
-                    let
-                      $m0 =
-                        prim f32_isnan
-                          1.0f32
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          Basics.False#1
-                        Basics.False#1 ->
-                          Basics.True#0
+              case
+                $m3
+              of
+                Basics.True#0 ->
+                  let
+                    $m0 =
+                      prim f32_isnan
+                        1.0f32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        Basics.True#0
 
-                  Basics.False#1 ->
-                    let
-                      $m2 =
-                        prim f32_isnan
-                          1.0f32
-                    in
-                      case
-                        $m2
-                      of
-                        Basics.True#0 ->
-                          Basics.False#1
-                        Basics.False#1 ->
-                          let
-                            $m1 =
+                Basics.False#1 ->
+                  let
+                    $m2 =
+                      prim f32_isnan
+                        1.0f32
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        Basics.False#1
+                      Basics.False#1 ->
+                        let
+                          $m1 =
+                            prim f32_lt
+                              $n27
+                              1.0f32
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
                               prim f32_lt
-                                $n27
                                 1.0f32
-                          in
-                            case
-                              $m1
-                            of
-                              Basics.True#0 ->
-                                Basics.False#1
-                              Basics.False#1 ->
-                                prim f32_lt
-                                  1.0f32
-                                  $n27
+                                $n27
 
 
 
@@ -419,46 +389,36 @@ results =
         "-0.0 == 0.0"
       .value =
         let
-          $n34 =
-            let
-              $n29 =
-                prim f32_neg
-                  0.0f32
-            in
-              let
-                $n30 =
-                  prim f32_eq
-                    $n29
-                    0.0f32
-              in
-                let
-                  $n33 =
-                    let
-                      $n31 =
-                        prim f32_isnan
-                          $n29
-                    in
-                      let
-                        $n32 =
-                          prim f32_isnan
-                            0.0f32
-                      in
-                        case
-                          $n31
-                        of
-                          Basics.True#0 ->
-                            $n32
-                          Basics.False#1 ->
-                            Basics.False#1
+          $n29 =
+            prim f32_neg
+              0.0f32
+          $n30 =
+            prim f32_eq
+              $n29
+              0.0f32
+          $n31 =
+            prim f32_isnan
+              $n29
+          $n32 =
+            prim f32_isnan
+              0.0f32
+          $n33 =
+            case
+              $n31
+            of
+              Basics.True#0 ->
+                $n32
+              Basics.False#1 ->
+                Basics.False#1
 
-                in
-                  case
-                    $n30
-                  of
-                    Basics.True#0 ->
-                      Basics.True#0
-                    Basics.False#1 ->
-                      $n33
+          $n34 =
+            case
+              $n30
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n33
 
         in
           case

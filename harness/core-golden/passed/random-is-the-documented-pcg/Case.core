@@ -13,214 +13,170 @@ module Case
 floats : (Random.Seed -> String.String)
 floats =
   \seed0 ->
-    let
-      $n10 =
-        let
-          $n8 =
-            let
-              $n5 =
-                \$0, acc ->
-                  let
-                    drawn =
-                      let
-                        $n0 =
-                          app
-                            Random.float
-                            0.0f64
-                            1.0f64
-                      in
-                        let
-                          $n1 =
-                            access .seed
-                              acc
-                        in
-                          case
-                            $n0
-                          of
-                            (Random.Generator#0 $n2) ->
-                              app
-                                $n2
-                                $n1
-
-                  in
-                    record
-                      .out =
-                        let
-                          $n3 =
-                            access .out
-                              acc
-                        in
-                          let
-                            $n4 =
-                              array
-                                app
-                                  String.fromFloat
-                                  access .value
-                                    drawn
-                          in
-                            prim arr_append
-                              $n3
-                              $n4
-                      .seed =
-                        access .seed
-                          drawn
-            in
+    app
+      String.join
+      " "
+      let
+        $n5 =
+          record
+            .out =
+              array
+            .seed =
+              seed0
+        $n6 =
+          array
+            1i32
+            2i32
+            3i32
+        $n7 =
+          app
+            Array.foldlHelp
+            \$0, acc ->
               let
-                $n6 =
-                  record
-                    .out =
-                      array
-                    .seed =
-                      seed0
-              in
-                let
-                  $n7 =
-                    array
-                      1i32
-                      2i32
-                      3i32
-                in
+                $n0 =
                   app
-                    Array.foldlHelp
-                    $n5
-                    $n6
-                    $n7
-                    0i32
-                    prim arr_length
-                      $n7
-        in
-          let
-            $n9 =
-              \$r ->
-                access .out
-                  $r
-          in
-            app
-              $n9
-              $n8
-    in
-      app
-        String.join
-        " "
-        $n10
+                    Random.float
+                    0.0f64
+                    1.0f64
+                $n1 =
+                  access .seed
+                    acc
+                drawn =
+                  case
+                    $n0
+                  of
+                    (Random.Generator#0 $n2) ->
+                      app
+                        $n2
+                        $n1
+
+              in
+                record
+                  .out =
+                    let
+                      $n3 =
+                        access .out
+                          acc
+                    in
+                      let
+                        $n4 =
+                          array
+                            app
+                              String.fromFloat
+                              access .value
+                                drawn
+                      in
+                        prim arr_append
+                          $n3
+                          $n4
+                  .seed =
+                    access .seed
+                      drawn
+            $n5
+            $n6
+            0i32
+            prim arr_length
+              $n6
+      in
+        access .out
+          $n7
 
 ints : (Random.Generator Basics.Int, Random.Seed -> String.String)
 ints =
   \generator, seed0 ->
-    let
-      $n11 =
-        let
-          $n9 =
-            let
-              $n6 =
-                \$0, acc ->
-                  let
-                    drawn =
-                      let
-                        $n0 =
-                          access .seed
-                            acc
-                      in
-                        case
-                          generator
-                        of
-                          (Random.Generator#0 $n1) ->
-                            app
-                              $n1
-                              $n0
+    app
+      String.join
+      " "
+      let
+        $n6 =
+          record
+            .out =
+              array
+            .seed =
+              seed0
+        $n7 =
+          array
+            1i32
+            2i32
+            3i32
+            4i32
+            5i32
+            6i32
+            7i32
+            8i32
+        $n8 =
+          app
+            Array.foldlHelp
+            \$0, acc ->
+              let
+                $n0 =
+                  access .seed
+                    acc
+                drawn =
+                  case
+                    generator
+                  of
+                    (Random.Generator#0 $n1) ->
+                      app
+                        $n1
+                        $n0
 
-                  in
-                    record
-                      .out =
-                        let
-                          $n4 =
-                            access .out
-                              acc
-                        in
-                          let
-                            $n5 =
-                              array
-                                let
-                                  $n2 =
-                                    access .value
-                                      drawn
-                                in
-                                  let
-                                    $m0 =
-                                      prim i32_lt
-                                        $n2
-                                        0i32
-                                  in
-                                    case
-                                      $m0
-                                    of
-                                      Basics.True#0 ->
-                                        let
-                                          $n3 =
-                                            app
-                                              String.intDigits
-                                              $n2
-                                        in
-                                          prim str_append
-                                            "-"
-                                            $n3
-                                      Basics.False#1 ->
+              in
+                record
+                  .out =
+                    let
+                      $n4 =
+                        access .out
+                          acc
+                    in
+                      let
+                        $n5 =
+                          array
+                            let
+                              $n2 =
+                                access .value
+                                  drawn
+                            in
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    $n2
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n3 =
                                         app
                                           String.intDigits
-                                          prim i32_neg
-                                            $n2
+                                          $n2
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n3
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n2
 
-                          in
-                            prim arr_append
-                              $n4
-                              $n5
-                      .seed =
-                        access .seed
-                          drawn
-            in
-              let
-                $n7 =
-                  record
-                    .out =
-                      array
-                    .seed =
-                      seed0
-              in
-                let
-                  $n8 =
-                    array
-                      1i32
-                      2i32
-                      3i32
-                      4i32
-                      5i32
-                      6i32
-                      7i32
-                      8i32
-                in
-                  app
-                    Array.foldlHelp
-                    $n6
-                    $n7
-                    $n8
-                    0i32
-                    prim arr_length
-                      $n8
-        in
-          let
-            $n10 =
-              \$r ->
-                access .out
-                  $r
-          in
-            app
-              $n10
-              $n9
-    in
-      app
-        String.join
-        " "
-        $n11
+                      in
+                        prim arr_append
+                          $n4
+                          $n5
+                  .seed =
+                    access .seed
+                      drawn
+            $n6
+            $n7
+            0i32
+            prim arr_length
+              $n7
+      in
+        access .out
+          $n8
 
 results : Array.Array { name : String.String, value : String.String }
 results =

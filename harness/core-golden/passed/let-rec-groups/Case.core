@@ -67,56 +67,48 @@ asValues =
           String.join
           ","
           let
+            $n0 =
+              prim arr_length
+                xs
+            $n1 =
+              app
+                Array.mapHelp
+                isOdd$s0
+                xs
+                0i32
+                $n0
+                prim tr_new
+                  $n0
             $n2 =
-              \b ->
-                case
-                  b
-                of
-                  Basics.True#0 ->
-                    "e"
-                  Basics.False#1 ->
-                    "o"
-
+              prim tr_to_array
+                $n1
           in
             let
               $n3 =
-                let
-                  $n0 =
-                    prim arr_length
-                      xs
-                in
-                  let
-                    $n1 =
-                      app
-                        Array.mapHelp
-                        isOdd$s0
-                        xs
-                        0i32
-                        $n0
-                        prim tr_new
-                          $n0
-                  in
-                    prim tr_to_array
-                      $n1
+                prim arr_length
+                  $n2
             in
               let
                 $n4 =
-                  prim arr_length
+                  app
+                    Array.mapHelp
+                    \b ->
+                      case
+                        b
+                      of
+                        Basics.True#0 ->
+                          "e"
+                        Basics.False#1 ->
+                          "o"
+
+                    $n2
+                    0i32
                     $n3
-              in
-                let
-                  $n5 =
-                    app
-                      Array.mapHelp
-                      $n2
+                    prim tr_new
                       $n3
-                      0i32
-                      $n4
-                      prim tr_new
-                        $n4
-                in
-                  prim tr_to_array
-                    $n5
+              in
+                prim tr_to_array
+                  $n4
 
 captured : (Basics.Int, Basics.Int -> Array.Array Basics.Int)
 captured =

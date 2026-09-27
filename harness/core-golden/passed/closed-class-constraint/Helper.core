@@ -63,77 +63,65 @@ sum : forall a. (Basics.Num a) => (Array.Array a, a -> a)
 sum =
   \wit $w2 ->
     \items, start ->
-      let
-        $n0 =
-          \item, acc ->
+      app
+        Array.foldlHelp
+        \item, acc ->
+          app
+            access .add
+              $w2
+            acc
             app
-              access .add
+              witapp
+                Helper.double
                 $w2
-              acc
-              app
-                witapp
-                  Helper.double
-                  $w2
-                item
-      in
-        app
-          Array.foldlHelp
-          $n0
-          start
+              item
+        start
+        items
+        0i32
+        prim arr_length
           items
-          0i32
-          prim arr_length
-            items
 
 sum$sb319dc81 : (Array.Array Basics.Float, Basics.Float -> Basics.Float)
 sum$sb319dc81 =
   \items, start ->
-    let
-      $n1 =
-        \item, acc ->
-          let
-            $n0 =
-              prim f64_add
-                item
-                item
-          in
+    app
+      Array.foldlHelp
+      \item, acc ->
+        let
+          $n0 =
             prim f64_add
-              acc
-              $n0
-    in
-      app
-        Array.foldlHelp
-        $n1
-        start
+              item
+              item
+        in
+          prim f64_add
+            acc
+            $n0
+      start
+      items
+      0i32
+      prim arr_length
         items
-        0i32
-        prim arr_length
-          items
 
 sum$sf8817015 : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
 sum$sf8817015 =
   \items, start ->
-    let
-      $n1 =
-        \item, acc ->
-          let
-            $n0 =
-              prim i32_add
-                item
-                item
-          in
+    app
+      Array.foldlHelp
+      \item, acc ->
+        let
+          $n0 =
             prim i32_add
-              acc
-              $n0
-    in
-      app
-        Array.foldlHelp
-        $n1
-        start
+              item
+              item
+        in
+          prim i32_add
+            acc
+            $n0
+      start
+      items
+      0i32
+      prim arr_length
         items
-        0i32
-        prim arr_length
-          items
 
 wrap : forall a b. (Basics.Num a, Basics.Num b) => (a, b -> { scaled : b, total : a })
 wrap =

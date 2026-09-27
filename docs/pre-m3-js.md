@@ -243,7 +243,7 @@ Not transferring, and why:
 - D412's kept values: a JS program's top-level values are computed once at
   load.
 
-## JS6 · Questions for Gilbert
+## JS6 · Questions for Gilbert — *answered 2026-09-26, §JS7–§JS11*
 
 1. **Float nested `let`s after `Inline` (§JS2 way 1)?** *Recommendation: yes,
    before M3.* The inliner is a win on node only where it leaves no block, it
@@ -262,3 +262,168 @@ Not transferring, and why:
    F4's contract made the same on both runtimes. Source maps: register them
    for M7's review of the command (D439) and do not change the default now*,
    since the size cost is 3× and no program has asked.
+
+Gilbert took all four recommendations on 2026-09-26 and asked that `split` be
+shown to be right for characters above U+FFFF. §JS7–§JS11 are what they
+became: compiler d580d03e and core b8c9090, measured there.
+
+## JS7 · D483: what the inliner leaves on JavaScript
+
+**D483 · A `let` in a `let`'s right-hand side or a `case`'s scrutinee is floated
+out by a Core pass after `Inline`; the inliner substitutes a lambda argument
+used once and makes `x |> f a` and `f a <| x` the one call; and the JS backend
+writes a block of only `if`s and `return`s as a conditional expression.**
+
+§JS2's recommendation was the first of these. Built and measured, it took the
+formatter from 4.93 to 4.73 s and no further, so the survey's premise, that the
+functions made for `let`s were the cost, was only partly right. Each of the
+other three was found by reading the profile and the emitted code after the
+one before:
+
+| change | why | front end: `}();` | `geng fmt --check`, best of 5 |
+|---|---|---|---|
+| before | | 7,988 | 4,882–5,006 ms |
+| `Core.Pass.Float` | the inliner's `$nK` `let`s nested in right-hand sides, and in scrutinees (the backend's `$mK`) | 3,029 | 4,709–4,749 |
+| `conditional` in `codeToExpr` | `p1 \|\| p2` inlined from `Basics.or` is a `case` in a record field of `String.Parser.Advanced.map2`, a function made per parse step | 2,600 | 4,679–4,699 |
+| a lambda argument used once is substituted | `f <\| \s -> …` inlined bound the lambda to a `let` and called it through the variable, which §TT18's fold cannot see | 2,635 | 4,605–4,666 |
+| `\|>` and `<\|` are the call they spell | `x \|> f a` inlined bound the partial application `f a` to a `let` and called the closure, where the JS backend has always emitted `f(a, x)` | 2,596 | 4,619–4,627 |
+
+**Every one keeps evaluation order.**
+
+- `Float` moves only a binder bound once in its whole top-level definition, so
+  a wider scope captures nothing.
+- A lambda is a value, and a candidate's body has no lambda of its own for the
+  one use to sit under.
+- `<|` keeps its order. `|>` is folded only when the moved value or the
+  partial application's arguments are free of effects.
+- A conditional expression is the block it replaces, since the block binds
+  nothing.
+
+The pipe fold is in Core, so the BEAM gains it too.
+
+**What is left, measured.** With all of it and the rest of this section's
+changes, the formatter is 4,631–4,689 ms against 5,000–5,006 before (7%
+faster), and the bundle 4,161,759 B against 4,546,869. The same build without
+`inline` is 4,141–4,165 ms. So **the inliner still costs the formatter 12% on
+node**. The bisect over its 1,462 candidates, with a temporary list of which
+may be inlined, found no one responsible:
+
+- core's 793 candidates on their own cost 190 ms, the rest 60, and every
+  halving below 99 candidates fell inside the ±100 ms the runs vary by;
+- a size limit of 2 costs nothing, and 3 (which admits `apR`'s `f x`) and
+  everything above it cost 150–400 ms;
+- a limit of 0, which leaves the folds on and inlines nothing, is as fast as no
+  inlining at all;
+- four times the input keeps the gap at 11.5%, so it is not warm-up;
+- the inlined build optimizes 1,732 functions against 1,172 and deoptimizes
+  154 times against 134.
+
+It is spread across the program, and the likeliest reading is that V8 already
+inlines what the pass copies and does worse with the larger functions. The
+micro-benchmarks still gain (§JS11). The item is registered with these numbers
+rather than decided here: turning the inliner off on JavaScript trades `fib`'s
+and `map_sum`'s gains for the formatter's, and that is Gilbert's call.
+
+## JS8 · D484: `String.split` on JavaScript
+
+**D484 · `String.split` has a `js` row: `string.split(sep)` for a non-empty
+separator and `Array.from(string)`, which walks codepoints, for the empty one,
+beside the `erlang` row and the Geng body.**
+
+**Astral characters are right by construction, and the corpus holds it.** A
+`String` holds no lone surrogate on the fork (D209: `Char.fromCode` refuses one,
+`Json.Decode.string` makes one U+FFFD, and every extern's `String` result is
+checked with `isWellFormed`, which `node` has had to pass since its last kernel
+file became an extern). So a separator begins and ends on a whole codepoint and
+cannot match half of a pair. D160's guard in `_Str_find`, which the Geng body
+uses, never rejects a match of a well-formed separator. JavaScript's `split` is
+wrong only for the empty separator, which cuts a pair (core#163), and that case
+goes to `Array.from`.
+
+`accept/string-split-astral` holds it: 15 rows, each piece shown as
+codepoints. They cover:
+
+- an astral separator at both ends, doubled, overlapping, longer than the text
+  and the whole text;
+- U+1F600, U+1F601 and U+1F602, which share their high surrogate, as separator
+  and text;
+- U+D7FF and U+E000 beside the separator;
+- U+10FFFF in a separator of two characters;
+- an ASCII separator between astral characters;
+- the empty separator over astral characters;
+- `join` of `split` giving the text back.
+
+It passes on all seven fork targets. `geng-hs-bodies` compiles the Geng body
+in place of the row, so the two are held to the same answers. Stock diverges
+on the two empty-separator rows alone, which is core#163 again. Every stock row
+with a non-empty separator agrees, which is this section's argument run on
+stock's own `split`.
+
+Measured (`bench/js-languages`): `split` 18.2–18.3 → 8.4–8.8 ms a round, and
+`word_count` down with it. Stock is 5.4–5.7. **The rest is the extern
+boundary**: the row's result goes through `_Extern_Array` and `_Extern_String`,
+a copy of the array and an `isWellFormed` per piece, 2.4 ms over 200,000
+pieces. The raw patch was 6.2 ms. Whether a `core` row's result is checked at
+all is F3's rule and not this change's, and it is registered.
+
+## JS9 · D485: flat constructors on JavaScript
+
+**D485 · A constructor whose one field is a closed record, in a type of more
+than one constructor, is `{ $: tag, f1: …, fn: … }` on JavaScript, the record's
+fields beside the tag: `Geng.Beam.Flat`'s rule (D443).**
+
+In `Generate.CoreJS`:
+
+- `ctorEntries` gives such a constructor its field names.
+- `ctor` builds it straight from a record written out in place, and copies the
+  fields from any other record.
+- `match` reads a record pattern's fields off the constructor itself, and
+  builds the record back only for a name that binds it whole.
+
+The runtime's own types are left alone, as on the BEAM. So is a
+one-constructor type, which `--optimize` already unboxes to its payload. No
+extern reads a constructor (D192, checked in §JS4), so nothing outside the
+backend moves.
+
+**`--optimize` found one thing.** Its field table is the program's field set,
+and a flat constructor's definition names every field of its record, including
+fields the program never writes: four cases (`core-crypto`, `json-test-suite`,
+`node-childprocess-spawn`, `string-index-surrogate-half`) stopped on `Map.!`.
+`CoreJS.fieldNames` adds the flat records' fields. The corpus under
+`--optimize` is 211 passing and 2 skipped. **No gate runs `--optimize`**; that
+is registered.
+
+Measured: `map_sum` 65.4–66.5 → 58.6–59.5 ms a round (stock 78.3–78.7), and
+`word_count` with the rest of §JS7–§JS8 149–150 → 126–128 (stock 105).
+
+## JS10 · D486: `emit` answers `closed` on JavaScript
+
+**D486 · On JavaScript an extern's source handle's `emit` answers `'ok'`, or
+`'closed'` once the source is closed, and `Time.every`'s ticker clears its
+interval on `'closed'`: F4's rule as the BEAM keeps it (D430).**
+
+A program is one tree on JavaScript, so a source ends when it is closed.
+`accept/time-every-closed-source` starts a ticker, reads one tick, closes the
+source without cancelling the timer, and waits on a source nothing emits into.
+With the ticker stopped, node's event loop empties and D263 reports the stall
+with status 1. Without it the interval kept the loop alive and the program
+hung, which the case showed with the old `Time.js` put back (timed out). It
+passes on the six JavaScript fork targets. The BEAM stops its ticker too, but
+has no stall to report (D372), so it is recorded as a hang there, as
+`main-stalled-exit-status` is.
+
+## JS11 · Where the benchmark stands
+
+`bench/js-languages/run.sh 7`, twice, milliseconds a round. The no-`inline`
+column keeps the float pass now:
+
+| workload | Geng | Geng, no `inline` | stock Gren | plain JS | Geng ÷ stock, §JS1 → now |
+|---|---|---|---|---|---|
+| `fib 32` | 15.0–15.5 | 19.0–19.3 | 13.7–13.8 | 15.4–15.6 | 1.09 → 1.11 |
+| `map_sum 200000` | 58.6–59.5 | 66.3–66.6 | 78.3–78.7 | 13.8–14.2 | 0.84 → 0.75 |
+| `split` | 8.4–8.8 | 8.4–8.9 | 5.4–5.7 | 6.7–6.9 | 3.4 → 1.55 |
+| `word_count` | 125.7–127.7 | 120.5–121.8 | 105.4–105.6 | 14.0 | 1.41 → 1.20 |
+
+Source maps by default, §JS6's fourth question's other half, are registered for
+M7's review of the command (D439) and not changed.
+

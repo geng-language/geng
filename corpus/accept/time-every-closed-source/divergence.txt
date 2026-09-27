@@ -1,0 +1,12 @@
+# targets: geng-beam
+# hangs: yes
+# why: D372, as `accept/main-stalled-exit-status` records it. The ticker does
+# stop on the BEAM too -- `geng_core_time:tick/3` ends when `emit` answers
+# `closed`, which is D430's and `geng_core_ext_rules`' row -- but the BEAM has
+# no moment at which it knows nothing still running can answer `main`, so
+# `main` stays parked and the node stays up. What this case adds on JavaScript,
+# that the stall is reported at all once the timer is gone, is the half the
+# BEAM does not have.
+# resolved-by: X23, as for `main-stalled-exit-status`.
+one tick
+closed without cancelling

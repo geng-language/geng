@@ -5,28 +5,23 @@ module Harness.Runner
 
 -- files
   0 Harness.Runner
-  1 Basics
-  2 String
+  1 String
 
 main task
 
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  let
-    $n0 =
-      ChildProcess.initialize
-  in
+  app
+    Task.andThen
     app
-      Task.andThen
-      app
-        Case.run
-        \text ->
-          app
-            Console.write
-            prim str_append
-              text
-              "
+      Case.run
+      \text ->
+        app
+          Console.write
+          prim str_append
+            text
+            "
 "
-      $n0
+    ChildProcess.initialize
 

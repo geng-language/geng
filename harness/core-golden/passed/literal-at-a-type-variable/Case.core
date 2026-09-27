@@ -18,63 +18,55 @@ bumpAll =
     \values ->
       let
         $n0 =
-          \v ->
-            app
-              access .add
-                $w10
-              v
-              app
-                access .fromInt
-                  $w10
-                10i32
+          prim arr_length
+            values
       in
         let
           $n1 =
-            prim arr_length
+            app
+              Array.mapHelp
+              \v ->
+                app
+                  access .add
+                    $w10
+                  v
+                  app
+                    access .fromInt
+                      $w10
+                    10i32
               values
-        in
-          let
-            $n2 =
-              app
-                Array.mapHelp
+              0i32
+              $n0
+              prim tr_new
                 $n0
-                values
-                0i32
-                $n1
-                prim tr_new
-                  $n1
-          in
-            prim tr_to_array
-              $n2
+        in
+          prim tr_to_array
+            $n1
 
 bumpAll$s8985f045 : (Array.Array Basics.UInt64 -> Array.Array Basics.UInt64)
 bumpAll$s8985f045 =
   \values ->
     let
       $n0 =
-        \v ->
-          prim u64_add
-            v
-            10u64
+        prim arr_length
+          values
     in
       let
         $n1 =
-          prim arr_length
+          app
+            Array.mapHelp
+            \v ->
+              prim u64_add
+                v
+                10u64
             values
-      in
-        let
-          $n2 =
-            app
-              Array.mapHelp
+            0i32
+            $n0
+            prim tr_new
               $n0
-              values
-              0i32
-              $n1
-              prim tr_new
-                $n1
-        in
-          prim tr_to_array
-            $n2
+      in
+        prim tr_to_array
+          $n1
 
 double : forall a. (Basics.Num a) => (a -> a)
 double =
@@ -174,24 +166,20 @@ isOne$s19a625dd =
           1.0f32
     in
       let
+        $n1 =
+          prim f32_isnan
+            x
+        $n2 =
+          prim f32_isnan
+            1.0f32
         $n3 =
-          let
-            $n1 =
-              prim f32_isnan
-                x
-          in
-            let
-              $n2 =
-                prim f32_isnan
-                  1.0f32
-            in
-              case
-                $n1
-              of
-                Basics.True#0 ->
-                  $n2
-                Basics.False#1 ->
-                  Basics.False#1
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              $n2
+            Basics.False#1 ->
+              Basics.False#1
 
       in
         case
@@ -240,24 +228,20 @@ isTenth$s434bda28 =
           0.1f64
     in
       let
+        $n1 =
+          prim f64_isnan
+            x
+        $n2 =
+          prim f64_isnan
+            0.1f64
         $n3 =
-          let
-            $n1 =
-              prim f64_isnan
-                x
-          in
-            let
-              $n2 =
-                prim f64_isnan
-                  0.1f64
-            in
-              case
-                $n1
-              of
-                Basics.True#0 ->
-                  $n2
-                Basics.False#1 ->
-                  Basics.False#1
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              $n2
+            Basics.False#1 ->
+              Basics.False#1
 
       in
         case
@@ -279,24 +263,20 @@ isTenth$sfcb94fd9 =
           0.1f32
     in
       let
+        $n1 =
+          prim f32_isnan
+            x
+        $n2 =
+          prim f32_isnan
+            0.1f32
         $n3 =
-          let
-            $n1 =
-              prim f32_isnan
-                x
-          in
-            let
-              $n2 =
-                prim f32_isnan
-                  0.1f32
-            in
-              case
-                $n1
-              of
-                Basics.True#0 ->
-                  $n2
-                Basics.False#1 ->
-                  Basics.False#1
+          case
+            $n1
+          of
+            Basics.True#0 ->
+              $n2
+            Basics.False#1 ->
+              Basics.False#1
 
       in
         case
@@ -463,22 +443,18 @@ results =
               42u32
         in
           let
+            $n2 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n3 =
+              prim str_append
+                " : "
+                $n2
             $n4 =
-              let
-                $n3 =
-                  let
-                    $n2 =
-                      prim str_append
-                        "UInt32"
-                        ")"
-                  in
-                    prim str_append
-                      " : "
-                      $n2
-              in
-                prim str_append
-                  $n1
-                  $n3
+              prim str_append
+                $n1
+                $n3
           in
             prim str_append
               "("
@@ -494,22 +470,18 @@ results =
               42u64
         in
           let
+            $n6 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n7 =
+              prim str_append
+                " : "
+                $n6
             $n8 =
-              let
-                $n7 =
-                  let
-                    $n6 =
-                      prim str_append
-                        "UInt64"
-                        ")"
-                  in
-                    prim str_append
-                      " : "
-                      $n6
-              in
-                prim str_append
-                  $n5
-                  $n7
+              prim str_append
+                $n5
+                $n7
           in
             prim str_append
               "("
@@ -547,41 +519,33 @@ results =
         "isOne at Float32"
       .value =
         let
-          $n13 =
-            let
-              $n9 =
-                prim f32_eq
-                  1.0f32
-                  1.0f32
-            in
-              let
-                $n12 =
-                  let
-                    $n10 =
-                      prim f32_isnan
-                        1.0f32
-                  in
-                    let
-                      $n11 =
-                        prim f32_isnan
-                          1.0f32
-                    in
-                      case
-                        $n10
-                      of
-                        Basics.True#0 ->
-                          $n11
-                        Basics.False#1 ->
-                          Basics.False#1
+          $n9 =
+            prim f32_eq
+              1.0f32
+              1.0f32
+          $n10 =
+            prim f32_isnan
+              1.0f32
+          $n11 =
+            prim f32_isnan
+              1.0f32
+          $n12 =
+            case
+              $n10
+            of
+              Basics.True#0 ->
+                $n11
+              Basics.False#1 ->
+                Basics.False#1
 
-              in
-                case
-                  $n9
-                of
-                  Basics.True#0 ->
-                    Basics.True#0
-                  Basics.False#1 ->
-                    $n12
+          $n13 =
+            case
+              $n9
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n12
 
         in
           case
@@ -603,22 +567,18 @@ results =
               42u64
         in
           let
+            $n15 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n16 =
+              prim str_append
+                " : "
+                $n15
             $n17 =
-              let
-                $n16 =
-                  let
-                    $n15 =
-                      prim str_append
-                        "UInt64"
-                        ")"
-                  in
-                    prim str_append
-                      " : "
-                      $n15
-              in
-                prim str_append
-                  $n14
-                  $n16
+              prim str_append
+                $n14
+                $n16
           in
             prim str_append
               "("
@@ -655,22 +615,18 @@ results =
               4294967295u32
         in
           let
+            $n19 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n20 =
+              prim str_append
+                " : "
+                $n19
             $n21 =
-              let
-                $n20 =
-                  let
-                    $n19 =
-                      prim str_append
-                        "UInt32"
-                        ")"
-                  in
-                    prim str_append
-                      " : "
-                      $n19
-              in
-                prim str_append
-                  $n18
-                  $n20
+              prim str_append
+                $n18
+                $n20
           in
             prim str_append
               "("
@@ -686,22 +642,18 @@ results =
               18446744073709551615u64
         in
           let
+            $n23 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n24 =
+              prim str_append
+                " : "
+                $n23
             $n25 =
-              let
-                $n24 =
-                  let
-                    $n23 =
-                      prim str_append
-                        "UInt64"
-                        ")"
-                  in
-                    prim str_append
-                      " : "
-                      $n23
-              in
-                prim str_append
-                  $n22
-                  $n24
+              prim str_append
+                $n22
+                $n24
           in
             prim str_append
               "("
@@ -750,46 +702,36 @@ results =
         "0.1 at Float32 is the single"
       .value =
         let
-          $n31 =
-            let
-              $n26 =
-                prim f64_to_f32
-                  0.1f64
-            in
-              let
-                $n27 =
-                  prim f32_eq
-                    $n26
-                    0.1f32
-              in
-                let
-                  $n30 =
-                    let
-                      $n28 =
-                        prim f32_isnan
-                          $n26
-                    in
-                      let
-                        $n29 =
-                          prim f32_isnan
-                            0.1f32
-                      in
-                        case
-                          $n28
-                        of
-                          Basics.True#0 ->
-                            $n29
-                          Basics.False#1 ->
-                            Basics.False#1
+          $n26 =
+            prim f64_to_f32
+              0.1f64
+          $n27 =
+            prim f32_eq
+              $n26
+              0.1f32
+          $n28 =
+            prim f32_isnan
+              $n26
+          $n29 =
+            prim f32_isnan
+              0.1f32
+          $n30 =
+            case
+              $n28
+            of
+              Basics.True#0 ->
+                $n29
+              Basics.False#1 ->
+                Basics.False#1
 
-                in
-                  case
-                    $n27
-                  of
-                    Basics.True#0 ->
-                      Basics.True#0
-                    Basics.False#1 ->
-                      $n30
+          $n31 =
+            case
+              $n27
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n30
 
         in
           case
@@ -805,41 +747,33 @@ results =
         "0.1 at Float"
       .value =
         let
-          $n36 =
-            let
-              $n32 =
-                prim f64_eq
-                  0.1f64
-                  0.1f64
-            in
-              let
-                $n35 =
-                  let
-                    $n33 =
-                      prim f64_isnan
-                        0.1f64
-                  in
-                    let
-                      $n34 =
-                        prim f64_isnan
-                          0.1f64
-                    in
-                      case
-                        $n33
-                      of
-                        Basics.True#0 ->
-                          $n34
-                        Basics.False#1 ->
-                          Basics.False#1
+          $n32 =
+            prim f64_eq
+              0.1f64
+              0.1f64
+          $n33 =
+            prim f64_isnan
+              0.1f64
+          $n34 =
+            prim f64_isnan
+              0.1f64
+          $n35 =
+            case
+              $n33
+            of
+              Basics.True#0 ->
+                $n34
+              Basics.False#1 ->
+                Basics.False#1
 
-              in
-                case
-                  $n32
-                of
-                  Basics.True#0 ->
-                    Basics.True#0
-                  Basics.False#1 ->
-                    $n35
+          $n36 =
+            case
+              $n32
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                $n35
 
         in
           case
@@ -900,15 +834,13 @@ results =
         "abs nan is nan"
       .value =
         let
+          $n38 =
+            app
+              Math.abs$s5096b697
+              Case.nan
           $n39 =
-            let
-              $n38 =
-                app
-                  Math.abs$s5096b697
-                  Case.nan
-            in
-              prim f64_isnan
-                $n38
+            prim f64_isnan
+              $n38
         in
           case
             $n39
@@ -956,22 +888,18 @@ results =
               18446744073709551615u64
         in
           let
+            $n44 =
+              prim str_append
+                "UInt64"
+                ")"
+            $n45 =
+              prim str_append
+                " : "
+                $n44
             $n46 =
-              let
-                $n45 =
-                  let
-                    $n44 =
-                      prim str_append
-                        "UInt64"
-                        ")"
-                  in
-                    prim str_append
-                      " : "
-                      $n44
-              in
-                prim str_append
-                  $n43
-                  $n45
+              prim str_append
+                $n43
+                $n45
           in
             prim str_append
               "("
@@ -987,22 +915,18 @@ results =
               0u32
         in
           let
+            $n48 =
+              prim str_append
+                "UInt32"
+                ")"
+            $n49 =
+              prim str_append
+                " : "
+                $n48
             $n50 =
-              let
-                $n49 =
-                  let
-                    $n48 =
-                      prim str_append
-                        "UInt32"
-                        ")"
-                  in
-                    prim str_append
-                      " : "
-                      $n48
-              in
-                prim str_append
-                  $n47
-                  $n49
+              prim str_append
+                $n47
+                $n49
           in
             prim str_append
               "("

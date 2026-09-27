@@ -16,84 +16,64 @@ count : (String.String, Basics.Bool -> { name : String.String, value : String.St
 count =
   \prefix, accepting ->
     let
+      $n0 =
+        Suite.cases
+      $n1 =
+        prim arr_length
+          $n0
+      $n2 =
+        app
+          Array.keepIfHelp
+          \c ->
+            app
+              String.startsWith
+              prefix
+              access .name
+                c
+          $n0
+          0i32
+          $n1
+          prim tr_new
+            $n1
       files =
-        let
-          $n0 =
-            \c ->
-              app
-                String.startsWith
-                prefix
-                access .name
-                  c
-        in
-          let
-            $n1 =
-              Suite.cases
-          in
-            let
-              $n2 =
-                prim arr_length
-                  $n1
-            in
-              let
-                $n3 =
-                  app
-                    Array.keepIfHelp
-                    $n0
-                    $n1
-                    0i32
-                    $n2
-                    prim tr_new
-                      $n2
-              in
-                prim tr_to_array
-                  $n3
+        prim tr_to_array
+          $n2
     in
       let
-        accepted =
-          let
-            $n7 =
+        $n3 =
+          prim arr_length
+            files
+        $n4 =
+          app
+            Array.keepIfHelp
+            \c ->
               let
-                $n4 =
-                  \c ->
-                    let
-                      $m0 =
-                        app
-                          Json.Decode.decodeString
-                          Json.Decode.value
-                          access .text
-                            c
-                    in
-                      case
-                        $m0
-                      of
-                        (Result.Ok#0 _) ->
-                          Basics.True#0
-                        (Result.Err#1 _) ->
-                          Basics.False#1
-
+                $m0 =
+                  app
+                    Json.Decode.decodeString
+                    Json.Decode.value
+                    access .text
+                      c
               in
-                let
-                  $n5 =
-                    prim arr_length
-                      files
-                in
-                  let
-                    $n6 =
-                      app
-                        Array.keepIfHelp
-                        $n4
-                        files
-                        0i32
-                        $n5
-                        prim tr_new
-                          $n5
-                  in
-                    prim tr_to_array
-                      $n6
-          in
-            prim arr_length
-              $n7
+                case
+                  $m0
+                of
+                  (Result.Ok#0 _) ->
+                    Basics.True#0
+                  (Result.Err#1 _) ->
+                    Basics.False#1
+
+            files
+            0i32
+            $n3
+            prim tr_new
+              $n3
+        $n5 =
+          prim tr_to_array
+            $n4
+        accepted =
+          prim arr_length
+            $n5
       in
         let
           n =
@@ -111,154 +91,140 @@ count =
               of
                 Basics.True#0 ->
                   let
-                    $n14 =
+                    $n9 =
                       let
-                        $n12 =
-                          let
-                            $m1 =
-                              prim i32_lt
-                                accepted
-                                0i32
-                          in
-                            case
-                              $m1
-                            of
-                              Basics.True#0 ->
-                                let
-                                  $n9 =
-                                    app
-                                      String.intDigits
-                                      accepted
-                                in
-                                  prim str_append
-                                    "-"
-                                    $n9
-                              Basics.False#1 ->
+                        $m1 =
+                          prim i32_lt
+                            accepted
+                            0i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n6 =
                                 app
                                   String.intDigits
-                                  prim i32_neg
-                                    accepted
-
-                      in
-                        let
-                          $n13 =
-                            let
-                              $n11 =
-                                let
-                                  $m2 =
-                                    prim i32_lt
-                                      n
-                                      0i32
-                                in
-                                  case
-                                    $m2
-                                  of
-                                    Basics.True#0 ->
-                                      let
-                                        $n10 =
-                                          app
-                                            String.intDigits
-                                            n
-                                      in
-                                        prim str_append
-                                          "-"
-                                          $n10
-                                    Basics.False#1 ->
-                                      app
-                                        String.intDigits
-                                        prim i32_neg
-                                          n
-
+                                  accepted
                             in
                               prim str_append
-                                " of "
-                                $n11
-                        in
-                          prim str_append
-                            $n12
-                            $n13
+                                "-"
+                                $n6
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                accepted
+
+                    $n8 =
+                      let
+                        $m2 =
+                          prim i32_lt
+                            n
+                            0i32
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n7 =
+                                app
+                                  String.intDigits
+                                  n
+                            in
+                              prim str_append
+                                "-"
+                                $n7
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                n
+
+                    $n10 =
+                      prim str_append
+                        " of "
+                        $n8
+                    $n11 =
+                      prim str_append
+                        $n9
+                        $n10
                   in
                     prim str_append
                       "accepts "
-                      $n14
+                      $n11
                 Basics.False#1 ->
                   let
-                    $n21 =
+                    $n12 =
+                      prim i32_sub
+                        n
+                        accepted
+                    $n16 =
                       let
-                        $n19 =
-                          let
-                            $n15 =
-                              prim i32_sub
-                                n
-                                accepted
-                          in
-                            let
-                              $m3 =
-                                prim i32_lt
-                                  $n15
-                                  0i32
-                            in
-                              case
-                                $m3
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n16 =
-                                      app
-                                        String.intDigits
-                                        $n15
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n16
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n15
-
+                        $m3 =
+                          prim i32_lt
+                            $n12
+                            0i32
                       in
-                        let
-                          $n20 =
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
                             let
-                              $n18 =
-                                let
-                                  $m4 =
-                                    prim i32_lt
-                                      n
-                                      0i32
-                                in
-                                  case
-                                    $m4
-                                  of
-                                    Basics.True#0 ->
-                                      let
-                                        $n17 =
-                                          app
-                                            String.intDigits
-                                            n
-                                      in
-                                        prim str_append
-                                          "-"
-                                          $n17
-                                    Basics.False#1 ->
-                                      app
-                                        String.intDigits
-                                        prim i32_neg
-                                          n
-
+                              $n13 =
+                                app
+                                  String.intDigits
+                                  $n12
                             in
                               prim str_append
-                                " of "
-                                $n18
-                        in
-                          prim str_append
-                            $n19
-                            $n20
+                                "-"
+                                $n13
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n12
+
+                    $n15 =
+                      let
+                        $m4 =
+                          prim i32_lt
+                            n
+                            0i32
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n14 =
+                                app
+                                  String.intDigits
+                                  n
+                            in
+                              prim str_append
+                                "-"
+                                $n14
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                n
+
+                    $n17 =
+                      prim str_append
+                        " of "
+                        $n15
+                    $n18 =
+                      prim str_append
+                        $n16
+                        $n17
                   in
                     prim str_append
                       "refuses "
-                      $n21
+                      $n18
 
 
 hex : (Basics.Int -> String.String)
@@ -302,16 +268,14 @@ hex =
                   app
                     digit
                     let
+                      $n0 =
+                        prim i32_div
+                          n
+                          16i32
                       $n1 =
-                        let
-                          $n0 =
-                            prim i32_div
-                              n
-                              16i32
-                        in
-                          prim i32_mul
-                            $n0
-                            16i32
+                        prim i32_mul
+                          $n0
+                          16i32
                     in
                       prim i32_sub
                         n
@@ -325,158 +289,148 @@ hex =
 flat : (String.String -> String.String)
 flat =
   \s ->
-    let
-      $n5 =
-        \c, acc ->
+    prim str_foldl
+      s
+      ""
+      \c, acc ->
+        let
+          code =
+            prim char_to_i32
+              c
+        in
           let
-            code =
-              prim char_to_i32
-                c
+            $m7 =
+              prim i32_eq
+                code
+                10i32
           in
-            let
-              $m7 =
-                prim i32_eq
-                  code
-                  10i32
-            in
-              case
-                $m7
-              of
-                Basics.True#0 ->
-                  prim str_append
-                    acc
-                    "\n"
-                Basics.False#1 ->
-                  let
-                    $m6 =
-                      let
-                        $m5 =
-                          prim i32_lt
-                            code
-                            32i32
-                      in
-                        case
-                          $m5
-                        of
-                          Basics.True#0 ->
-                            Basics.True#0
-                          Basics.False#1 ->
-                            let
-                              $m4 =
-                                prim i32_eq
-                                  code
-                                  127i32
-                            in
-                              case
-                                $m4
-                              of
-                                Basics.True#0 ->
-                                  Basics.True#0
-                                Basics.False#1 ->
-                                  let
-                                    $m3 =
-                                      prim i32_eq
-                                        code
-                                        133i32
-                                  in
-                                    case
-                                      $m3
-                                    of
-                                      Basics.True#0 ->
-                                        Basics.True#0
-                                      Basics.False#1 ->
-                                        let
-                                          $m2 =
-                                            prim i32_eq
-                                              code
-                                              160i32
-                                        in
-                                          case
-                                            $m2
-                                          of
-                                            Basics.True#0 ->
-                                              Basics.True#0
-                                            Basics.False#1 ->
-                                              let
-                                                $m1 =
-                                                  prim i32_eq
-                                                    code
-                                                    8232i32
-                                              in
-                                                case
-                                                  $m1
-                                                of
-                                                  Basics.True#0 ->
-                                                    Basics.True#0
-                                                  Basics.False#1 ->
-                                                    let
-                                                      $m0 =
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                prim str_append
+                  acc
+                  "\n"
+              Basics.False#1 ->
+                let
+                  $m6 =
+                    let
+                      $m5 =
+                        prim i32_lt
+                          code
+                          32i32
+                    in
+                      case
+                        $m5
+                      of
+                        Basics.True#0 ->
+                          Basics.True#0
+                        Basics.False#1 ->
+                          let
+                            $m4 =
+                              prim i32_eq
+                                code
+                                127i32
+                          in
+                            case
+                              $m4
+                            of
+                              Basics.True#0 ->
+                                Basics.True#0
+                              Basics.False#1 ->
+                                let
+                                  $m3 =
+                                    prim i32_eq
+                                      code
+                                      133i32
+                                in
+                                  case
+                                    $m3
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.True#0
+                                    Basics.False#1 ->
+                                      let
+                                        $m2 =
+                                          prim i32_eq
+                                            code
+                                            160i32
+                                      in
+                                        case
+                                          $m2
+                                        of
+                                          Basics.True#0 ->
+                                            Basics.True#0
+                                          Basics.False#1 ->
+                                            let
+                                              $m1 =
+                                                prim i32_eq
+                                                  code
+                                                  8232i32
+                                            in
+                                              case
+                                                $m1
+                                              of
+                                                Basics.True#0 ->
+                                                  Basics.True#0
+                                                Basics.False#1 ->
+                                                  let
+                                                    $m0 =
+                                                      prim i32_eq
+                                                        code
+                                                        8233i32
+                                                  in
+                                                    case
+                                                      $m0
+                                                    of
+                                                      Basics.True#0 ->
+                                                        Basics.True#0
+                                                      Basics.False#1 ->
                                                         prim i32_eq
                                                           code
-                                                          8233i32
-                                                    in
-                                                      case
-                                                        $m0
-                                                      of
-                                                        Basics.True#0 ->
-                                                          Basics.True#0
-                                                        Basics.False#1 ->
-                                                          prim i32_eq
-                                                            code
-                                                            65279i32
+                                                          65279i32
 
 
 
 
 
 
-                  in
-                    case
-                      $m6
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n2 =
-                            let
-                              $n1 =
-                                let
-                                  $n0 =
-                                    app
-                                      Case.hex
-                                      code
-                                in
-                                  prim str_append
-                                    $n0
-                                    "}"
-                            in
-                              prim str_append
-                                "\u{"
-                                $n1
-                        in
+                in
+                  case
+                    $m6
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            Case.hex
+                            code
+                        $n1 =
                           prim str_append
-                            acc
-                            $n2
-                      Basics.False#1 ->
-                        let
-                          $n4 =
-                            let
-                              $n3 =
-                                array
-                                  c
-                            in
-                              prim str_from_codepoints
-                                $n3
-                        in
+                            $n0
+                            "}"
+                        $n2 =
                           prim str_append
-                            acc
-                            $n4
+                            "\u{"
+                            $n1
+                      in
+                        prim str_append
+                          acc
+                          $n2
+                    Basics.False#1 ->
+                      let
+                        $n3 =
+                          array
+                            c
+                        $n4 =
+                          prim str_from_codepoints
+                            $n3
+                      in
+                        prim str_append
+                          acc
+                          $n4
 
 
-    in
-      prim str_foldl
-        s
-        ""
-        $n5
 
 verdict : (String.String -> String.String)
 verdict =
@@ -547,22 +501,18 @@ verdict =
 
                 in
                   let
+                    $n0 =
+                      app
+                        Case.flat
+                        encoded
+                    $n1 =
+                      prim str_append
+                        ": "
+                        $n0
                     $n2 =
-                      let
-                        $n1 =
-                          let
-                            $n0 =
-                              app
-                                Case.flat
-                                encoded
-                          in
-                            prim str_append
-                              ": "
-                              $n0
-                      in
-                        prim str_append
-                          again
-                          $n1
+                      prim str_append
+                        again
+                        $n1
                   in
                     prim str_append
                       "accepts, "
@@ -575,7 +525,7 @@ verdict =
 results : Array.Array { name : String.String, value : String.String }
 results =
   let
-    $n4 =
+    $n3 =
       array
         app
           Case.count
@@ -591,44 +541,34 @@ results =
           Basics.True#0
   in
     let
-      $n5 =
-        let
-          $n0 =
-            \c ->
-              record
-                .name =
-                  access .name
+      $n0 =
+        Suite.cases
+      $n1 =
+        prim arr_length
+          $n0
+      $n2 =
+        app
+          Array.mapHelp
+          \c ->
+            record
+              .name =
+                access .name
+                  c
+              .value =
+                app
+                  Case.verdict
+                  access .text
                     c
-                .value =
-                  app
-                    Case.verdict
-                    access .text
-                      c
-        in
-          let
-            $n1 =
-              Suite.cases
-          in
-            let
-              $n2 =
-                prim arr_length
-                  $n1
-            in
-              let
-                $n3 =
-                  app
-                    Array.mapHelp
-                    $n0
-                    $n1
-                    0i32
-                    $n2
-                    prim tr_new
-                      $n2
-              in
-                prim tr_to_array
-                  $n3
+          $n0
+          0i32
+          $n1
+          prim tr_new
+            $n1
+      $n4 =
+        prim tr_to_array
+          $n2
     in
       prim arr_append
+        $n3
         $n4
-        $n5
 

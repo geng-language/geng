@@ -20,38 +20,41 @@ codes =
       ","
       let
         $n4 =
+          array
+      in
+        prim str_foldl
+          s
+          $n4
           \c, acc ->
             let
+              $n0 =
+                prim char_to_i32
+                  c
               $n2 =
                 let
-                  $n0 =
-                    prim char_to_i32
-                      c
+                  $m0 =
+                    prim i32_lt
+                      $n0
+                      0i32
                 in
-                  let
-                    $m0 =
-                      prim i32_lt
-                        $n0
-                        0i32
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n1 =
-                            app
-                              String.intDigits
-                              $n0
-                        in
-                          prim str_append
-                            "-"
-                            $n1
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n1 =
+                          app
+                            String.intDigits
                             $n0
+                      in
+                        prim str_append
+                          "-"
+                          $n1
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n0
 
             in
               let
@@ -62,15 +65,6 @@ codes =
                 prim arr_append
                   acc
                   $n3
-      in
-        let
-          $n5 =
-            array
-        in
-          prim str_foldl
-            s
-            $n5
-            $n4
 
 codesRight : (String.String -> String.String)
 codesRight =
@@ -80,38 +74,41 @@ codesRight =
       ","
       let
         $n4 =
+          array
+      in
+        prim str_foldr
+          s
+          $n4
           \c, acc ->
             let
+              $n0 =
+                prim char_to_i32
+                  c
               $n2 =
                 let
-                  $n0 =
-                    prim char_to_i32
-                      c
+                  $m0 =
+                    prim i32_lt
+                      $n0
+                      0i32
                 in
-                  let
-                    $m0 =
-                      prim i32_lt
-                        $n0
-                        0i32
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n1 =
-                            app
-                              String.intDigits
-                              $n0
-                        in
-                          prim str_append
-                            "-"
-                            $n1
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n1 =
+                          app
+                            String.intDigits
                             $n0
+                      in
+                        prim str_append
+                          "-"
+                          $n1
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n0
 
             in
               let
@@ -122,15 +119,6 @@ codesRight =
                 prim arr_append
                   acc
                   $n3
-      in
-        let
-          $n5 =
-            array
-        in
-          prim str_foldr
-            s
-            $n5
-            $n4
 
 row : (String.String, String.String -> { name : String.String, value : String.String })
 row =
@@ -158,38 +146,36 @@ showAll : (Array.Array String.String -> String.String)
 showAll =
   \ss ->
     let
-      $n4 =
-        let
-          $n3 =
-            app
-              String.join
-              "|"
+      $n3 =
+        app
+          String.join
+          "|"
+          let
+            $n0 =
+              Case.show
+          in
+            let
+              $n1 =
+                prim arr_length
+                  ss
+            in
               let
-                $n0 =
-                  Case.show
+                $n2 =
+                  app
+                    Array.mapHelp
+                    $n0
+                    ss
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
               in
-                let
-                  $n1 =
-                    prim arr_length
-                      ss
-                in
-                  let
-                    $n2 =
-                      app
-                        Array.mapHelp
-                        $n0
-                        ss
-                        0i32
-                        $n1
-                        prim tr_new
-                          $n1
-                  in
-                    prim tr_to_array
-                      $n2
-        in
-          prim str_append
-            $n3
-            "]"
+                prim tr_to_array
+                  $n2
+      $n4 =
+        prim str_append
+          $n3
+          "]"
     in
       prim str_append
         "["
@@ -271,38 +257,36 @@ showInts : (Array.Array Basics.Int -> String.String)
 showInts =
   \ns ->
     let
-      $n4 =
-        let
-          $n3 =
-            app
-              String.join
-              ","
+      $n3 =
+        app
+          String.join
+          ","
+          let
+            $n0 =
+              String.fromInt
+          in
+            let
+              $n1 =
+                prim arr_length
+                  ns
+            in
               let
-                $n0 =
-                  String.fromInt
+                $n2 =
+                  app
+                    Array.mapHelp
+                    $n0
+                    ns
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
               in
-                let
-                  $n1 =
-                    prim arr_length
-                      ns
-                in
-                  let
-                    $n2 =
-                      app
-                        Array.mapHelp
-                        $n0
-                        ns
-                        0i32
-                        $n1
-                        prim tr_new
-                          $n1
-                  in
-                    prim tr_to_array
-                      $n2
-        in
-          prim str_append
-            $n3
-            "]"
+                prim tr_to_array
+                  $n2
+      $n4 =
+        prim str_append
+          $n3
+          "]"
     in
       prim str_append
         "["
@@ -312,12 +296,12 @@ showPopFirst : (String.String -> String.String)
 showPopFirst =
   \s ->
     let
-      $m2 =
-        let
-          $n0 =
-            prim str_end
-              s
-        in
+      $n0 =
+        prim str_end
+          s
+    in
+      let
+        $m2 =
           let
             $m0 =
               prim i32_eq
@@ -348,22 +332,20 @@ showPopFirst =
                           $n1
                           $n0
 
-    in
-      case
-        $m2
-      of
-        (Maybe.Just#0 _) ->
-          case
-            $m2
-          of
-            (Maybe.Just#0 { first = first, rest = rest }) ->
-              let
-                $n6 =
-                  let
-                    $n2 =
-                      prim char_to_i32
-                        first
-                  in
+      in
+        case
+          $m2
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $m2
+            of
+              (Maybe.Just#0 { first = first, rest = rest }) ->
+                let
+                  $n2 =
+                    prim char_to_i32
+                      first
+                  $n6 =
                     let
                       $m1 =
                         prim i32_lt
@@ -389,43 +371,39 @@ showPopFirst =
                             prim i32_neg
                               $n2
 
-              in
-                let
-                  $n7 =
-                    let
-                      $n5 =
-                        let
-                          $n4 =
-                            prim str_append
-                              rest
-                              ">"
-                        in
-                          prim str_append
-                            "<"
-                            $n4
-                    in
+                in
+                  let
+                    $n4 =
+                      prim str_append
+                        rest
+                        ">"
+                    $n5 =
+                      prim str_append
+                        "<"
+                        $n4
+                    $n7 =
                       prim str_append
                         " "
                         $n5
-                in
-                  prim str_append
-                    $n6
-                    $n7
+                  in
+                    prim str_append
+                      $n6
+                      $n7
 
-        Maybe.Nothing#1 ->
-          "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
 
 showPopLast : (String.String -> String.String)
 showPopLast =
   \s ->
     let
-      $m2 =
-        let
-          $n0 =
-            prim str_end
-              s
-        in
+      $n0 =
+        prim str_end
+          s
+    in
+      let
+        $m2 =
           let
             $m0 =
               prim i32_eq
@@ -456,22 +434,20 @@ showPopLast =
                           0i32
                           $n1
 
-    in
-      case
-        $m2
-      of
-        (Maybe.Just#0 _) ->
-          case
-            $m2
-          of
-            (Maybe.Just#0 { last = last, rest = rest }) ->
-              let
-                $n6 =
-                  let
-                    $n2 =
-                      prim char_to_i32
-                        last
-                  in
+      in
+        case
+          $m2
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $m2
+            of
+              (Maybe.Just#0 { last = last, rest = rest }) ->
+                let
+                  $n2 =
+                    prim char_to_i32
+                      last
+                  $n6 =
                     let
                       $m1 =
                         prim i32_lt
@@ -497,31 +473,27 @@ showPopLast =
                             prim i32_neg
                               $n2
 
-              in
-                let
-                  $n7 =
-                    let
-                      $n5 =
-                        let
-                          $n4 =
-                            prim str_append
-                              rest
-                              ">"
-                        in
-                          prim str_append
-                            "<"
-                            $n4
-                    in
+                in
+                  let
+                    $n4 =
+                      prim str_append
+                        rest
+                        ">"
+                    $n5 =
+                      prim str_append
+                        "<"
+                        $n4
+                    $n7 =
                       prim str_append
                         " "
                         $n5
-                in
-                  prim str_append
-                    $n6
-                    $n7
+                  in
+                    prim str_append
+                      $n6
+                      $n7
 
-        Maybe.Nothing#1 ->
-          "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
 
 results : Array.Array { name : String.String, value : String.String }
@@ -694,23 +666,19 @@ results =
         .value =
           $n13
     let
+      $n14 =
+        app
+          String.join
+          ","
+          array
+      $n15 =
+        prim str_append
+          $n14
+          ">"
       $n16 =
-        let
-          $n14 =
-            app
-              String.join
-              ","
-              array
-        in
-          let
-            $n15 =
-              prim str_append
-                $n14
-                ">"
-          in
-            prim str_append
-              "<"
-              $n15
+        prim str_append
+          "<"
+          $n15
     in
       record
         .name =
@@ -718,24 +686,20 @@ results =
         .value =
           $n16
     let
+      $n17 =
+        app
+          String.join
+          ","
+          array
+            ""
+      $n18 =
+        prim str_append
+          $n17
+          ">"
       $n19 =
-        let
-          $n17 =
-            app
-              String.join
-              ","
-              array
-                ""
-        in
-          let
-            $n18 =
-              prim str_append
-                $n17
-                ">"
-          in
-            prim str_append
-              "<"
-              $n18
+        prim str_append
+          "<"
+          $n18
     in
       record
         .name =
@@ -743,24 +707,20 @@ results =
         .value =
           $n19
     let
+      $n20 =
+        app
+          String.join
+          ","
+          array
+            "a"
+      $n21 =
+        prim str_append
+          $n20
+          ">"
       $n22 =
-        let
-          $n20 =
-            app
-              String.join
-              ","
-              array
-                "a"
-        in
-          let
-            $n21 =
-              prim str_append
-                $n20
-                ">"
-          in
-            prim str_append
-              "<"
-              $n21
+        prim str_append
+          "<"
+          $n21
     in
       record
         .name =
@@ -768,26 +728,22 @@ results =
         .value =
           $n22
     let
+      $n23 =
+        app
+          String.join
+          "😀"
+          array
+            "a"
+            "b"
+            "c"
+      $n24 =
+        prim str_append
+          $n23
+          ">"
       $n25 =
-        let
-          $n23 =
-            app
-              String.join
-              "😀"
-              array
-                "a"
-                "b"
-                "c"
-        in
-          let
-            $n24 =
-              prim str_append
-                $n23
-                ">"
-          in
-            prim str_append
-              "<"
-              $n24
+        prim str_append
+          "<"
+          $n24
     in
       record
         .name =
@@ -795,26 +751,22 @@ results =
         .value =
           $n25
     let
+      $n26 =
+        app
+          String.join
+          ""
+          array
+            "a"
+            ""
+            "b"
+      $n27 =
+        prim str_append
+          $n26
+          ">"
       $n28 =
-        let
-          $n26 =
-            app
-              String.join
-              ""
-              array
-                "a"
-                ""
-                "b"
-        in
-          let
-            $n27 =
-              prim str_append
-                $n26
-                ">"
-          in
-            prim str_append
-              "<"
-              $n27
+        prim str_append
+          "<"
+          $n27
     in
       record
         .name =
@@ -934,24 +886,20 @@ b"
         .value =
           $n36
     let
+      $n37 =
+        app
+          String.repeatHelp
+          0i32
+          "ab"
+          ""
+      $n38 =
+        prim str_append
+          $n37
+          ">"
       $n39 =
-        let
-          $n37 =
-            app
-              String.repeatHelp
-              0i32
-              "ab"
-              ""
-        in
-          let
-            $n38 =
-              prim str_append
-                $n37
-                ">"
-          in
-            prim str_append
-              "<"
-              $n38
+        prim str_append
+          "<"
+          $n38
     in
       record
         .name =
@@ -959,24 +907,20 @@ b"
         .value =
           $n39
     let
+      $n40 =
+        app
+          String.repeatHelp
+          -1i32
+          "ab"
+          ""
+      $n41 =
+        prim str_append
+          $n40
+          ">"
       $n42 =
-        let
-          $n40 =
-            app
-              String.repeatHelp
-              -1i32
-              "ab"
-              ""
-        in
-          let
-            $n41 =
-              prim str_append
-                $n40
-                ">"
-          in
-            prim str_append
-              "<"
-              $n41
+        prim str_append
+          "<"
+          $n41
     in
       record
         .name =
@@ -984,24 +928,20 @@ b"
         .value =
           $n42
     let
+      $n43 =
+        app
+          String.repeatHelp
+          3i32
+          "ab"
+          ""
+      $n44 =
+        prim str_append
+          $n43
+          ">"
       $n45 =
-        let
-          $n43 =
-            app
-              String.repeatHelp
-              3i32
-              "ab"
-              ""
-        in
-          let
-            $n44 =
-              prim str_append
-                $n43
-                ">"
-          in
-            prim str_append
-              "<"
-              $n44
+        prim str_append
+          "<"
+          $n44
     in
       record
         .name =
@@ -1009,24 +949,20 @@ b"
         .value =
           $n45
     let
+      $n46 =
+        app
+          String.repeatHelp
+          2i32
+          ""
+          ""
+      $n47 =
+        prim str_append
+          $n46
+          ">"
       $n48 =
-        let
-          $n46 =
-            app
-              String.repeatHelp
-              2i32
-              ""
-              ""
-        in
-          let
-            $n47 =
-              prim str_append
-                $n46
-                ">"
-          in
-            prim str_append
-              "<"
-              $n47
+        prim str_append
+          "<"
+          $n47
     in
       record
         .name =
@@ -1034,24 +970,20 @@ b"
         .value =
           $n48
     let
+      $n49 =
+        app
+          String.repeatHelp
+          5i32
+          "😀"
+          ""
+      $n50 =
+        prim str_append
+          $n49
+          ">"
       $n51 =
-        let
-          $n49 =
-            app
-              String.repeatHelp
-              5i32
-              "😀"
-              ""
-        in
-          let
-            $n50 =
-              prim str_append
-                $n49
-                ">"
-          in
-            prim str_append
-              "<"
-              $n50
+        prim str_append
+          "<"
+          $n50
     in
       record
         .name =
@@ -1059,24 +991,20 @@ b"
         .value =
           $n51
     let
+      $n52 =
+        app
+          String.slice
+          0i32
+          2i32
+          "a😀b"
+      $n53 =
+        prim str_append
+          $n52
+          ">"
       $n54 =
-        let
-          $n52 =
-            app
-              String.slice
-              0i32
-              2i32
-              "a😀b"
-        in
-          let
-            $n53 =
-              prim str_append
-                $n52
-                ">"
-          in
-            prim str_append
-              "<"
-              $n53
+        prim str_append
+          "<"
+          $n53
     in
       record
         .name =
@@ -1084,24 +1012,20 @@ b"
         .value =
           $n54
     let
+      $n55 =
+        app
+          String.slice
+          1i32
+          2i32
+          "a😀b"
+      $n56 =
+        prim str_append
+          $n55
+          ">"
       $n57 =
-        let
-          $n55 =
-            app
-              String.slice
-              1i32
-              2i32
-              "a😀b"
-        in
-          let
-            $n56 =
-              prim str_append
-                $n55
-                ">"
-          in
-            prim str_append
-              "<"
-              $n56
+        prim str_append
+          "<"
+          $n56
     in
       record
         .name =
@@ -1109,24 +1033,20 @@ b"
         .value =
           $n57
     let
+      $n58 =
+        app
+          String.slice
+          -2i32
+          -1i32
+          "a😀b"
+      $n59 =
+        prim str_append
+          $n58
+          ">"
       $n60 =
-        let
-          $n58 =
-            app
-              String.slice
-              -2i32
-              -1i32
-              "a😀b"
-        in
-          let
-            $n59 =
-              prim str_append
-                $n58
-                ">"
-          in
-            prim str_append
-              "<"
-              $n59
+        prim str_append
+          "<"
+          $n59
     in
       record
         .name =
@@ -1134,24 +1054,20 @@ b"
         .value =
           $n60
     let
+      $n61 =
+        app
+          String.slice
+          1i32
+          100i32
+          "a😀b"
+      $n62 =
+        prim str_append
+          $n61
+          ">"
       $n63 =
-        let
-          $n61 =
-            app
-              String.slice
-              1i32
-              100i32
-              "a😀b"
-        in
-          let
-            $n62 =
-              prim str_append
-                $n61
-                ">"
-          in
-            prim str_append
-              "<"
-              $n62
+        prim str_append
+          "<"
+          $n62
     in
       record
         .name =
@@ -1159,24 +1075,20 @@ b"
         .value =
           $n63
     let
+      $n64 =
+        app
+          String.slice
+          3i32
+          1i32
+          "a😀b"
+      $n65 =
+        prim str_append
+          $n64
+          ">"
       $n66 =
-        let
-          $n64 =
-            app
-              String.slice
-              3i32
-              1i32
-              "a😀b"
-        in
-          let
-            $n65 =
-              prim str_append
-                $n64
-                ">"
-          in
-            prim str_append
-              "<"
-              $n65
+        prim str_append
+          "<"
+          $n65
     in
       record
         .name =
@@ -1184,24 +1096,20 @@ b"
         .value =
           $n66
     let
+      $n67 =
+        app
+          String.slice
+          -100i32
+          1i32
+          "a😀b"
+      $n68 =
+        prim str_append
+          $n67
+          ">"
       $n69 =
-        let
-          $n67 =
-            app
-              String.slice
-              -100i32
-              1i32
-              "a😀b"
-        in
-          let
-            $n68 =
-              prim str_append
-                $n67
-                ">"
-          in
-            prim str_append
-              "<"
-              $n68
+        prim str_append
+          "<"
+          $n68
     in
       record
         .name =
@@ -1209,24 +1117,20 @@ b"
         .value =
           $n69
     let
+      $n70 =
+        app
+          String.slice
+          0i32
+          -100i32
+          "a😀b"
+      $n71 =
+        prim str_append
+          $n70
+          ">"
       $n72 =
-        let
-          $n70 =
-            app
-              String.slice
-              0i32
-              -100i32
-              "a😀b"
-        in
-          let
-            $n71 =
-              prim str_append
-                $n70
-                ">"
-          in
-            prim str_append
-              "<"
-              $n71
+        prim str_append
+          "<"
+          $n71
     in
       record
         .name =
@@ -1234,24 +1138,20 @@ b"
         .value =
           $n72
     let
+      $n73 =
+        app
+          String.slice
+          2i32
+          0i32
+          "abc"
+      $n74 =
+        prim str_append
+          $n73
+          ">"
       $n75 =
-        let
-          $n73 =
-            app
-              String.slice
-              2i32
-              0i32
-              "abc"
-        in
-          let
-            $n74 =
-              prim str_append
-                $n73
-                ">"
-          in
-            prim str_append
-              "<"
-              $n74
+        prim str_append
+          "<"
+          $n74
     in
       record
         .name =
@@ -1259,24 +1159,20 @@ b"
         .value =
           $n75
     let
+      $n76 =
+        app
+          String.slice
+          1i32
+          3i32
+          "λλλλ"
+      $n77 =
+        prim str_append
+          $n76
+          ">"
       $n78 =
-        let
-          $n76 =
-            app
-              String.slice
-              1i32
-              3i32
-              "λλλλ"
-        in
-          let
-            $n77 =
-              prim str_append
-                $n76
-                ">"
-          in
-            prim str_append
-              "<"
-              $n77
+        prim str_append
+          "<"
+          $n77
     in
       record
         .name =
@@ -1284,24 +1180,20 @@ b"
         .value =
           $n78
     let
+      $n79 =
+        app
+          String.slice
+          0i32
+          0i32
+          ""
+      $n80 =
+        prim str_append
+          $n79
+          ">"
       $n81 =
-        let
-          $n79 =
-            app
-              String.slice
-              0i32
-              0i32
-              ""
-        in
-          let
-            $n80 =
-              prim str_append
-                $n79
-                ">"
-          in
-            prim str_append
-              "<"
-              $n80
+        prim str_append
+          "<"
+          $n80
     in
       record
         .name =
@@ -1309,38 +1201,34 @@ b"
         .value =
           $n81
     let
-      $n84 =
+      $n82 =
+        prim str_find
+          ""
+          ""
+          0i32
+      $n83 =
         let
-          $n83 =
-            let
-              $n82 =
-                prim str_find
-                  ""
-                  ""
-                  0i32
-            in
-              let
-                $m0 =
-                  prim i32_lt
-                    $n82
-                    0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    Basics.True#0
-
+          $m0 =
+            prim i32_lt
+              $n82
+              0i32
         in
           case
-            $n83
+            $m0
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              Basics.True#0
+
+      $n84 =
+        case
+          $n83
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1349,38 +1237,34 @@ b"
         .value =
           $n84
     let
-      $n87 =
+      $n85 =
+        prim str_find
+          "abc"
+          ""
+          0i32
+      $n86 =
         let
-          $n86 =
-            let
-              $n85 =
-                prim str_find
-                  "abc"
-                  ""
-                  0i32
-            in
-              let
-                $m1 =
-                  prim i32_lt
-                    $n85
-                    0i32
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    Basics.True#0
-
+          $m1 =
+            prim i32_lt
+              $n85
+              0i32
         in
           case
-            $n86
+            $m1
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              Basics.True#0
+
+      $n87 =
+        case
+          $n86
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1389,38 +1273,34 @@ b"
         .value =
           $n87
     let
-      $n90 =
+      $n88 =
+        prim str_find
+          "a😀"
+          "😀"
+          0i32
+      $n89 =
         let
-          $n89 =
-            let
-              $n88 =
-                prim str_find
-                  "a😀"
-                  "😀"
-                  0i32
-            in
-              let
-                $m2 =
-                  prim i32_lt
-                    $n88
-                    0i32
-              in
-                case
-                  $m2
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    Basics.True#0
-
+          $m2 =
+            prim i32_lt
+              $n88
+              0i32
         in
           case
-            $n89
+            $m2
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              Basics.True#0
+
+      $n90 =
+        case
+          $n89
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1429,38 +1309,34 @@ b"
         .value =
           $n90
     let
-      $n93 =
+      $n91 =
+        prim str_find
+          "abc"
+          "ba"
+          0i32
+      $n92 =
         let
-          $n92 =
-            let
-              $n91 =
-                prim str_find
-                  "abc"
-                  "ba"
-                  0i32
-            in
-              let
-                $m3 =
-                  prim i32_lt
-                    $n91
-                    0i32
-              in
-                case
-                  $m3
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    Basics.True#0
-
+          $m3 =
+            prim i32_lt
+              $n91
+              0i32
         in
           case
-            $n92
+            $m3
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              Basics.True#0
+
+      $n93 =
+        case
+          $n92
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1469,21 +1345,19 @@ b"
         .value =
           $n93
     let
+      $n94 =
+        app
+          String.startsWith
+          ""
+          "abc"
       $n95 =
-        let
-          $n94 =
-            app
-              String.startsWith
-              ""
-              "abc"
-        in
-          case
-            $n94
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+        case
+          $n94
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1492,21 +1366,19 @@ b"
         .value =
           $n95
     let
+      $n96 =
+        app
+          String.startsWith
+          "a😀"
+          "a😀b"
       $n97 =
-        let
-          $n96 =
-            app
-              String.startsWith
-              "a😀"
-              "a😀b"
-        in
-          case
-            $n96
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+        case
+          $n96
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1515,21 +1387,19 @@ b"
         .value =
           $n97
     let
+      $n98 =
+        app
+          String.startsWith
+          "abcd"
+          "abc"
       $n99 =
-        let
-          $n98 =
-            app
-              String.startsWith
-              "abcd"
-              "abc"
-        in
-          case
-            $n98
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+        case
+          $n98
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1538,56 +1408,48 @@ b"
         .value =
           $n99
     let
-      $n105 =
+      $n100 =
+        prim str_end
+          "abc"
+      $n101 =
+        prim str_end
+          ""
+      $n102 =
+        prim i32_sub
+          $n100
+          $n101
+      $n104 =
         let
-          $n104 =
-            let
-              $n102 =
-                let
-                  $n100 =
-                    prim str_end
-                      "abc"
-                in
-                  let
-                    $n101 =
-                      prim str_end
-                        ""
-                  in
-                    prim i32_sub
-                      $n100
-                      $n101
-            in
-              let
-                $m4 =
-                  prim i32_lt
-                    $n102
-                    0i32
-              in
-                case
-                  $m4
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    let
-                      $n103 =
-                        prim str_find_last
-                          "abc"
-                          ""
-                          $n102
-                    in
-                      prim i32_eq
-                        $n103
-                        $n102
-
+          $m4 =
+            prim i32_lt
+              $n102
+              0i32
         in
           case
-            $n104
+            $m4
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              let
+                $n103 =
+                  prim str_find_last
+                    "abc"
+                    ""
+                    $n102
+              in
+                prim i32_eq
+                  $n103
+                  $n102
+
+      $n105 =
+        case
+          $n104
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1596,56 +1458,48 @@ b"
         .value =
           $n105
     let
-      $n111 =
+      $n106 =
+        prim str_end
+          "a😀b"
+      $n107 =
+        prim str_end
+          "😀b"
+      $n108 =
+        prim i32_sub
+          $n106
+          $n107
+      $n110 =
         let
-          $n110 =
-            let
-              $n108 =
-                let
-                  $n106 =
-                    prim str_end
-                      "a😀b"
-                in
-                  let
-                    $n107 =
-                      prim str_end
-                        "😀b"
-                  in
-                    prim i32_sub
-                      $n106
-                      $n107
-            in
-              let
-                $m5 =
-                  prim i32_lt
-                    $n108
-                    0i32
-              in
-                case
-                  $m5
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    let
-                      $n109 =
-                        prim str_find_last
-                          "a😀b"
-                          "😀b"
-                          $n108
-                    in
-                      prim i32_eq
-                        $n109
-                        $n108
-
+          $m5 =
+            prim i32_lt
+              $n108
+              0i32
         in
           case
-            $n110
+            $m5
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              let
+                $n109 =
+                  prim str_find_last
+                    "a😀b"
+                    "😀b"
+                    $n108
+              in
+                prim i32_eq
+                  $n109
+                  $n108
+
+      $n111 =
+        case
+          $n110
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1654,56 +1508,48 @@ b"
         .value =
           $n111
     let
-      $n117 =
+      $n112 =
+        prim str_end
+          "abc"
+      $n113 =
+        prim str_end
+          "zabc"
+      $n114 =
+        prim i32_sub
+          $n112
+          $n113
+      $n116 =
         let
-          $n116 =
-            let
-              $n114 =
-                let
-                  $n112 =
-                    prim str_end
-                      "abc"
-                in
-                  let
-                    $n113 =
-                      prim str_end
-                        "zabc"
-                  in
-                    prim i32_sub
-                      $n112
-                      $n113
-            in
-              let
-                $m6 =
-                  prim i32_lt
-                    $n114
-                    0i32
-              in
-                case
-                  $m6
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    let
-                      $n115 =
-                        prim str_find_last
-                          "abc"
-                          "zabc"
-                          $n114
-                    in
-                      prim i32_eq
-                        $n115
-                        $n114
-
+          $m6 =
+            prim i32_lt
+              $n114
+              0i32
         in
           case
-            $n116
+            $m6
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              let
+                $n115 =
+                  prim str_find_last
+                    "abc"
+                    "zabc"
+                    $n114
+              in
+                prim i32_eq
+                  $n115
+                  $n114
+
+      $n117 =
+        case
+          $n116
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1712,56 +1558,48 @@ b"
         .value =
           $n117
     let
-      $n123 =
+      $n118 =
+        prim str_end
+          ""
+      $n119 =
+        prim str_end
+          ""
+      $n120 =
+        prim i32_sub
+          $n118
+          $n119
+      $n122 =
         let
-          $n122 =
-            let
-              $n120 =
-                let
-                  $n118 =
-                    prim str_end
-                      ""
-                in
-                  let
-                    $n119 =
-                      prim str_end
-                        ""
-                  in
-                    prim i32_sub
-                      $n118
-                      $n119
-            in
-              let
-                $m7 =
-                  prim i32_lt
-                    $n120
-                    0i32
-              in
-                case
-                  $m7
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    let
-                      $n121 =
-                        prim str_find_last
-                          ""
-                          ""
-                          $n120
-                    in
-                      prim i32_eq
-                        $n121
-                        $n120
-
+          $m7 =
+            prim i32_lt
+              $n120
+              0i32
         in
           case
-            $n122
+            $m7
           of
             Basics.True#0 ->
-              "True"
+              Basics.False#1
             Basics.False#1 ->
-              "False"
+              let
+                $n121 =
+                  prim str_find_last
+                    ""
+                    ""
+                    $n120
+              in
+                prim i32_eq
+                  $n121
+                  $n120
+
+      $n123 =
+        case
+          $n122
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
@@ -1770,70 +1608,66 @@ b"
         .value =
           $n123
     let
-      $n128 =
+      $n124 =
+        prim str_find
+          "abc"
+          ""
+          0i32
+      $n125 =
         let
-          $n125 =
-            let
-              $n124 =
-                prim str_find
-                  "abc"
-                  ""
-                  0i32
-            in
-              let
-                $m8 =
-                  prim i32_lt
-                    $n124
-                    0i32
-              in
-                case
-                  $m8
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "abc"
-                        $n124
-
+          $m8 =
+            prim i32_lt
+              $n124
+              0i32
         in
           case
-            $n125
+            $m8
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n125
-              of
-                (Maybe.Just#0 $n126) ->
-                  let
-                    $m9 =
-                      prim i32_lt
-                        $n126
-                        0i32
-                  in
-                    case
-                      $m9
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n127 =
-                            app
-                              String.intDigits
-                              $n126
-                        in
-                          prim str_append
-                            "-"
-                            $n127
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "abc"
+                  $n124
+
+      $n128 =
+        case
+          $n125
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n125
+            of
+              (Maybe.Just#0 $n126) ->
+                let
+                  $m9 =
+                    prim i32_lt
+                      $n126
+                      0i32
+                in
+                  case
+                    $m9
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n127 =
+                          app
+                            String.intDigits
                             $n126
+                      in
+                        prim str_append
+                          "-"
+                          $n127
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n126
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -1842,70 +1676,66 @@ b"
         .value =
           $n128
     let
-      $n133 =
+      $n129 =
+        prim str_find
+          ""
+          ""
+          0i32
+      $n130 =
         let
-          $n130 =
-            let
-              $n129 =
-                prim str_find
-                  ""
-                  ""
-                  0i32
-            in
-              let
-                $m10 =
-                  prim i32_lt
-                    $n129
-                    0i32
-              in
-                case
-                  $m10
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        ""
-                        $n129
-
+          $m10 =
+            prim i32_lt
+              $n129
+              0i32
         in
           case
-            $n130
+            $m10
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n130
-              of
-                (Maybe.Just#0 $n131) ->
-                  let
-                    $m11 =
-                      prim i32_lt
-                        $n131
-                        0i32
-                  in
-                    case
-                      $m11
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n132 =
-                            app
-                              String.intDigits
-                              $n131
-                        in
-                          prim str_append
-                            "-"
-                            $n132
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  ""
+                  $n129
+
+      $n133 =
+        case
+          $n130
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n130
+            of
+              (Maybe.Just#0 $n131) ->
+                let
+                  $m11 =
+                    prim i32_lt
+                      $n131
+                      0i32
+                in
+                  case
+                    $m11
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n132 =
+                          app
+                            String.intDigits
                             $n131
+                      in
+                        prim str_append
+                          "-"
+                          $n132
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n131
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -1914,75 +1744,69 @@ b"
         .value =
           $n133
     let
-      $n139 =
+      $n134 =
+        prim str_end
+          "abc"
+      $n135 =
+        prim str_find_last
+          "abc"
+          ""
+          $n134
+      $n136 =
         let
-          $n136 =
-            let
-              $n135 =
-                let
-                  $n134 =
-                    prim str_end
-                      "abc"
-                in
-                  prim str_find_last
-                    "abc"
-                    ""
-                    $n134
-            in
-              let
-                $m12 =
-                  prim i32_lt
-                    $n135
-                    0i32
-              in
-                case
-                  $m12
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "abc"
-                        $n135
-
+          $m12 =
+            prim i32_lt
+              $n135
+              0i32
         in
           case
-            $n136
+            $m12
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n136
-              of
-                (Maybe.Just#0 $n137) ->
-                  let
-                    $m13 =
-                      prim i32_lt
-                        $n137
-                        0i32
-                  in
-                    case
-                      $m13
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n138 =
-                            app
-                              String.intDigits
-                              $n137
-                        in
-                          prim str_append
-                            "-"
-                            $n138
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "abc"
+                  $n135
+
+      $n139 =
+        case
+          $n136
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n136
+            of
+              (Maybe.Just#0 $n137) ->
+                let
+                  $m13 =
+                    prim i32_lt
+                      $n137
+                      0i32
+                in
+                  case
+                    $m13
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n138 =
+                          app
+                            String.intDigits
                             $n137
+                      in
+                        prim str_append
+                          "-"
+                          $n138
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n137
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -1991,75 +1815,69 @@ b"
         .value =
           $n139
     let
-      $n145 =
+      $n140 =
+        prim str_end
+          "a😀"
+      $n141 =
+        prim str_find_last
+          "a😀"
+          ""
+          $n140
+      $n142 =
         let
-          $n142 =
-            let
-              $n141 =
-                let
-                  $n140 =
-                    prim str_end
-                      "a😀"
-                in
-                  prim str_find_last
-                    "a😀"
-                    ""
-                    $n140
-            in
-              let
-                $m14 =
-                  prim i32_lt
-                    $n141
-                    0i32
-              in
-                case
-                  $m14
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "a😀"
-                        $n141
-
+          $m14 =
+            prim i32_lt
+              $n141
+              0i32
         in
           case
-            $n142
+            $m14
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n142
-              of
-                (Maybe.Just#0 $n143) ->
-                  let
-                    $m15 =
-                      prim i32_lt
-                        $n143
-                        0i32
-                  in
-                    case
-                      $m15
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n144 =
-                            app
-                              String.intDigits
-                              $n143
-                        in
-                          prim str_append
-                            "-"
-                            $n144
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "a😀"
+                  $n141
+
+      $n145 =
+        case
+          $n142
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n142
+            of
+              (Maybe.Just#0 $n143) ->
+                let
+                  $m15 =
+                    prim i32_lt
+                      $n143
+                      0i32
+                in
+                  case
+                    $m15
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n144 =
+                          app
+                            String.intDigits
                             $n143
+                      in
+                        prim str_append
+                          "-"
+                          $n144
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n143
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -2068,70 +1886,66 @@ b"
         .value =
           $n145
     let
-      $n150 =
+      $n146 =
+        prim str_find
+          "😀λb"
+          "b"
+          0i32
+      $n147 =
         let
-          $n147 =
-            let
-              $n146 =
-                prim str_find
-                  "😀λb"
-                  "b"
-                  0i32
-            in
-              let
-                $m16 =
-                  prim i32_lt
-                    $n146
-                    0i32
-              in
-                case
-                  $m16
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "😀λb"
-                        $n146
-
+          $m16 =
+            prim i32_lt
+              $n146
+              0i32
         in
           case
-            $n147
+            $m16
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n147
-              of
-                (Maybe.Just#0 $n148) ->
-                  let
-                    $m17 =
-                      prim i32_lt
-                        $n148
-                        0i32
-                  in
-                    case
-                      $m17
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n149 =
-                            app
-                              String.intDigits
-                              $n148
-                        in
-                          prim str_append
-                            "-"
-                            $n149
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "😀λb"
+                  $n146
+
+      $n150 =
+        case
+          $n147
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n147
+            of
+              (Maybe.Just#0 $n148) ->
+                let
+                  $m17 =
+                    prim i32_lt
+                      $n148
+                      0i32
+                in
+                  case
+                    $m17
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n149 =
+                          app
+                            String.intDigits
                             $n148
+                      in
+                        prim str_append
+                          "-"
+                          $n149
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n148
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -2140,75 +1954,69 @@ b"
         .value =
           $n150
     let
-      $n156 =
+      $n151 =
+        prim str_end
+          "a😀a😀"
+      $n152 =
+        prim str_find_last
+          "a😀a😀"
+          "a"
+          $n151
+      $n153 =
         let
-          $n153 =
-            let
-              $n152 =
-                let
-                  $n151 =
-                    prim str_end
-                      "a😀a😀"
-                in
-                  prim str_find_last
-                    "a😀a😀"
-                    "a"
-                    $n151
-            in
-              let
-                $m18 =
-                  prim i32_lt
-                    $n152
-                    0i32
-              in
-                case
-                  $m18
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "a😀a😀"
-                        $n152
-
+          $m18 =
+            prim i32_lt
+              $n152
+              0i32
         in
           case
-            $n153
+            $m18
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n153
-              of
-                (Maybe.Just#0 $n154) ->
-                  let
-                    $m19 =
-                      prim i32_lt
-                        $n154
-                        0i32
-                  in
-                    case
-                      $m19
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n155 =
-                            app
-                              String.intDigits
-                              $n154
-                        in
-                          prim str_append
-                            "-"
-                            $n155
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "a😀a😀"
+                  $n152
+
+      $n156 =
+        case
+          $n153
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n153
+            of
+              (Maybe.Just#0 $n154) ->
+                let
+                  $m19 =
+                    prim i32_lt
+                      $n154
+                      0i32
+                in
+                  case
+                    $m19
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n155 =
+                          app
+                            String.intDigits
                             $n154
+                      in
+                        prim str_append
+                          "-"
+                          $n155
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n154
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -2217,75 +2025,69 @@ b"
         .value =
           $n156
     let
-      $n162 =
+      $n157 =
+        prim str_end
+          "a😀a😀"
+      $n158 =
+        prim str_find_last
+          "a😀a😀"
+          "😀"
+          $n157
+      $n159 =
         let
-          $n159 =
-            let
-              $n158 =
-                let
-                  $n157 =
-                    prim str_end
-                      "a😀a😀"
-                in
-                  prim str_find_last
-                    "a😀a😀"
-                    "😀"
-                    $n157
-            in
-              let
-                $m20 =
-                  prim i32_lt
-                    $n158
-                    0i32
-              in
-                case
-                  $m20
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "a😀a😀"
-                        $n158
-
+          $m20 =
+            prim i32_lt
+              $n158
+              0i32
         in
           case
-            $n159
+            $m20
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n159
-              of
-                (Maybe.Just#0 $n160) ->
-                  let
-                    $m21 =
-                      prim i32_lt
-                        $n160
-                        0i32
-                  in
-                    case
-                      $m21
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n161 =
-                            app
-                              String.intDigits
-                              $n160
-                        in
-                          prim str_append
-                            "-"
-                            $n161
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "a😀a😀"
+                  $n158
+
+      $n162 =
+        case
+          $n159
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n159
+            of
+              (Maybe.Just#0 $n160) ->
+                let
+                  $m21 =
+                    prim i32_lt
+                      $n160
+                      0i32
+                in
+                  case
+                    $m21
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n161 =
+                          app
+                            String.intDigits
                             $n160
+                      in
+                        prim str_append
+                          "-"
+                          $n161
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n160
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -2294,75 +2096,69 @@ b"
         .value =
           $n162
     let
-      $n168 =
+      $n163 =
+        prim str_end
+          "abc"
+      $n164 =
+        prim str_find_last
+          "abc"
+          "x"
+          $n163
+      $n165 =
         let
-          $n165 =
-            let
-              $n164 =
-                let
-                  $n163 =
-                    prim str_end
-                      "abc"
-                in
-                  prim str_find_last
-                    "abc"
-                    "x"
-                    $n163
-            in
-              let
-                $m22 =
-                  prim i32_lt
-                    $n164
-                    0i32
-              in
-                case
-                  $m22
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "abc"
-                        $n164
-
+          $m22 =
+            prim i32_lt
+              $n164
+              0i32
         in
           case
-            $n165
+            $m22
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n165
-              of
-                (Maybe.Just#0 $n166) ->
-                  let
-                    $m23 =
-                      prim i32_lt
-                        $n166
-                        0i32
-                  in
-                    case
-                      $m23
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n167 =
-                            app
-                              String.intDigits
-                              $n166
-                        in
-                          prim str_append
-                            "-"
-                            $n167
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+            Basics.True#0 ->
+              Maybe.Nothing#1
+            Basics.False#1 ->
+              Maybe.Just#0
+                prim str_offset_to_index
+                  "abc"
+                  $n164
+
+      $n168 =
+        case
+          $n165
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n165
+            of
+              (Maybe.Just#0 $n166) ->
+                let
+                  $m23 =
+                    prim i32_lt
+                      $n166
+                      0i32
+                in
+                  case
+                    $m23
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n167 =
+                          app
+                            String.intDigits
                             $n166
+                      in
+                        prim str_append
+                          "-"
+                          $n167
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n166
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
@@ -2531,32 +2327,24 @@ b"
         .value =
           $n176
     let
+      $n177 =
+        array
+          char#128512
+      $n178 =
+        prim str_from_codepoints
+          $n177
+      $n179 =
+        prim str_append
+          $n178
+          "ab"
+      $n180 =
+        prim str_append
+          $n179
+          ">"
       $n181 =
-        let
-          $n179 =
-            let
-              $n178 =
-                let
-                  $n177 =
-                    array
-                      char#128512
-                in
-                  prim str_from_codepoints
-                    $n177
-            in
-              prim str_append
-                $n178
-                "ab"
-        in
-          let
-            $n180 =
-              prim str_append
-                $n179
-                ">"
-          in
-            prim str_append
-              "<"
-              $n180
+        prim str_append
+          "<"
+          $n180
     in
       record
         .name =
@@ -2564,32 +2352,24 @@ b"
         .value =
           $n181
     let
+      $n182 =
+        array
+          char#128512
+      $n183 =
+        prim str_from_codepoints
+          $n182
+      $n184 =
+        prim str_append
+          ""
+          $n183
+      $n185 =
+        prim str_append
+          $n184
+          ">"
       $n186 =
-        let
-          $n184 =
-            let
-              $n183 =
-                let
-                  $n182 =
-                    array
-                      char#128512
-                in
-                  prim str_from_codepoints
-                    $n182
-            in
-              prim str_append
-                ""
-                $n183
-        in
-          let
-            $n185 =
-              prim str_append
-                $n184
-                ">"
-          in
-            prim str_append
-              "<"
-              $n185
+        prim str_append
+          "<"
+          $n185
     in
       record
         .name =
@@ -2707,866 +2487,809 @@ b"
         .value =
           $n196
     let
-      $n200 =
-        let
-          $n199 =
+      $n198 =
+        app
+          String.anyHelp
+          \c ->
             let
-              $n198 =
-                \c ->
-                  let
-                    $n197 =
-                      prim char_to_i32
-                        c
-                  in
-                    prim i32_eq
-                      $n197
-                      128512i32
+              $n197 =
+                prim char_to_i32
+                  c
             in
-              app
-                String.anyHelp
-                $n198
-                "a😀"
-                prim str_end
-                  "a😀"
-                String.Offset#0
-                  0i32
-        in
-          case
-            $n199
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+              prim i32_eq
+                $n197
+                128512i32
+          "a😀"
+          prim str_end
+            "a😀"
+          String.Offset#0
+            0i32
+      $n199 =
+        case
+          $n198
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
         .name =
           "any is 😀, a😀"
         .value =
-          $n200
+          $n199
     let
-      $n203 =
-        let
-          $n202 =
-            let
-              $n201 =
-                \$0 ->
-                  Basics.True#0
-            in
-              app
-                String.anyHelp
-                $n201
-                ""
-                prim str_end
-                  ""
-                String.Offset#0
-                  0i32
-        in
-          case
-            $n202
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
+      $n200 =
+        app
+          String.anyHelp
+          \$0 ->
+            Basics.True#0
+          ""
+          prim str_end
+            ""
+          String.Offset#0
+            0i32
+      $n201 =
+        case
+          $n200
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
 
     in
       record
         .name =
           "any, empty"
         .value =
-          $n203
+          $n201
     let
-      $n206 =
-        let
-          $n204 =
-            app
-              String.fromArray
-              array
-        in
-          let
-            $n205 =
-              prim str_append
-                $n204
-                ">"
-          in
-            prim str_append
-              "<"
-              $n205
+      $n202 =
+        app
+          String.fromArray
+          array
+      $n203 =
+        prim str_append
+          $n202
+          ">"
+      $n204 =
+        prim str_append
+          "<"
+          $n203
     in
       record
         .name =
           "fromArray []"
         .value =
-          $n206
+          $n204
     let
-      $n209 =
-        let
-          $n207 =
-            app
-              String.fromArray
-              array
-                char#97
-                char#128512
-        in
-          let
-            $n208 =
-              prim str_append
-                $n207
-                ">"
-          in
-            prim str_append
-              "<"
-              $n208
+      $n205 =
+        app
+          String.fromArray
+          array
+            char#97
+            char#128512
+      $n206 =
+        prim str_append
+          $n205
+          ">"
+      $n207 =
+        prim str_append
+          "<"
+          $n206
     in
       record
         .name =
           "fromArray a 😀"
         .value =
-          $n209
+          $n207
     let
-      $n213 =
-        let
-          $n210 =
-            app
-              String.toInt
-              ""
-        in
-          case
-            $n210
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n210
-              of
-                (Maybe.Just#0 $n211) ->
-                  let
-                    $m28 =
-                      prim i32_lt
-                        $n211
-                        0i32
-                  in
-                    case
-                      $m28
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n212 =
-                            app
-                              String.intDigits
-                              $n211
-                        in
-                          prim str_append
-                            "-"
-                            $n212
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n211
+      $n208 =
+        app
+          String.toInt
+          ""
+      $n211 =
+        case
+          $n208
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n208
+            of
+              (Maybe.Just#0 $n209) ->
+                let
+                  $m28 =
+                    prim i32_lt
+                      $n209
+                      0i32
+                in
+                  case
+                    $m28
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n210 =
+                          app
+                            String.intDigits
+                            $n209
+                      in
+                        prim str_append
+                          "-"
+                          $n210
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n209
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt empty"
         .value =
-          $n213
+          $n211
     let
-      $n217 =
-        let
-          $n214 =
-            app
-              String.toInt
-              "+"
-        in
-          case
-            $n214
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n214
-              of
-                (Maybe.Just#0 $n215) ->
-                  let
-                    $m29 =
-                      prim i32_lt
-                        $n215
-                        0i32
-                  in
-                    case
-                      $m29
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n216 =
-                            app
-                              String.intDigits
-                              $n215
-                        in
-                          prim str_append
-                            "-"
-                            $n216
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n215
+      $n212 =
+        app
+          String.toInt
+          "+"
+      $n215 =
+        case
+          $n212
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n212
+            of
+              (Maybe.Just#0 $n213) ->
+                let
+                  $m29 =
+                    prim i32_lt
+                      $n213
+                      0i32
+                in
+                  case
+                    $m29
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n214 =
+                          app
+                            String.intDigits
+                            $n213
+                      in
+                        prim str_append
+                          "-"
+                          $n214
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n213
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt +"
         .value =
-          $n217
+          $n215
     let
-      $n221 =
-        let
-          $n218 =
-            app
-              String.toInt
-              "-"
-        in
-          case
-            $n218
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n218
-              of
-                (Maybe.Just#0 $n219) ->
-                  let
-                    $m30 =
-                      prim i32_lt
-                        $n219
-                        0i32
-                  in
-                    case
-                      $m30
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n220 =
-                            app
-                              String.intDigits
-                              $n219
-                        in
-                          prim str_append
-                            "-"
-                            $n220
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n219
+      $n216 =
+        app
+          String.toInt
+          "-"
+      $n219 =
+        case
+          $n216
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n216
+            of
+              (Maybe.Just#0 $n217) ->
+                let
+                  $m30 =
+                    prim i32_lt
+                      $n217
+                      0i32
+                in
+                  case
+                    $m30
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n218 =
+                          app
+                            String.intDigits
+                            $n217
+                      in
+                        prim str_append
+                          "-"
+                          $n218
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n217
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt -"
         .value =
-          $n221
+          $n219
     let
-      $n225 =
-        let
-          $n222 =
-            app
-              String.toInt
-              "12"
-        in
-          case
-            $n222
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n222
-              of
-                (Maybe.Just#0 $n223) ->
-                  let
-                    $m31 =
-                      prim i32_lt
-                        $n223
-                        0i32
-                  in
-                    case
-                      $m31
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n224 =
-                            app
-                              String.intDigits
-                              $n223
-                        in
-                          prim str_append
-                            "-"
-                            $n224
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n223
+      $n220 =
+        app
+          String.toInt
+          "12"
+      $n223 =
+        case
+          $n220
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n220
+            of
+              (Maybe.Just#0 $n221) ->
+                let
+                  $m31 =
+                    prim i32_lt
+                      $n221
+                      0i32
+                in
+                  case
+                    $m31
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n222 =
+                          app
+                            String.intDigits
+                            $n221
+                      in
+                        prim str_append
+                          "-"
+                          $n222
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n221
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt 12"
         .value =
-          $n225
+          $n223
     let
-      $n229 =
-        let
-          $n226 =
-            app
-              String.toInt
-              "-12"
-        in
-          case
-            $n226
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n226
-              of
-                (Maybe.Just#0 $n227) ->
-                  let
-                    $m32 =
-                      prim i32_lt
-                        $n227
-                        0i32
-                  in
-                    case
-                      $m32
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n228 =
-                            app
-                              String.intDigits
-                              $n227
-                        in
-                          prim str_append
-                            "-"
-                            $n228
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n227
+      $n224 =
+        app
+          String.toInt
+          "-12"
+      $n227 =
+        case
+          $n224
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n224
+            of
+              (Maybe.Just#0 $n225) ->
+                let
+                  $m32 =
+                    prim i32_lt
+                      $n225
+                      0i32
+                in
+                  case
+                    $m32
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n226 =
+                          app
+                            String.intDigits
+                            $n225
+                      in
+                        prim str_append
+                          "-"
+                          $n226
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n225
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt -12"
         .value =
-          $n229
+          $n227
     let
-      $n233 =
-        let
-          $n230 =
-            app
-              String.toInt
-              "+12"
-        in
-          case
-            $n230
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n230
-              of
-                (Maybe.Just#0 $n231) ->
-                  let
-                    $m33 =
-                      prim i32_lt
-                        $n231
-                        0i32
-                  in
-                    case
-                      $m33
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n232 =
-                            app
-                              String.intDigits
-                              $n231
-                        in
-                          prim str_append
-                            "-"
-                            $n232
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n231
+      $n228 =
+        app
+          String.toInt
+          "+12"
+      $n231 =
+        case
+          $n228
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n228
+            of
+              (Maybe.Just#0 $n229) ->
+                let
+                  $m33 =
+                    prim i32_lt
+                      $n229
+                      0i32
+                in
+                  case
+                    $m33
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n230 =
+                          app
+                            String.intDigits
+                            $n229
+                      in
+                        prim str_append
+                          "-"
+                          $n230
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n229
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt +12"
         .value =
-          $n233
+          $n231
     let
-      $n237 =
-        let
-          $n234 =
-            app
-              String.toInt
-              "007"
-        in
-          case
-            $n234
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n234
-              of
-                (Maybe.Just#0 $n235) ->
-                  let
-                    $m34 =
-                      prim i32_lt
-                        $n235
-                        0i32
-                  in
-                    case
-                      $m34
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n236 =
-                            app
-                              String.intDigits
-                              $n235
-                        in
-                          prim str_append
-                            "-"
-                            $n236
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n235
+      $n232 =
+        app
+          String.toInt
+          "007"
+      $n235 =
+        case
+          $n232
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n232
+            of
+              (Maybe.Just#0 $n233) ->
+                let
+                  $m34 =
+                    prim i32_lt
+                      $n233
+                      0i32
+                in
+                  case
+                    $m34
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n234 =
+                          app
+                            String.intDigits
+                            $n233
+                      in
+                        prim str_append
+                          "-"
+                          $n234
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n233
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt 007"
         .value =
-          $n237
+          $n235
     let
-      $n241 =
-        let
-          $n238 =
-            app
-              String.toInt
-              "1a"
-        in
-          case
-            $n238
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n238
-              of
-                (Maybe.Just#0 $n239) ->
-                  let
-                    $m35 =
-                      prim i32_lt
-                        $n239
-                        0i32
-                  in
-                    case
-                      $m35
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n240 =
-                            app
-                              String.intDigits
-                              $n239
-                        in
-                          prim str_append
-                            "-"
-                            $n240
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n239
+      $n236 =
+        app
+          String.toInt
+          "1a"
+      $n239 =
+        case
+          $n236
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n236
+            of
+              (Maybe.Just#0 $n237) ->
+                let
+                  $m35 =
+                    prim i32_lt
+                      $n237
+                      0i32
+                in
+                  case
+                    $m35
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n238 =
+                          app
+                            String.intDigits
+                            $n237
+                      in
+                        prim str_append
+                          "-"
+                          $n238
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n237
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt 1a"
         .value =
-          $n241
+          $n239
     let
-      $n245 =
-        let
-          $n242 =
-            app
-              String.toInt
-              "1.0"
-        in
-          case
-            $n242
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n242
-              of
-                (Maybe.Just#0 $n243) ->
-                  let
-                    $m36 =
-                      prim i32_lt
-                        $n243
-                        0i32
-                  in
-                    case
-                      $m36
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n244 =
-                            app
-                              String.intDigits
-                              $n243
-                        in
-                          prim str_append
-                            "-"
-                            $n244
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n243
+      $n240 =
+        app
+          String.toInt
+          "1.0"
+      $n243 =
+        case
+          $n240
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n240
+            of
+              (Maybe.Just#0 $n241) ->
+                let
+                  $m36 =
+                    prim i32_lt
+                      $n241
+                      0i32
+                in
+                  case
+                    $m36
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n242 =
+                          app
+                            String.intDigits
+                            $n241
+                      in
+                        prim str_append
+                          "-"
+                          $n242
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n241
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt 1.0"
         .value =
-          $n245
+          $n243
     let
-      $n249 =
-        let
-          $n246 =
-            app
-              String.toInt
-              "2147483647"
-        in
-          case
-            $n246
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n246
-              of
-                (Maybe.Just#0 $n247) ->
-                  let
-                    $m37 =
-                      prim i32_lt
-                        $n247
-                        0i32
-                  in
-                    case
-                      $m37
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n248 =
-                            app
-                              String.intDigits
-                              $n247
-                        in
-                          prim str_append
-                            "-"
-                            $n248
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n247
+      $n244 =
+        app
+          String.toInt
+          "2147483647"
+      $n247 =
+        case
+          $n244
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n244
+            of
+              (Maybe.Just#0 $n245) ->
+                let
+                  $m37 =
+                    prim i32_lt
+                      $n245
+                      0i32
+                in
+                  case
+                    $m37
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n246 =
+                          app
+                            String.intDigits
+                            $n245
+                      in
+                        prim str_append
+                          "-"
+                          $n246
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n245
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt 2147483647"
         .value =
-          $n249
+          $n247
     let
-      $n253 =
-        let
-          $n250 =
-            app
-              String.toInt
-              "-2147483648"
-        in
-          case
-            $n250
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n250
-              of
-                (Maybe.Just#0 $n251) ->
-                  let
-                    $m38 =
-                      prim i32_lt
-                        $n251
-                        0i32
-                  in
-                    case
-                      $m38
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n252 =
-                            app
-                              String.intDigits
-                              $n251
-                        in
-                          prim str_append
-                            "-"
-                            $n252
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n251
+      $n248 =
+        app
+          String.toInt
+          "-2147483648"
+      $n251 =
+        case
+          $n248
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n248
+            of
+              (Maybe.Just#0 $n249) ->
+                let
+                  $m38 =
+                    prim i32_lt
+                      $n249
+                      0i32
+                in
+                  case
+                    $m38
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n250 =
+                          app
+                            String.intDigits
+                            $n249
+                      in
+                        prim str_append
+                          "-"
+                          $n250
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n249
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt -2147483648"
         .value =
-          $n253
+          $n251
     let
-      $n257 =
-        let
-          $n254 =
-            app
-              String.toInt
-              "2147483648"
-        in
-          case
-            $n254
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n254
-              of
-                (Maybe.Just#0 $n255) ->
-                  let
-                    $m39 =
-                      prim i32_lt
-                        $n255
-                        0i32
-                  in
-                    case
-                      $m39
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n256 =
-                            app
-                              String.intDigits
-                              $n255
-                        in
-                          prim str_append
-                            "-"
-                            $n256
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n255
+      $n252 =
+        app
+          String.toInt
+          "2147483648"
+      $n255 =
+        case
+          $n252
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n252
+            of
+              (Maybe.Just#0 $n253) ->
+                let
+                  $m39 =
+                    prim i32_lt
+                      $n253
+                      0i32
+                in
+                  case
+                    $m39
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n254 =
+                          app
+                            String.intDigits
+                            $n253
+                      in
+                        prim str_append
+                          "-"
+                          $n254
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n253
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt 2147483648"
         .value =
-          $n257
+          $n255
     let
-      $n261 =
-        let
-          $n258 =
-            app
-              String.toInt
-              "-2147483649"
-        in
-          case
-            $n258
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n258
-              of
-                (Maybe.Just#0 $n259) ->
-                  let
-                    $m40 =
-                      prim i32_lt
-                        $n259
-                        0i32
-                  in
-                    case
-                      $m40
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n260 =
-                            app
-                              String.intDigits
-                              $n259
-                        in
-                          prim str_append
-                            "-"
-                            $n260
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n259
+      $n256 =
+        app
+          String.toInt
+          "-2147483649"
+      $n259 =
+        case
+          $n256
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n256
+            of
+              (Maybe.Just#0 $n257) ->
+                let
+                  $m40 =
+                    prim i32_lt
+                      $n257
+                      0i32
+                in
+                  case
+                    $m40
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n258 =
+                          app
+                            String.intDigits
+                            $n257
+                      in
+                        prim str_append
+                          "-"
+                          $n258
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n257
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt -2147483649"
         .value =
-          $n261
+          $n259
     let
-      $n268 =
-        let
-          $n265 =
-            let
-              $n262 =
-                \n ->
+      $n260 =
+        app
+          String.toInt
+          "99999999999"
+      $n262 =
+        case
+          $n260
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n260
+            of
+              (Maybe.Just#0 $n261) ->
+                Maybe.Just#0
                   prim i32_add
-                    n
+                    $n261
                     1i32
-            in
-              let
-                $n263 =
-                  app
-                    String.toInt
-                    "99999999999"
-              in
-                case
-                  $n263
-                of
-                  (Maybe.Just#0 _) ->
-                    case
+
+          Maybe.Nothing#1 ->
+            Maybe.Nothing#1
+
+      $n265 =
+        case
+          $n262
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n262
+            of
+              (Maybe.Just#0 $n263) ->
+                let
+                  $m41 =
+                    prim i32_lt
                       $n263
-                    of
-                      (Maybe.Just#0 $n264) ->
-                        Maybe.Just#0
+                      0i32
+                in
+                  case
+                    $m41
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n264 =
                           app
-                            $n262
-                            $n264
-
-                  Maybe.Nothing#1 ->
-                    Maybe.Nothing#1
-
-        in
-          case
-            $n265
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n265
-              of
-                (Maybe.Just#0 $n266) ->
-                  let
-                    $m41 =
-                      prim i32_lt
-                        $n266
-                        0i32
-                  in
-                    case
-                      $m41
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n267 =
-                            app
-                              String.intDigits
-                              $n266
-                        in
-                          prim str_append
-                            "-"
-                            $n267
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            $n266
+                            String.intDigits
+                            $n263
+                      in
+                        prim str_append
+                          "-"
+                          $n264
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n263
 
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toInt 99999999999, plus one"
         .value =
-          $n268
+          $n265
     let
-      $n270 =
+      $n267 =
         app
           String.intDigits
           0i32
@@ -3575,26 +3298,24 @@ b"
         .name =
           "fromInt 0"
         .value =
-          $n270
+          $n267
     let
-      $n273 =
-        let
-          $n272 =
-            app
-              String.intDigits
-              -42i32
-        in
-          prim str_append
-            "-"
-            $n272
+      $n269 =
+        app
+          String.intDigits
+          -42i32
+      $n270 =
+        prim str_append
+          "-"
+          $n269
     in
       record
         .name =
           "fromInt -42"
         .value =
-          $n273
+          $n270
     let
-      $n275 =
+      $n272 =
         app
           String.intDigits
           -2147483647i32
@@ -3603,674 +3324,640 @@ b"
         .name =
           "fromInt 2147483647"
         .value =
-          $n275
+          $n272
     let
-      $n278 =
-        let
-          $n277 =
-            app
-              String.intDigits
-              -2147483648i32
-        in
-          prim str_append
-            "-"
-            $n277
+      $n274 =
+        app
+          String.intDigits
+          -2147483648i32
+      $n275 =
+        prim str_append
+          "-"
+          $n274
     in
       record
         .name =
           "fromInt -2147483648"
         .value =
-          $n278
+          $n275
     let
-      $n281 =
+      $n276 =
         let
-          $n279 =
-            let
-              $m42 =
-                app
-                  String.isDecimal
-                  ""
-            in
-              case
-                $m42
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      ""
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m42 =
+            app
+              String.isDecimal
+              ""
         in
           case
-            $n279
+            $m42
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n279
-              of
-                (Maybe.Just#0 $n280) ->
-                  app
-                    String.fromFloat
-                    $n280
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  ""
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n278 =
+        case
+          $n276
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n276
+            of
+              (Maybe.Just#0 $n277) ->
+                app
+                  String.fromFloat
+                  $n277
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat empty"
         .value =
-          $n281
+          $n278
     let
-      $n284 =
+      $n279 =
         let
-          $n282 =
-            let
-              $m43 =
-                app
-                  String.isDecimal
-                  "1"
-            in
-              case
-                $m43
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "1"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m43 =
+            app
+              String.isDecimal
+              "1"
         in
           case
-            $n282
+            $m43
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n282
-              of
-                (Maybe.Just#0 $n283) ->
-                  app
-                    String.fromFloat
-                    $n283
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "1"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n281 =
+        case
+          $n279
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n279
+            of
+              (Maybe.Just#0 $n280) ->
+                app
+                  String.fromFloat
+                  $n280
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 1"
         .value =
-          $n284
+          $n281
     let
-      $n287 =
+      $n282 =
         let
-          $n285 =
-            let
-              $m44 =
-                app
-                  String.isDecimal
-                  "1.5"
-            in
-              case
-                $m44
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "1.5"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m44 =
+            app
+              String.isDecimal
+              "1.5"
         in
           case
-            $n285
+            $m44
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n285
-              of
-                (Maybe.Just#0 $n286) ->
-                  app
-                    String.fromFloat
-                    $n286
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "1.5"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n284 =
+        case
+          $n282
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n282
+            of
+              (Maybe.Just#0 $n283) ->
+                app
+                  String.fromFloat
+                  $n283
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 1.5"
         .value =
-          $n287
+          $n284
     let
-      $n290 =
+      $n285 =
         let
-          $n288 =
-            let
-              $m45 =
-                app
-                  String.isDecimal
-                  "-0"
-            in
-              case
-                $m45
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "-0"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m45 =
+            app
+              String.isDecimal
+              "-0"
         in
           case
-            $n288
+            $m45
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n288
-              of
-                (Maybe.Just#0 $n289) ->
-                  app
-                    String.fromFloat
-                    $n289
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "-0"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n287 =
+        case
+          $n285
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n285
+            of
+              (Maybe.Just#0 $n286) ->
+                app
+                  String.fromFloat
+                  $n286
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat -0"
         .value =
-          $n290
+          $n287
     let
-      $n293 =
+      $n288 =
         let
-          $n291 =
-            let
-              $m46 =
-                app
-                  String.isDecimal
-                  "1e3"
-            in
-              case
-                $m46
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "1e3"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m46 =
+            app
+              String.isDecimal
+              "1e3"
         in
           case
-            $n291
+            $m46
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n291
-              of
-                (Maybe.Just#0 $n292) ->
-                  app
-                    String.fromFloat
-                    $n292
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "1e3"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n290 =
+        case
+          $n288
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n288
+            of
+              (Maybe.Just#0 $n289) ->
+                app
+                  String.fromFloat
+                  $n289
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 1e3"
         .value =
-          $n293
+          $n290
     let
-      $n296 =
+      $n291 =
         let
-          $n294 =
-            let
-              $m47 =
-                app
-                  String.isDecimal
-                  "1E-3"
-            in
-              case
-                $m47
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "1E-3"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m47 =
+            app
+              String.isDecimal
+              "1E-3"
         in
           case
-            $n294
+            $m47
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n294
-              of
-                (Maybe.Just#0 $n295) ->
-                  app
-                    String.fromFloat
-                    $n295
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "1E-3"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n293 =
+        case
+          $n291
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n291
+            of
+              (Maybe.Just#0 $n292) ->
+                app
+                  String.fromFloat
+                  $n292
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 1E-3"
         .value =
-          $n296
+          $n293
     let
-      $n299 =
+      $n294 =
         let
-          $n297 =
-            let
-              $m48 =
-                app
-                  String.isDecimal
-                  ".5"
-            in
-              case
-                $m48
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      ".5"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m48 =
+            app
+              String.isDecimal
+              ".5"
         in
           case
-            $n297
+            $m48
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n297
-              of
-                (Maybe.Just#0 $n298) ->
-                  app
-                    String.fromFloat
-                    $n298
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  ".5"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n296 =
+        case
+          $n294
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n294
+            of
+              (Maybe.Just#0 $n295) ->
+                app
+                  String.fromFloat
+                  $n295
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat .5"
         .value =
-          $n299
+          $n296
     let
-      $n302 =
+      $n297 =
         let
-          $n300 =
-            let
-              $m49 =
-                app
-                  String.isDecimal
-                  "5."
-            in
-              case
-                $m49
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "5."
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m49 =
+            app
+              String.isDecimal
+              "5."
         in
           case
-            $n300
+            $m49
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n300
-              of
-                (Maybe.Just#0 $n301) ->
-                  app
-                    String.fromFloat
-                    $n301
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "5."
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n299 =
+        case
+          $n297
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n297
+            of
+              (Maybe.Just#0 $n298) ->
+                app
+                  String.fromFloat
+                  $n298
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 5."
         .value =
-          $n302
+          $n299
     let
-      $n305 =
+      $n300 =
         let
-          $n303 =
-            let
-              $m50 =
-                app
-                  String.isDecimal
-                  "+1"
-            in
-              case
-                $m50
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "+1"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m50 =
+            app
+              String.isDecimal
+              "+1"
         in
           case
-            $n303
+            $m50
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n303
-              of
-                (Maybe.Just#0 $n304) ->
-                  app
-                    String.fromFloat
-                    $n304
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "+1"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n302 =
+        case
+          $n300
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n300
+            of
+              (Maybe.Just#0 $n301) ->
+                app
+                  String.fromFloat
+                  $n301
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat +1"
         .value =
-          $n305
+          $n302
     let
-      $n308 =
+      $n303 =
         let
-          $n306 =
-            let
-              $m51 =
-                app
-                  String.isDecimal
-                  "0x10"
-            in
-              case
-                $m51
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "0x10"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m51 =
+            app
+              String.isDecimal
+              "0x10"
         in
           case
-            $n306
+            $m51
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n306
-              of
-                (Maybe.Just#0 $n307) ->
-                  app
-                    String.fromFloat
-                    $n307
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "0x10"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n305 =
+        case
+          $n303
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n303
+            of
+              (Maybe.Just#0 $n304) ->
+                app
+                  String.fromFloat
+                  $n304
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 0x10"
         .value =
-          $n308
+          $n305
     let
-      $n311 =
+      $n306 =
         let
-          $n309 =
-            let
-              $m52 =
-                app
-                  String.isDecimal
-                  " 1"
-            in
-              case
-                $m52
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      " 1"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m52 =
+            app
+              String.isDecimal
+              " 1"
         in
           case
-            $n309
+            $m52
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n309
-              of
-                (Maybe.Just#0 $n310) ->
-                  app
-                    String.fromFloat
-                    $n310
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  " 1"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n308 =
+        case
+          $n306
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n306
+            of
+              (Maybe.Just#0 $n307) ->
+                app
+                  String.fromFloat
+                  $n307
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat space 1"
         .value =
-          $n311
+          $n308
     let
-      $n314 =
+      $n309 =
         let
-          $n312 =
-            let
-              $m53 =
-                app
-                  String.isDecimal
-                  "1e"
-            in
-              case
-                $m53
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "1e"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m53 =
+            app
+              String.isDecimal
+              "1e"
         in
           case
-            $n312
+            $m53
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n312
-              of
-                (Maybe.Just#0 $n313) ->
-                  app
-                    String.fromFloat
-                    $n313
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "1e"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n311 =
+        case
+          $n309
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n309
+            of
+              (Maybe.Just#0 $n310) ->
+                app
+                  String.fromFloat
+                  $n310
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 1e"
         .value =
-          $n314
+          $n311
     let
-      $n317 =
+      $n312 =
         let
-          $n315 =
-            let
-              $m54 =
-                app
-                  String.isDecimal
-                  "e5"
-            in
-              case
-                $m54
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "e5"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m54 =
+            app
+              String.isDecimal
+              "e5"
         in
           case
-            $n315
+            $m54
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n315
-              of
-                (Maybe.Just#0 $n316) ->
-                  app
-                    String.fromFloat
-                    $n316
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "e5"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n314 =
+        case
+          $n312
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n312
+            of
+              (Maybe.Just#0 $n313) ->
+                app
+                  String.fromFloat
+                  $n313
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat e5"
         .value =
-          $n317
+          $n314
     let
-      $n320 =
+      $n315 =
         let
-          $n318 =
-            let
-              $m55 =
-                app
-                  String.isDecimal
-                  "Infinity"
-            in
-              case
-                $m55
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "Infinity"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m55 =
+            app
+              String.isDecimal
+              "Infinity"
         in
           case
-            $n318
+            $m55
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n318
-              of
-                (Maybe.Just#0 $n319) ->
-                  app
-                    String.fromFloat
-                    $n319
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "Infinity"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n317 =
+        case
+          $n315
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n315
+            of
+              (Maybe.Just#0 $n316) ->
+                app
+                  String.fromFloat
+                  $n316
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat Infinity"
         .value =
-          $n320
+          $n317
     let
-      $n323 =
+      $n318 =
         let
-          $n321 =
-            let
-              $m56 =
-                app
-                  String.isDecimal
-                  "-Infinity"
-            in
-              case
-                $m56
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "-Infinity"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m56 =
+            app
+              String.isDecimal
+              "-Infinity"
         in
           case
-            $n321
+            $m56
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n321
-              of
-                (Maybe.Just#0 $n322) ->
-                  app
-                    String.fromFloat
-                    $n322
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "-Infinity"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n320 =
+        case
+          $n318
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n318
+            of
+              (Maybe.Just#0 $n319) ->
+                app
+                  String.fromFloat
+                  $n319
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat -Infinity"
         .value =
-          $n323
+          $n320
     let
-      $n326 =
-        let
-          $n324 =
-            Maybe.Just#0
-              prim f64_div
-                0.0f64
-                0.0f64
-        in
-          case
-            $n324
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n324
-              of
-                (Maybe.Just#0 $n325) ->
-                  app
-                    String.fromFloat
-                    $n325
+      $n321 =
+        Maybe.Just#0
+          prim f64_div
+            0.0f64
+            0.0f64
+      $n323 =
+        case
+          $n321
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n321
+            of
+              (Maybe.Just#0 $n322) ->
+                app
+                  String.fromFloat
+                  $n322
 
 
     in
@@ -4278,257 +3965,245 @@ b"
         .name =
           "toFloat NaN"
         .value =
-          $n326
+          $n323
     let
-      $n329 =
+      $n324 =
         let
-          $n327 =
-            let
-              $m57 =
-                app
-                  String.isDecimal
-                  "0.1"
-            in
-              case
-                $m57
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "0.1"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m57 =
+            app
+              String.isDecimal
+              "0.1"
         in
           case
-            $n327
+            $m57
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n327
-              of
-                (Maybe.Just#0 $n328) ->
-                  app
-                    String.fromFloat
-                    $n328
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "0.1"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n326 =
+        case
+          $n324
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n324
+            of
+              (Maybe.Just#0 $n325) ->
+                app
+                  String.fromFloat
+                  $n325
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 0.1"
         .value =
-          $n329
+          $n326
     let
-      $n332 =
+      $n327 =
         let
-          $n330 =
-            let
-              $m58 =
-                app
-                  String.isDecimal
-                  "9007199254740993"
-            in
-              case
-                $m58
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "9007199254740993"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m58 =
+            app
+              String.isDecimal
+              "9007199254740993"
         in
           case
-            $n330
+            $m58
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n330
-              of
-                (Maybe.Just#0 $n331) ->
-                  app
-                    String.fromFloat
-                    $n331
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "9007199254740993"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n329 =
+        case
+          $n327
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n327
+            of
+              (Maybe.Just#0 $n328) ->
+                app
+                  String.fromFloat
+                  $n328
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 9007199254740993"
         .value =
-          $n332
+          $n329
     let
-      $n335 =
+      $n330 =
         let
-          $n333 =
-            let
-              $m59 =
-                app
-                  String.isDecimal
-                  "2.2250738585072011e-308"
-            in
-              case
-                $m59
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "2.2250738585072011e-308"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m59 =
+            app
+              String.isDecimal
+              "2.2250738585072011e-308"
         in
           case
-            $n333
+            $m59
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n333
-              of
-                (Maybe.Just#0 $n334) ->
-                  app
-                    String.fromFloat
-                    $n334
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "2.2250738585072011e-308"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n332 =
+        case
+          $n330
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n330
+            of
+              (Maybe.Just#0 $n331) ->
+                app
+                  String.fromFloat
+                  $n331
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 2.2250738585072011e-308"
         .value =
-          $n335
+          $n332
     let
-      $n338 =
+      $n333 =
         let
-          $n336 =
-            let
-              $m60 =
-                app
-                  String.isDecimal
-                  "1e400"
-            in
-              case
-                $m60
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "1e400"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m60 =
+            app
+              String.isDecimal
+              "1e400"
         in
           case
-            $n336
+            $m60
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n336
-              of
-                (Maybe.Just#0 $n337) ->
-                  app
-                    String.fromFloat
-                    $n337
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "1e400"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n335 =
+        case
+          $n333
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n333
+            of
+              (Maybe.Just#0 $n334) ->
+                app
+                  String.fromFloat
+                  $n334
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 1e400"
         .value =
-          $n338
+          $n335
     let
-      $n341 =
+      $n336 =
         let
-          $n339 =
-            let
-              $m61 =
-                app
-                  String.isDecimal
-                  "-"
-            in
-              case
-                $m61
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "-"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m61 =
+            app
+              String.isDecimal
+              "-"
         in
           case
-            $n339
+            $m61
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n339
-              of
-                (Maybe.Just#0 $n340) ->
-                  app
-                    String.fromFloat
-                    $n340
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "-"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n338 =
+        case
+          $n336
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n336
+            of
+              (Maybe.Just#0 $n337) ->
+                app
+                  String.fromFloat
+                  $n337
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat -"
         .value =
-          $n341
+          $n338
     let
-      $n344 =
+      $n339 =
         let
-          $n342 =
-            let
-              $m62 =
-                app
-                  String.isDecimal
-                  "1_000"
-            in
-              case
-                $m62
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim f64_from_decimal
-                      "1_000"
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
+          $m62 =
+            app
+              String.isDecimal
+              "1_000"
         in
           case
-            $n342
+            $m62
           of
-            (Maybe.Just#0 _) ->
-              case
-                $n342
-              of
-                (Maybe.Just#0 $n343) ->
-                  app
-                    String.fromFloat
-                    $n343
+            Basics.True#0 ->
+              Maybe.Just#0
+                prim f64_from_decimal
+                  "1_000"
+            Basics.False#1 ->
+              Maybe.Nothing#1
 
-            Maybe.Nothing#1 ->
-              "Nothing"
+      $n341 =
+        case
+          $n339
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n339
+            of
+              (Maybe.Just#0 $n340) ->
+                app
+                  String.fromFloat
+                  $n340
+
+          Maybe.Nothing#1 ->
+            "Nothing"
 
     in
       record
         .name =
           "toFloat 1_000"
         .value =
-          $n344
+          $n341
 

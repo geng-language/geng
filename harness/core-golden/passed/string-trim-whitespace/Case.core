@@ -27,86 +27,72 @@ codes =
         Basics.True#0 ->
           "(empty)"
         Basics.False#1 ->
-          let
-            $n10 =
+          app
+            String.join
+            "+"
+            let
+              $n0 =
+                Array.Builder.pushLast
+              $n1 =
+                prim tr_new
+                  0i32
+              $n2 =
+                prim str_foldl
+                  s
+                  $n1
+                  $n0
+              $n5 =
+                prim tr_to_array
+                  $n2
+            in
               let
-                $n5 =
-                  let
-                    $n2 =
-                      let
-                        $n0 =
-                          Array.Builder.pushLast
-                      in
-                        let
-                          $n1 =
-                            prim tr_new
-                              0i32
-                        in
-                          prim str_foldl
-                            s
-                            $n1
-                            $n0
-                  in
-                    prim tr_to_array
-                      $n2
+                $n6 =
+                  prim arr_length
+                    $n5
               in
                 let
                   $n7 =
-                    \c ->
-                      let
-                        $n3 =
-                          prim char_to_i32
-                            c
-                      in
+                    app
+                      Array.mapHelp
+                      \c ->
                         let
-                          $m0 =
-                            prim i32_lt
-                              $n3
-                              0i32
+                          $n3 =
+                            prim char_to_i32
+                              c
                         in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n4 =
-                                  app
-                                    String.intDigits
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $n3
+                                0i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n4 =
+                                    app
+                                      String.intDigits
+                                      $n3
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n4
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
                                     $n3
-                              in
-                                prim str_append
-                                  "-"
-                                  $n4
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n3
 
+                      $n5
+                      0i32
+                      $n6
+                      prim tr_new
+                        $n6
                 in
-                  let
-                    $n8 =
-                      prim arr_length
-                        $n5
-                  in
-                    let
-                      $n9 =
-                        app
-                          Array.mapHelp
-                          $n7
-                          $n5
-                          0i32
-                          $n8
-                          prim tr_new
-                            $n8
-                    in
-                      prim tr_to_array
-                        $n9
-          in
-            app
-              String.join
-              "+"
-              $n10
+                  prim tr_to_array
+                    $n7
 
 
 notWs : (String.String, String.String -> { name : String.String, value : String.String })
@@ -121,16 +107,14 @@ notWs =
         app
           Case.codes
           let
+            $n0 =
+              prim str_append
+                "x"
+                c
             $n1 =
-              let
-                $n0 =
-                  prim str_append
-                    "x"
-                    c
-              in
-                prim str_append
-                  c
-                  $n0
+              prim str_append
+                c
+                $n0
           in
             app
               String.trimRight
@@ -161,16 +145,14 @@ results =
         app
           Case.codes
           let
+            $n0 =
+              prim str_append
+                "x"
+                "	"
             $n1 =
-              let
-                $n0 =
-                  prim str_append
-                    "x"
-                    "	"
-              in
-                prim str_append
-                  "	"
-                  $n0
+              prim str_append
+                "	"
+                $n0
           in
             app
               String.trimRight
@@ -186,18 +168,16 @@ results =
         app
           Case.codes
           let
+            $n2 =
+              prim str_append
+                "x"
+                "
+"
             $n3 =
-              let
-                $n2 =
-                  prim str_append
-                    "x"
-                    "
+              prim str_append
+                "
 "
-              in
-                prim str_append
-                  "
-"
-                  $n2
+                $n2
           in
             app
               String.trimRight
@@ -213,16 +193,14 @@ results =
         app
           Case.codes
           let
+            $n4 =
+              prim str_append
+                "x"
+                ""
             $n5 =
-              let
-                $n4 =
-                  prim str_append
-                    "x"
-                    ""
-              in
-                prim str_append
-                  ""
-                  $n4
+              prim str_append
+                ""
+                $n4
           in
             app
               String.trimRight
@@ -238,16 +216,14 @@ results =
         app
           Case.codes
           let
+            $n6 =
+              prim str_append
+                "x"
+                ""
             $n7 =
-              let
-                $n6 =
-                  prim str_append
-                    "x"
-                    ""
-              in
-                prim str_append
-                  ""
-                  $n6
+              prim str_append
+                ""
+                $n6
           in
             app
               String.trimRight
@@ -263,16 +239,14 @@ results =
         app
           Case.codes
           let
+            $n8 =
+              prim str_append
+                "x"
+                ""
             $n9 =
-              let
-                $n8 =
-                  prim str_append
-                    "x"
-                    ""
-              in
-                prim str_append
-                  ""
-                  $n8
+              prim str_append
+                ""
+                $n8
           in
             app
               String.trimRight
@@ -288,16 +262,14 @@ results =
         app
           Case.codes
           let
+            $n10 =
+              prim str_append
+                "x"
+                " "
             $n11 =
-              let
-                $n10 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n10
+              prim str_append
+                " "
+                $n10
           in
             app
               String.trimRight
@@ -313,16 +285,14 @@ results =
         app
           Case.codes
           let
+            $n12 =
+              prim str_append
+                "x"
+                ""
             $n13 =
-              let
-                $n12 =
-                  prim str_append
-                    "x"
-                    ""
-              in
-                prim str_append
-                  ""
-                  $n12
+              prim str_append
+                ""
+                $n12
           in
             app
               String.trimRight
@@ -338,16 +308,14 @@ results =
         app
           Case.codes
           let
+            $n14 =
+              prim str_append
+                "x"
+                " "
             $n15 =
-              let
-                $n14 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n14
+              prim str_append
+                " "
+                $n14
           in
             app
               String.trimRight
@@ -363,16 +331,14 @@ results =
         app
           Case.codes
           let
+            $n16 =
+              prim str_append
+                "x"
+                " "
             $n17 =
-              let
-                $n16 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n16
+              prim str_append
+                " "
+                $n16
           in
             app
               String.trimRight
@@ -388,16 +354,14 @@ results =
         app
           Case.codes
           let
+            $n18 =
+              prim str_append
+                "x"
+                " "
             $n19 =
-              let
-                $n18 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n18
+              prim str_append
+                " "
+                $n18
           in
             app
               String.trimRight
@@ -413,16 +377,14 @@ results =
         app
           Case.codes
           let
+            $n20 =
+              prim str_append
+                "x"
+                " "
             $n21 =
-              let
-                $n20 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n20
+              prim str_append
+                " "
+                $n20
           in
             app
               String.trimRight
@@ -438,16 +400,14 @@ results =
         app
           Case.codes
           let
+            $n22 =
+              prim str_append
+                "x"
+                " "
             $n23 =
-              let
-                $n22 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n22
+              prim str_append
+                " "
+                $n22
           in
             app
               String.trimRight
@@ -463,16 +423,14 @@ results =
         app
           Case.codes
           let
+            $n24 =
+              prim str_append
+                "x"
+                " "
             $n25 =
-              let
-                $n24 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n24
+              prim str_append
+                " "
+                $n24
           in
             app
               String.trimRight
@@ -488,16 +446,14 @@ results =
         app
           Case.codes
           let
+            $n26 =
+              prim str_append
+                "x"
+                " "
             $n27 =
-              let
-                $n26 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n26
+              prim str_append
+                " "
+                $n26
           in
             app
               String.trimRight
@@ -513,16 +469,14 @@ results =
         app
           Case.codes
           let
+            $n28 =
+              prim str_append
+                "x"
+                " "
             $n29 =
-              let
-                $n28 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n28
+              prim str_append
+                " "
+                $n28
           in
             app
               String.trimRight
@@ -538,16 +492,14 @@ results =
         app
           Case.codes
           let
+            $n30 =
+              prim str_append
+                "x"
+                " "
             $n31 =
-              let
-                $n30 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n30
+              prim str_append
+                " "
+                $n30
           in
             app
               String.trimRight
@@ -563,16 +515,14 @@ results =
         app
           Case.codes
           let
+            $n32 =
+              prim str_append
+                "x"
+                " "
             $n33 =
-              let
-                $n32 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n32
+              prim str_append
+                " "
+                $n32
           in
             app
               String.trimRight
@@ -588,16 +538,14 @@ results =
         app
           Case.codes
           let
+            $n34 =
+              prim str_append
+                "x"
+                " "
             $n35 =
-              let
-                $n34 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n34
+              prim str_append
+                " "
+                $n34
           in
             app
               String.trimRight
@@ -613,16 +561,14 @@ results =
         app
           Case.codes
           let
+            $n36 =
+              prim str_append
+                "x"
+                " "
             $n37 =
-              let
-                $n36 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n36
+              prim str_append
+                " "
+                $n36
           in
             app
               String.trimRight
@@ -638,16 +584,14 @@ results =
         app
           Case.codes
           let
+            $n38 =
+              prim str_append
+                "x"
+                " "
             $n39 =
-              let
-                $n38 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n38
+              prim str_append
+                " "
+                $n38
           in
             app
               String.trimRight
@@ -663,16 +607,14 @@ results =
         app
           Case.codes
           let
+            $n40 =
+              prim str_append
+                "x"
+                " "
             $n41 =
-              let
-                $n40 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n40
+              prim str_append
+                " "
+                $n40
           in
             app
               String.trimRight
@@ -688,16 +630,14 @@ results =
         app
           Case.codes
           let
+            $n42 =
+              prim str_append
+                "x"
+                " "
             $n43 =
-              let
-                $n42 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n42
+              prim str_append
+                " "
+                $n42
           in
             app
               String.trimRight
@@ -713,16 +653,14 @@ results =
         app
           Case.codes
           let
+            $n44 =
+              prim str_append
+                "x"
+                " "
             $n45 =
-              let
-                $n44 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n44
+              prim str_append
+                " "
+                $n44
           in
             app
               String.trimRight
@@ -738,16 +676,14 @@ results =
         app
           Case.codes
           let
+            $n46 =
+              prim str_append
+                "x"
+                " "
             $n47 =
-              let
-                $n46 =
-                  prim str_append
-                    "x"
-                    " "
-              in
-                prim str_append
-                  " "
-                  $n46
+              prim str_append
+                " "
+                $n46
           in
             app
               String.trimRight
@@ -763,16 +699,14 @@ results =
         app
           Case.codes
           let
+            $n48 =
+              prim str_append
+                "x"
+                "　"
             $n49 =
-              let
-                $n48 =
-                  prim str_append
-                    "x"
-                    "　"
-              in
-                prim str_append
-                  "　"
-                  $n48
+              prim str_append
+                "　"
+                $n48
           in
             app
               String.trimRight
@@ -788,16 +722,14 @@ results =
         app
           Case.codes
           let
+            $n50 =
+              prim str_append
+                "x"
+                "​"
             $n51 =
-              let
-                $n50 =
-                  prim str_append
-                    "x"
-                    "​"
-              in
-                prim str_append
-                  "​"
-                  $n50
+              prim str_append
+                "​"
+                $n50
           in
             app
               String.trimRight
@@ -813,16 +745,14 @@ results =
         app
           Case.codes
           let
+            $n52 =
+              prim str_append
+                "x"
+                "﻿"
             $n53 =
-              let
-                $n52 =
-                  prim str_append
-                    "x"
-                    "﻿"
-              in
-                prim str_append
-                  "﻿"
-                  $n52
+              prim str_append
+                "﻿"
+                $n52
           in
             app
               String.trimRight
@@ -838,16 +768,14 @@ results =
         app
           Case.codes
           let
+            $n54 =
+              prim str_append
+                "x"
+                "᠎"
             $n55 =
-              let
-                $n54 =
-                  prim str_append
-                    "x"
-                    "᠎"
-              in
-                prim str_append
-                  "᠎"
-                  $n54
+              prim str_append
+                "᠎"
+                $n54
           in
             app
               String.trimRight
@@ -863,16 +791,14 @@ results =
         app
           Case.codes
           let
+            $n56 =
+              prim str_append
+                "x"
+                "⁠"
             $n57 =
-              let
-                $n56 =
-                  prim str_append
-                    "x"
-                    "⁠"
-              in
-                prim str_append
-                  "⁠"
-                  $n56
+              prim str_append
+                "⁠"
+                $n56
           in
             app
               String.trimRight
@@ -1090,16 +1016,14 @@ ws =
         app
           Case.codes
           let
+            $n0 =
+              prim str_append
+                "x"
+                c
             $n1 =
-              let
-                $n0 =
-                  prim str_append
-                    "x"
-                    c
-              in
-                prim str_append
-                  c
-                  $n0
+              prim str_append
+                c
+                $n0
           in
             app
               String.trimRight

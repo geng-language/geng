@@ -57,29 +57,25 @@ allSame =
               (Maybe.Just#0 { first = first, rest = rest }) ->
                 let
                   $n1 =
-                    \item ->
-                      app
-                        access .eq
-                          $w0
-                        item
-                        first
+                    app
+                      Basics.composeL
+                      Basics.not
+                      \item ->
+                        app
+                          access .eq
+                            $w0
+                          item
+                          first
                 in
                   let
                     $m1 =
-                      let
-                        $n2 =
-                          app
-                            Basics.composeL
-                            Basics.not
-                            $n1
-                      in
-                        app
-                          Array.findFirstHelp
-                          $n2
+                      app
+                        Array.findFirstHelp
+                        $n1
+                        rest
+                        0i32
+                        prim arr_length
                           rest
-                          0i32
-                          prim arr_length
-                            rest
                   in
                     case
                       $m1
@@ -140,60 +136,54 @@ allSame$s7983b196 =
             (Maybe.Just#0 { first = first, rest = rest }) ->
               let
                 $n9 =
-                  \item ->
-                    let
-                      $m1 =
+                  app
+                    Basics.composeL
+                    Basics.not
+                    \item ->
+                      let
+                        $n5 =
+                          access .x
+                            item
+                        $n6 =
+                          access .x
+                            first
+                      in
                         let
-                          $n5 =
-                            access .x
-                              item
-                        in
-                          let
-                            $n6 =
-                              access .x
-                                first
-                          in
+                          $m1 =
                             prim i32_eq
                               $n5
                               $n6
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n7 =
-                              access .y
-                                item
-                          in
-                            let
-                              $n8 =
-                                access .y
-                                  first
-                            in
-                              prim i32_eq
-                                $n7
-                                $n8
-                        Basics.False#1 ->
-                          Basics.False#1
+                        in
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n7 =
+                                  access .y
+                                    item
+                              in
+                                let
+                                  $n8 =
+                                    access .y
+                                      first
+                                in
+                                  prim i32_eq
+                                    $n7
+                                    $n8
+                            Basics.False#1 ->
+                              Basics.False#1
 
               in
                 let
                   $m2 =
-                    let
-                      $n10 =
-                        app
-                          Basics.composeL
-                          Basics.not
-                          $n9
-                    in
-                      app
-                        Array.findFirstHelp
-                        $n10
+                    app
+                      Array.findFirstHelp
+                      $n9
+                      rest
+                      0i32
+                      prim arr_length
                         rest
-                        0i32
-                        prim arr_length
-                          rest
                 in
                   case
                     $m2

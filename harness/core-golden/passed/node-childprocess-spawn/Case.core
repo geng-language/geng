@@ -17,59 +17,132 @@ module Case
 exitAnswer : (ChildProcess.Child -> Task.Internal.Task x String.String)
 exitAnswer =
   \child ->
-    let
-      $n2 =
-        app
-          ChildProcess.waitForExit
-          child
-    in
-      app
-        Task.map
-        \code ->
-          let
-            $n1 =
-              let
-                $m0 =
-                  prim i32_lt
-                    code
-                    0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    let
-                      $n0 =
-                        app
-                          String.intDigits
-                          code
-                    in
-                      prim str_append
-                        "-"
-                        $n0
-                  Basics.False#1 ->
-                    app
-                      String.intDigits
-                      prim i32_neg
+    app
+      Task.map
+      \code ->
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  code
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
                         code
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      code
 
-          in
-            prim str_append
-              "exit "
-              $n1
-        $n2
+        in
+          prim str_append
+            "exit "
+            $n1
+      app
+        ChildProcess.waitForExit
+        child
 
 exitCode : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
 exitCode =
   \cp ->
-    let
-      $n4 =
+    app
+      Task.andThen
+      \child ->
         app
-          ChildProcess.spawn
-          cp
-          "exit"
-          array
-            "3"
+          Task.map
+          \code ->
+            let
+              $n1 =
+                let
+                  $m0 =
+                    case
+                      child
+                    of
+                      (ChildProcess.Child#0 $n0) ->
+                        access .streams
+                          $n0
+
+                in
+                  case
+                    $m0
+                  of
+                    (Maybe.Just#0 _) ->
+                      ", streams"
+                    Maybe.Nothing#1 ->
+                      ", no streams"
+
+            in
+              prim str_append
+                code
+                $n1
+          app
+            Case.exitAnswer
+            child
+      app
+        ChildProcess.spawn
+        cp
+        "exit"
+        array
+          "3"
+        record
+          .connection =
+            ChildProcess.Ignored#2
+          .environmentVariables =
+            ChildProcess.InheritEnvironmentVariables#0
+          .runDuration =
+            ChildProcess.NoLimit#0
+          .shell =
+            ChildProcess.DefaultShell#1
+          .workingDirectory =
+            ChildProcess.InheritWorkingDirectory#0
+
+killed : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+killed =
+  \cp ->
+    app
+      Task.andThen
+      \child ->
+        app
+          Task.andThen
+          \code ->
+            app
+              Task.map
+              \$0 ->
+                prim str_append
+                  code
+                  ", killed twice"
+              app
+                ChildProcess.kill
+                child
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Case.exitAnswer
+                child
+            app
+              ChildProcess.kill
+              child
+      app
+        ChildProcess.spawn
+        cp
+        "sleep"
+        array
+          "10"
+        update
           record
             .connection =
               ChildProcess.Ignored#2
@@ -81,140 +154,35 @@ exitCode =
               ChildProcess.DefaultShell#1
             .workingDirectory =
               ChildProcess.InheritWorkingDirectory#0
-    in
-      app
-        Task.andThen
-        \child ->
-          let
-            $n2 =
-              app
-                Case.exitAnswer
-                child
-          in
-            app
-              Task.map
-              \code ->
-                let
-                  $n1 =
-                    let
-                      $m0 =
-                        case
-                          child
-                        of
-                          (ChildProcess.Child#0 $n0) ->
-                            access .streams
-                              $n0
-
-                    in
-                      case
-                        $m0
-                      of
-                        (Maybe.Just#0 _) ->
-                          ", streams"
-                        Maybe.Nothing#1 ->
-                          ", no streams"
-
-                in
-                  prim str_append
-                    code
-                    $n1
-              $n2
-        $n4
-
-killed : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
-killed =
-  \cp ->
-    let
-      $n6 =
-        app
-          ChildProcess.spawn
-          cp
-          "sleep"
-          array
-            "10"
-          update
-            record
-              .connection =
-                ChildProcess.Ignored#2
-              .environmentVariables =
-                ChildProcess.InheritEnvironmentVariables#0
-              .runDuration =
-                ChildProcess.NoLimit#0
-              .shell =
-                ChildProcess.DefaultShell#1
-              .workingDirectory =
-                ChildProcess.InheritWorkingDirectory#0
-            .shell =
-              ChildProcess.NoShell#0
-    in
-      app
-        Task.andThen
-        \child ->
-          let
-            $n4 =
-              let
-                $n0 =
-                  app
-                    ChildProcess.kill
-                    child
-              in
-                app
-                  Task.andThen
-                  \$0 ->
-                    app
-                      Case.exitAnswer
-                      child
-                  $n0
-          in
-            app
-              Task.andThen
-              \code ->
-                let
-                  $n2 =
-                    app
-                      ChildProcess.kill
-                      child
-                in
-                  app
-                    Task.map
-                    \$0 ->
-                      prim str_append
-                        code
-                        ", killed twice"
-                    $n2
-              $n4
-        $n6
+          .shell =
+            ChildProcess.NoShell#0
 
 missing : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
 missing =
   \cp ->
-    let
-      $n0 =
-        app
-          ChildProcess.spawn
-          cp
-          "geng-no-such-program"
-          array
-            "x"
-          update
-            record
-              .connection =
-                ChildProcess.Ignored#2
-              .environmentVariables =
-                ChildProcess.InheritEnvironmentVariables#0
-              .runDuration =
-                ChildProcess.NoLimit#0
-              .shell =
-                ChildProcess.DefaultShell#1
-              .workingDirectory =
-                ChildProcess.InheritWorkingDirectory#0
-            .shell =
-              ChildProcess.NoShell#0
-    in
+    app
+      Task.andThen
+      Case.exitAnswer
       app
-        Task.andThen
-        Case.exitAnswer
-        $n0
+        ChildProcess.spawn
+        cp
+        "geng-no-such-program"
+        array
+          "x"
+        update
+          record
+            .connection =
+              ChildProcess.Ignored#2
+            .environmentVariables =
+              ChildProcess.InheritEnvironmentVariables#0
+            .runDuration =
+              ChildProcess.NoLimit#0
+            .shell =
+              ChildProcess.DefaultShell#1
+            .workingDirectory =
+              ChildProcess.InheritWorkingDirectory#0
+          .shell =
+            ChildProcess.NoShell#0
 
 options : (ChildProcess.Connection -> { connection : ChildProcess.Connection, environmentVariables : ChildProcess.EnvironmentVariables, runDuration : ChildProcess.RunDuration, shell : ChildProcess.Shell, workingDirectory : ChildProcess.WorkingDirectory })
 options =
@@ -234,281 +202,176 @@ options =
 outOfTime : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
 outOfTime =
   \cp ->
-    let
-      $n0 =
-        app
-          ChildProcess.spawn
-          cp
-          "sleep"
-          array
-            "10"
-          update
-            record
-              .connection =
-                ChildProcess.Ignored#2
-              .environmentVariables =
-                ChildProcess.InheritEnvironmentVariables#0
-              .runDuration =
-                ChildProcess.NoLimit#0
-              .shell =
-                ChildProcess.DefaultShell#1
-              .workingDirectory =
-                ChildProcess.InheritWorkingDirectory#0
-            .runDuration =
-              ChildProcess.Milliseconds#1
-                50i32
-            .shell =
-              ChildProcess.NoShell#0
-    in
+    app
+      Task.andThen
+      Case.exitAnswer
       app
-        Task.andThen
-        Case.exitAnswer
-        $n0
+        ChildProcess.spawn
+        cp
+        "sleep"
+        array
+          "10"
+        update
+          record
+            .connection =
+              ChildProcess.Ignored#2
+            .environmentVariables =
+              ChildProcess.InheritEnvironmentVariables#0
+            .runDuration =
+              ChildProcess.NoLimit#0
+            .shell =
+              ChildProcess.DefaultShell#1
+            .workingDirectory =
+              ChildProcess.InheritWorkingDirectory#0
+          .runDuration =
+            ChildProcess.Milliseconds#1
+              50i32
+          .shell =
+            ChildProcess.NoShell#0
 
 readAll : (Stream.Readable Bytes.Bytes -> Task.Internal.Task x String.String)
 readAll =
   \readable ->
-    let
-      $n7 =
-        let
-          $n4 =
-            \chunk, acc ->
-              Result.Ok#0
-                let
-                  $n2 =
-                    let
-                      $n0 =
-                        let
-                          $m0 =
-                            prim str_utf8_valid
-                              chunk
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Maybe.Just#0
-                                prim str_from_utf8
-                                  chunk
-                            Basics.False#1 ->
-                              Maybe.Nothing#1
+    app
+      Task.onError
+      \e ->
+        app
+          Task.succeed
+          let
+            $n4 =
+              case
+                e
+              of
+                Stream.Closed#0 ->
+                  "Closed"
+                (Stream.Cancelled#1 _) ->
+                  case
+                    e
+                  of
+                    (Stream.Cancelled#1 $n3) ->
+                      prim str_append
+                        "Cancelled: "
+                        $n3
 
-                    in
-                      case
-                        $n0
-                      of
-                        (Maybe.Just#0 _) ->
-                          case
-                            $n0
-                          of
-                            (Maybe.Just#0 $n1) ->
-                              $n1
+                Stream.Locked#2 ->
+                  "Locked"
 
-                        Maybe.Nothing#1 ->
-                          "<not UTF-8>"
-
-                in
-                  prim str_append
-                    acc
-                    $n2
-        in
-          app
-            Stream.readUntilClosedHelper
-            $n4
-            ""
-            readable
-    in
+          in
+            prim str_append
+              "stream error "
+              $n4
       app
-        Task.onError
-        \e ->
-          app
-            Task.succeed
+        Stream.readUntilClosedHelper
+        \chunk, acc ->
+          Result.Ok#0
             let
-              $n6 =
-                case
-                  e
-                of
-                  Stream.Closed#0 ->
-                    "Closed"
-                  (Stream.Cancelled#1 _) ->
-                    case
-                      e
-                    of
-                      (Stream.Cancelled#1 $n5) ->
-                        prim str_append
-                          "Cancelled: "
-                          $n5
+              $n0 =
+                let
+                  $m0 =
+                    prim str_utf8_valid
+                      chunk
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim str_from_utf8
+                          chunk
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
 
-                  Stream.Locked#2 ->
-                    "Locked"
+              $n2 =
+                case
+                  $n0
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n0
+                    of
+                      (Maybe.Just#0 $n1) ->
+                        $n1
+
+                  Maybe.Nothing#1 ->
+                    "<not UTF-8>"
 
             in
               prim str_append
-                "stream error "
-                $n6
-        $n7
+                acc
+                $n2
+        ""
+        readable
 
 noShellArguments : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
 noShellArguments =
   \cp ->
-    let
-      $n8 =
-        app
-          ChildProcess.spawn
-          cp
-          "echo"
-          array
-            "two words"
-            "and more"
-          update
-            record
-              .connection =
-                ChildProcess.External#1
-              .environmentVariables =
-                ChildProcess.InheritEnvironmentVariables#0
-              .runDuration =
-                ChildProcess.NoLimit#0
-              .shell =
-                ChildProcess.DefaultShell#1
-              .workingDirectory =
-                ChildProcess.InheritWorkingDirectory#0
-            .shell =
-              ChildProcess.NoShell#0
-    in
-      app
-        Task.andThen
-        \child ->
-          let
-            $m0 =
-              case
-                child
-              of
-                (ChildProcess.Child#0 $n0) ->
-                  access .streams
-                    $n0
-
-          in
+    app
+      Task.andThen
+      \child ->
+        let
+          $m0 =
             case
-              $m0
+              child
             of
-              Maybe.Nothing#1 ->
-                app
-                  Task.succeed
-                  "no streams"
-              (Maybe.Just#0 _) ->
-                case
-                  $m0
-                of
-                  (Maybe.Just#0 io) ->
-                    let
-                      $n6 =
-                        app
-                          Case.readAll
-                          access .output
-                            io
-                    in
+              (ChildProcess.Child#0 $n0) ->
+                access .streams
+                  $n0
+
+        in
+          case
+            $m0
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                "no streams"
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 io) ->
+                  app
+                    Task.andThen
+                    \out ->
                       app
-                        Task.andThen
-                        \out ->
+                        Task.map
+                        \code ->
                           let
-                            $n4 =
+                            $n1 =
                               app
-                                Case.exitAnswer
-                                child
+                                String.trimRight
+                                app
+                                  String.trimLeft
+                                  out
+                            $n2 =
+                              prim str_append
+                                ", "
+                                code
+                            $n3 =
+                              prim str_append
+                                $n1
+                                $n2
                           in
-                            app
-                              Task.map
-                              \code ->
-                                let
-                                  $n3 =
-                                    let
-                                      $n1 =
-                                        app
-                                          String.trimRight
-                                          app
-                                            String.trimLeft
-                                            out
-                                    in
-                                      let
-                                        $n2 =
-                                          prim str_append
-                                            ", "
-                                            code
-                                      in
-                                        prim str_append
-                                          $n1
-                                          $n2
-                                in
-                                  prim str_append
-                                    "read "
-                                    $n3
-                              $n4
-                        $n6
+                            prim str_append
+                              "read "
+                              $n3
+                        app
+                          Case.exitAnswer
+                          child
+                    app
+                      Case.readAll
+                      access .output
+                        io
 
 
-        $n8
-
-row : (String.String, Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String -> Task.Internal.Task Basics.Never String.String)
-row =
-  \name, task ->
-    let
-      $n6 =
-        app
-          Task.onError
-          \e ->
-            app
-              Task.succeed
-              let
-                $n3 =
-                  let
-                    $n1 =
-                      access .program
-                        e
-                  in
-                    let
-                      $n2 =
-                        let
-                          $n0 =
-                            access .errorCode
-                              e
-                        in
-                          prim str_append
-                            ": "
-                            $n0
-                    in
-                      prim str_append
-                        $n1
-                        $n2
-              in
-                prim str_append
-                  "could not start "
-                  $n3
-          task
-    in
       app
-        Task.map
-        \value ->
-          let
-            $n5 =
-              prim str_append
-                ": "
-                value
-          in
-            prim str_append
-              name
-              $n5
-        $n6
-
-talk : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
-talk =
-  \cp ->
-    let
-      $n15 =
-        app
-          ChildProcess.spawn
-          cp
-          "cat"
-          array
+        ChildProcess.spawn
+        cp
+        "echo"
+        array
+          "two words"
+          "and more"
+        update
           record
             .connection =
               ChildProcess.External#1
@@ -520,110 +383,145 @@ talk =
               ChildProcess.DefaultShell#1
             .workingDirectory =
               ChildProcess.InheritWorkingDirectory#0
-    in
-      app
-        Task.andThen
-        \child ->
-          let
-            $m0 =
-              case
-                child
-              of
-                (ChildProcess.Child#0 $n0) ->
-                  access .streams
-                    $n0
+          .shell =
+            ChildProcess.NoShell#0
 
-          in
+row : (String.String, Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map
+      \value ->
+        let
+          $n4 =
+            prim str_append
+              ": "
+              value
+        in
+          prim str_append
+            name
+            $n4
+      app
+        Task.onError
+        \e ->
+          app
+            Task.succeed
+            let
+              $n1 =
+                access .program
+                  e
+              $n0 =
+                access .errorCode
+                  e
+              $n2 =
+                prim str_append
+                  ": "
+                  $n0
+              $n3 =
+                prim str_append
+                  $n1
+                  $n2
+            in
+              prim str_append
+                "could not start "
+                $n3
+        task
+
+talk : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+talk =
+  \cp ->
+    app
+      Task.andThen
+      \child ->
+        let
+          $m0 =
             case
-              $m0
+              child
             of
-              Maybe.Nothing#1 ->
-                app
-                  Task.succeed
-                  "no streams"
-              (Maybe.Just#0 _) ->
-                case
-                  $m0
-                of
-                  (Maybe.Just#0 io) ->
-                    let
-                      $n13 =
-                        let
-                          $n7 =
-                            let
-                              $n5 =
-                                let
-                                  $n3 =
-                                    let
-                                      $n1 =
-                                        app
-                                          Stream.write
-                                          app
-                                            Bytes.fromString
-                                            "hello"
-                                          access .input
-                                            io
-                                    in
-                                      app
-                                        Task.andThen
-                                        Stream.closeWritable
-                                        $n1
-                                in
-                                  app
-                                    Task.map
-                                    \$0 ->
-                                      record
-                                    $n3
-                            in
-                              app
-                                Task.onError
-                                \e ->
-                                  app
-                                    Task.succeed
-                                    record
-                                $n5
-                        in
+              (ChildProcess.Child#0 $n0) ->
+                access .streams
+                  $n0
+
+        in
+          case
+            $m0
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                "no streams"
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 io) ->
+                  app
+                    Task.andThen
+                    \out ->
+                      app
+                        Task.map
+                        \code ->
+                          let
+                            $n1 =
+                              prim str_append
+                                ", "
+                                code
+                            $n2 =
+                              prim str_append
+                                out
+                                $n1
+                          in
+                            prim str_append
+                              "read "
+                              $n2
+                        app
+                          Case.exitAnswer
+                          child
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Case.readAll
+                          access .output
+                            io
+                      app
+                        Task.onError
+                        \e ->
+                          app
+                            Task.succeed
+                            record
+                        app
+                          Task.map
+                          \$0 ->
+                            record
                           app
                             Task.andThen
-                            \$0 ->
-                              app
-                                Case.readAll
-                                access .output
-                                  io
-                            $n7
-                    in
-                      app
-                        Task.andThen
-                        \out ->
-                          let
-                            $n11 =
-                              app
-                                Case.exitAnswer
-                                child
-                          in
+                            Stream.closeWritable
                             app
-                              Task.map
-                              \code ->
-                                let
-                                  $n10 =
-                                    let
-                                      $n9 =
-                                        prim str_append
-                                          ", "
-                                          code
-                                    in
-                                      prim str_append
-                                        out
-                                        $n9
-                                in
-                                  prim str_append
-                                    "read "
-                                    $n10
-                              $n11
-                        $n13
+                              Stream.write
+                              app
+                                Bytes.fromString
+                                "hello"
+                              access .input
+                                io
 
 
-        $n15
+      app
+        ChildProcess.spawn
+        cp
+        "cat"
+        array
+        record
+          .connection =
+            ChildProcess.External#1
+          .environmentVariables =
+            ChildProcess.InheritEnvironmentVariables#0
+          .runDuration =
+            ChildProcess.NoLimit#0
+          .shell =
+            ChildProcess.DefaultShell#1
+          .workingDirectory =
+            ChildProcess.InheritWorkingDirectory#0
 
 text : (Bytes.Bytes -> String.String)
 text =
@@ -653,8 +551,8 @@ text =
           case
             $n0
           of
-            (Maybe.Just#0 $n2) ->
-              $n2
+            (Maybe.Just#0 $n1) ->
+              $n1
 
         Maybe.Nothing#1 ->
           "<not UTF-8>"
@@ -663,196 +561,164 @@ text =
 waitTwice : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
 waitTwice =
   \cp ->
-    let
-      $n5 =
+    app
+      Task.andThen
+      \child ->
         app
-          ChildProcess.spawn
-          cp
-          "exit"
-          array
-            "4"
-          record
-            .connection =
-              ChildProcess.Ignored#2
-            .environmentVariables =
-              ChildProcess.InheritEnvironmentVariables#0
-            .runDuration =
-              ChildProcess.NoLimit#0
-            .shell =
-              ChildProcess.DefaultShell#1
-            .workingDirectory =
-              ChildProcess.InheritWorkingDirectory#0
-    in
-      app
-        Task.andThen
-        \child ->
-          let
-            $n3 =
+          Task.andThen
+          \first ->
+            app
+              Task.map
+              \second ->
+                let
+                  $n0 =
+                    prim str_append
+                      " then "
+                      second
+                in
+                  prim str_append
+                    first
+                    $n0
               app
                 Case.exitAnswer
                 child
-          in
-            app
-              Task.andThen
-              \first ->
-                let
-                  $n1 =
-                    app
-                      Case.exitAnswer
-                      child
-                in
-                  app
-                    Task.map
-                    \second ->
-                      let
-                        $n0 =
-                          prim str_append
-                            " then "
-                            second
-                      in
-                        prim str_append
-                          first
-                          $n0
-                    $n1
-              $n3
-        $n5
+          app
+            Case.exitAnswer
+            child
+      app
+        ChildProcess.spawn
+        cp
+        "exit"
+        array
+          "4"
+        record
+          .connection =
+            ChildProcess.Ignored#2
+          .environmentVariables =
+            ChildProcess.InheritEnvironmentVariables#0
+          .runDuration =
+            ChildProcess.NoLimit#0
+          .shell =
+            ChildProcess.DefaultShell#1
+          .workingDirectory =
+            ChildProcess.InheritWorkingDirectory#0
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
 run =
   \write, cp ->
-    let
-      $n8 =
-        let
-          $n6 =
-            let
-              $n2 =
-                array
-                  app
-                    Case.row
-                    "External: write to cat and read it back"
-                    app
-                      Case.talk
-                      cp
-                  app
-                    Case.row
-                    "Ignored: an exit code"
-                    app
-                      Case.exitCode
-                      cp
-                  app
-                    Case.row
-                    "waiting twice answers the same code"
-                    app
-                      Case.waitTwice
-                      cp
-                  app
-                    Case.row
-                    "kill"
-                    app
-                      Case.killed
-                      cp
-                  app
-                    Case.row
-                    "a run duration"
-                    let
-                      $n0 =
-                        app
-                          ChildProcess.spawn
-                          cp
-                          "sleep"
-                          array
-                            "10"
-                          update
-                            record
-                              .connection =
-                                ChildProcess.Ignored#2
-                              .environmentVariables =
-                                ChildProcess.InheritEnvironmentVariables#0
-                              .runDuration =
-                                ChildProcess.NoLimit#0
-                              .shell =
-                                ChildProcess.DefaultShell#1
-                              .workingDirectory =
-                                ChildProcess.InheritWorkingDirectory#0
-                            .runDuration =
-                              ChildProcess.Milliseconds#1
-                                50i32
-                            .shell =
-                              ChildProcess.NoShell#0
-                    in
-                      app
-                        Task.andThen
-                        Case.exitAnswer
-                        $n0
-                  app
-                    Case.row
-                    "a program that is not there, without a shell"
-                    let
-                      $n1 =
-                        app
-                          ChildProcess.spawn
-                          cp
-                          "geng-no-such-program"
-                          array
-                            "x"
-                          update
-                            record
-                              .connection =
-                                ChildProcess.Ignored#2
-                              .environmentVariables =
-                                ChildProcess.InheritEnvironmentVariables#0
-                              .runDuration =
-                                ChildProcess.NoLimit#0
-                              .shell =
-                                ChildProcess.DefaultShell#1
-                              .workingDirectory =
-                                ChildProcess.InheritWorkingDirectory#0
-                            .shell =
-                              ChildProcess.NoShell#0
-                    in
-                      app
-                        Task.andThen
-                        Case.exitAnswer
-                        $n1
-                  app
-                    Case.row
-                    "arguments without a shell"
-                    app
-                      Case.noShellArguments
-                      cp
-            in
-              app
-                Task.sequence
-                $n2
-        in
-          app
-            Task.andThen
-            \lines ->
-              app
-                Task.sequence
-                let
-                  $n4 =
-                    prim arr_length
-                      lines
-                in
-                  let
-                    $n5 =
-                      app
-                        Array.mapHelp
-                        write
-                        lines
-                        0i32
-                        $n4
-                        prim tr_new
-                          $n4
-                  in
-                    prim tr_to_array
-                      $n5
-            $n6
-    in
+    app
+      Task.map
+      \$0 ->
+        record
       app
-        Task.map
-        \$0 ->
-          record
-        $n8
+        Task.andThen
+        \lines ->
+          app
+            Task.sequence
+            let
+              $n0 =
+                prim arr_length
+                  lines
+            in
+              let
+                $n1 =
+                  app
+                    Array.mapHelp
+                    write
+                    lines
+                    0i32
+                    $n0
+                    prim tr_new
+                      $n0
+              in
+                prim tr_to_array
+                  $n1
+        app
+          Task.sequence
+          array
+            app
+              Case.row
+              "External: write to cat and read it back"
+              app
+                Case.talk
+                cp
+            app
+              Case.row
+              "Ignored: an exit code"
+              app
+                Case.exitCode
+                cp
+            app
+              Case.row
+              "waiting twice answers the same code"
+              app
+                Case.waitTwice
+                cp
+            app
+              Case.row
+              "kill"
+              app
+                Case.killed
+                cp
+            app
+              Case.row
+              "a run duration"
+              app
+                Task.andThen
+                Case.exitAnswer
+                app
+                  ChildProcess.spawn
+                  cp
+                  "sleep"
+                  array
+                    "10"
+                  update
+                    record
+                      .connection =
+                        ChildProcess.Ignored#2
+                      .environmentVariables =
+                        ChildProcess.InheritEnvironmentVariables#0
+                      .runDuration =
+                        ChildProcess.NoLimit#0
+                      .shell =
+                        ChildProcess.DefaultShell#1
+                      .workingDirectory =
+                        ChildProcess.InheritWorkingDirectory#0
+                    .runDuration =
+                      ChildProcess.Milliseconds#1
+                        50i32
+                    .shell =
+                      ChildProcess.NoShell#0
+            app
+              Case.row
+              "a program that is not there, without a shell"
+              app
+                Task.andThen
+                Case.exitAnswer
+                app
+                  ChildProcess.spawn
+                  cp
+                  "geng-no-such-program"
+                  array
+                    "x"
+                  update
+                    record
+                      .connection =
+                        ChildProcess.Ignored#2
+                      .environmentVariables =
+                        ChildProcess.InheritEnvironmentVariables#0
+                      .runDuration =
+                        ChildProcess.NoLimit#0
+                      .shell =
+                        ChildProcess.DefaultShell#1
+                      .workingDirectory =
+                        ChildProcess.InheritWorkingDirectory#0
+                    .shell =
+                      ChildProcess.NoShell#0
+            app
+              Case.row
+              "arguments without a shell"
+              app
+                Case.noShellArguments
+                cp
 

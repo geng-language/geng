@@ -18,75 +18,65 @@ fromInts : (Array.Array Basics.Int -> Bytes.Bytes)
 fromInts =
   \ints ->
     let
-      $n5 =
-        let
-          $n4 =
+      $n1 =
+        prim arr_length
+          ints
+      $n2 =
+        app
+          Array.mapHelp
+          \n ->
             let
-              $n1 =
-                \n ->
-                  let
-                    $n0 =
-                      prim i32_to_u8
-                        n
-                  in
-                    Bytes.Encode.U8#3
-                      prim u8_to_i32
-                        $n0
+              $n0 =
+                prim i32_to_u8
+                  n
             in
-              let
-                $n2 =
-                  prim arr_length
-                    ints
-              in
-                let
-                  $n3 =
-                    app
-                      Array.mapHelp
-                      $n1
-                      ints
-                      0i32
-                      $n2
-                      prim tr_new
-                        $n2
-                in
-                  prim tr_to_array
-                    $n3
-        in
-          Bytes.Encode.Seq#8
-            record
-              .items =
-                $n4
-              .width =
-                app
-                  Bytes.Encode.getLengths
-                  0i32
-                  $n4
+              Bytes.Encode.U8#3
+                prim u8_to_i32
+                  $n0
+          ints
+          0i32
+          $n1
+          prim tr_new
+            $n1
+      $n3 =
+        prim tr_to_array
+          $n2
+      $n4 =
+        Bytes.Encode.Seq#8
+          record
+            .items =
+              $n3
+            .width =
+              app
+                Bytes.Encode.getLengths
+                0i32
+                $n3
     in
       let
-        $n9 =
+        $n8 =
           app
             Bytes.Encode.write
-            $n5
+            $n4
             let
-              $n8 =
+              $n7 =
                 case
-                  $n5
+                  $n4
                 of
                   (Bytes.Encode.Seq#8 _) ->
                     case
-                      $n5
+                      $n4
                     of
-                      (Bytes.Encode.Seq#8 { width = $n6 }) ->
-                        $n6
+                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
+                        $n5
 
 
             in
               prim bt_new
-                $n8
+                $n7
             0i32
       in
         prim bt_to_bytes
-          $n9
+          $n8
 
 read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
 read =
@@ -99,25 +89,25 @@ read =
     in
       let
         $n1 =
-          app
-            Bytes.Decode.decodeWithReason
-            app
-              Protobuf.Decode.whole
-              decoder
-              Protobuf.Decode.Conforming#0
-              $n0
-            $n0
+          Protobuf.Wire.error
       in
         let
           $n2 =
-            Protobuf.Wire.error
+            app
+              Bytes.Decode.decodeWithReason
+              app
+                Protobuf.Decode.whole
+                decoder
+                Protobuf.Decode.Conforming#0
+                $n0
+              $n0
         in
           case
-            $n1
+            $n2
           of
             (Result.Ok#0 _) ->
               case
-                $n1
+                $n2
               of
                 (Result.Ok#0 $n3) ->
                   Result.Ok#0
@@ -125,12 +115,12 @@ read =
 
             (Result.Err#1 _) ->
               case
-                $n1
+                $n2
               of
                 (Result.Err#1 $n4) ->
                   Result.Err#1
                     app
-                      $n2
+                      $n1
                       $n4
 
 
@@ -615,25 +605,25 @@ results =
               in
                 let
                   $n36 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n33
-                        Protobuf.Decode.Conforming#0
-                        $n35
-                      $n35
+                    Protobuf.Wire.error
                 in
                   let
                     $n37 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n33
+                          Protobuf.Decode.Conforming#0
+                          $n35
+                        $n35
                   in
                     case
-                      $n36
+                      $n37
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n36
+                          $n37
                         of
                           (Result.Ok#0 $n38) ->
                             Result.Ok#0
@@ -641,12 +631,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n36
+                          $n37
                         of
                           (Result.Err#1 $n39) ->
                             Result.Err#1
                               app
-                                $n37
+                                $n36
                                 $n39
 
 
@@ -682,25 +672,25 @@ results =
               in
                 let
                   $n43 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n40
-                        Protobuf.Decode.Conforming#0
-                        $n42
-                      $n42
+                    Protobuf.Wire.error
                 in
                   let
                     $n44 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n40
+                          Protobuf.Decode.Conforming#0
+                          $n42
+                        $n42
                   in
                     case
-                      $n43
+                      $n44
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n43
+                          $n44
                         of
                           (Result.Ok#0 $n45) ->
                             Result.Ok#0
@@ -708,12 +698,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n43
+                          $n44
                         of
                           (Result.Err#1 $n46) ->
                             Result.Err#1
                               app
-                                $n44
+                                $n43
                                 $n46
 
 
@@ -744,25 +734,25 @@ results =
               in
                 let
                   $n50 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n47
-                        Protobuf.Decode.Conforming#0
-                        $n49
-                      $n49
+                    Protobuf.Wire.error
                 in
                   let
                     $n51 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n47
+                          Protobuf.Decode.Conforming#0
+                          $n49
+                        $n49
                   in
                     case
-                      $n50
+                      $n51
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n50
+                          $n51
                         of
                           (Result.Ok#0 $n52) ->
                             Result.Ok#0
@@ -770,12 +760,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n50
+                          $n51
                         of
                           (Result.Err#1 $n53) ->
                             Result.Err#1
                               app
-                                $n51
+                                $n50
                                 $n53
 
 
@@ -806,25 +796,25 @@ results =
               in
                 let
                   $n57 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n54
-                        Protobuf.Decode.Conforming#0
-                        $n56
-                      $n56
+                    Protobuf.Wire.error
                 in
                   let
                     $n58 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n54
+                          Protobuf.Decode.Conforming#0
+                          $n56
+                        $n56
                   in
                     case
-                      $n57
+                      $n58
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n57
+                          $n58
                         of
                           (Result.Ok#0 $n59) ->
                             Result.Ok#0
@@ -832,12 +822,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n57
+                          $n58
                         of
                           (Result.Err#1 $n60) ->
                             Result.Err#1
                               app
-                                $n58
+                                $n57
                                 $n60
 
 
@@ -873,25 +863,25 @@ results =
               in
                 let
                   $n64 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n61
-                        Protobuf.Decode.Conforming#0
-                        $n63
-                      $n63
+                    Protobuf.Wire.error
                 in
                   let
                     $n65 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n61
+                          Protobuf.Decode.Conforming#0
+                          $n63
+                        $n63
                   in
                     case
-                      $n64
+                      $n65
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n64
+                          $n65
                         of
                           (Result.Ok#0 $n66) ->
                             Result.Ok#0
@@ -899,12 +889,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n64
+                          $n65
                         of
                           (Result.Err#1 $n67) ->
                             Result.Err#1
                               app
-                                $n65
+                                $n64
                                 $n67
 
 
@@ -940,25 +930,25 @@ results =
               in
                 let
                   $n71 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n68
-                        Protobuf.Decode.Conforming#0
-                        $n70
-                      $n70
+                    Protobuf.Wire.error
                 in
                   let
                     $n72 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n68
+                          Protobuf.Decode.Conforming#0
+                          $n70
+                        $n70
                   in
                     case
-                      $n71
+                      $n72
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n71
+                          $n72
                         of
                           (Result.Ok#0 $n73) ->
                             Result.Ok#0
@@ -966,12 +956,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n71
+                          $n72
                         of
                           (Result.Err#1 $n74) ->
                             Result.Err#1
                               app
-                                $n72
+                                $n71
                                 $n74
 
 
@@ -1007,25 +997,25 @@ results =
               in
                 let
                   $n78 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n75
-                        Protobuf.Decode.Conforming#0
-                        $n77
-                      $n77
+                    Protobuf.Wire.error
                 in
                   let
                     $n79 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n75
+                          Protobuf.Decode.Conforming#0
+                          $n77
+                        $n77
                   in
                     case
-                      $n78
+                      $n79
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n78
+                          $n79
                         of
                           (Result.Ok#0 $n80) ->
                             Result.Ok#0
@@ -1033,12 +1023,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n78
+                          $n79
                         of
                           (Result.Err#1 $n81) ->
                             Result.Err#1
                               app
-                                $n79
+                                $n78
                                 $n81
 
 
@@ -1065,25 +1055,25 @@ results =
               in
                 let
                   $n85 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n82
-                        Protobuf.Decode.Conforming#0
-                        $n84
-                      $n84
+                    Protobuf.Wire.error
                 in
                   let
                     $n86 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n82
+                          Protobuf.Decode.Conforming#0
+                          $n84
+                        $n84
                   in
                     case
-                      $n85
+                      $n86
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n85
+                          $n86
                         of
                           (Result.Ok#0 $n87) ->
                             Result.Ok#0
@@ -1091,12 +1081,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n85
+                          $n86
                         of
                           (Result.Err#1 $n88) ->
                             Result.Err#1
                               app
-                                $n86
+                                $n85
                                 $n88
 
 
@@ -1127,25 +1117,25 @@ results =
               in
                 let
                   $n92 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n89
-                        Protobuf.Decode.Conforming#0
-                        $n91
-                      $n91
+                    Protobuf.Wire.error
                 in
                   let
                     $n93 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n89
+                          Protobuf.Decode.Conforming#0
+                          $n91
+                        $n91
                   in
                     case
-                      $n92
+                      $n93
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n92
+                          $n93
                         of
                           (Result.Ok#0 $n94) ->
                             Result.Ok#0
@@ -1153,12 +1143,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n92
+                          $n93
                         of
                           (Result.Err#1 $n95) ->
                             Result.Err#1
                               app
-                                $n93
+                                $n92
                                 $n95
 
 
@@ -1194,25 +1184,25 @@ results =
               in
                 let
                   $n99 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n96
-                        Protobuf.Decode.Conforming#0
-                        $n98
-                      $n98
+                    Protobuf.Wire.error
                 in
                   let
                     $n100 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n96
+                          Protobuf.Decode.Conforming#0
+                          $n98
+                        $n98
                   in
                     case
-                      $n99
+                      $n100
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n99
+                          $n100
                         of
                           (Result.Ok#0 $n101) ->
                             Result.Ok#0
@@ -1220,12 +1210,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n99
+                          $n100
                         of
                           (Result.Err#1 $n102) ->
                             Result.Err#1
                               app
-                                $n100
+                                $n99
                                 $n102
 
 
@@ -1259,25 +1249,25 @@ results =
               in
                 let
                   $n106 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n103
-                        Protobuf.Decode.Conforming#0
-                        $n105
-                      $n105
+                    Protobuf.Wire.error
                 in
                   let
                     $n107 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n103
+                          Protobuf.Decode.Conforming#0
+                          $n105
+                        $n105
                   in
                     case
-                      $n106
+                      $n107
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n106
+                          $n107
                         of
                           (Result.Ok#0 $n108) ->
                             Result.Ok#0
@@ -1285,12 +1275,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n106
+                          $n107
                         of
                           (Result.Err#1 $n109) ->
                             Result.Err#1
                               app
-                                $n107
+                                $n106
                                 $n109
 
 
@@ -1324,25 +1314,25 @@ results =
               in
                 let
                   $n113 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n110
-                        Protobuf.Decode.Conforming#0
-                        $n112
-                      $n112
+                    Protobuf.Wire.error
                 in
                   let
                     $n114 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n110
+                          Protobuf.Decode.Conforming#0
+                          $n112
+                        $n112
                   in
                     case
-                      $n113
+                      $n114
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n113
+                          $n114
                         of
                           (Result.Ok#0 $n115) ->
                             Result.Ok#0
@@ -1350,12 +1340,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n113
+                          $n114
                         of
                           (Result.Err#1 $n116) ->
                             Result.Err#1
                               app
-                                $n114
+                                $n113
                                 $n116
 
 
@@ -1389,25 +1379,25 @@ results =
               in
                 let
                   $n120 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n117
-                        Protobuf.Decode.Conforming#0
-                        $n119
-                      $n119
+                    Protobuf.Wire.error
                 in
                   let
                     $n121 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n117
+                          Protobuf.Decode.Conforming#0
+                          $n119
+                        $n119
                   in
                     case
-                      $n120
+                      $n121
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n120
+                          $n121
                         of
                           (Result.Ok#0 $n122) ->
                             Result.Ok#0
@@ -1415,12 +1405,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n120
+                          $n121
                         of
                           (Result.Err#1 $n123) ->
                             Result.Err#1
                               app
-                                $n121
+                                $n120
                                 $n123
 
 
@@ -1450,25 +1440,25 @@ results =
               in
                 let
                   $n127 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n124
-                        Protobuf.Decode.Conforming#0
-                        $n126
-                      $n126
+                    Protobuf.Wire.error
                 in
                   let
                     $n128 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n124
+                          Protobuf.Decode.Conforming#0
+                          $n126
+                        $n126
                   in
                     case
-                      $n127
+                      $n128
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n127
+                          $n128
                         of
                           (Result.Ok#0 $n129) ->
                             Result.Ok#0
@@ -1476,12 +1466,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n127
+                          $n128
                         of
                           (Result.Err#1 $n130) ->
                             Result.Err#1
                               app
-                                $n128
+                                $n127
                                 $n130
 
 
@@ -1509,25 +1499,25 @@ results =
               in
                 let
                   $n134 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n131
-                        Protobuf.Decode.Conforming#0
-                        $n133
-                      $n133
+                    Protobuf.Wire.error
                 in
                   let
                     $n135 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n131
+                          Protobuf.Decode.Conforming#0
+                          $n133
+                        $n133
                   in
                     case
-                      $n134
+                      $n135
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n134
+                          $n135
                         of
                           (Result.Ok#0 $n136) ->
                             Result.Ok#0
@@ -1535,12 +1525,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n134
+                          $n135
                         of
                           (Result.Err#1 $n137) ->
                             Result.Err#1
                               app
-                                $n135
+                                $n134
                                 $n137
 
 
@@ -1569,25 +1559,25 @@ results =
               in
                 let
                   $n141 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n138
-                        Protobuf.Decode.Conforming#0
-                        $n140
-                      $n140
+                    Protobuf.Wire.error
                 in
                   let
                     $n142 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n138
+                          Protobuf.Decode.Conforming#0
+                          $n140
+                        $n140
                   in
                     case
-                      $n141
+                      $n142
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n141
+                          $n142
                         of
                           (Result.Ok#0 $n143) ->
                             Result.Ok#0
@@ -1595,12 +1585,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n141
+                          $n142
                         of
                           (Result.Err#1 $n144) ->
                             Result.Err#1
                               app
-                                $n142
+                                $n141
                                 $n144
 
 
@@ -1628,25 +1618,25 @@ results =
               in
                 let
                   $n148 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n145
-                        Protobuf.Decode.Conforming#0
-                        $n147
-                      $n147
+                    Protobuf.Wire.error
                 in
                   let
                     $n149 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n145
+                          Protobuf.Decode.Conforming#0
+                          $n147
+                        $n147
                   in
                     case
-                      $n148
+                      $n149
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n148
+                          $n149
                         of
                           (Result.Ok#0 $n150) ->
                             Result.Ok#0
@@ -1654,12 +1644,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n148
+                          $n149
                         of
                           (Result.Err#1 $n151) ->
                             Result.Err#1
                               app
-                                $n149
+                                $n148
                                 $n151
 
 
@@ -1688,25 +1678,25 @@ results =
               in
                 let
                   $n155 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n152
-                        Protobuf.Decode.Conforming#0
-                        $n154
-                      $n154
+                    Protobuf.Wire.error
                 in
                   let
                     $n156 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n152
+                          Protobuf.Decode.Conforming#0
+                          $n154
+                        $n154
                   in
                     case
-                      $n155
+                      $n156
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n155
+                          $n156
                         of
                           (Result.Ok#0 $n157) ->
                             Result.Ok#0
@@ -1714,12 +1704,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n155
+                          $n156
                         of
                           (Result.Err#1 $n158) ->
                             Result.Err#1
                               app
-                                $n156
+                                $n155
                                 $n158
 
 
@@ -1756,25 +1746,25 @@ results =
               in
                 let
                   $n162 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n159
-                        Protobuf.Decode.Conforming#0
-                        $n161
-                      $n161
+                    Protobuf.Wire.error
                 in
                   let
                     $n163 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n159
+                          Protobuf.Decode.Conforming#0
+                          $n161
+                        $n161
                   in
                     case
-                      $n162
+                      $n163
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n162
+                          $n163
                         of
                           (Result.Ok#0 $n164) ->
                             Result.Ok#0
@@ -1782,12 +1772,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n162
+                          $n163
                         of
                           (Result.Err#1 $n165) ->
                             Result.Err#1
                               app
-                                $n163
+                                $n162
                                 $n165
 
 
@@ -1823,25 +1813,25 @@ results =
               in
                 let
                   $n169 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n166
-                        Protobuf.Decode.Conforming#0
-                        $n168
-                      $n168
+                    Protobuf.Wire.error
                 in
                   let
                     $n170 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n166
+                          Protobuf.Decode.Conforming#0
+                          $n168
+                        $n168
                   in
                     case
-                      $n169
+                      $n170
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n169
+                          $n170
                         of
                           (Result.Ok#0 $n171) ->
                             Result.Ok#0
@@ -1849,12 +1839,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n169
+                          $n170
                         of
                           (Result.Err#1 $n172) ->
                             Result.Err#1
                               app
-                                $n170
+                                $n169
                                 $n172
 
 
@@ -1881,25 +1871,25 @@ results =
               in
                 let
                   $n176 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n173
-                        Protobuf.Decode.Conforming#0
-                        $n175
-                      $n175
+                    Protobuf.Wire.error
                 in
                   let
                     $n177 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n173
+                          Protobuf.Decode.Conforming#0
+                          $n175
+                        $n175
                   in
                     case
-                      $n176
+                      $n177
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n176
+                          $n177
                         of
                           (Result.Ok#0 $n178) ->
                             Result.Ok#0
@@ -1907,12 +1897,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n176
+                          $n177
                         of
                           (Result.Err#1 $n179) ->
                             Result.Err#1
                               app
-                                $n177
+                                $n176
                                 $n179
 
 
@@ -1940,25 +1930,25 @@ results =
               in
                 let
                   $n183 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n180
-                        Protobuf.Decode.Conforming#0
-                        $n182
-                      $n182
+                    Protobuf.Wire.error
                 in
                   let
                     $n184 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n180
+                          Protobuf.Decode.Conforming#0
+                          $n182
+                        $n182
                   in
                     case
-                      $n183
+                      $n184
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n183
+                          $n184
                         of
                           (Result.Ok#0 $n185) ->
                             Result.Ok#0
@@ -1966,12 +1956,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n183
+                          $n184
                         of
                           (Result.Err#1 $n186) ->
                             Result.Err#1
                               app
-                                $n184
+                                $n183
                                 $n186
 
 
@@ -2000,25 +1990,25 @@ results =
               in
                 let
                   $n190 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n187
-                        Protobuf.Decode.Conforming#0
-                        $n189
-                      $n189
+                    Protobuf.Wire.error
                 in
                   let
                     $n191 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n187
+                          Protobuf.Decode.Conforming#0
+                          $n189
+                        $n189
                   in
                     case
-                      $n190
+                      $n191
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n190
+                          $n191
                         of
                           (Result.Ok#0 $n192) ->
                             Result.Ok#0
@@ -2026,12 +2016,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n190
+                          $n191
                         of
                           (Result.Err#1 $n193) ->
                             Result.Err#1
                               app
-                                $n191
+                                $n190
                                 $n193
 
 
@@ -2058,25 +2048,25 @@ results =
               in
                 let
                   $n197 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n194
-                        Protobuf.Decode.Conforming#0
-                        $n196
-                      $n196
+                    Protobuf.Wire.error
                 in
                   let
                     $n198 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n194
+                          Protobuf.Decode.Conforming#0
+                          $n196
+                        $n196
                   in
                     case
-                      $n197
+                      $n198
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n197
+                          $n198
                         of
                           (Result.Ok#0 $n199) ->
                             Result.Ok#0
@@ -2084,12 +2074,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n197
+                          $n198
                         of
                           (Result.Err#1 $n200) ->
                             Result.Err#1
                               app
-                                $n198
+                                $n197
                                 $n200
 
 
@@ -2116,25 +2106,25 @@ results =
               in
                 let
                   $n204 =
-                    app
-                      Bytes.Decode.decodeWithReason
-                      app
-                        Protobuf.Decode.whole
-                        $n201
-                        Protobuf.Decode.Conforming#0
-                        $n203
-                      $n203
+                    Protobuf.Wire.error
                 in
                   let
                     $n205 =
-                      Protobuf.Wire.error
+                      app
+                        Bytes.Decode.decodeWithReason
+                        app
+                          Protobuf.Decode.whole
+                          $n201
+                          Protobuf.Decode.Conforming#0
+                          $n203
+                        $n203
                   in
                     case
-                      $n204
+                      $n205
                     of
                       (Result.Ok#0 _) ->
                         case
-                          $n204
+                          $n205
                         of
                           (Result.Ok#0 $n206) ->
                             Result.Ok#0
@@ -2142,12 +2132,12 @@ results =
 
                       (Result.Err#1 _) ->
                         case
-                          $n204
+                          $n205
                         of
                           (Result.Err#1 $n207) ->
                             Result.Err#1
                               app
-                                $n205
+                                $n204
                                 $n207
 
 

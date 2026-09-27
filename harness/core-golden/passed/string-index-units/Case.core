@@ -18,14 +18,14 @@ needleAt : (String.String -> String.String)
 needleAt =
   \needle ->
     let
-      $m1 =
-        let
-          $n0 =
-            prim str_find
-              "𝄞ab"
-              needle
-              0i32
-        in
+      $n0 =
+        prim str_find
+          "𝄞ab"
+          needle
+          0i32
+    in
+      let
+        $m1 =
           let
             $m0 =
               prim i32_lt
@@ -43,31 +43,31 @@ needleAt =
                     "𝄞ab"
                     $n0
 
-    in
-      case
-        $m1
-      of
-        (Maybe.Just#0 _) ->
-          case
-            $m1
-          of
-            (Maybe.Just#0 i) ->
-              app
-                String.slice
-                i
-                let
-                  $n1 =
-                    app
-                      String.count
-                      needle
-                in
-                  prim i32_add
-                    i
-                    $n1
-                "𝄞ab"
+      in
+        case
+          $m1
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $m1
+            of
+              (Maybe.Just#0 i) ->
+                app
+                  String.slice
+                  i
+                  let
+                    $n1 =
+                      app
+                        String.count
+                        needle
+                  in
+                    prim i32_add
+                      i
+                      $n1
+                  "𝄞ab"
 
-        Maybe.Nothing#1 ->
-          "not found"
+          Maybe.Nothing#1 ->
+            "not found"
 
 
 results : Array.Array { name : String.String, value : String.String }
@@ -99,30 +99,28 @@ results =
         "firstIndexOf a"
       .value =
         let
+          $n0 =
+            prim str_find
+              "𝄞ab"
+              "a"
+              0i32
           $n1 =
             let
-              $n0 =
-                prim str_find
-                  "𝄞ab"
-                  "a"
+              $m0 =
+                prim i32_lt
+                  $n0
                   0i32
             in
-              let
-                $m0 =
-                  prim i32_lt
-                    $n0
-                    0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "𝄞ab"
-                        $n0
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim str_offset_to_index
+                      "𝄞ab"
+                      $n0
 
         in
           case
@@ -167,30 +165,28 @@ results =
         "firstIndexOf b"
       .value =
         let
+          $n4 =
+            prim str_find
+              "𝄞ab"
+              "b"
+              0i32
           $n5 =
             let
-              $n4 =
-                prim str_find
-                  "𝄞ab"
-                  "b"
+              $m2 =
+                prim i32_lt
+                  $n4
                   0i32
             in
-              let
-                $m2 =
-                  prim i32_lt
-                    $n4
-                    0i32
-              in
-                case
-                  $m2
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "𝄞ab"
-                        $n4
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim str_offset_to_index
+                      "𝄞ab"
+                      $n4
 
         in
           case
@@ -235,35 +231,31 @@ results =
         "lastIndexOf b"
       .value =
         let
+          $n8 =
+            prim str_end
+              "𝄞ab"
+          $n9 =
+            prim str_find_last
+              "𝄞ab"
+              "b"
+              $n8
           $n10 =
             let
-              $n9 =
-                let
-                  $n8 =
-                    prim str_end
-                      "𝄞ab"
-                in
-                  prim str_find_last
-                    "𝄞ab"
-                    "b"
-                    $n8
+              $m4 =
+                prim i32_lt
+                  $n9
+                  0i32
             in
-              let
-                $m4 =
-                  prim i32_lt
-                    $n9
-                    0i32
-              in
-                case
-                  $m4
-                of
-                  Basics.True#0 ->
-                    Maybe.Nothing#1
-                  Basics.False#1 ->
-                    Maybe.Just#0
-                      prim str_offset_to_index
-                        "𝄞ab"
-                        $n9
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  Maybe.Nothing#1
+                Basics.False#1 ->
+                  Maybe.Just#0
+                    prim str_offset_to_index
+                      "𝄞ab"
+                      $n9
 
         in
           case
@@ -315,36 +307,34 @@ results =
               String.fromInt
           in
             let
+              $n13 =
+                prim str_end
+                  "b"
               $n15 =
                 let
-                  $n13 =
-                    prim str_end
-                      "b"
+                  $m6 =
+                    prim i32_lt
+                      $n13
+                      1i32
                 in
-                  let
-                    $m6 =
-                      prim i32_lt
+                  case
+                    $m6
+                  of
+                    Basics.True#0 ->
+                      array
+                    Basics.False#1 ->
+                      app
+                        String.indicesHelp
+                        "b"
                         $n13
-                        1i32
-                  in
-                    case
-                      $m6
-                    of
-                      Basics.True#0 ->
-                        array
-                      Basics.False#1 ->
-                        app
-                          String.indicesHelp
-                          "b"
-                          $n13
-                          "𝄞ab"
-                          String.Offset#0
-                            0i32
+                        "𝄞ab"
+                        String.Offset#0
                           0i32
-                          String.Offset#0
-                            0i32
-                          prim tr_new
-                            0i32
+                        0i32
+                        String.Offset#0
+                          0i32
+                        prim tr_new
+                          0i32
 
             in
               let
@@ -377,36 +367,34 @@ results =
               String.fromInt
           in
             let
+              $n18 =
+                prim str_end
+                  "𝄞"
               $n20 =
                 let
-                  $n18 =
-                    prim str_end
-                      "𝄞"
+                  $m7 =
+                    prim i32_lt
+                      $n18
+                      1i32
                 in
-                  let
-                    $m7 =
-                      prim i32_lt
+                  case
+                    $m7
+                  of
+                    Basics.True#0 ->
+                      array
+                    Basics.False#1 ->
+                      app
+                        String.indicesHelp
+                        "𝄞"
                         $n18
-                        1i32
-                  in
-                    case
-                      $m7
-                    of
-                      Basics.True#0 ->
-                        array
-                      Basics.False#1 ->
-                        app
-                          String.indicesHelp
-                          "𝄞"
-                          $n18
-                          "𝄞a𝄞"
-                          String.Offset#0
-                            0i32
+                        "𝄞a𝄞"
+                        String.Offset#0
                           0i32
-                          String.Offset#0
-                            0i32
-                          prim tr_new
-                            0i32
+                        0i32
+                        String.Offset#0
+                          0i32
+                        prim tr_new
+                          0i32
 
             in
               let

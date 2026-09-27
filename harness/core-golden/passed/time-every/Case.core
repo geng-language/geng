@@ -130,38 +130,36 @@ $i$Inspect$Tick$inspect =
                       $c0
             in
               let
-                $m0 =
-                  let
-                    $n1 =
-                      prim arr_length
-                        $n0
-                  in
+                $n1 =
+                  prim arr_length
+                    $n0
+              in
+                let
+                  $m0 =
                     prim i32_eq
                       $n1
                       0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    "A"
-                  Basics.False#1 ->
-                    let
-                      $n3 =
-                        let
-                          $n2 =
-                            app
-                              String.join
-                              " "
-                              $n0
-                        in
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      "A"
+                    Basics.False#1 ->
+                      let
+                        $n2 =
+                          app
+                            String.join
+                            " "
+                            $n0
+                        $n3 =
                           prim str_append
                             " "
                             $n2
-                    in
-                      prim str_append
-                        "A"
-                        $n3
+                      in
+                        prim str_append
+                          "A"
+                          $n3
 
 
       (Case.B#1 _) ->
@@ -179,38 +177,36 @@ $i$Inspect$Tick$inspect =
                       $c0
             in
               let
-                $m1 =
-                  let
-                    $n5 =
-                      prim arr_length
-                        $n4
-                  in
+                $n5 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $m1 =
                     prim i32_eq
                       $n5
                       0i32
-              in
-                case
-                  $m1
-                of
-                  Basics.True#0 ->
-                    "B"
-                  Basics.False#1 ->
-                    let
-                      $n7 =
-                        let
-                          $n6 =
-                            app
-                              String.join
-                              " "
-                              $n4
-                        in
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "B"
+                    Basics.False#1 ->
+                      let
+                        $n6 =
+                          app
+                            String.join
+                            " "
+                            $n4
+                        $n7 =
                           prim str_append
                             " "
                             $n6
-                    in
-                      prim str_append
-                        "B"
-                        $n7
+                      in
+                        prim str_append
+                          "B"
+                          $n7
 
 
 
@@ -355,45 +351,41 @@ $i$Ord$Tick =
 drain : (Source.Source a -> Task.Internal.Task x (Array.Array a))
 drain =
   \source ->
-    let
-      $n2 =
-        app
-          Task.map
-          Array.first
-          app
-            Source.nextPrim
-            source
-    in
-      app
-        Task.andThen
-        \event ->
-          case
-            event
-          of
-            Maybe.Nothing#1 ->
-              app
-                Task.succeed
-                array
-            (Maybe.Just#0 _) ->
-              case
-                event
-              of
-                (Maybe.Just#0 value) ->
-                  let
-                    $n0 =
-                      app
-                        Case.drain
-                        source
-                  in
+    app
+      Task.andThen
+      \event ->
+        case
+          event
+        of
+          Maybe.Nothing#1 ->
+            app
+              Task.succeed
+              array
+          (Maybe.Just#0 _) ->
+            case
+              event
+            of
+              (Maybe.Just#0 value) ->
+                let
+                  $n0 =
                     app
-                      Task.map
-                      app
-                        Array.pushFirst
-                        value
-                      $n0
+                      Case.drain
+                      source
+                in
+                  app
+                    Task.map
+                    app
+                      Array.pushFirst
+                      value
+                    $n0
 
 
-        $n2
+      app
+        Task.map
+        Array.first
+        app
+          Source.nextPrim
+          source
 
 millis : (Time.Posix -> Basics.Int64)
 millis =
@@ -443,47 +435,43 @@ takeHelp =
               $m0
             of
               Basics.True#0 ->
-                let
-                  $n3 =
-                    app
-                      Task.map
-                      Array.first
-                      app
-                        Source.nextPrim
-                        source
-                in
+                app
+                  Task.andThen
+                  \$n1 ->
+                    case
+                      $n1
+                    of
+                      Maybe.Nothing#1 ->
+                        app
+                          Task.succeed
+                          acc
+                      (Maybe.Just#0 _) ->
+                        case
+                          $n1
+                        of
+                          (Maybe.Just#0 $n2) ->
+                            app
+                              Case.takeHelp
+                              prim i32_sub
+                                count
+                                1i32
+                              source
+                              let
+                                $n3 =
+                                  array
+                                    $n2
+                              in
+                                prim arr_append
+                                  acc
+                                  $n3
+
+
                   app
-                    Task.andThen
-                    \$n4 ->
-                      case
-                        $n4
-                      of
-                        Maybe.Nothing#1 ->
-                          app
-                            Task.succeed
-                            acc
-                        (Maybe.Just#0 _) ->
-                          case
-                            $n4
-                          of
-                            (Maybe.Just#0 $n5) ->
-                              app
-                                Case.takeHelp
-                                prim i32_sub
-                                  count
-                                  1i32
-                                source
-                                let
-                                  $n6 =
-                                    array
-                                      $n5
-                                in
-                                  prim arr_append
-                                    acc
-                                    $n6
-
-
-                    $n3
+                    Task.map
+                    Array.first
+                    app
+                      Source.nextPrim
+                      source
               Basics.False#1 ->
                 app
                   Task.succeed
@@ -546,50 +534,46 @@ untilBoth =
                     $m1
                   of
                     Basics.True#0 ->
-                      let
-                        $n2 =
-                          app
-                            Task.map
-                            Array.first
-                            app
-                              Source.nextPrim
-                              ticks
-                      in
+                      app
+                        Task.andThen
+                        \$n0 ->
+                          case
+                            $n0
+                          of
+                            (Maybe.Just#0 $m0) ->
+                              case
+                                $m0
+                              of
+                                (Case.A#0 _) ->
+                                  app
+                                    Case.untilBoth
+                                    Basics.True#0
+                                    sawB
+                                    prim i32_sub
+                                      remaining
+                                      1i32
+                                    ticks
+                                (Case.B#1 _) ->
+                                  app
+                                    Case.untilBoth
+                                    sawA
+                                    Basics.True#0
+                                    prim i32_sub
+                                      remaining
+                                      1i32
+                                    ticks
+
+                            Maybe.Nothing#1 ->
+                              app
+                                Task.succeed
+                                "closed"
+
                         app
-                          Task.andThen
-                          \$n3 ->
-                            case
-                              $n3
-                            of
-                              (Maybe.Just#0 $m0) ->
-                                case
-                                  $m0
-                                of
-                                  (Case.A#0 _) ->
-                                    app
-                                      Case.untilBoth
-                                      Basics.True#0
-                                      sawB
-                                      prim i32_sub
-                                        remaining
-                                        1i32
-                                      ticks
-                                  (Case.B#1 _) ->
-                                    app
-                                      Case.untilBoth
-                                      sawA
-                                      Basics.True#0
-                                      prim i32_sub
-                                        remaining
-                                        1i32
-                                      ticks
-
-                              Maybe.Nothing#1 ->
-                                app
-                                  Task.succeed
-                                  "closed"
-
-                          $n2
+                          Task.map
+                          Array.first
+                          app
+                            Source.nextPrim
+                            ticks
                     Basics.False#1 ->
                       app
                         Task.succeed
@@ -601,552 +585,417 @@ untilBoth =
 withSource : ((Source.Source a -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
 withSource =
   \use ->
-    let
-      $n0 =
-        Source.new
-    in
-      app
-        Task.andThen
-        \source ->
+    app
+      Task.andThen
+      \source ->
+        app
+          Task.finally
           app
-            Task.finally
-            app
-              Source.close
-              source
-            app
-              use
-              source
-        $n0
+            Source.close
+            source
+          app
+            use
+            source
+      Source.new
 
 cancelTwice : Task.Internal.Task Basics.Never String.String
 cancelTwice =
   app
     Case.withSource
     \ticks ->
-      let
-        $n4 =
-          let
-            $n2 =
-              app
-                Time.every
-                1000.0f64
-                ticks
-                Basics.identity
-          in
+      app
+        Task.map
+        \$0 ->
+          "ok"
+        app
+          Task.andThen
+          \timer ->
             app
               Task.andThen
-              \timer ->
-                let
-                  $n0 =
-                    app
-                      Time.cancel
-                      timer
-                in
-                  app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        Time.cancel
-                        timer
-                    $n0
-              $n2
-      in
-        app
-          Task.map
-          \$0 ->
-            "ok"
-          $n4
+              \$0 ->
+                app
+                  Time.cancel
+                  timer
+              app
+                Time.cancel
+                timer
+          app
+            Time.every
+            1000.0f64
+            ticks
+            Basics.identity
 
 fanIn : Task.Internal.Task Basics.Never String.String
 fanIn =
   app
     Case.withSource
     \ticks ->
-      let
-        $n8 =
+      app
+        Task.andThen
+        \a ->
           app
-            Time.every
-            3.0f64
-            ticks
-            \$0 ->
-              Case.A#0
-                $0
-      in
-        app
-          Task.andThen
-          \a ->
-            let
-              $n6 =
-                app
-                  Time.every
-                  4.0f64
-                  ticks
-                  \$0 ->
-                    Case.B#1
-                      $0
-            in
+            Task.andThen
+            \b ->
               app
                 Task.andThen
-                \b ->
-                  let
-                    $n4 =
-                      app
-                        Case.untilBoth
-                        Basics.False#1
-                        Basics.False#1
-                        50i32
-                        ticks
-                  in
+                \answer ->
+                  app
+                    Task.map
+                    \$0 ->
+                      answer
                     app
                       Task.andThen
-                      \answer ->
-                        let
-                          $n2 =
-                            let
-                              $n0 =
-                                app
-                                  Time.cancel
-                                  a
-                            in
-                              app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    Time.cancel
-                                    b
-                                $n0
-                        in
-                          app
-                            Task.map
-                            \$0 ->
-                              answer
-                            $n2
-                      $n4
-                $n6
-          $n8
+                      \$0 ->
+                        app
+                          Time.cancel
+                          b
+                      app
+                        Time.cancel
+                        a
+                app
+                  Case.untilBoth
+                  Basics.False#1
+                  Basics.False#1
+                  50i32
+                  ticks
+            app
+              Time.every
+              4.0f64
+              ticks
+              \$0 ->
+                Case.B#1
+                  $0
+        app
+          Time.every
+          3.0f64
+          ticks
+          \$0 ->
+            Case.A#0
+              $0
 
 inOrder : Task.Internal.Task Basics.Never String.String
 inOrder =
   app
     Case.withSource
     \ticks ->
-      let
-        $n22 =
-          Time.now
-      in
-        app
-          Task.andThen
-          \start ->
-            let
-              $n20 =
-                let
-                  $n4 =
-                    app
-                      Time.every
-                      5.0f64
-                      ticks
-                      Basics.identity
-                in
+      app
+        Task.andThen
+        \start ->
+          app
+            Task.map
+            \seen ->
+              let
+                $n1 =
+                  Case.millis
+                $n0 =
+                  array
+                    start
+                $n2 =
+                  prim arr_append
+                    $n0
+                    seen
+                $n3 =
+                  prim arr_length
+                    $n2
+                $n4 =
                   app
-                    Task.andThen
-                    \timer ->
-                      let
-                        $n2 =
-                          app
-                            Case.takeHelp
-                            3i32
-                            ticks
-                            array
-                      in
-                        app
-                          Task.andThen
-                          \seen ->
-                            let
-                              $n0 =
-                                app
-                                  Time.cancel
-                                  timer
-                            in
-                              app
-                                Task.map
-                                \$0 ->
-                                  seen
-                                $n0
-                          $n2
+                    Array.mapHelp
+                    $n1
+                    $n2
+                    0i32
+                    $n3
+                    prim tr_new
+                      $n3
+                times =
+                  prim tr_to_array
                     $n4
-            in
-              app
-                Task.map
-                \seen ->
-                  let
-                    times =
-                      let
-                        $n7 =
-                          Case.millis
-                      in
+              in
+                let
+                  $n5 =
+                    Basics.identity
+                  $n6 =
+                    app
+                      Array.map2
+                      \a, b ->
                         let
-                          $n8 =
-                            let
-                              $n6 =
-                                array
-                                  start
-                            in
-                              prim arr_append
-                                $n6
-                                seen
+                          $m1 =
+                            prim i64_lt
+                              a
+                              b
                         in
-                          let
-                            $n9 =
-                              prim arr_length
-                                $n8
-                          in
-                            let
-                              $n10 =
-                                app
-                                  Array.mapHelp
-                                  $n7
-                                  $n8
-                                  0i32
-                                  $n9
-                                  prim tr_new
-                                    $n9
-                            in
-                              prim tr_to_array
-                                $n10
-                  in
-                    let
-                      ordered =
-                        let
-                          $n11 =
-                            app
-                              Array.map2
-                              \a, b ->
-                                let
-                                  $m1 =
-                                    prim i64_lt
-                                      a
-                                      b
-                                in
-                                  case
-                                    $m1
-                                  of
-                                    Basics.True#0 ->
-                                      Basics.True#0
-                                    Basics.False#1 ->
-                                      let
-                                        $m0 =
-                                          prim i64_lt
-                                            b
-                                            a
-                                      in
-                                        case
-                                          $m0
-                                        of
-                                          Basics.True#0 ->
-                                            Basics.False#1
-                                          Basics.False#1 ->
-                                            Basics.True#0
-
-
-                              times
-                              app
-                                Array.slice
-                                1i32
-                                prim arr_length
-                                  times
-                                times
-                        in
-                          let
-                            $n13 =
-                              Basics.identity
-                          in
-                            let
-                              $m2 =
-                                let
-                                  $n14 =
-                                    app
-                                      Basics.composeL
-                                      Basics.not
-                                      $n13
-                                in
-                                  app
-                                    Array.findFirstHelp
-                                    $n14
-                                    $n11
-                                    0i32
-                                    prim arr_length
-                                      $n11
-                            in
-                              case
-                                $m2
-                              of
-                                (Maybe.Just#0 _) ->
-                                  Basics.False#1
-                                Maybe.Nothing#1 ->
-                                  Basics.True#0
-
-                    in
-                      let
-                        $n18 =
-                          let
-                            $n15 =
-                              prim arr_length
-                                seen
-                          in
-                            let
-                              $m3 =
-                                prim i32_lt
-                                  $n15
-                                  0i32
-                            in
-                              case
-                                $m3
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n16 =
-                                      app
-                                        String.intDigits
-                                        $n15
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n16
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n15
-
-                      in
-                        let
-                          $n19 =
-                            let
-                              $n17 =
+                          case
+                            $m1
+                          of
+                            Basics.True#0 ->
+                              Basics.True#0
+                            Basics.False#1 ->
+                              let
+                                $m0 =
+                                  prim i64_lt
+                                    b
+                                    a
+                              in
                                 case
-                                  ordered
+                                  $m0
                                 of
                                   Basics.True#0 ->
-                                    "in order"
+                                    Basics.False#1
                                   Basics.False#1 ->
-                                    "out of order"
+                                    Basics.True#0
 
+
+                      times
+                      app
+                        Array.slice
+                        1i32
+                        prim arr_length
+                          times
+                        times
+                  $n7 =
+                    app
+                      Basics.composeL
+                      Basics.not
+                      $n5
+                  ordered =
+                    let
+                      $m2 =
+                        app
+                          Array.findFirstHelp
+                          $n7
+                          $n6
+                          0i32
+                          prim arr_length
+                            $n6
+                    in
+                      case
+                        $m2
+                      of
+                        (Maybe.Just#0 _) ->
+                          Basics.False#1
+                        Maybe.Nothing#1 ->
+                          Basics.True#0
+
+                in
+                  let
+                    $n8 =
+                      prim arr_length
+                        seen
+                    $n11 =
+                      let
+                        $m3 =
+                          prim i32_lt
+                            $n8
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n9 =
+                                app
+                                  String.intDigits
+                                  $n8
                             in
                               prim str_append
-                                " ticks, "
-                                $n17
-                        in
-                          prim str_append
-                            $n18
-                            $n19
-                $n20
-          $n22
+                                "-"
+                                $n9
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n8
+
+                  in
+                    let
+                      $n10 =
+                        case
+                          ordered
+                        of
+                          Basics.True#0 ->
+                            "in order"
+                          Basics.False#1 ->
+                            "out of order"
+
+                      $n12 =
+                        prim str_append
+                          " ticks, "
+                          $n10
+                    in
+                      prim str_append
+                        $n11
+                        $n12
+            app
+              Task.andThen
+              \timer ->
+                app
+                  Task.andThen
+                  \seen ->
+                    app
+                      Task.map
+                      \$0 ->
+                        seen
+                      app
+                        Time.cancel
+                        timer
+                  app
+                    Case.takeHelp
+                    3i32
+                    ticks
+                    array
+              app
+                Time.every
+                5.0f64
+                ticks
+                Basics.identity
+        Time.now
 
 noneAfterCancel : Task.Internal.Task Basics.Never String.String
 noneAfterCancel =
   app
     Case.withSource
     \ticks ->
-      let
-        $n15 =
-          let
-            $n4 =
+      app
+        Task.andThen
+        \cancelled ->
+          app
+            Task.map
+            \rest ->
               let
-                $n2 =
+                $m1 =
                   app
-                    Time.every
-                    2.0f64
-                    ticks
-                    Basics.identity
-              in
-                app
-                  Task.andThen
-                  \timer ->
-                    let
-                      $n0 =
-                        app
-                          Case.takeHelp
-                          1i32
-                          ticks
-                          array
-                    in
-                      app
-                        Task.andThen
-                        \$0 ->
+                    Array.findFirstHelp
+                    \t ->
+                      let
+                        $n0 =
                           app
-                            Time.cancel
-                            timer
-                        $n0
-                  $n2
-          in
+                            Case.millis
+                            t
+                      in
+                        let
+                          $n1 =
+                            app
+                              Case.millis
+                              cancelled
+                        in
+                          let
+                            $m0 =
+                              prim i64_lt
+                                $n0
+                                $n1
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                prim i64_lt
+                                  $n1
+                                  $n0
+
+                    rest
+                    0i32
+                    prim arr_length
+                      rest
+              in
+                case
+                  $m1
+                of
+                  (Maybe.Just#0 _) ->
+                    "a tick after cancel"
+                  Maybe.Nothing#1 ->
+                    "none"
+
             app
               Task.andThen
               \$0 ->
-                Time.now
-              $n4
-      in
+                app
+                  Case.drain
+                  ticks
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Source.close
+                    ticks
+                app
+                  Process.sleep
+                  40.0f64
         app
           Task.andThen
-          \cancelled ->
-            let
-              $n13 =
-                let
-                  $n8 =
-                    let
-                      $n6 =
-                        app
-                          Process.sleep
-                          40.0f64
-                    in
-                      app
-                        Task.andThen
-                        \$0 ->
-                          app
-                            Source.close
-                            ticks
-                        $n6
-                in
-                  app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        Case.drain
-                        ticks
-                    $n8
-            in
+          \$0 ->
+            Time.now
+          app
+            Task.andThen
+            \timer ->
               app
-                Task.map
-                \rest ->
-                  let
-                    $m2 =
-                      let
-                        $n12 =
-                          \t ->
-                            let
-                              $n10 =
-                                app
-                                  Case.millis
-                                  t
-                            in
-                              let
-                                $n11 =
-                                  app
-                                    Case.millis
-                                    cancelled
-                              in
-                                let
-                                  $m0 =
-                                    prim i64_lt
-                                      $n10
-                                      $n11
-                                in
-                                  case
-                                    $m0
-                                  of
-                                    Basics.True#0 ->
-                                      Basics.False#1
-                                    Basics.False#1 ->
-                                      prim i64_lt
-                                        $n11
-                                        $n10
-
-                      in
-                        let
-                          $m1 =
-                            app
-                              Array.findFirstHelp
-                              $n12
-                              rest
-                              0i32
-                              prim arr_length
-                                rest
-                        in
-                          case
-                            $m1
-                          of
-                            (Maybe.Just#0 _) ->
-                              Basics.True#0
-                            Maybe.Nothing#1 ->
-                              Basics.False#1
-
-                  in
-                    case
-                      $m2
-                    of
-                      Basics.True#0 ->
-                        "a tick after cancel"
-                      Basics.False#1 ->
-                        "none"
-
-                $n13
-          $n15
+                Task.andThen
+                \$0 ->
+                  app
+                    Time.cancel
+                    timer
+                app
+                  Case.takeHelp
+                  1i32
+                  ticks
+                  array
+            app
+              Time.every
+              2.0f64
+              ticks
+              Basics.identity
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    let
-      $n7 =
-        let
-          $n5 =
+    app
+      Task.map
+      \$0 ->
+        record
+      app
+        Task.andThen
+        \lines ->
+          app
+            Task.sequence
             let
               $n0 =
-                array
-                  app
-                    Case.row
-                    "three ticks, none earlier than the start or the one before"
-                    Case.inOrder
-                  app
-                    Case.row
-                    "no tick arrives after cancel"
-                    Case.noneAfterCancel
-                  app
-                    Case.row
-                    "two timers fan in to one reader"
-                    Case.fanIn
-                  app
-                    Case.row
-                    "cancel twice is not an error"
-                    Case.cancelTwice
+                prim arr_length
+                  lines
             in
-              app
-                Task.sequence
-                $n0
-        in
-          app
-            Task.andThen
-            \lines ->
-              app
-                Task.sequence
-                let
-                  $n2 =
+              let
+                $n1 =
+                  app
+                    Array.mapHelp
                     \line ->
                       app
                         write
                         line
-                in
-                  let
-                    $n3 =
-                      prim arr_length
-                        lines
-                  in
-                    let
-                      $n4 =
-                        app
-                          Array.mapHelp
-                          $n2
-                          lines
-                          0i32
-                          $n3
-                          prim tr_new
-                            $n3
-                    in
-                      prim tr_to_array
-                        $n4
-            $n5
-    in
-      app
-        Task.map
-        \$0 ->
-          record
-        $n7
+                    lines
+                    0i32
+                    $n0
+                    prim tr_new
+                      $n0
+              in
+                prim tr_to_array
+                  $n1
+        app
+          Task.sequence
+          array
+            app
+              Case.row
+              "three ticks, none earlier than the start or the one before"
+              Case.inOrder
+            app
+              Case.row
+              "no tick arrives after cancel"
+              Case.noneAfterCancel
+            app
+              Case.row
+              "two timers fan in to one reader"
+              Case.fanIn
+            app
+              Case.row
+              "cancel twice is not an error"
+              Case.cancelTwice
 

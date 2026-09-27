@@ -27,39 +27,32 @@ deeper =
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  let
-    $n1 =
-      app
-        Console.write
-        "before the crash
-"
-  in
-    app
-      Task.map
-      \$0 ->
+  app
+    Task.map
+    \$0 ->
+      let
+        $n0 =
+          app
+            Main.deeper
+            0i32
+      in
         let
           $m1 =
             let
-              $n0 =
-                app
-                  Main.deeper
+              $m0 =
+                prim i32_lt
+                  $n0
                   0i32
             in
-              let
-                $m0 =
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
                   prim i32_lt
-                    $n0
                     0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
-                    prim i32_lt
-                      0i32
-                      $n0
+                    $n0
 
         in
           case
@@ -70,5 +63,8 @@ main =
             Basics.False#1 ->
               record
 
-      $n1
+    app
+      Console.write
+      "before the crash
+"
 

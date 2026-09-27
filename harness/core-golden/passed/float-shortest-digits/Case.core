@@ -114,29 +114,25 @@ hexDigit =
 fromHex : (String.String -> Basics.UInt64)
 fromHex =
   \text ->
-    let
-      $n2 =
-        \c, acc ->
+    prim str_foldl
+      text
+      0u64
+      \c, acc ->
+        let
+          $n0 =
+            prim u64_mul
+              acc
+              16u64
+        in
           let
-            $n0 =
-              prim u64_mul
-                acc
-                16u64
+            $n1 =
+              app
+                Case.hexDigit
+                c
           in
-            let
-              $n1 =
-                app
-                  Case.hexDigit
-                  c
-            in
-              prim u64_add
-                $n0
-                $n1
-    in
-      prim str_foldl
-        text
-        0u64
-        $n2
+            prim u64_add
+              $n0
+              $n1
 
 parsed : (String.String -> { name : String.String, value : String.String })
 parsed =
@@ -192,53 +188,53 @@ edges : Array.Array { name : String.String, value : String.String }
 edges =
   let
     $n0 =
-      array
-        "5e-324"
-        "4.9e-324"
-        "2.2250738585072014e-308"
-        "2.225073858507201e-308"
-        "1.7976931348623157e308"
-        "9007199254740991"
-        "9007199254740992"
-        "9007199254740993"
-        "9007199254740994"
-        "0.000001"
-        "0.0000001"
-        "999999999999999900000"
-        "1e21"
-        "123456789012345680000"
-        "0.1"
-        "0.2"
-        "0.30000000000000004"
-        "-0.1"
-        "-1e-7"
-        "-1e21"
-        "1.5"
-        "100"
-        "1e100"
+      Case.parsed
   in
     let
-      $n2 =
-        Case.parsed
+      $n1 =
+        array
+          "5e-324"
+          "4.9e-324"
+          "2.2250738585072014e-308"
+          "2.225073858507201e-308"
+          "1.7976931348623157e308"
+          "9007199254740991"
+          "9007199254740992"
+          "9007199254740993"
+          "9007199254740994"
+          "0.000001"
+          "0.0000001"
+          "999999999999999900000"
+          "1e21"
+          "123456789012345680000"
+          "0.1"
+          "0.2"
+          "0.30000000000000004"
+          "-0.1"
+          "-1e-7"
+          "-1e21"
+          "1.5"
+          "100"
+          "1e100"
     in
       let
-        $n3 =
+        $n2 =
           prim arr_length
-            $n0
+            $n1
       in
         let
-          $n4 =
+          $n3 =
             app
               Array.mapHelp
-              $n2
               $n0
+              $n1
               0i32
-              $n3
+              $n2
               prim tr_new
-                $n3
+                $n2
         in
           prim tr_to_array
-            $n4
+            $n3
 
 powers : Array.Array { name : String.String, value : String.String }
 powers =
@@ -250,10 +246,15 @@ powers =
         308i32
   in
     let
-      $n7 =
-        \k ->
-          let
-            $n2 =
+      $n6 =
+        prim arr_length
+          $n5
+    in
+      let
+        $n7 =
+          app
+            Array.mapHelp
+            \k ->
               let
                 $n1 =
                   let
@@ -281,76 +282,65 @@ powers =
                           prim i32_neg
                             k
 
+                $n2 =
+                  prim str_append
+                    "1e"
+                    $n1
               in
-                prim str_append
-                  "1e"
-                  $n1
-          in
-            record
-              .name =
-                $n2
-              .value =
-                let
-                  $m2 =
-                    prim str_eq
-                      $n2
-                      "NaN"
-                in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n3 =
-                          prim f64_div
-                            0.0f64
-                            0.0f64
-                      in
-                        app
-                          String.fromFloat
-                          $n3
-                    Basics.False#1 ->
-                      let
-                        $m1 =
-                          app
-                            String.isDecimal
-                            $n2
-                      in
-                        case
-                          $m1
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n4 =
-                                prim f64_from_decimal
-                                  $n2
-                            in
+                record
+                  .name =
+                    $n2
+                  .value =
+                    let
+                      $m2 =
+                        prim str_eq
+                          $n2
+                          "NaN"
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n3 =
+                              prim f64_div
+                                0.0f64
+                                0.0f64
+                          in
+                            app
+                              String.fromFloat
+                              $n3
+                        Basics.False#1 ->
+                          let
+                            $m1 =
                               app
-                                String.fromFloat
-                                $n4
-                          Basics.False#1 ->
-                            "does not read"
+                                String.isDecimal
+                                $n2
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n4 =
+                                    prim f64_from_decimal
+                                      $n2
+                                in
+                                  app
+                                    String.fromFloat
+                                    $n4
+                              Basics.False#1 ->
+                                "does not read"
 
 
-    in
-      let
-        $n8 =
-          prim arr_length
             $n5
+            0i32
+            $n6
+            prim tr_new
+              $n6
       in
-        let
-          $n9 =
-            app
-              Array.mapHelp
-              $n7
-              $n5
-              0i32
-              $n8
-              prim tr_new
-                $n8
-        in
-          prim tr_to_array
-            $n9
+        prim tr_to_array
+          $n7
 
 sevenths : Array.Array { name : String.String, value : String.String }
 sevenths =
@@ -362,72 +352,68 @@ sevenths =
         300i32
   in
     let
-      $n5 =
-        \i ->
-          record
-            .name =
-              let
-                $n1 =
-                  let
-                    $m0 =
-                      prim i32_lt
-                        i
-                        0i32
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n0 =
-                            app
-                              String.intDigits
-                              i
-                        in
-                          prim str_append
-                            "-"
-                            $n0
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
-                            i
-
-              in
-                prim str_append
-                  $n1
-                  " / 7"
-            .value =
-              app
-                String.fromFloat
-                let
-                  $n2 =
-                    app
-                      Basics.toFloat
-                      i
-                in
-                  prim f64_div
-                    $n2
-                    7.0f64
+      $n4 =
+        prim arr_length
+          $n3
     in
       let
-        $n6 =
-          prim arr_length
+        $n5 =
+          app
+            Array.mapHelp
+            \i ->
+              record
+                .name =
+                  let
+                    $n1 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            i
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n0 =
+                                app
+                                  String.intDigits
+                                  i
+                            in
+                              prim str_append
+                                "-"
+                                $n0
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                i
+
+                  in
+                    prim str_append
+                      $n1
+                      " / 7"
+                .value =
+                  app
+                    String.fromFloat
+                    let
+                      $n2 =
+                        app
+                          Basics.toFloat
+                          i
+                    in
+                      prim f64_div
+                        $n2
+                        7.0f64
             $n3
+            0i32
+            $n4
+            prim tr_new
+              $n4
       in
-        let
-          $n7 =
-            app
-              Array.mapHelp
-              $n5
-              $n3
-              0i32
-              $n6
-              prim tr_new
-                $n6
-        in
-          prim tr_to_array
-            $n7
+        prim tr_to_array
+          $n5
 
 ties : Array.Array String.String
 ties =
@@ -2437,46 +2423,42 @@ tieRows : Array.Array { name : String.String, value : String.String }
 tieRows =
   let
     $n1 =
-      \h ->
-        record
-          .name =
-            prim str_append
-              "tie "
-              h
-          .value =
-            app
-              String.fromFloat
-              let
-                $n0 =
-                  app
-                    Case.fromHex
-                    h
-              in
-                prim f64_from_bits
-                  $n0
+      Case.ties
   in
     let
       $n2 =
-        Case.ties
+        prim arr_length
+          $n1
     in
       let
         $n3 =
-          prim arr_length
+          app
+            Array.mapHelp
+            \h ->
+              record
+                .name =
+                  prim str_append
+                    "tie "
+                    h
+                .value =
+                  app
+                    String.fromFloat
+                    let
+                      $n0 =
+                        app
+                          Case.fromHex
+                          h
+                    in
+                      prim f64_from_bits
+                        $n0
+            $n1
+            0i32
             $n2
-      in
-        let
-          $n4 =
-            app
-              Array.mapHelp
-              $n1
+            prim tr_new
               $n2
-              0i32
-              $n3
-              prim tr_new
-                $n3
-        in
-          prim tr_to_array
-            $n4
+      in
+        prim tr_to_array
+          $n3
 
 results : Array.Array { name : String.String, value : String.String }
 results =

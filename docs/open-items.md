@@ -6092,7 +6092,7 @@ backend's work begins rather than inside it.
       variables in the next member's pattern `let` rather than the group's,
       stock's and Elm's code alike, and it is the cause of compiler#389 too.
       `accept/let-rec-generalize` holds it.*
-- [ ] **What M2 learned, asked of JavaScript** (`pre-m3-js.md`, surveyed
+- [x] **What M2 learned, asked of JavaScript** (`pre-m3-js.md`, surveyed
       2026-09-26 at Gilbert's question). `bench/js-languages` puts
       `bench/languages`' workloads on node beside stock Gren and plain
       JavaScript: `fib` even with stock, `map_sum` ahead (0.84×), `split` 3.4×
@@ -6105,6 +6105,31 @@ backend's work begins rather than inside it.
       Gilbert four questions: float nested `let`s after `Inline`, a `js` row
       for `split`, flat constructors on JavaScript, and `emit` answering
       `closed` there.
+      *All four taken and built 2026-09-26 as D483–D486 (§JS7–§JS10):
+      `Core.Pass.Float` and three more fixes to what the inliner leaves (the
+      formatter 5.0 → 4.66 s, 7,988 → 2,596 functions called in place),
+      `split`'s `js` row held by `accept/string-split-astral` (3.4× → 1.55×
+      stock), flat constructors (`map_sum` 0.84× → 0.75× stock), and `emit`
+      answering `'closed'` held by `accept/time-every-closed-source`.*
+- [ ] **The inliner still costs JavaScript 12% on the formatter**
+      (`pre-m3-js.md` §JS7). With D483, `geng fmt --check` over 1.3 MB is
+      4.63–4.69 s and the same build without `inline` 4.14–4.17. A bisect
+      over the 1,462 candidates found no one of them responsible (every
+      halving below 99 fell inside the noise), a limit of 2 nodes costs
+      nothing and 3 costs 150 ms, and four times the input keeps the gap. The
+      micro-benchmarks gain from it (`fib` 19 → 15 ms, `map_sum` 66 → 59). For
+      Gilbert: keep it on JavaScript as it is, run it there only at a smaller
+      size, or leave it to the BEAM. Measured 2026-09-26.
+- [ ] **A `core` extern's result is checked like any other** (`pre-m3-js.md`
+      §JS8). `split`'s `js` row answers through `_Extern_Array` and
+      `_Extern_String`, a copy and an `isWellFormed` per piece: 2.4 ms of
+      8.6 over 200,000 pieces, where stock is 5.5. Whether `core`'s own rows
+      are believed is F3's rule, not D484's. Registered 2026-09-26.
+- [ ] **No gate runs `--optimize`** (`pre-m3-js.md` §JS9). D485 broke four
+      cases under it (`Map.!` on a field the program never writes), and only
+      a hand run found it; `run.py --optimize` is 211 passing and 2 skipped
+      with the fix. A gate, or a target in `run.py`, would hold it.
+      Registered 2026-09-26.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
@@ -6148,6 +6173,12 @@ platforms as they are by then.
       left it. What each platform added — `--erlc`/`--escript`, `.otp/`
       outputs, a backend that is a separate program (D382) — was designed
       for that platform alone.
+      *Also for this review (`pre-m3-js.md` §JS5, §JS6): a JavaScript build's
+      stack trace names the bundle's lines, where the BEAM's names
+      `package/Module.geng` (§BM21). `--sourcemaps` with `node
+      --enable-source-maps` names `Crash:9:8`, the module without its
+      directory or extension, for a bundle 3.0× the size; `geng run` asks for
+      neither.*
 - [ ] **The standard library's shape.** Gilbert's direction: **one large,
       varied collection of packages that comes with the language**, as Go's
       standard library, Python's and OTP's applications do, rather than a

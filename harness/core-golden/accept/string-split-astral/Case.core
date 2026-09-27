@@ -1,0 +1,348 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+beam : String.String
+beam =
+  "😁"
+
+grin : String.String
+grin =
+  "😀"
+
+joy : String.String
+joy =
+  "😂"
+
+piece : (String.String -> String.String)
+piece =
+  \s ->
+    case
+      app
+        String.isEmpty
+        s
+    of
+      Basics.True#0 ->
+        "<>"
+      Basics.False#1 ->
+        app
+          String.join
+          ","
+          app
+            String.foldl
+            \c, acc ->
+              app
+                Array.pushLast
+                app
+                  String.fromInt
+                  app
+                    Char.toCode
+                    c
+                acc
+            array
+            s
+
+
+pieces : (Array.Array String.String -> String.String)
+pieces =
+  \ss ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          "|"
+          app
+            Array.map
+            Case.piece
+            ss
+        app
+          String.$i$Appendable$String$append
+          "] "
+          app
+            String.fromInt
+            app
+              Array.length
+              ss
+
+roundTrip : (String.String, String.String -> Basics.Bool)
+roundTrip =
+  \sep, text ->
+    app
+      String.$i$Eq$String$eq
+      app
+        String.join
+        sep
+        app
+          String.split
+          sep
+          text
+      text
+
+row : (String.String, String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, sep, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Case.pieces
+          app
+            String.split
+            sep
+            text
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "astral separator at both ends and doubled"
+      Case.grin
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        app
+          String.$i$Appendable$String$append
+          "a"
+          app
+            String.$i$Appendable$String$append
+            Case.grin
+            app
+              String.$i$Appendable$String$append
+              Case.grin
+              app
+                String.$i$Appendable$String$append
+                "b"
+                Case.grin
+    app
+      Case.row
+      "astral separator sharing its high surrogate with its neighbours"
+      Case.beam
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        app
+          String.$i$Appendable$String$append
+          Case.beam
+          Case.joy
+    app
+      Case.row
+      "astral text, none of it the separator, one high surrogate throughout"
+      Case.beam
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        app
+          String.$i$Appendable$String$append
+          Case.joy
+          Case.grin
+    app
+      Case.row
+      "astral separator between the surrogate block's neighbours"
+      Case.grin
+      app
+        String.$i$Appendable$String$append
+        "퟿"
+        app
+          String.$i$Appendable$String$append
+          Case.grin
+          ""
+    app
+      Case.row
+      "separator of the last scalar and a comma"
+      "􏿿,"
+      "a􏿿,b􏿿􏿿,c"
+    app
+      Case.row
+      "ASCII separator between astral characters"
+      ","
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        ",𐀀,,􏿿"
+    app
+      Case.row
+      "two-astral separator, overlapping matches"
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        Case.grin
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        app
+          String.$i$Appendable$String$append
+          Case.grin
+          Case.grin
+    app
+      Case.row
+      "separator longer than the text"
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        Case.grin
+      Case.grin
+    app
+      Case.row
+      "separator the whole text"
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        Case.beam
+      app
+        String.$i$Appendable$String$append
+        Case.grin
+        Case.beam
+    app
+      Case.row
+      "BMP separator in astral text"
+      ""
+      app
+        String.$i$Appendable$String$append
+        Case.joy
+        app
+          String.$i$Appendable$String$append
+          ""
+          Case.joy
+    app
+      Case.row
+      "empty separator over astral characters"
+      ""
+      app
+        String.$i$Appendable$String$append
+        "a"
+        app
+          String.$i$Appendable$String$append
+          Case.grin
+          "𐀀b"
+    app
+      Case.row
+      "empty separator over the last scalar alone"
+      ""
+      "􏿿"
+    app
+      Case.row
+      "empty separator over an empty text"
+      ""
+      ""
+    app
+      Case.row
+      "astral separator over an empty text"
+      Case.grin
+      ""
+    record
+      .name =
+        "join of split is the text, every row"
+      .value =
+        case
+          case
+            app
+              Case.roundTrip
+              Case.grin
+              app
+                String.$i$Appendable$String$append
+                Case.grin
+                app
+                  String.$i$Appendable$String$append
+                  "a"
+                  app
+                    String.$i$Appendable$String$append
+                    Case.grin
+                    app
+                      String.$i$Appendable$String$append
+                      Case.grin
+                      app
+                        String.$i$Appendable$String$append
+                        "b"
+                        Case.grin
+          of
+            Basics.True#0 ->
+              case
+                app
+                  Case.roundTrip
+                  Case.beam
+                  app
+                    String.$i$Appendable$String$append
+                    Case.grin
+                    app
+                      String.$i$Appendable$String$append
+                      Case.beam
+                      Case.joy
+              of
+                Basics.True#0 ->
+                  case
+                    app
+                      Case.roundTrip
+                      "􏿿,"
+                      "a􏿿,b􏿿􏿿,c"
+                  of
+                    Basics.True#0 ->
+                      case
+                        app
+                          Case.roundTrip
+                          app
+                            String.$i$Appendable$String$append
+                            Case.grin
+                            Case.grin
+                          app
+                            String.$i$Appendable$String$append
+                            Case.grin
+                            app
+                              String.$i$Appendable$String$append
+                              Case.grin
+                              Case.grin
+                      of
+                        Basics.True#0 ->
+                          case
+                            app
+                              Case.roundTrip
+                              ""
+                              app
+                                String.$i$Appendable$String$append
+                                "a"
+                                app
+                                  String.$i$Appendable$String$append
+                                  Case.grin
+                                  "𐀀b"
+                          of
+                            Basics.True#0 ->
+                              app
+                                Case.roundTrip
+                                ""
+                                app
+                                  String.$i$Appendable$String$append
+                                  Case.joy
+                                  app
+                                    String.$i$Appendable$String$append
+                                    ""
+                                    Case.joy
+                            Basics.False#1 ->
+                              Basics.False#1
+
+                        Basics.False#1 ->
+                          Basics.False#1
+
+                    Basics.False#1 ->
+                      Basics.False#1
+
+                Basics.False#1 ->
+                  Basics.False#1
+
+            Basics.False#1 ->
+              Basics.False#1
+
+        of
+          Basics.True#0 ->
+            "yes"
+          Basics.False#1 ->
+            "no"
+
+

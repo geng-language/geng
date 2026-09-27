@@ -7,49 +7,40 @@ module Case
   0 Case
   1 Array
   2 Array.Transient
-  3 Basics
-  4 Bytes.Encode
-  5 Bytes.Transient
+  3 Bytes.Encode
+  4 Bytes.Transient
 
 input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
   \octets ->
     let
+      $n0 =
+        Bytes.Encode.unsignedInt8
+      $n1 =
+        prim arr_length
+          octets
+      $n2 =
+        app
+          Array.mapHelp
+          $n0
+          octets
+          0i32
+          $n1
+          prim tr_new
+            $n1
+      $n3 =
+        prim tr_to_array
+          $n2
       $n4 =
-        let
-          $n3 =
-            let
-              $n0 =
-                Bytes.Encode.unsignedInt8
-            in
-              let
-                $n1 =
-                  prim arr_length
-                    octets
-              in
-                let
-                  $n2 =
-                    app
-                      Array.mapHelp
-                      $n0
-                      octets
-                      0i32
-                      $n1
-                      prim tr_new
-                        $n1
-                in
-                  prim tr_to_array
-                    $n2
-        in
-          Bytes.Encode.Seq#8
-            record
-              .items =
+        Bytes.Encode.Seq#8
+          record
+            .items =
+              $n3
+            .width =
+              app
+                Bytes.Encode.getLengths
+                0i32
                 $n3
-              .width =
-                app
-                  Bytes.Encode.getLengths
-                  0i32
-                  $n3
     in
       let
         $n8 =
@@ -79,17 +70,13 @@ input =
 
 lengthPrefixed : Bytes.Decode.Decoder String.String
 lengthPrefixed =
-  let
-    $n0 =
-      app
-        Bytes.Decode.map
-        UInt8.toInt
-        Bytes.Decode.unsignedInt8
-  in
+  app
+    Bytes.Decode.andThen
+    Bytes.Decode.string
     app
-      Bytes.Decode.andThen
-      Bytes.Decode.string
-      $n0
+      Bytes.Decode.map
+      UInt8.toInt
+      Bytes.Decode.unsignedInt8
 
 roundTrip : (Bytes.Endianness, Bytes.Bytes -> Maybe.Maybe Bytes.Bytes)
 roundTrip =
@@ -100,40 +87,38 @@ roundTrip =
         Bytes.Decode.map4
         \a, b, c, d ->
           let
-            $n1 =
-              let
-                $n0 =
-                  array
-                    Bytes.Encode.I8#0
-                      prim i8_to_i32
-                        a
-                    Bytes.Encode.U8#3
-                      prim u8_to_i32
-                        b
-                    Bytes.Encode.I16#1
-                      record
-                        .endian =
-                          e
-                        .number =
-                          prim i16_to_i32
-                            c
-                    Bytes.Encode.U16#4
-                      record
-                        .endian =
-                          e
-                        .number =
-                          prim u16_to_i32
-                            d
-              in
-                Bytes.Encode.Seq#8
+            $n0 =
+              array
+                Bytes.Encode.I8#0
+                  prim i8_to_i32
+                    a
+                Bytes.Encode.U8#3
+                  prim u8_to_i32
+                    b
+                Bytes.Encode.I16#1
                   record
-                    .items =
+                    .endian =
+                      e
+                    .number =
+                      prim i16_to_i32
+                        c
+                Bytes.Encode.U16#4
+                  record
+                    .endian =
+                      e
+                    .number =
+                      prim u16_to_i32
+                        d
+            $n1 =
+              Bytes.Encode.Seq#8
+                record
+                  .items =
+                    $n0
+                  .width =
+                    app
+                      Bytes.Encode.getLengths
+                      0i32
                       $n0
-                    .width =
-                      app
-                        Bytes.Encode.getLengths
-                        0i32
-                        $n0
           in
             let
               $n5 =
@@ -361,43 +346,41 @@ results =
         app
           Bytes.$i$Inspect$Bytes$inspect
           let
-            $n9 =
-              let
-                $n8 =
-                  array
-                    Bytes.Encode.I8#0
-                      prim i8_to_i32
-                        -128i32
-                    Bytes.Encode.I8#0
-                      prim i8_to_i32
-                        127i32
-                    Bytes.Encode.U8#3
-                      prim u8_to_i32
-                        255i32
-                    Bytes.Encode.I16#1
-                      record
-                        .endian =
-                          Bytes.BE#1
-                        .number =
-                          prim i16_to_i32
-                            -32768i32
-                    Bytes.Encode.U16#4
-                      record
-                        .endian =
-                          Bytes.LE#0
-                        .number =
-                          prim u16_to_i32
-                            65535i32
-              in
-                Bytes.Encode.Seq#8
+            $n8 =
+              array
+                Bytes.Encode.I8#0
+                  prim i8_to_i32
+                    -128i32
+                Bytes.Encode.I8#0
+                  prim i8_to_i32
+                    127i32
+                Bytes.Encode.U8#3
+                  prim u8_to_i32
+                    255i32
+                Bytes.Encode.I16#1
                   record
-                    .items =
+                    .endian =
+                      Bytes.BE#1
+                    .number =
+                      prim i16_to_i32
+                        -32768i32
+                Bytes.Encode.U16#4
+                  record
+                    .endian =
+                      Bytes.LE#0
+                    .number =
+                      prim u16_to_i32
+                        65535i32
+            $n9 =
+              Bytes.Encode.Seq#8
+                record
+                  .items =
+                    $n8
+                  .width =
+                    app
+                      Bytes.Encode.getLengths
+                      0i32
                       $n8
-                    .width =
-                      app
-                        Bytes.Encode.getLengths
-                        0i32
-                        $n8
           in
             let
               $n13 =

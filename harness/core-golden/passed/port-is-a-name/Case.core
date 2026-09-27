@@ -16,38 +16,36 @@ describe =
     of
       { host = host, port = port } ->
         let
-          $n2 =
+          $n1 =
             let
-              $n1 =
-                let
-                  $m0 =
-                    prim i32_lt
-                      port
-                      0i32
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n0 =
-                          app
-                            String.intDigits
-                            port
-                      in
-                        prim str_append
-                          "-"
-                          $n0
-                    Basics.False#1 ->
+              $m0 =
+                prim i32_lt
+                  port
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
                       app
                         String.intDigits
-                        prim i32_neg
-                          port
+                        port
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      port
 
-            in
-              prim str_append
-                ":"
-                $n1
+          $n2 =
+            prim str_append
+              ":"
+              $n1
         in
           prim str_append
             host

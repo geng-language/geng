@@ -521,6 +521,13 @@ there were calls. It inlines small non-recursive bindings across modules and
 folds the cases that leaves known. An inlined node's span keeps its own module,
 so a module's file table can now hold more than itself (C5).
 
+*Written, 2026-09-26 — `pre-m3-js.md` §JS7, D483.* Floating is the sixth,
+`GENG_CORE_PASSES=float`, per module, between inlining and `mutual`: a `let`
+in a `let`'s right-hand side or in a `case`'s scrutinee moves out to sit before
+it, when every binder it moves is bound once in its top-level definition. The
+inliner makes that shape, and a backend without `let` expressions (JavaScript,
+C) can only compile it as a function called where it stands.
+
 M1b's specialization is entangled with the elaborator, which is Haskell, so
 writing it in Geng first would mean bootstrapping a Geng-hosted pass program
 during M1a — the riskiest milestone — in the pre-M1b language.

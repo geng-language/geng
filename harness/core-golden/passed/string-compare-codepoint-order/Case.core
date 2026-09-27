@@ -28,115 +28,93 @@ bmp =
 codes : (Array.Array String.String -> String.String)
 codes =
   \strings ->
-    let
-      $n16 =
+    app
+      String.join
+      ","
+      let
+        $n8 =
+          prim arr_length
+            strings
+      in
         let
-          $n13 =
-            \s ->
-              let
-                $n10 =
-                  let
-                    $n5 =
-                      let
-                        $n2 =
-                          let
-                            $n0 =
-                              Array.Builder.pushLast
-                          in
-                            let
-                              $n1 =
-                                prim tr_new
-                                  0i32
-                            in
-                              prim str_foldl
-                                s
-                                $n1
-                                $n0
-                      in
-                        prim tr_to_array
-                          $n2
-                  in
-                    let
-                      $n7 =
-                        \c ->
-                          let
-                            $n3 =
-                              prim char_to_i32
-                                c
-                          in
-                            let
-                              $m0 =
-                                prim i32_lt
-                                  $n3
-                                  0i32
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n4 =
-                                      app
-                                        String.intDigits
-                                        $n3
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n4
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n3
-
-                    in
-                      let
-                        $n8 =
-                          prim arr_length
-                            $n5
-                      in
-                        let
-                          $n9 =
-                            app
-                              Array.mapHelp
-                              $n7
-                              $n5
-                              0i32
-                              $n8
-                              prim tr_new
-                                $n8
-                        in
-                          prim tr_to_array
-                            $n9
-              in
+          $n9 =
+            app
+              Array.mapHelp
+              \s ->
                 app
                   String.join
                   "+"
-                  $n10
+                  let
+                    $n0 =
+                      Array.Builder.pushLast
+                    $n1 =
+                      prim tr_new
+                        0i32
+                    $n2 =
+                      prim str_foldl
+                        s
+                        $n1
+                        $n0
+                    $n5 =
+                      prim tr_to_array
+                        $n2
+                  in
+                    let
+                      $n6 =
+                        prim arr_length
+                          $n5
+                    in
+                      let
+                        $n7 =
+                          app
+                            Array.mapHelp
+                            \c ->
+                              let
+                                $n3 =
+                                  prim char_to_i32
+                                    c
+                              in
+                                let
+                                  $m0 =
+                                    prim i32_lt
+                                      $n3
+                                      0i32
+                                in
+                                  case
+                                    $m0
+                                  of
+                                    Basics.True#0 ->
+                                      let
+                                        $n4 =
+                                          app
+                                            String.intDigits
+                                            $n3
+                                      in
+                                        prim str_append
+                                          "-"
+                                          $n4
+                                    Basics.False#1 ->
+                                      app
+                                        String.intDigits
+                                        prim i32_neg
+                                          $n3
+
+                            $n5
+                            0i32
+                            $n6
+                            prim tr_new
+                              $n6
+                      in
+                        prim tr_to_array
+                          $n7
+              strings
+              0i32
+              $n8
+              prim tr_new
+                $n8
         in
-          let
-            $n14 =
-              prim arr_length
-                strings
-          in
-            let
-              $n15 =
-                app
-                  Array.mapHelp
-                  $n13
-                  strings
-                  0i32
-                  $n14
-                  prim tr_new
-                    $n14
-            in
-              prim tr_to_array
-                $n15
-    in
-      app
-        String.join
-        ","
-        $n16
+          prim tr_to_array
+            $n9
 
 order : (Basics.Order -> String.String)
 order =
@@ -168,6 +146,10 @@ asKeys : Dict.Dict String.String Basics.Int
 asKeys =
   let
     $n5 =
+      Case.unsorted
+  in
+    app
+      Array.foldlHelp
       \key, dict ->
         let
           $m0 =
@@ -222,19 +204,11 @@ asKeys =
               _ ->
                 jump $j1
 
-  in
-    let
-      $n6 =
-        Case.unsorted
-    in
-      app
-        Array.foldlHelp
+      Dict.RBEmpty_gren_builtin#1
+      $n5
+      0i32
+      prim arr_length
         $n5
-        Dict.RBEmpty_gren_builtin#1
-        $n6
-        0i32
-        prim arr_length
-          $n6
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -244,51 +218,49 @@ results =
         "compare U+FFFE U+10000"
       .value =
         let
+          $n0 =
+            prim str_cmp
+              "￾"
+              "𐀀"
           $n1 =
             let
-              $n0 =
-                prim str_cmp
-                  "￾"
-                  "𐀀"
+              $m2 =
+                prim i32_lt
+                  $n0
+                  0i32
             in
-              let
-                $m2 =
-                  prim i32_lt
-                    $n0
-                    0i32
-              in
-                case
-                  $m2
-                of
-                  Basics.True#0 ->
-                    Basics.LT#0
-                  Basics.False#1 ->
-                    let
-                      $m1 =
-                        let
-                          $m0 =
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  Basics.LT#0
+                Basics.False#1 ->
+                  let
+                    $m1 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n0
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
                             prim i32_lt
-                              $n0
                               0i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                0i32
-                                $n0
+                              $n0
 
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          Basics.GT#2
-                        Basics.False#1 ->
-                          Basics.EQ#1
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        Basics.GT#2
+                      Basics.False#1 ->
+                        Basics.EQ#1
 
 
         in
@@ -307,51 +279,49 @@ results =
         "compare U+10000 U+FFFE"
       .value =
         let
+          $n2 =
+            prim str_cmp
+              "𐀀"
+              "￾"
           $n3 =
             let
-              $n2 =
-                prim str_cmp
-                  "𐀀"
-                  "￾"
+              $m5 =
+                prim i32_lt
+                  $n2
+                  0i32
             in
-              let
-                $m5 =
-                  prim i32_lt
-                    $n2
-                    0i32
-              in
-                case
-                  $m5
-                of
-                  Basics.True#0 ->
-                    Basics.LT#0
-                  Basics.False#1 ->
-                    let
-                      $m4 =
-                        let
-                          $m3 =
+              case
+                $m5
+              of
+                Basics.True#0 ->
+                  Basics.LT#0
+                Basics.False#1 ->
+                  let
+                    $m4 =
+                      let
+                        $m3 =
+                          prim i32_lt
+                            $n2
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
                             prim i32_lt
-                              $n2
                               0i32
-                        in
-                          case
-                            $m3
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                0i32
-                                $n2
+                              $n2
 
-                    in
-                      case
-                        $m4
-                      of
-                        Basics.True#0 ->
-                          Basics.GT#2
-                        Basics.False#1 ->
-                          Basics.EQ#1
+                  in
+                    case
+                      $m4
+                    of
+                      Basics.True#0 ->
+                        Basics.GT#2
+                      Basics.False#1 ->
+                        Basics.EQ#1
 
 
         in
@@ -370,51 +340,49 @@ results =
         "compare U+0041 U+FFFE"
       .value =
         let
+          $n4 =
+            prim str_cmp
+              "A"
+              "￾"
           $n5 =
             let
-              $n4 =
-                prim str_cmp
-                  "A"
-                  "￾"
+              $m8 =
+                prim i32_lt
+                  $n4
+                  0i32
             in
-              let
-                $m8 =
-                  prim i32_lt
-                    $n4
-                    0i32
-              in
-                case
-                  $m8
-                of
-                  Basics.True#0 ->
-                    Basics.LT#0
-                  Basics.False#1 ->
-                    let
-                      $m7 =
-                        let
-                          $m6 =
+              case
+                $m8
+              of
+                Basics.True#0 ->
+                  Basics.LT#0
+                Basics.False#1 ->
+                  let
+                    $m7 =
+                      let
+                        $m6 =
+                          prim i32_lt
+                            $n4
+                            0i32
+                      in
+                        case
+                          $m6
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
                             prim i32_lt
-                              $n4
                               0i32
-                        in
-                          case
-                            $m6
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                0i32
-                                $n4
+                              $n4
 
-                    in
-                      case
-                        $m7
-                      of
-                        Basics.True#0 ->
-                          Basics.GT#2
-                        Basics.False#1 ->
-                          Basics.EQ#1
+                  in
+                    case
+                      $m7
+                    of
+                      Basics.True#0 ->
+                        Basics.GT#2
+                      Basics.False#1 ->
+                        Basics.EQ#1
 
 
         in
@@ -433,51 +401,49 @@ results =
         "compare "a" "b""
       .value =
         let
+          $n6 =
+            prim str_cmp
+              "a"
+              "b"
           $n7 =
             let
-              $n6 =
-                prim str_cmp
-                  "a"
-                  "b"
+              $m11 =
+                prim i32_lt
+                  $n6
+                  0i32
             in
-              let
-                $m11 =
-                  prim i32_lt
-                    $n6
-                    0i32
-              in
-                case
-                  $m11
-                of
-                  Basics.True#0 ->
-                    Basics.LT#0
-                  Basics.False#1 ->
-                    let
-                      $m10 =
-                        let
-                          $m9 =
+              case
+                $m11
+              of
+                Basics.True#0 ->
+                  Basics.LT#0
+                Basics.False#1 ->
+                  let
+                    $m10 =
+                      let
+                        $m9 =
+                          prim i32_lt
+                            $n6
+                            0i32
+                      in
+                        case
+                          $m9
+                        of
+                          Basics.True#0 ->
+                            Basics.False#1
+                          Basics.False#1 ->
                             prim i32_lt
-                              $n6
                               0i32
-                        in
-                          case
-                            $m9
-                          of
-                            Basics.True#0 ->
-                              Basics.False#1
-                            Basics.False#1 ->
-                              prim i32_lt
-                                0i32
-                                $n6
+                              $n6
 
-                    in
-                      case
-                        $m10
-                      of
-                        Basics.True#0 ->
-                          Basics.GT#2
-                        Basics.False#1 ->
-                          Basics.EQ#1
+                  in
+                    case
+                      $m10
+                    of
+                      Basics.True#0 ->
+                        Basics.GT#2
+                      Basics.False#1 ->
+                        Basics.EQ#1
 
 
         in

@@ -123,73 +123,63 @@ ends : (String.String -> String.String)
 ends =
   \text ->
     let
+      $n0 =
+        app
+          String.count
+          text
       $n6 =
         let
-          $n0 =
-            app
-              String.count
-              text
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
         in
-          let
-            $m0 =
-              prim i32_lt
-                $n0
-                0i32
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                let
-                  $n1 =
-                    app
-                      String.intDigits
-                      $n0
-                in
-                  prim str_append
-                    "-"
-                    $n1
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
                     $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
 
     in
       let
+        $n3 =
+          app
+            String.slice
+            0i32
+            12i32
+            text
+        $n2 =
+          app
+            String.slice
+            -12i32
+            prim str_length
+              text
+            text
+        $n4 =
+          prim str_append
+            " ... "
+            $n2
+        $n5 =
+          prim str_append
+            $n3
+            $n4
         $n7 =
-          let
-            $n5 =
-              let
-                $n3 =
-                  app
-                    String.slice
-                    0i32
-                    12i32
-                    text
-              in
-                let
-                  $n4 =
-                    let
-                      $n2 =
-                        app
-                          String.slice
-                          -12i32
-                          prim str_length
-                            text
-                          text
-                    in
-                      prim str_append
-                        " ... "
-                        $n2
-                in
-                  prim str_append
-                    $n3
-                    $n4
-          in
-            prim str_append
-              " characters, "
-              $n5
+          prim str_append
+            " characters, "
+            $n5
       in
         prim str_append
           $n6
@@ -206,18 +196,16 @@ objects =
         ""
   in
     let
+      $n0 =
+        app
+          String.repeatHelp
+          100000i32
+          "}"
+          ""
       $n2 =
-        let
-          $n0 =
-            app
-              String.repeatHelp
-              100000i32
-              "}"
-              ""
-        in
-          prim str_append
-            "null"
-            $n0
+        prim str_append
+          "null"
+          $n0
     in
       prim str_append
         $n1
@@ -283,70 +271,66 @@ roundTrip =
                       compact
                 in
                   let
-                    $n4 =
+                    $n1 =
                       let
-                        $n1 =
-                          let
-                            $m0 =
-                              prim str_eq
-                                compact
-                                text
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                ", the same text"
-                              Basics.False#1 ->
-                                ", different text"
-
+                        $m0 =
+                          prim str_eq
+                            compact
+                            text
                       in
-                        let
-                          $n2 =
-                            let
-                              $m2 =
-                                app
-                                  Json.Decode.decodeString
-                                  Json.Decode.value
-                                  compact
-                            in
-                              case
-                                $m2
-                              of
-                                (Result.Ok#0 _) ->
-                                  case
-                                    $m2
-                                  of
-                                    (Result.Ok#0 again) ->
-                                      let
-                                        $m1 =
-                                          let
-                                            $n0 =
-                                              app
-                                                Json.Encode.encode
-                                                0i32
-                                                again
-                                          in
-                                            prim str_eq
-                                              $n0
-                                              compact
-                                      in
-                                        case
-                                          $m1
-                                        of
-                                          Basics.True#0 ->
-                                            ", and it parses back"
-                                          Basics.False#1 ->
-                                            ", and parses back as something else"
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            ", the same text"
+                          Basics.False#1 ->
+                            ", different text"
+
+                    $n2 =
+                      let
+                        $m2 =
+                          app
+                            Json.Decode.decodeString
+                            Json.Decode.value
+                            compact
+                      in
+                        case
+                          $m2
+                        of
+                          (Result.Ok#0 _) ->
+                            case
+                              $m2
+                            of
+                              (Result.Ok#0 again) ->
+                                let
+                                  $n0 =
+                                    app
+                                      Json.Encode.encode
+                                      0i32
+                                      again
+                                in
+                                  let
+                                    $m1 =
+                                      prim str_eq
+                                        $n0
+                                        compact
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        ", and it parses back"
+                                      Basics.False#1 ->
+                                        ", and parses back as something else"
 
 
-                                (Result.Err#1 _) ->
-                                  ", and does not parse back"
+                          (Result.Err#1 _) ->
+                            ", and does not parse back"
 
-                        in
-                          prim str_append
-                            $n1
-                            $n2
+                    $n4 =
+                      prim str_append
+                        $n1
+                        $n2
                   in
                     prim str_append
                       $n3
@@ -358,18 +342,16 @@ roundTrip =
           of
             (Result.Err#1 e) ->
               let
+                $n5 =
+                  app
+                    Json.Decode.errorToString
+                    e
                 $n6 =
-                  let
-                    $n5 =
-                      app
-                        Json.Decode.errorToString
-                        e
-                  in
-                    app
-                      String.slice
-                      0i32
-                      200i32
-                      $n5
+                  app
+                    String.slice
+                    0i32
+                    200i32
+                    $n5
               in
                 prim str_append
                   "Err "
@@ -412,43 +394,41 @@ results =
         "built with Encode, encoded with indent 1"
       .value =
         let
+          $n0 =
+            app
+              String.count
+              app
+                Json.Encode.encode
+                1i32
+                app
+                  Case.built
+                  1000i32
+                  Json.Value.Null#0
           $n2 =
             let
-              $n0 =
-                app
-                  String.count
-                  app
-                    Json.Encode.encode
-                    1i32
-                    app
-                      Case.built
-                      1000i32
-                      Json.Value.Null#0
+              $m0 =
+                prim i32_lt
+                  $n0
+                  0i32
             in
-              let
-                $m0 =
-                  prim i32_lt
-                    $n0
-                    0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    let
-                      $n1 =
-                        app
-                          String.intDigits
-                          $n0
-                    in
-                      prim str_append
-                        "-"
-                        $n1
-                  Basics.False#1 ->
-                    app
-                      String.intDigits
-                      prim i32_neg
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n1 =
+                      app
+                        String.intDigits
                         $n0
+                  in
+                    prim str_append
+                      "-"
+                      $n1
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      $n0
 
         in
           prim str_append
@@ -498,24 +478,20 @@ results =
         "unclosed arrays holding objects, the error's message"
       .value =
         let
+          $n5 =
+            prim i32_div
+              100000i32
+              2i32
+          $n6 =
+            app
+              String.repeatHelp
+              $n5
+              "[{"":"
+              ""
           $n7 =
-            let
-              $n6 =
-                let
-                  $n5 =
-                    prim i32_div
-                      100000i32
-                      2i32
-                in
-                  app
-                    String.repeatHelp
-                    $n5
-                    "[{"":"
-                    ""
-            in
-              prim str_append
-                $n6
-                "
+            prim str_append
+              $n6
+              "
 "
         in
           let
@@ -557,37 +533,35 @@ results =
               Json.Value.Null#0
         in
           let
+            $n9 =
+              app
+                Case.built
+                100000i32
+                Json.Value.Null#0
             $n12 =
               let
-                $n9 =
+                $m5 =
                   app
-                    Case.built
-                    100000i32
-                    Json.Value.Null#0
-              in
-                let
-                  $m5 =
+                    Json.Decode.decodeString
+                    Json.Decode.value
                     app
-                      Json.Decode.decodeString
-                      Json.Decode.value
-                      app
-                        Json.Encode.encode
-                        0i32
-                        $n9
-                in
-                  case
-                    $m5
-                  of
-                    (Result.Ok#0 _) ->
-                      case
-                        $m5
-                      of
-                        (Result.Ok#0 $n10) ->
-                          $n10
+                      Json.Encode.encode
+                      0i32
+                      $n9
+              in
+                case
+                  $m5
+                of
+                  (Result.Ok#0 _) ->
+                    case
+                      $m5
+                    of
+                      (Result.Ok#0 $n10) ->
+                        $n10
 
-                    (Result.Err#1 _) ->
-                      Json.Value.Str#3
-                        "did not parse"
+                  (Result.Err#1 _) ->
+                    Json.Value.Str#3
+                      "did not parse"
 
           in
             let
