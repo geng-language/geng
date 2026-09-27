@@ -6040,7 +6040,7 @@ work first, since the rest stands on an application that owns its processes.
 Opened 2026-09-21. Questions tabled on purpose, to be decided before the native
 backend's work begins rather than inside it.
 
-- [ ] **Mutual tail recursion has no depth guarantee on JavaScript.** A local
+- [x] **Mutual tail recursion has no depth guarantee on JavaScript.** A local
       `isEven`/`isOdd` pair is unbounded on the BEAM since D397 (`m2-beam.md`
       §BM28), where every call between members is a tail call — ten million
       deep in constant stack — and overflows node 22's stack between 5,000 and
@@ -6066,6 +6066,17 @@ backend's work begins rather than inside it.
       between members of two arguments (26.31 s against 2.58). §MT4.1 asks
       Gilbert three questions: build the pass for both forms, D397's closure,
       and D331's floor for the shape.*
+      *Answered and built 2026-09-26 (§MT5): D479 is `Core.Pass.Mutual`, both
+      forms; D481's floor is a million deep, held by `accept/mutual-tail-deep`;
+      D480 registers D397's closure, below.*
+- [ ] **D397 builds a closure per call between members of more than one
+      argument on the BEAM** (D480, `pre-m3-tail.md` §MT3, §MT5). A member
+      takes one argument at the head of the group's `fun`, so a member of two
+      returns a closure over the first: 26.31 s against 2.58 for a thousand
+      million calls. D479's groups no longer reach D397's dispatch; the groups
+      left have a call that is not a tail call, or a member used as a value.
+      The fix, when a program shows it, is a dispatch that takes every argument
+      of the widest member, since Erlang is untyped.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

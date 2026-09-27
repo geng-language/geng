@@ -435,7 +435,11 @@ fails, or fails differently, on Geng.
   (D169). Mutual tail recursion has no pass on V8, the same as stock. *Measured
   2026-09-21: a local pair overflows node 22 between 5,000 and 10,000 deep,
   while the BEAM is unbounded since D397; tabled to `open-items.md`'s pre-M3
-  gate with a candidate pass.*
+  gate with a candidate pass.* *A local group whose calls to one another are
+  all tail calls is a loop on every backend since D479 (`pre-m3-tail.md` §MT5),
+  held a million deep by `accept/mutual-tail-deep` (D481). A top-level group,
+  or one with a call that is not a tail call, still has no pass on V8, and
+  nothing in 679 modules goes deep through one (§MT2).*
 
 ## 4 · What every next backend inherits
 
@@ -833,7 +837,10 @@ question is the one M3, M5 and M6 will be asked in their turn.
     constructor tags emitted into a header, since a hard-coded `True = 1`
     silently inverted comparisons.
 - **N4 · Tail calls.** Mutual tail calls need D14's trampoline, proven only at
-  10⁷ depth. Self tail calls depend on the tail-call pass (X8).
+  10⁷ depth. Self tail calls depend on the tail-call pass (X8). *A local group
+  of mutual tail calls reaches C as one function since D479, a loop that never
+  touches the trampoline; top-level groups and calls to a function value in
+  tail position still do (`pre-m3-tail.md` §MT4).*
 - **N5 · D19's guard page and handler for stack exhaustion are not built.** The
   spike segfaults on deep non-tail recursion, which on JS is a `RangeError`.
 - **N6 · Boehm's costs are accepted** (D5): no moving, possible false retention,

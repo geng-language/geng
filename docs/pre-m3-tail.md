@@ -179,7 +179,7 @@ With the pass, a local group reaches C as a loop and never touches the
 trampoline. Top-level groups and general tail calls still do, so D14 stays, and
 so does its use as a preemption point (`concurrency-native.md` §N1).
 
-## MT4.1 · Questions for Gilbert
+## MT4.1 · Questions for Gilbert — *answered 2026-09-26, §MT5*
 
 1. **Build the pass, for both forms?** The census says no program today needs
    it for depth. The case for it is that the shape is how a state machine is
@@ -202,3 +202,72 @@ so does its use as a preemption point (`concurrency-native.md` §N1).
    it. *With the pass the floor for a local all-tail group can be "unbounded",
    held at a million; without it, 999 is the floor and should be written down as
    such.*
+
+## MT5 · D479–D481: the pass, built
+
+Gilbert took all three recommendations on 2026-09-26.
+
+**D479 · A local group whose calls to one another are all saturated tail
+calls becomes one self-recursive function, in `Core.Pass.Mutual`, which runs
+after `Inline` and before `Case` builds its constructor table. Members of one
+signature become a function of a member index and those parameters. Members of
+different parameters become a function of a data type the pass declares in the
+module, `$G` and a number, with a constructor per member carrying its
+arguments.** `TailCall` then makes the function a loop, on every backend. It is
+§MT4's design, with two things learned in building it:
+
+- **A letrec is split into its strongly connected parts before anything else,
+  and bound part around part**, dependencies outermost. A letrec with no group
+  the pass takes is left exactly as it was, so no Core changes but a group's.
+- **The data type has a parameter for every type variable the members'
+  parameters mention**, since a local group can take the enclosing function's
+  `a`: no `ETyLam` is ever emitted (`harness/run.py`'s `geng-hs-spec`), so the
+  variable is still in the binders' types after specialization. A specialized
+  copy can keep one too. `words`' `$G4` in the new case has a parameter
+  `number1`, from the specializer's copy `inWord$s0`, whose `longest` binder is
+  still typed `number1`. That is harmless to both backends, which erase types,
+  and not this pass's to fix.
+
+`GENG_CORE_PASSES` names it `mutual`, on by default. The C spike's
+`mutual-recursion` program is a top-level pair, which the pass does not take,
+so it stays D14's trampoline's test; `harness/spike.py` names its own passes
+(`specialize,case,tailcall`) and does not run this one either.
+
+**D480 · D397's closure per call between members of more than one argument
+on the BEAM is registered, to be fixed when a program shows it** (§MT3: 26.31 s
+against 2.58). The groups D479 takes no longer reach D397's dispatch. The ones
+it leaves each have a call that is not a tail call, or a member used as a value,
+and pay for the frame or the closure anyway.
+
+**D481 · D331's floor for a local group whose calls to one another are all
+tail calls is a million deep on every target**, held by
+`corpus/accept/mutual-tail-deep`: two groups of each form, one of them over
+the enclosing function's type variable and used at two types, and one with a
+helper in the same `let`, each a million deep. `geng-hs-nopasses` and
+`geng-hs-spec` overflow, as they do on `eq-deep-chain`, and a `divergence.txt`
+records it as never resolved by what those targets are. The case requires a new
+feature, `mutual-tail-loops`, which only the fork's targets have.
+
+**Found while writing the case**: two unannotated local functions that call
+each other fix the enclosing function's type variable, so `pick : a -> a ->
+Int -> a` was refused at `String`. Stock Gren does it too, and it is open in
+Elm as elm/compiler#1766. It is written up as
+`upstream/compiler-mutual-let-fixes-type-variable.md`, filed by Gilbert as
+compiler#389, with the
+reproduction in `~/prj/gren-bug-reports/2026-09-26-mutual-let-generalization`.
+The case annotates one member, which is the workaround.
+
+### MT5.1 · What it measured
+
+`bench/deep-tail-recursion/run.sh` on node with the passes: `LocalPair`,
+`LocalAcc` and `LocalThree` each run ten million deep, where they stopped at
+5,000, 1,000 and 1,000 (§MT1), and print what the BEAM prints. `TopPair` and
+`NonTail` stop where they did, as §MT4 says they must.
+
+**Gates 10/10.** `run` is 1,680 case-runs, 1,466 pass, 37 diverge and 177 skip:
+the new case passes on the five fork targets, diverges on the two "without"
+targets and is skipped on stock. `core-golden` moved on `let-rec-groups`,
+whose `parity`, `captured`, `constrainedGroup` and `nested` pairs are now
+functions over an index, and `fmt`'s Core comparison with it; both were updated
+and rerun. The goldens for `mutual-tail-deep` are new. The fork's Haskell suite
+has `Core.PassMutualSpec`, eight examples, and is 412 in all.

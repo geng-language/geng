@@ -69,6 +69,15 @@ Every value printed is the same on all three builds.
   functions. `NonTail` is ten million deep in the heap, which grows where a
   JavaScript stack cannot.
 
+### Since D479, 2026-09-26
+
+`Core.Pass.Mutual` makes a local group whose calls to one another are all tail
+calls one function, which `TailCall` makes a loop (`docs/pre-m3-tail.md` §MT5).
+On node with the passes, `LocalPair`, `LocalAcc` and `LocalThree` now finish
+all six depths, ten million included, and print what the BEAM prints.
+`TopPair` and `NonTail` still stop after 5,000, which the pass does not reach;
+the no-passes build is unchanged.
+
 ## The pre-M3 survey
 
 `docs/pre-m3-tail.md` is what these measured for `open-items.md`'s pre-M3 gate.

@@ -3632,6 +3632,12 @@ G = fun GS(0, X) -> (fun(K) -> … (fun(Y) -> GS(1, Y) end)(K - 1) … end)(X);
   call, and the one `make_fun` is the group itself. Ten million alternating
   calls run in constant stack, at 2.3 ns a call, where a named fun calling
   itself in a loop doing slightly more is 3.6 ns.
+  *That was measured with members of one argument. A member of two returns a
+  closure over its first argument and is applied to the second, a closure
+  built on every call between members: 26.31 s for a thousand million calls,
+  where the same group as one function over an index is 2.58
+  (`pre-m3-tail.md` §MT3). D479 takes such groups away from this dispatch when
+  their calls are all tail calls, and D480 registers the rest.*
 - **Nothing is bound by a member's name**, in the group or in the `let`'s body,
   so a member the body never mentions leaves nothing for `erlc`'s "a term is
   constructed, but never used", which the first draft's

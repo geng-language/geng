@@ -1,0 +1,12 @@
+# targets: geng-hs-nopasses, geng-hs-spec
+# why: a local group becomes one function in `Core.Pass.Mutual` and a loop in
+# `Core.Pass.TailCall` (D479), which these two targets leave out on purpose.
+# Without them every call between members is a JavaScript frame, and a million
+# of them exhaust the stack, as in `eq-deep-chain`. The harness's two "without"
+# targets are for differential testing, not for shipping (D169).
+#
+# Both print nothing and exit 1, as every fork target does from a crash since
+# D257.
+# resolved-by: never, by what these targets are
+# exit: 1
+# stderr-first-line: RangeError: Maximum call stack size exceeded

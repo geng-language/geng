@@ -631,6 +631,10 @@ class GengHaskell(GrenJsTarget):
                 # `Console` (D34, `portable-core.md` P1), the one effect every
                 # runtime has. Stock's `core` has `Stream.Log` in its place.
                 "console",
+                # D479's `Core.Pass.Mutual`: a local group whose calls to one
+                # another are all tail calls is a loop, so D481's floor for it
+                # is a million deep. Stock has no such pass.
+                "mutual-tail-loops",
                 # D258: a package may not refer to another package's
                 # `@capability`. Stock has no such attribute.
                 "capabilities",

@@ -64,6 +64,7 @@ corpus entry changes colour on its own.
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | [test#4](https://github.com/gren-lang/test/issues/4) |
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
+| `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
 
 Forty-eight of the forty-nine were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
@@ -429,3 +430,11 @@ Haskell-based compiler, so it is where Gren's grammar is going and not a bug in
 the second parser. The half that is a bug is the Haskell parser's, and it is
 left to upstream. That turns D362 around, since D362 holds the fork's second
 parser to the first; `docs/open-items.md` registers it beside D366's lambda.
+
+`compiler-mutual-let-fixes-type-variable.md` was found writing
+`accept/mutual-tail-deep` for D479 (`pre-m3-tail.md` §MT5): its `pick` has a
+local pair over the enclosing function's type variable, so that the pass's
+generated data type has a parameter, and the case could not be compiled until
+one member was annotated. The fork's type checker is stock's, so it has the
+defect too. The runnable reproduction is
+`~/prj/gren-bug-reports/2026-09-26-mutual-let-generalization`.
