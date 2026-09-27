@@ -1,0 +1,333 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+pick : (a, a, Basics.Int -> a)
+pick =
+  \x, y, n ->
+    letrec
+      first =
+        \wit $w9, $w10 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  $w10
+                k
+                app
+                  access .fromInt
+                    $w9
+                  0i32
+            of
+              Basics.True#0 ->
+                x
+              Basics.False#1 ->
+                app
+                  witapp
+                    second
+                    $w9
+                    $w10
+                  app
+                    access .sub
+                      $w9
+                    k
+                    app
+                      access .fromInt
+                        $w9
+                      1i32
+
+      second =
+        \wit $w7, $w8 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  $w8
+                k
+                app
+                  access .fromInt
+                    $w7
+                  0i32
+            of
+              Basics.True#0 ->
+                y
+              Basics.False#1 ->
+                app
+                  witapp
+                    first
+                    $w7
+                    $w8
+                  app
+                    access .sub
+                      $w7
+                    k
+                    app
+                      access .fromInt
+                        $w7
+                      1i32
+
+    in
+      app
+        witapp
+          first
+          Basics.$i$Num$Int
+          Basics.$i$Ord$Int
+        n
+
+steps : forall a. (Basics.Num a) => (Basics.Int, a -> a)
+steps =
+  \wit $w4 ->
+    \n, start ->
+      letrec
+        a =
+          \wit $w6 ->
+            \k, acc ->
+              case
+                app
+                  witapp
+                    Basics.ge
+                    Basics.$i$Ord$Int
+                  k
+                  n
+              of
+                Basics.True#0 ->
+                  acc
+                Basics.False#1 ->
+                  app
+                    witapp
+                      b
+                      $w6
+                    app
+                      Basics.$i$Num$Int$add
+                      k
+                      1i32
+                    acc
+                    app
+                      access .fromInt
+                        $w6
+                      1i32
+
+        b =
+          \wit $w5 ->
+            \k, acc, step ->
+              case
+                app
+                  witapp
+                    Basics.ge
+                    Basics.$i$Ord$Int
+                  k
+                  n
+              of
+                Basics.True#0 ->
+                  app
+                    access .add
+                      $w5
+                    acc
+                    step
+                Basics.False#1 ->
+                  app
+                    witapp
+                      a
+                      $w5
+                    app
+                      Basics.$i$Num$Int$add
+                      k
+                      1i32
+                    app
+                      access .add
+                        $w5
+                      acc
+                      step
+
+      in
+        app
+          witapp
+            a
+            $w4
+          0i32
+          start
+
+three : forall a. (Basics.Num a) => (Basics.Int, a -> a)
+three =
+  \wit $w0 ->
+    \n, start ->
+      letrec
+        c1 =
+          \wit $w3 ->
+            \k, acc ->
+              case
+                app
+                  witapp
+                    Basics.ge
+                    Basics.$i$Ord$Int
+                  k
+                  n
+              of
+                Basics.True#0 ->
+                  acc
+                Basics.False#1 ->
+                  app
+                    witapp
+                      c2
+                      $w3
+                    app
+                      Basics.$i$Num$Int$add
+                      k
+                      1i32
+                    app
+                      access .add
+                        $w3
+                      acc
+                      app
+                        access .fromInt
+                          $w3
+                        1i32
+
+        c2 =
+          \wit $w2 ->
+            \k, acc ->
+              case
+                app
+                  witapp
+                    Basics.ge
+                    Basics.$i$Ord$Int
+                  k
+                  n
+              of
+                Basics.True#0 ->
+                  acc
+                Basics.False#1 ->
+                  app
+                    witapp
+                      c3
+                      $w2
+                    app
+                      Basics.$i$Num$Int$add
+                      k
+                      1i32
+                    app
+                      access .mul
+                        $w2
+                      acc
+                      app
+                        access .fromInt
+                          $w2
+                        2i32
+
+        c3 =
+          \wit $w1 ->
+            \k, acc ->
+              case
+                app
+                  witapp
+                    Basics.ge
+                    Basics.$i$Ord$Int
+                  k
+                  n
+              of
+                Basics.True#0 ->
+                  acc
+                Basics.False#1 ->
+                  app
+                    witapp
+                      c1
+                      $w1
+                    app
+                      Basics.$i$Num$Int$add
+                      k
+                      1i32
+                    app
+                      access .sub
+                        $w1
+                      acc
+                      app
+                        access .fromInt
+                          $w1
+                        1i32
+
+      in
+        app
+          witapp
+            c1
+            $w0
+          0i32
+          start
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "pick String 3"
+      .value =
+        app
+          Case.pick
+          "x"
+          "y"
+          3i32
+    record
+      .name =
+        "pick Int 4"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.pick
+            1i32
+            2i32
+            4i32
+    record
+      .name =
+        "steps Int 5 10"
+      .value =
+        app
+          String.fromInt
+          app
+            witapp
+              Case.steps
+              Basics.$i$Num$Int
+            5i32
+            10i32
+    record
+      .name =
+        "steps Float 5 0.5"
+      .value =
+        app
+          String.fromFloat
+          app
+            witapp
+              Case.steps
+              Basics.$i$Num$Float
+            5i32
+            0.5f64
+    record
+      .name =
+        "three Int 7 1"
+      .value =
+        app
+          String.fromInt
+          app
+            witapp
+              Case.three
+              Basics.$i$Num$Int
+            7i32
+            1i32
+    record
+      .name =
+        "three Float 4 0.25"
+      .value =
+        app
+          String.fromFloat
+          app
+            witapp
+              Case.three
+              Basics.$i$Num$Float
+            4i32
+            0.25f64
+

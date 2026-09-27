@@ -222,11 +222,15 @@ arguments.** `TailCall` then makes the function a loop, on every backend. It is
 - **The data type has a parameter for every type variable the members'
   parameters mention**, since a local group can take the enclosing function's
   `a`: no `ETyLam` is ever emitted (`harness/run.py`'s `geng-hs-spec`), so the
-  variable is still in the binders' types after specialization. A specialized
-  copy can keep one too. `words`' `$G4` in the new case has a parameter
-  `number1`, from the specializer's copy `inWord$s0`, whose `longest` binder is
-  still typed `number1`. That is harmless to both backends, which erase types,
-  and not this pass's to fix.
+  variable is still in the binders' types after specialization. `words`' `$G4`
+  in the new case has a parameter `number1` it should not have: the frontend
+  records `inWord` as `forall number1 number2. (Int, Int, number1, number2 ->
+  Int)` before any pass runs, where its body resolves `max` at `Int` and stock's
+  checker refuses a `Float` there, and the specializer's copy `inWord$s0`
+  carries the variable no witness names. *This said at first that the
+  specializer left it; it is the frontend's recorded type, registered in
+  `open-items.md`'s pre-M3 gate and traced in §MT6.* Both backends erase types,
+  so it is harmless to them.
 
 `GENG_CORE_PASSES` names it `mutual`, on by default. The C spike's
 `mutual-recursion` program is a top-level pair, which the pass does not take,
@@ -271,3 +275,77 @@ whose `parity`, `captured`, `constrainedGroup` and `nested` pairs are now
 functions over an index, and `fmt`'s Core comparison with it; both were updated
 and rerun. The goldens for `mutual-tail-deep` are new. The fork's Haskell suite
 has `Core.PassMutualSpec`, eight examples, and is 412 in all.
+
+## MT6 · D482: a recursive `let` group, generalized as one
+
+§MT5's `$G4 number1` was the first sign of a defect in the type checker's
+constraints, and `compiler#389`, found the same afternoon, is the same defect.
+
+### MT6.1 · What was recorded
+
+Four `let` groups, each in a function `Int -> Int`, with the binder types the
+frontend records for Core read back from the wire dump:
+
+| group | recorded |
+|---|---|
+| one member, `b k best len`, `max best len` | `b : forall number3. (Int, number3, number3 -> number3)`, right |
+| two members, `a k best` and `b k best len`, `best + len` | `a : (Int, Int -> Int)`, `b : (Int, Int, number2 -> Int)`: `len` a free `number2` beside the `Int` it is added to |
+| the same with `max best len`, the body calling `b` | every parameter `Int`, one group monomorphic that should be general |
+| two members, not recursive | right |
+
+Stock's checker is sound on the same program: it accepts `b 0 0 2.5`, which
+runs the group at `Float`, and it refuses `inWord` at a `Float` where the
+group's `inSpace` fixes `Int`. So the checker's answer is one variable shared by
+the group, and only what Core records split it.
+
+### MT6.2 · The cause
+
+`Type.Constrain.Expression.recDefsHelp` builds a group of unannotated members.
+For each member it called `argsHelp args (Pattern.State Map.empty flexVars [])`,
+seeding the member's *pattern* state with the variables of the members before
+it, and then set the group's variables to `newFlexVars`, the current member's
+alone. So the group's `CLet` introduced only the last member's argument and
+result variables, and each other member's were introduced in the next member's
+pattern `CLet`. A variable is ranked at the `CLet` that introduces it and
+generalized when that `CLet` closes, if nothing outside pinned it, so a member's
+variables were generalized inside a sibling's definition, before the rest of
+the group and the `let` body had used them. `defaultStuck` closes a numeric
+variable left at a rank and skips a generalized one, which would account for
+the split §MT6.1 records, some parameters `Int` and one `number2`. Elm's `recDefsHelp` is the same code (fetched from
+`elm/compiler` 2026-09-26), which is why elm#1766 has the same symptom and the
+same workaround.
+
+This is established by the fix rather than by stepping through the solver: the
+one change below makes every recorded type in §MT6.1 agree with the body, and
+makes `compiler#389`'s program compile.
+
+**D482 · Every unannotated member's argument and result variables are
+introduced in the group's own `CLet`**: `argsHelp args Pattern.emptyState`,
+and the group's variables accumulate, `newFlexVars ++ flexVars`. A member's own
+pattern `CLet` introduces only its pattern's variables. This is ordinary
+Hindley–Milner for a recursive group: monomorphic inside the group, generalized
+once at its end.
+
+After it, §MT6.1's two-member groups are `forall number2. (Int, number2 ->
+number2)` and `(Int, number2, number2 -> number2)`, one variable with the same
+constraints on each member; `mutual-tail-deep`'s `words` records `Int`
+throughout and its `$G4` has no parameter; and `pick` compiles unannotated at
+`String` and at `Int`.
+
+`corpus/accept/let-rec-generalize` holds it: `pick` unannotated at two types, a
+numeric pair and a three-member cycle each used at `Int` and at `Float`. It
+requires a new feature, `let-rec-generalizes`, which only the fork's targets
+have, since stock refuses `pick` at `String`. `mutual-tail-deep`'s `pick` lost
+the annotation it carried as a workaround.
+
+**Gates 10/10.** `run` is 1,688 case-runs, 1,473 pass, 37 diverge and 178 skip:
+`let-rec-generalize` passes on the seven fork targets and is skipped on stock.
+`core-golden` and `fmt`'s Core comparison moved on two items, both expected:
+`let-rec-groups`' `asValues` pair and `probe/let-order`'s pair were recorded
+monomorphic at `Int` and are now generalized over `Eq` and `Num`, as their own
+code says, with the witnesses passed; after the passes the only change is that
+the specializer's copies are named `isEven$s0` and `isOdd$s0`. Both were
+updated and the two gates rerun. The fork's Haskell suite is 412, unchanged:
+its type-checker specs are about classes and resolution, and the corpus case is
+what holds D482.
+

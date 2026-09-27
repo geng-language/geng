@@ -9,12 +9,12 @@ module Case
   2 String
 
 data Case.$G2 a
-  | 0 Case.$G2$first Basics.Int
-  | 1 Case.$G2$second Basics.Int a
+  | 0 Case.$G2$first$s0 Basics.Int
+  | 1 Case.$G2$second$s0 Basics.Int a
 
-data Case.$G4 number1
-  | 0 Case.$G4$inSpace Basics.Int Basics.Int Basics.Int
-  | 1 Case.$G4$inWord$s0 Basics.Int Basics.Int number1 Basics.Int
+data Case.$G4
+  | 0 Case.$G4$inSpace$s0 Basics.Int Basics.Int Basics.Int
+  | 1 Case.$G4$inWord$s0 Basics.Int Basics.Int Basics.Int Basics.Int
 
 
 accumulate : (Basics.Int -> Basics.Int)
@@ -93,7 +93,7 @@ accumulate =
               $g0$1
     in
       let
-        up =
+        up$s0 =
           \acc, k ->
             app
               $g0
@@ -102,7 +102,7 @@ accumulate =
               k
       in
         app
-          up
+          up$s0
           0i32
           0i32
 
@@ -171,7 +171,7 @@ parity =
               $g1$0
     in
       let
-        isEven =
+        isEven$s0 =
           \k ->
             app
               $g1
@@ -181,7 +181,7 @@ parity =
         let
           $m2 =
             app
-              isEven
+              isEven$s0
               n
         in
           case
@@ -205,11 +205,11 @@ pick =
                 case
                   $g2$c
                 of
-                  (Case.$G2$first#0 _) ->
+                  (Case.$G2$first$s0#0 _) ->
                     case
                       $g2$c
                     of
-                      (Case.$G2$first#0 k) ->
+                      (Case.$G2$first$s0#0 k) ->
                         let
                           $m1 =
                             prim i32_lt
@@ -233,7 +233,7 @@ pick =
                                 of
                                   Basics.True#0 ->
                                     jump $t0
-                                      Case.$G2$second#1
+                                      Case.$G2$second$s0#1
                                         prim i32_sub
                                           k
                                           1i32
@@ -243,11 +243,11 @@ pick =
 
 
 
-                  (Case.$G2$second#1 _ _) ->
+                  (Case.$G2$second$s0#1 _ _) ->
                     case
                       $g2$c
                     of
-                      (Case.$G2$second#1 k v) ->
+                      (Case.$G2$second$s0#1 k v) ->
                         let
                           $m3 =
                             prim i32_lt
@@ -271,7 +271,7 @@ pick =
                                 of
                                   Basics.True#0 ->
                                     jump $t0
-                                      Case.$G2$first#0
+                                      Case.$G2$first$s0#0
                                         prim i32_sub
                                           k
                                           1i32
@@ -286,15 +286,15 @@ pick =
               $g2$c
     in
       let
-        first =
+        first$s0 =
           \k ->
             app
               $g2
-              Case.$G2$first#0
+              Case.$G2$first$s0#0
                 k
       in
         app
-          first
+          first$s0
           n
 
 stepped : (Basics.Int -> Basics.Int)
@@ -475,11 +475,11 @@ words =
                   case
                     $g4$c
                   of
-                    (Case.$G4$inSpace#0 _ _ _) ->
+                    (Case.$G4$inSpace$s0#0 _ _ _) ->
                       case
                         $g4$c
                       of
-                        (Case.$G4$inSpace#0 i count longest) ->
+                        (Case.$G4$inSpace$s0#0 i count longest) ->
                           let
                             $m2 =
                               prim i32_lt
@@ -501,7 +501,7 @@ words =
                                   of
                                     Basics.True#0 ->
                                       jump $t0
-                                        Case.$G4$inSpace#0
+                                        Case.$G4$inSpace$s0#0
                                           prim i32_add
                                             i
                                             1i32
@@ -557,7 +557,7 @@ words =
                                   of
                                     Basics.True#0 ->
                                       jump $t0
-                                        Case.$G4$inSpace#0
+                                        Case.$G4$inSpace$s0#0
                                           prim i32_add
                                             i
                                             1i32
@@ -649,17 +649,17 @@ words =
                 $g4$c
       in
         let
-          inSpace =
+          inSpace$s0 =
             \i, count, longest ->
               app
                 $g4
-                Case.$G4$inSpace#0
+                Case.$G4$inSpace$s0#0
                   i
                   count
                   longest
         in
           app
-            inSpace
+            inSpace$s0
             0i32
             0i32
             0i32

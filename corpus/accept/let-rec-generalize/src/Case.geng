@@ -1,0 +1,92 @@
+module Case exposing (results)
+
+{-| A local group of unannotated functions that call one another is generalized
+as one group, at the group's own level (D482). Stock introduced each member's
+type variables inside the next member's pattern `let`, so some of them were
+generalized there and others were not: `pick` below was refused at `String`
+(compiler#389, elm/compiler#1766), and the types the fork records for Core
+disagreed with the body, a parameter left `number` beside an `Int` it is added
+to.
+
+`pick`'s pair captures the enclosing function's `x` and `y`, and `pick` is used
+at two types. `steps`' pair is numeric in its accumulator and is used at `Int`
+and at `Float`. `three` is a cycle of three members.
+-}
+
+
+pick : a -> a -> Int -> a
+pick x y n =
+    let
+        first k =
+            if k <= 0 then
+                x
+
+            else
+                second (k - 1)
+
+        second k =
+            if k <= 0 then
+                y
+
+            else
+                first (k - 1)
+    in
+    first n
+
+
+steps : Num a => Int -> a -> a
+steps n start =
+    let
+        a k acc =
+            if k >= n then
+                acc
+
+            else
+                b (k + 1) acc 1
+
+        b k acc step =
+            if k >= n then
+                acc + step
+
+            else
+                a (k + 1) (acc + step)
+    in
+    a 0 start
+
+
+three : Num a => Int -> a -> a
+three n start =
+    let
+        c1 k acc =
+            if k >= n then
+                acc
+
+            else
+                c2 (k + 1) (acc + 1)
+
+        c2 k acc =
+            if k >= n then
+                acc
+
+            else
+                c3 (k + 1) (acc * 2)
+
+        c3 k acc =
+            if k >= n then
+                acc
+
+            else
+                c1 (k + 1) (acc - 1)
+    in
+    c1 0 start
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "pick String 3", value = pick "x" "y" 3 }
+    , { name = "pick Int 4", value = String.fromInt (pick 1 2 4) }
+    , { name = "steps Int 5 10", value = String.fromInt (steps 5 10) }
+    , { name = "steps Float 5 0.5", value = String.fromFloat (steps 5 0.5) }
+    , { name = "three Int 7 1", value = String.fromInt (three 7 1) }
+    , { name = "three Float 4 0.25", value = String.fromFloat (three 4 0.25) }
+    ]

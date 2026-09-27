@@ -435,6 +435,7 @@ parser to the first; `docs/open-items.md` registers it beside D366's lambda.
 `accept/mutual-tail-deep` for D479 (`pre-m3-tail.md` §MT5): its `pick` has a
 local pair over the enclosing function's type variable, so that the pass's
 generated data type has a parameter, and the case could not be compiled until
-one member was annotated. The fork's type checker is stock's, so it has the
-defect too. The runnable reproduction is
+one member was annotated. The fork's type checker is stock's, so it had the
+defect too. Its cause was found the same day (`pre-m3-tail.md` §MT6) and the
+report has a Cause section with the fix, which is D482 in the fork. The runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-26-mutual-let-generalization`.

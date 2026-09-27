@@ -6077,6 +6077,21 @@ backend's work begins rather than inside it.
       left have a call that is not a tail call, or a member used as a value.
       The fix, when a program shows it, is a dispatch that takes every argument
       of the widest member, since Erlang is untyped.
+- [x] **A local recursive group's recorded types can be more general than its
+      body** (found 2026-09-26, `pre-m3-tail.md` §MT5, §MT6). In
+      `accept/mutual-tail-deep`'s `words`, the frontend records `inWord` as
+      `forall number1 number2. (Int, Int, number1, number2 -> Int)`, where its
+      body resolves `max` at `Int` and passes the result to `inSpace`, recorded
+      `(Int, Int, Int -> Int)`; stock's checker refuses a `Float` there, so the
+      checker knows `Int` and only the Core type is loose. In `let-rec-groups`'
+      `cycle` the members disagree with each other (`a` three witnesses, `b`
+      one). Harmless on JavaScript and the BEAM, which erase types; wrong for
+      M3, where `Low` takes a value's layout from its Core type. Gilbert wants
+      it fixed; §MT6 traces the cause.
+      *Fixed 2026-09-26 as D482 (§MT6): `recDefsHelp` introduced each member's
+      variables in the next member's pattern `let` rather than the group's,
+      stock's and Elm's code alike, and it is the cause of compiler#389 too.
+      `accept/let-rec-generalize` holds it.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

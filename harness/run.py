@@ -635,6 +635,10 @@ class GengHaskell(GrenJsTarget):
                 # another are all tail calls is a loop, so D481's floor for it
                 # is a million deep. Stock has no such pass.
                 "mutual-tail-loops",
+                # D482: a local group of unannotated functions that call one
+                # another is generalized as one group. Stock refuses
+                # `accept/let-rec-generalize`'s `pick` at `String` (compiler#389).
+                "let-rec-generalizes",
                 # D258: a package may not refer to another package's
                 # `@capability`. Stock has no such attribute.
                 "capabilities",

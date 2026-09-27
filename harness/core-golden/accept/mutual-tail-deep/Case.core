@@ -11,56 +11,72 @@ accumulate =
   \n ->
     letrec
       down =
-        \acc, k ->
-          case
-            app
-              witapp
-                Basics.ge
-                Basics.$i$Ord$Int
-              k
-              n
-          of
-            Basics.True#0 ->
-              acc
-            Basics.False#1 ->
+        \wit $w23 ->
+          \acc, k ->
+            case
               app
-                up
+                witapp
+                  Basics.ge
+                  Basics.$i$Ord$Int
+                k
+                n
+            of
+              Basics.True#0 ->
+                acc
+              Basics.False#1 ->
                 app
-                  Basics.$i$Num$Int$sub
-                  acc
-                  1i32
-                app
-                  Basics.$i$Num$Int$add
-                  k
-                  1i32
+                  witapp
+                    up
+                    $w23
+                  app
+                    access .sub
+                      $w23
+                    acc
+                    app
+                      access .fromInt
+                        $w23
+                      1i32
+                  app
+                    Basics.$i$Num$Int$add
+                    k
+                    1i32
 
       up =
-        \acc, k ->
-          case
-            app
-              witapp
-                Basics.ge
-                Basics.$i$Ord$Int
-              k
-              n
-          of
-            Basics.True#0 ->
-              acc
-            Basics.False#1 ->
+        \wit $w22 ->
+          \acc, k ->
+            case
               app
-                down
+                witapp
+                  Basics.ge
+                  Basics.$i$Ord$Int
+                k
+                n
+            of
+              Basics.True#0 ->
+                acc
+              Basics.False#1 ->
                 app
-                  Basics.$i$Num$Int$add
-                  acc
-                  3i32
-                app
-                  Basics.$i$Num$Int$add
-                  k
-                  1i32
+                  witapp
+                    down
+                    $w22
+                  app
+                    access .add
+                      $w22
+                    acc
+                    app
+                      access .fromInt
+                        $w22
+                      3i32
+                  app
+                    Basics.$i$Num$Int$add
+                    k
+                    1i32
 
     in
       app
-        up
+        witapp
+          up
+          Basics.$i$Num$Int
         0i32
         0i32
 
@@ -69,45 +85,72 @@ parity =
   \n ->
     letrec
       isEven =
-        \k ->
-          case
-            app
-              Basics.$i$Eq$Int$eq
-              k
-              0i32
-          of
-            Basics.True#0 ->
-              Basics.True#0
-            Basics.False#1 ->
+        \wit $w20, $w21 ->
+          \k ->
+            case
               app
-                isOdd
+                access .eq
+                  $w20
+                k
                 app
-                  Basics.$i$Num$Int$sub
-                  k
-                  1i32
+                  access .fromInt
+                    $w21
+                  0i32
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                app
+                  witapp
+                    isOdd
+                    $w20
+                    $w21
+                  app
+                    access .sub
+                      $w21
+                    k
+                    app
+                      access .fromInt
+                        $w21
+                      1i32
 
       isOdd =
-        \k ->
-          case
-            app
-              Basics.$i$Eq$Int$eq
-              k
-              0i32
-          of
-            Basics.True#0 ->
-              Basics.False#1
-            Basics.False#1 ->
+        \wit $w18, $w19 ->
+          \k ->
+            case
               app
-                isEven
+                access .eq
+                  $w18
+                k
                 app
-                  Basics.$i$Num$Int$sub
-                  k
-                  1i32
+                  access .fromInt
+                    $w19
+                  0i32
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                app
+                  witapp
+                    isEven
+                    $w18
+                    $w19
+                  app
+                    access .sub
+                      $w19
+                    k
+                    app
+                      access .fromInt
+                        $w19
+                      1i32
 
     in
       case
         app
-          isEven
+          witapp
+            isEven
+            Basics.$i$Eq$Int
+            Basics.$i$Num$Int
           n
       of
         Basics.True#0 ->
@@ -121,49 +164,74 @@ pick =
   \x, y, n ->
     letrec
       first =
-        \k ->
-          case
-            app
-              witapp
-                Basics.le
-                Basics.$i$Ord$Int
-              k
-              0i32
-          of
-            Basics.True#0 ->
-              x
-            Basics.False#1 ->
+        \wit $w16, $w17 ->
+          \k ->
+            case
               app
-                second
+                witapp
+                  Basics.le
+                  $w17
+                k
                 app
-                  Basics.$i$Num$Int$sub
-                  k
-                  1i32
-                y
+                  access .fromInt
+                    $w16
+                  0i32
+            of
+              Basics.True#0 ->
+                x
+              Basics.False#1 ->
+                app
+                  witapp
+                    second
+                    $w16
+                    $w17
+                  app
+                    access .sub
+                      $w16
+                    k
+                    app
+                      access .fromInt
+                        $w16
+                      1i32
+                  y
 
       second =
-        \k, v ->
-          case
-            app
-              witapp
-                Basics.le
-                Basics.$i$Ord$Int
-              k
-              0i32
-          of
-            Basics.True#0 ->
-              v
-            Basics.False#1 ->
+        \wit $w14, $w15 ->
+          \k, v ->
+            case
               app
-                first
+                witapp
+                  Basics.le
+                  $w15
+                k
                 app
-                  Basics.$i$Num$Int$sub
-                  k
-                  1i32
+                  access .fromInt
+                    $w14
+                  0i32
+            of
+              Basics.True#0 ->
+                v
+              Basics.False#1 ->
+                app
+                  witapp
+                    first
+                    $w14
+                    $w15
+                  app
+                    access .sub
+                      $w14
+                    k
+                    app
+                      access .fromInt
+                        $w14
+                      1i32
 
     in
       app
-        first
+        witapp
+          first
+          Basics.$i$Num$Int
+          Basics.$i$Ord$Int
         n
 
 stepped : (Basics.Int -> Basics.Int)
@@ -171,19 +239,51 @@ stepped =
   \n ->
     let
       step =
-        \wit $w4 ->
+        \wit $w7 ->
           \k ->
             app
               access .sub
-                $w4
+                $w7
               k
               app
                 access .fromInt
-                  $w4
+                  $w7
                 1i32
     in
       letrec
         ping =
+          \wit $w11, $w12, $w13 ->
+            \k ->
+              case
+                app
+                  witapp
+                    Basics.le
+                    $w12
+                  k
+                  app
+                    access .fromInt
+                      $w11
+                    0i32
+              of
+                Basics.True#0 ->
+                  app
+                    access .fromInt
+                      $w13
+                    0i32
+                Basics.False#1 ->
+                  app
+                    witapp
+                      pong
+                      $w11
+                      $w12
+                      $w13
+                    app
+                      witapp
+                        step
+                        $w11
+                      k
+
+        pong =
           \wit $w8, $w9, $w10 ->
             \k ->
               case
@@ -201,11 +301,11 @@ stepped =
                   app
                     access .fromInt
                       $w10
-                    0i32
+                    1i32
                 Basics.False#1 ->
                   app
                     witapp
-                      pong
+                      ping
                       $w8
                       $w9
                       $w10
@@ -213,35 +313,6 @@ stepped =
                       witapp
                         step
                         $w8
-                      k
-
-        pong =
-          \wit $w5, $w6, $w7 ->
-            \k ->
-              case
-                app
-                  witapp
-                    Basics.le
-                    Basics.$i$Ord$Int
-                  k
-                  0i32
-              of
-                Basics.True#0 ->
-                  app
-                    access .fromInt
-                      $w7
-                    1i32
-                Basics.False#1 ->
-                  app
-                    witapp
-                      ping
-                      $w5
-                      $w6
-                      $w7
-                    app
-                      witapp
-                        step
-                        $w5
                       k
 
       in
@@ -297,61 +368,78 @@ words =
     in
       letrec
         inSpace =
-          \i, count, longest ->
-            case
-              app
-                witapp
-                  Basics.ge
-                  Basics.$i$Ord$Int
-                i
-                n
-            of
-              Basics.True#0 ->
+          \wit $w5, $w6 ->
+            \i, count, longest ->
+              case
                 app
-                  Basics.$i$Num$Int$add
+                  witapp
+                    Basics.ge
+                    Basics.$i$Ord$Int
+                  i
+                  n
+              of
+                Basics.True#0 ->
                   app
-                    Basics.$i$Num$Int$mul
-                    count
-                    100i32
-                  longest
-              Basics.False#1 ->
-                case
-                  app
-                    witapp
-                      isSpace
-                      Basics.$i$Eq$Int
-                      Basics.$i$Integral$Int
-                      Basics.$i$Num$Int
-                    i
-                of
-                  Basics.True#0 ->
+                    access .add
+                      $w5
                     app
-                      inSpace
-                      app
-                        Basics.$i$Num$Int$add
-                        i
-                        1i32
+                      access .mul
+                        $w5
                       count
-                      longest
-                  Basics.False#1 ->
+                      app
+                        access .fromInt
+                          $w5
+                        100i32
+                    longest
+                Basics.False#1 ->
+                  case
                     app
                       witapp
-                        inWord
+                        isSpace
+                        Basics.$i$Eq$Int
+                        Basics.$i$Integral$Int
                         Basics.$i$Num$Int
+                      i
+                  of
+                    Basics.True#0 ->
                       app
-                        Basics.$i$Num$Int$add
-                        i
-                        1i32
-                      app
-                        Basics.$i$Num$Int$add
+                        witapp
+                          inSpace
+                          $w5
+                          $w6
+                        app
+                          Basics.$i$Num$Int$add
+                          i
+                          1i32
                         count
-                        1i32
-                      longest
-                      1i32
+                        longest
+                    Basics.False#1 ->
+                      app
+                        witapp
+                          inWord
+                          $w5
+                          $w6
+                        app
+                          Basics.$i$Num$Int$add
+                          i
+                          1i32
+                        app
+                          access .add
+                            $w5
+                          count
+                          app
+                            access .fromInt
+                              $w5
+                            1i32
+                        longest
+                        app
+                          access .fromInt
+                            $w5
+                          1i32
 
 
         inWord =
-          \wit $w3 ->
+          \wit $w3, $w4 ->
             \i, count, longest, length ->
               case
                 app
@@ -363,15 +451,20 @@ words =
               of
                 Basics.True#0 ->
                   app
-                    Basics.$i$Num$Int$add
+                    access .add
+                      $w3
                     app
-                      Basics.$i$Num$Int$mul
+                      access .mul
+                        $w3
                       count
-                      100i32
+                      app
+                        access .fromInt
+                          $w3
+                        100i32
                     app
                       witapp
                         Basics.max
-                        Basics.$i$Ord$Int
+                        $w4
                       longest
                       length
                 Basics.False#1 ->
@@ -386,7 +479,10 @@ words =
                   of
                     Basics.True#0 ->
                       app
-                        inSpace
+                        witapp
+                          inSpace
+                          $w3
+                          $w4
                         app
                           Basics.$i$Num$Int$add
                           i
@@ -395,7 +491,7 @@ words =
                         app
                           witapp
                             Basics.max
-                            Basics.$i$Ord$Int
+                            $w4
                           longest
                           length
                     Basics.False#1 ->
@@ -403,6 +499,7 @@ words =
                         witapp
                           inWord
                           $w3
+                          $w4
                         app
                           Basics.$i$Num$Int$add
                           i
@@ -421,7 +518,10 @@ words =
 
       in
         app
-          inSpace
+          witapp
+            inSpace
+            Basics.$i$Num$Int
+            Basics.$i$Ord$Int
           0i32
           0i32
           0i32

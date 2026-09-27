@@ -18,41 +18,65 @@ asValues =
     in
       letrec
         isEven =
-          \k ->
-            case
-              app
-                Basics.$i$Eq$Int$eq
-                k
-                0i32
-            of
-              Basics.True#0 ->
-                Basics.True#0
-              Basics.False#1 ->
+          \wit $w24, $w25 ->
+            \k ->
+              case
                 app
-                  isOdd
+                  access .eq
+                    $w24
+                  k
                   app
-                    Basics.$i$Num$Int$sub
-                    k
-                    1i32
+                    access .fromInt
+                      $w25
+                    0i32
+              of
+                Basics.True#0 ->
+                  Basics.True#0
+                Basics.False#1 ->
+                  app
+                    witapp
+                      isOdd
+                      $w24
+                      $w25
+                    app
+                      access .sub
+                        $w25
+                      k
+                      app
+                        access .fromInt
+                          $w25
+                        1i32
 
         isOdd =
-          \k ->
-            case
-              app
-                Basics.$i$Eq$Int$eq
-                k
-                0i32
-            of
-              Basics.True#0 ->
-                Basics.False#1
-              Basics.False#1 ->
+          \wit $w26, $w27 ->
+            \k ->
+              case
                 app
-                  apply
-                  isEven
+                  access .eq
+                    $w26
+                  k
                   app
-                    Basics.$i$Num$Int$sub
-                    k
-                    1i32
+                    access .fromInt
+                      $w27
+                    0i32
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  app
+                    apply
+                    witapp
+                      isEven
+                      $w26
+                      $w27
+                    app
+                      access .sub
+                        $w27
+                      k
+                      app
+                        access .fromInt
+                          $w27
+                        1i32
 
       in
         app
@@ -71,7 +95,10 @@ asValues =
 
             app
               Array.map
-              isOdd
+              witapp
+                isOdd
+                Basics.$i$Eq$Int
+                Basics.$i$Num$Int
               xs
 
 captured : (Basics.Int, Basics.Int -> Array.Array Basics.Int)
@@ -147,7 +174,7 @@ constrained : { f : Basics.Float, i : Basics.Int }
 constrained =
   letrec
     sumTo =
-      \wit $w17 ->
+      \wit $w23 ->
         \step, k ->
           case
             app
@@ -160,18 +187,18 @@ constrained =
             Basics.True#0 ->
               app
                 access .sub
-                  $w17
+                  $w23
                 step
                 step
             Basics.False#1 ->
               app
                 access .add
-                  $w17
+                  $w23
                 step
                 app
                   witapp
                     sumTo
-                    $w17
+                    $w23
                   step
                   app
                     Basics.$i$Num$Int$sub
@@ -199,7 +226,7 @@ constrainedGroup : { f : Basics.Float, i : Basics.Int }
 constrainedGroup =
   letrec
     back =
-      \wit $w16 ->
+      \wit $w22 ->
         \x, k ->
           case
             app
@@ -215,10 +242,10 @@ constrainedGroup =
               app
                 witapp
                   there
-                  $w16
+                  $w22
                 app
                   access .mul
-                    $w16
+                    $w22
                   x
                   x
                 app
@@ -227,7 +254,7 @@ constrainedGroup =
                   1i32
 
     there =
-      \wit $w15 ->
+      \wit $w21 ->
         \x, k ->
           case
             app
@@ -243,10 +270,10 @@ constrainedGroup =
               app
                 witapp
                   back
-                  $w15
+                  $w21
                 app
                   access .add
-                    $w15
+                    $w21
                   x
                   x
                 app
@@ -276,120 +303,138 @@ cycle =
   \n ->
     letrec
       a =
+        \wit $w18, $w19, $w20 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  $w19
+                k
+                app
+                  access .fromInt
+                    $w18
+                  0i32
+            of
+              Basics.True#0 ->
+                app
+                  access .fromInt
+                    $w20
+                  0i32
+              Basics.False#1 ->
+                app
+                  access .add
+                    $w20
+                  app
+                    access .fromInt
+                      $w20
+                    1i32
+                  app
+                    witapp
+                      b
+                      $w18
+                      $w19
+                      $w20
+                    app
+                      access .sub
+                        $w18
+                      k
+                      app
+                        access .fromInt
+                          $w18
+                        1i32
+
+      b =
+        \wit $w15, $w16, $w17 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  $w16
+                k
+                app
+                  access .fromInt
+                    $w15
+                  0i32
+            of
+              Basics.True#0 ->
+                app
+                  access .fromInt
+                    $w17
+                  0i32
+              Basics.False#1 ->
+                app
+                  access .add
+                    $w17
+                  app
+                    access .fromInt
+                      $w17
+                    10i32
+                  app
+                    witapp
+                      c
+                      $w15
+                      $w16
+                      $w17
+                    app
+                      access .sub
+                        $w15
+                      k
+                      app
+                        access .fromInt
+                          $w15
+                        1i32
+
+      c =
         \wit $w12, $w13, $w14 ->
           \k ->
             case
               app
                 witapp
                   Basics.le
-                  $w14
+                  $w13
                 k
-                app
-                  access .fromInt
-                    $w13
-                  0i32
-            of
-              Basics.True#0 ->
                 app
                   access .fromInt
                     $w12
                   0i32
-              Basics.False#1 ->
-                app
-                  access .add
-                    $w12
-                  app
-                    access .fromInt
-                      $w12
-                    1i32
-                  app
-                    witapp
-                      b
-                      $w12
-                    app
-                      access .sub
-                        $w13
-                      k
-                      app
-                        access .fromInt
-                          $w13
-                        1i32
-
-      b =
-        \wit $w11 ->
-          \k ->
-            case
-              app
-                witapp
-                  Basics.le
-                  Basics.$i$Ord$Int
-                k
-                0i32
             of
               Basics.True#0 ->
                 app
                   access .fromInt
-                    $w11
+                    $w14
                   0i32
               Basics.False#1 ->
                 app
                   access .add
-                    $w11
+                    $w14
                   app
                     access .fromInt
-                      $w11
-                    10i32
-                  app
-                    witapp
-                      c
-                      $w11
-                    app
-                      Basics.$i$Num$Int$sub
-                      k
-                      1i32
-
-      c =
-        \wit $w10 ->
-          \k ->
-            case
-              app
-                witapp
-                  Basics.le
-                  Basics.$i$Ord$Int
-                k
-                0i32
-            of
-              Basics.True#0 ->
-                app
-                  access .fromInt
-                    $w10
-                  0i32
-              Basics.False#1 ->
-                app
-                  access .add
-                    $w10
-                  app
-                    access .fromInt
-                      $w10
+                      $w14
                     100i32
                   app
                     witapp
                       a
-                      $w10
-                      Basics.$i$Num$Int
-                      Basics.$i$Ord$Int
+                      $w12
+                      $w13
+                      $w14
                     app
-                      Basics.$i$Num$Int$sub
+                      access .sub
+                        $w12
                       k
-                      1i32
+                      app
+                        access .fromInt
+                          $w12
+                        1i32
 
     in
       app
         witapp
           a
           Basics.$i$Num$Int
-          Basics.$i$Num$Int
           Basics.$i$Ord$Int
+          Basics.$i$Num$Int
         n
 
 nested : (Basics.Int -> Basics.Int)
@@ -397,44 +442,47 @@ nested =
   \n ->
     letrec
       other =
-        \wit $w8, $w9 ->
+        \wit $w10, $w11 ->
           \k ->
             app
               witapp
                 outer
-                $w8
-                $w9
+                $w10
+                $w11
               k
       outer =
-        \wit $w0, $w1 ->
+        \wit $w4, $w5 ->
           \k ->
             case
               app
                 witapp
                   Basics.le
-                  Basics.$i$Ord$Int
+                  $w5
                 k
-                0i32
+                app
+                  access .fromInt
+                    $w4
+                  0i32
             of
               Basics.True#0 ->
                 app
                   access .fromInt
-                    $w1
+                    $w4
                   0i32
               Basics.False#1 ->
                 letrec
                   ping =
-                    \wit $w5, $w6, $w7 ->
+                    \wit $w8, $w9 ->
                       \j ->
                         case
                           app
                             witapp
                               Basics.le
-                              $w6
+                              $w9
                             j
                             app
                               access .fromInt
-                                $w5
+                                $w8
                               0i32
                         of
                           Basics.True#0 ->
@@ -443,28 +491,30 @@ nested =
                             app
                               witapp
                                 pong
-                                $w5
-                                $w6
-                                $w7
+                                $w8
+                                $w9
                               app
                                 access .sub
-                                  $w5
+                                  $w8
                                 j
                                 app
                                   access .fromInt
-                                    $w5
+                                    $w8
                                   1i32
 
                   pong =
-                    \wit $w2, $w3, $w4 ->
+                    \wit $w6, $w7 ->
                       \j ->
                         case
                           app
                             witapp
                               Basics.le
-                              Basics.$i$Ord$Int
+                              $w7
                             j
-                            0i32
+                            app
+                              access .fromInt
+                                $w6
+                              0i32
                         of
                           Basics.True#0 ->
                             app
@@ -479,41 +529,39 @@ nested =
                             app
                               witapp
                                 ping
-                                $w2
-                                $w3
-                                $w4
+                                $w6
+                                $w7
                               app
                                 access .sub
-                                  $w2
+                                  $w6
                                 j
                                 app
                                   access .fromInt
-                                    $w2
+                                    $w6
                                   1i32
 
                 in
                   app
                     access .add
-                      $w1
+                      $w4
                     app
                       witapp
                         ping
-                        Basics.$i$Num$Int
-                        Basics.$i$Ord$Int
-                        $w1
+                        $w4
+                        $w5
                       k
                     app
                       witapp
                         other
-                        $w0
-                        $w1
+                        $w4
+                        $w5
                       app
                         access .sub
-                          $w0
+                          $w4
                         k
                         app
                           access .fromInt
-                            $w0
+                            $w4
                           1i32
 
     in
@@ -521,7 +569,7 @@ nested =
         witapp
           outer
           Basics.$i$Num$Int
-          Basics.$i$Num$Int
+          Basics.$i$Ord$Int
         n
 
 parity : (Basics.Int -> String.String)
@@ -529,45 +577,72 @@ parity =
   \n ->
     letrec
       isEven =
-        \k ->
-          case
-            app
-              Basics.$i$Eq$Int$eq
-              k
-              0i32
-          of
-            Basics.True#0 ->
-              Basics.True#0
-            Basics.False#1 ->
+        \wit $w2, $w3 ->
+          \k ->
+            case
               app
-                isOdd
+                access .eq
+                  $w2
+                k
                 app
-                  Basics.$i$Num$Int$sub
-                  k
-                  1i32
+                  access .fromInt
+                    $w3
+                  0i32
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                app
+                  witapp
+                    isOdd
+                    $w2
+                    $w3
+                  app
+                    access .sub
+                      $w3
+                    k
+                    app
+                      access .fromInt
+                        $w3
+                      1i32
 
       isOdd =
-        \k ->
-          case
-            app
-              Basics.$i$Eq$Int$eq
-              k
-              0i32
-          of
-            Basics.True#0 ->
-              Basics.False#1
-            Basics.False#1 ->
+        \wit $w0, $w1 ->
+          \k ->
+            case
               app
-                isEven
+                access .eq
+                  $w0
+                k
                 app
-                  Basics.$i$Num$Int$sub
-                  k
-                  1i32
+                  access .fromInt
+                    $w1
+                  0i32
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                app
+                  witapp
+                    isEven
+                    $w0
+                    $w1
+                  app
+                    access .sub
+                      $w1
+                    k
+                    app
+                      access .fromInt
+                        $w1
+                      1i32
 
     in
       case
         app
-          isEven
+          witapp
+            isEven
+            Basics.$i$Eq$Int
+            Basics.$i$Num$Int
           n
       of
         Basics.True#0 ->

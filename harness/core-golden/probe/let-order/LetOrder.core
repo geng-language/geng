@@ -22,40 +22,64 @@ value =
         in
           letrec
             isEven =
-              \n ->
-                case
-                  app
-                    Basics.$i$Eq$Int$eq
-                    n
-                    0i32
-                of
-                  Basics.True#0 ->
-                    Basics.True#0
-                  Basics.False#1 ->
+              \wit $w2, $w3 ->
+                \n ->
+                  case
                     app
-                      isOdd
+                      access .eq
+                        $w2
+                      n
                       app
-                        Basics.$i$Num$Int$sub
-                        n
-                        1i32
+                        access .fromInt
+                          $w3
+                        0i32
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      app
+                        witapp
+                          isOdd
+                          $w2
+                          $w3
+                        app
+                          access .sub
+                            $w3
+                          n
+                          app
+                            access .fromInt
+                              $w3
+                            1i32
 
             isOdd =
-              \n ->
-                case
-                  app
-                    Basics.$i$Eq$Int$eq
-                    n
-                    0i32
-                of
-                  Basics.True#0 ->
-                    Basics.False#1
-                  Basics.False#1 ->
+              \wit $w0, $w1 ->
+                \n ->
+                  case
                     app
-                      isEven
+                      access .eq
+                        $w0
+                      n
                       app
-                        Basics.$i$Num$Int$sub
-                        n
-                        1i32
+                        access .fromInt
+                          $w1
+                        0i32
+                  of
+                    Basics.True#0 ->
+                      Basics.False#1
+                    Basics.False#1 ->
+                      app
+                        witapp
+                          isEven
+                          $w0
+                          $w1
+                        app
+                          access .sub
+                            $w1
+                          n
+                          app
+                            access .fromInt
+                              $w1
+                            1i32
 
           in
             let
@@ -100,7 +124,10 @@ value =
                               tag
                             case
                               app
-                                isEven
+                                witapp
+                                  isEven
+                                  Basics.$i$Eq$Int
+                                  Basics.$i$Num$Int
                                 4i32
                             of
                               Basics.True#0 ->
