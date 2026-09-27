@@ -1,0 +1,151 @@
+module Main exposing (main)
+
+{-| The C backend's driver, in Geng (`docs/m3-native.md` §NA21).
+
+    node app IN OUT.c [--root=Module.name] [--prototypes]
+
+`IN` is a stage directory as `Core.Stage.write` leaves one. Every file is read
+with `Geng.Core.Wire`, the externs are resolved for `c`, and the program is
+linked from the roots the program file names, or from `--root`, lowered through
+`Geng.C.Low` and printed by `Geng.C.Print` into `OUT.c`. A program `Low` cannot
+lower in full is refused, naming each thing it could not, and nothing is
+written.
+
+`--prototypes` is for checking C the kernel cannot compile yet (§NA16 step 5):
+each primitive is declared by the signature it is called at. The primitives
+and the externs a program calls at more than one signature are written to
+stdout, one per line, with the signatures.
+
+It is here rather than in `packages/c-backend` because a Geng package cannot
+also be an application, as `harness/beam-backend` is.
+
+-}
+
+import Bytes
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.C.Build as Build
+import Geng.Core.Link as Link
+import Node
+import Stream.Log
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment |> Task.andThen start
+
+
+start : Node.Environment -> Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
+        let
+            problem message =
+                Stream.Log.line env.stderr message
+                    |> Task.onError (\_ -> Task.succeed {})
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+
+            args =
+                Array.dropFirst 2 env.args
+
+            flags =
+                Array.keepIf (String.startsWith "--") args
+
+            positional =
+                Array.keepIf (\arg -> not (String.startsWith "--" arg)) args
+
+            root =
+                flags
+                    |> Array.mapAndKeepJust
+                        (\flag ->
+                            if String.startsWith "--root=" flag then
+                                Just (String.dropFirst 7 flag)
+
+                            else
+                                Nothing
+                        )
+                    |> Array.first
+
+            options =
+                { primPrototypes = Array.member "--prototypes" flags }
+        in
+        when { from = Array.get 0 positional, to = Array.get 1 positional } is
+            { from = Just from, to = Just to } ->
+                files fs (Path.fromPosixString from)
+                    |> Task.andThen
+                        (\found ->
+                            when linkWith root found is
+                                Ok program ->
+                                    Task.succeed program
+
+                                Err e ->
+                                    Task.fail e
+                        )
+                    |> Task.andThen
+                        (\program ->
+                            when Build.generate options program is
+                                Ok out ->
+                                    Task.succeed out
+
+                                Err e ->
+                                    Task.fail e
+                        )
+                    |> Task.andThen
+                        (\out ->
+                            FileSystem.writeFile fs (Bytes.fromString out.text) (Path.fromPosixString to)
+                                |> Task.mapError FileSystem.errorToString
+                                |> Task.andThen
+                                    (\_ ->
+                                        Stream.Log.string env.stdout
+                                            (String.join ""
+                                                (Array.map (\p -> "prim " ++ p.name ++ " " ++ String.join " " p.signatures ++ "\n") out.polymorphicPrims
+                                                    ++ Array.map (\p -> "extern " ++ p.name ++ " " ++ String.join " " p.signatures ++ "\n") out.polymorphicExterns
+                                                )
+                                            )
+                                            |> Task.mapError (\_ -> "stdout")
+                                    )
+                        )
+                    |> Task.onError problem
+
+            _ ->
+                problem "usage: app IN OUT.c [--root=Module.name] [--prototypes]"
+
+
+linkWith : Maybe String -> Array Build.File -> Result String Link.Program
+linkWith root found =
+    when root is
+        Nothing ->
+            Build.link found
+
+        Just text ->
+            let
+                parts =
+                    String.split "." text
+
+                name =
+                    Array.last parts |> Maybe.withDefault ""
+
+                module_ =
+                    String.join "." (Array.dropLast 1 parts)
+            in
+            Build.linkFrom { module_ = module_, name = name } found
+
+
+files : FileSystem.Permission -> Path -> Task String (Array Build.File)
+files fs directory =
+    FileSystem.listDirectory fs directory
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf Build.isCore
+                    |> Array.sort
+                    |> Array.map
+                        (\name ->
+                            FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
+                                |> Task.mapError FileSystem.errorToString
+                                |> Task.map (\data -> { name = name, data = data })
+                        )
+                    |> Task.sequence
+            )

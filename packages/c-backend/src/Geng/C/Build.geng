@@ -1,0 +1,132 @@
+module Geng.C.Build exposing
+    ( File
+    , generate
+    , isCore
+    , link
+    , linkFrom
+    , programFile
+    )
+
+{-| A stage directory's bytes, linked, lowered and printed as C
+(`docs/m3-native.md` §NA21).
+
+`Geng.Beam.Build`'s counterpart, and here for the same reason: there will be
+two drivers — `harness/c-backend` now, and `geng make` for a `native` target
+when `Terminal.Native` exists (§NA16 step 5) — and a rule that held in one and
+not the other would be a rule the corpus does not state. It reads and writes
+nothing, which keeps the package's `runtime = "any"` honest.
+
+@docs File, programFile, isCore, link, linkFrom, generate
+
+-}
+
+import Bytes exposing (Bytes)
+import Geng.C.Low as Low
+import Geng.C.Print as Print
+import Geng.Core as Core
+import Geng.Core.Link as Link
+import Geng.Core.Wire as Wire
+
+
+{-| One file of a stage directory, by the name it has in it. -}
+type alias File =
+    { name : String
+    , data : Bytes
+    }
+
+
+{-| What `Core.Stage` calls the file holding D378's `Whole.Program`. -}
+programFile : String
+programFile =
+    "program.corepb"
+
+
+{-| Whether a stage directory's entry is one of its files. -}
+isCore : String -> Bool
+isCore name =
+    String.endsWith ".corepb" name
+
+
+{-| The link from the roots the program file names, for the `c` extern
+language. -}
+link : Array File -> Result String Link.Program
+link files =
+    Result.andThen
+        (\ms ->
+            when Array.findFirst (\f -> f.name == programFile) files is
+                Just found ->
+                    Wire.readProgram found.value.data
+                        |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
+                        |> Result.map (\p -> linked ms (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots))
+
+                Nothing ->
+                    Err (programFile ++ ": a stage directory has one and this has none")
+        )
+        (modules files)
+
+
+{-| The link from one binding, named by its module and its name: the spike's
+programs are rooted at a value, since there is no runtime to run a `main`
+with until §NA16's sixth step. The package is whichever holds the module.
+-}
+linkFrom : { module_ : String, name : String } -> Array File -> Result String Link.Program
+linkFrom root files =
+    Result.andThen
+        (\ms ->
+            when Array.findFirst (\m -> m.name.module_ == root.module_) ms is
+                Just found ->
+                    Ok (linked ms [ { home = found.value.name, name = root.name } ])
+
+                Nothing ->
+                    Err ("no module " ++ root.module_ ++ " in the stage")
+        )
+        (modules files)
+
+
+linked : Array Core.Module -> Array Core.QualName -> Link.Program
+linked ms roots =
+    Link.link (Link.chooseExterns Core.ExternC False ms) roots
+
+
+modules : Array File -> Result String (Array Core.Module)
+modules files =
+    files
+        |> Array.keepIf (\f -> f.name /= programFile)
+        |> Array.foldl
+            (\f acc ->
+                Result.andThen
+                    (\kept ->
+                        Wire.read f.data
+                            |> Result.mapError (\e -> f.name ++ ": " ++ Wire.errorToString e)
+                            |> Result.map (\m -> Array.pushLast m kept)
+                    )
+                    acc
+            )
+            (Ok [])
+
+
+{-| The C, or a refusal naming everything `Low` could not lower.
+
+A program it cannot lower in full is printed not at all, for the BEAM
+backend's reason: a half program that compiles is worse than one that does
+not.
+-}
+generate : Print.Options -> Link.Program -> Result String Print.Output
+generate options program =
+    let
+        low =
+            Low.lower program
+
+        cannot =
+            Low.cannots low
+    in
+    if Array.length cannot /= 0 then
+        Err
+            ("the C backend cannot lower "
+                ++ String.fromInt (Array.length cannot)
+                ++ " things in this program:\n"
+                ++ String.join "" (Array.map (\c -> "  " ++ c.name ++ ": " ++ c.why ++ "\n") cannot)
+            )
+
+    else
+        Ok (Print.program options low)

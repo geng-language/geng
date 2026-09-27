@@ -1,4 +1,4 @@
-module Geng.Beam.Link exposing
+module Geng.Core.Link exposing
     ( Key
     , Missing
     , MissingKind(..)
@@ -14,8 +14,11 @@ module Geng.Beam.Link exposing
 holds (`docs/m2-beam.md` §BM17.2, §BM19.3).
 
 `Core/Program.hs` does this in the compiler and a Geng backend cannot call it,
-so this is that function ported onto `Geng.Core`. What it is *not* is the whole
-of `Core.Program`, because a BEAM backend does not need the whole of it:
+so this is that function ported onto `Geng.Core`. It was the BEAM backend's,
+as `Geng.Beam.Link`, and is here since the C backend became its second user
+(`docs/m3-native.md` §NA21); neither needs anything the other does not. What
+it is *not* is the whole of `Core.Program`, because a backend reading a stage
+does not need the whole of it:
 
   - **The reachable set it does need.** A stage directory is 75 modules and 1.3
     MB where the program a corpus case emits is 3 to 815 bindings, median 98

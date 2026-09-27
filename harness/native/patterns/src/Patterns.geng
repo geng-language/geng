@@ -1,0 +1,104 @@
+module Patterns exposing (answer)
+
+{-| The patterns a switch cannot take whole (`docs/m3-native.md` §NA21).
+
+A constructor with a field is a pointer to its tag and its fields, so its
+case is a switch on the tag; an array's case is a switch on its length; a
+string's is a chain of comparisons. And the case pass leaves each branch's
+own variables to a leaf that re-destructures the branch's whole pattern with
+its tests made wildcards (`Core.Pass.Case.destructure`), so a nested pattern
+arrives whole, once it is known to match: `Just { x, inner = Just y }` is read
+out of the value, not tested again.
+
+`keep` stops the inliner from folding each call to its answer.
+-}
+
+
+keep : Int -> a -> a
+keep n x =
+    if n <= 0 then
+        x
+
+    else
+        keep (n - 1) x
+
+
+type Shape
+    = Circle Int
+    | Rect { w : Int, h : Int }
+    | Empty
+
+
+area : Shape -> Int
+area shape =
+    when shape is
+        Circle r ->
+            3 * r * r
+
+        Rect { w, h } ->
+            w * h
+
+        Empty ->
+            0
+
+
+firstTwo : Array Int -> Int
+firstTwo items =
+    when items is
+        [ a, b ] ->
+            a * 10 + b
+
+        [ a ] ->
+            a
+
+        _ ->
+            -1
+
+
+named : String -> Int
+named text =
+    when text is
+        "one" ->
+            1
+
+        "two" ->
+            2
+
+        _ ->
+            0
+
+
+nested : Maybe { x : Int, inner : Maybe Int } -> Int
+nested m =
+    when m is
+        Just { x, inner = Just y } ->
+            x + y
+
+        Just { x } ->
+            x
+
+        Nothing ->
+            0
+
+
+moved : { x : Int, y : Int } -> { x : Int, y : Int }
+moved p =
+    { p | x = p.x + 1 }
+
+
+answer : Int
+answer =
+    -- 12 + 12 + 0 + 12 + 7 - 1 + 2 + 0 + 15 + 20 + 0 + 2 + 2 = 83
+    area (keep 1 (Circle 2))
+        + area (keep 1 (Rect { w = 3, h = 4 }))
+        + area (keep 1 Empty)
+        + firstTwo (keep 1 [ 1, 2 ])
+        + firstTwo (keep 1 [ 7 ])
+        + firstTwo (keep 1 [])
+        + named (keep 1 "two")
+        + named (keep 1 "three")
+        + nested (keep 1 (Just { x = 10, inner = Just 5 }))
+        + nested (keep 1 (Just { x = 20, inner = Nothing }))
+        + nested (keep 1 Nothing)
+        + (moved (keep 1 { x = 1, y = 2 })).x
+        + (moved (keep 1 { x = 1, y = 2 })).y

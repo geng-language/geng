@@ -43,7 +43,7 @@ this gate keeps the half of the runtime that no corpus program reaches --
 `Task.parallel`'s remote scheduler, the `gen_server` callback, a foreign
 process crashing inside a scope.
 
-**The link agrees with the compiler's.** `Geng.Beam.Link` is
+**The link agrees with the compiler's.** `Geng.Core.Link` is
 `Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
 outside the Haskell binary cannot call the compiler's (§BM17.2). So every
 accept case is compiled to a `passed:` stage directory, the backend's driver

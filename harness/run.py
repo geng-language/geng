@@ -1051,6 +1051,59 @@ def build_beam_backend(target: Target, project: Path) -> Path:
     return project / "app"
 
 
+# THE C TARGET (`docs/m3-native.md` §NA20, §NA21)
+
+C_PKG = REPO / "packages" / "c-backend"
+C_RUNTIME = C_PKG / "runtime"
+C_BACKEND = REPO / "harness" / "c-backend"
+
+# D490's flags, which every native compile passes whatever else it does, and
+# the warnings: a warning in emitted C is a finding about `Geng.C.Print`.
+C_FLAGS = [
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-ffp-contract=off",
+    "-fno-fast-math",
+    "-fstack-clash-protection",
+]
+
+
+def c_env() -> dict[str, str]:
+    """nixpkgs' compiler wrapper adds `-fwrapv` and three other hardening flags
+    to every compile unless this is empty, and `-fwrapv` hides a signed
+    overflow from UBSan (§NA20, D500)."""
+    return {"NIX_HARDENING_ENABLE": ""}
+
+
+def build_c_backend(target: Target, project: Path) -> Path:
+    """`harness/c-backend/Main.geng`, compiled against `packages/c-backend`,
+    in a shell of its own for `build_beam_backend`'s reason."""
+    shutil.rmtree(project, ignore_errors=True)
+    (project / "src").mkdir(parents=True)
+    target.write_manifest(
+        project,
+        {
+            "github.com/geng-language/c-backend": C_PKG,
+            "github.com/geng-language/core-wire": WIRE_PKG,
+        },
+    )
+    shutil.copyfile(C_BACKEND / "Main.geng", project / "src" / "Main.geng")
+    proc = subprocess.run(
+        target.compile_cmd("Main", "app"),
+        cwd=project,
+        env=target.env(),
+        capture_output=True,
+        timeout=900,
+    )
+    if proc.returncode != 0:
+        raise SystemExit(
+            "the C backend's driver does not build:\n"
+            + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        )
+    return project / "app"
+
+
 class GengBeam(GengHaskell):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
@@ -1156,13 +1209,20 @@ class GengC(GengHaskell):
 
         GENG_STAGE_WRITE=passed:.geng-stage/passed  geng make   the stage
         node core-pass .geng-stage/passed .geng-stage/geng       read back
+        node c-backend .geng-stage/passed .geng-stage/program.c  the C (§NA21)
+        clang -fsyntax-only .geng-stage/program.c                 checked
 
     The second is `harness/core-pass`, `geng-hs-staged`'s identity pass, and
-    it is here because `Geng.Core.Wire` is what `packages/c-backend` will read
+    it is here because `Geng.Core.Wire` is what `packages/c-backend` reads
     the stage with: a monomorphic program's Core, whose types name the shapes
-    D498 wrote as `Basics.$I4` and the rest, reaches Geng byte for byte. Then
-    the case is skipped, since there is nothing to run it with until
-    §NA16's fourth step; its skip says it built.
+    D498 wrote as `Basics.$I4` and the rest, reaches Geng byte for byte. The
+    third is the C backend (§NA16 step 4, §NA21): the program linked from its
+    `main`, lowered and printed, and refused if `Low` cannot lower all of it;
+    and the fourth holds the C to clang's type checker with D490's flags and
+    `-Werror`, each primitive declared by the signature the program calls it
+    at, since there is no kernel to include until step 5 (`--prototypes`).
+    Then the case is skipped, since there is no runtime to run a `main` with
+    until step 6; its skip says it built.
 
     `GENG_STAGE_WRITE` is in the environment of every build, a reject case's
     too, so a build that is not refused exits 0 as a finished native build
@@ -1180,7 +1240,7 @@ class GengC(GengHaskell):
     def __init__(self) -> None:
         super().__init__()
         self.name = "geng-c"
-        self.description = "the geng fork built for native, to the passed stage and read back in Geng (no C backend yet)"
+        self.description = "the geng fork built for native, printed as C by a Geng backend and type-checked (no runtime yet)"
         self.features = self.features - {
             "extern-js",
             "node",
@@ -1190,6 +1250,7 @@ class GengC(GengHaskell):
             "filehandle-metadata",
         }
         self.pass_app: Path | None = None
+        self.c_app: Path | None = None
 
     def manifest(
         self,
@@ -1205,18 +1266,25 @@ class GengC(GengHaskell):
         e = super().env()
         e["GENG_STAGE_WRITE"] = f"passed:{STAGE_DIR}/passed"
         e["GENG_MONO_STRICT"] = "1"
+        e.update(c_env())
         return e
 
     def prepare(self) -> None:
-        # Built as the JavaScript program it is, by `geng-hs`: this target's
-        # manifest and environment would build it for native.
+        # Built as the JavaScript programs they are, by `geng-hs`: this
+        # target's manifest and environment would build them for native.
         self.pass_app = build_core_pass(TARGETS["geng-hs"])
+        self.c_app = build_c_backend(TARGETS["geng-hs"], WORK / "c-backend")
 
     def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
         passed = f"{STAGE_DIR}/passed"
         return [
             Step("passes", self.compile_cmd(root_module, output)),
             Step("geng read", [str(devbox_bin() / "node"), str(self.pass_app), passed, f"{STAGE_DIR}/geng"]),
+            Step("c backend", [str(devbox_bin() / "node"), str(self.c_app), passed, f"{STAGE_DIR}/program.c", "--prototypes"]),
+            Step(
+                "cc",
+                [str(devbox_bin() / "clang"), *C_FLAGS, "-Werror", "-Wno-unused-command-line-argument", "-fsyntax-only", f"-I{C_RUNTIME}", f"{STAGE_DIR}/program.c"],
+            ),
         ]
 
     GATE = "-- EXTERNS DO NOT SERVE THE TARGET"
@@ -1230,7 +1298,7 @@ class GengC(GengHaskell):
         return "no c row: " + "; ".join(rows)
 
     def unrun(self) -> str | None:
-        return "built for native and read back; no C backend runs it yet"
+        return "built for native, printed as C and type-checked; no runtime runs it yet"
 
 
 TARGETS: dict[str, Target] = {

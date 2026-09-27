@@ -9,7 +9,13 @@ programs run.
 
 The answer, in one line: **Core carries enough for layout of monomorphic code,
 and the one thing it cannot say is the width of an integer literal.**
-§X13 is the finding and `harness/spike/FINDING.txt` is the generated list.
+§X13 is the finding and `harness/spike/FINDING.txt` was the generated list.
+
+**Retired 2026-09-27** (`m3-native.md` §NA21, D504). `Core.Low` was ported to
+Geng as `packages/c-backend`'s `Geng.C.Low` and widened to the whole of Core;
+once the seven programs passed through it, the spike, its kernel and the
+finding's file were deleted, and the programs are `harness/native/`. What
+follows is left as written.
 
 Governing decisions: **D22** (M1 is split, and M1a "includes a Core → C spike"),
 **D3/D4** (the C backend is two stages, Core → `Low` → printer), **D5** (Boehm

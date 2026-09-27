@@ -6196,20 +6196,50 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       any other compiler's. Step 5's compiles set `NIX_HARDENING_ENABLE=""`;
       whether a released build wants any of the wrapper's hardening waits for
       a program to measure.
-- [ ] **`Low` calls a closure at the arity its type says** (§NA19). After
+- [x] **§NA16 step 4: `packages/c-backend`**, `Low` ported and widened, the
+      printer, the spike's programs through it and the spike deleted.
+      *Built 2026-09-27 (§NA21, D501–D504): 118 of 118 native cases print as C
+      and type-check under `run.py`'s `geng-c`; `harness/native.py` runs the
+      seven programs and two more under clang, gcc and UBSan.*
+- [x] **`Low` calls a closure at the arity its type says** (§NA19). After
       monomorphization, as before it, polymorphic code can call a closure
       with fewer arguments than the closure takes (`apR` at `b = String ->
       Int` calls with one and is handed one that takes two, C3's collapse), or
       more. The C backend needs an apply for an unknown closure that handles
       either, as OCaml's `caml_applyN` does. §NA16 step 4's.
+      *Built 2026-09-27 as D502 (§NA21): an apply per call signature, and a
+      function makes its own partial applications; `harness/native/apply-arity`
+      holds it.*
 - [ ] **A generalizing `let` of a value is built once per copy** (§NA19).
       Pure, so only a cost, and `Debug.log` inside one prints once per copy.
       Not measured; revisit if a program shows it.
-- [ ] **`Mono.shapeOf` and `Low`'s layout are one rule in two places**
+- [x] **`Mono.shapeOf` and `Low`'s layout are one rule in two places**
       (D498). `Mono.provided` makes `String`, `Task`, `Source`, `Process.Id`
       and the transients pointers; if the native runtime makes `Process.Id` an
       integer, or `Low` unboxes a one-field datatype, `shapeOf` moves with it.
       To be settled as `Low` is ported (§NA16 step 4).
+      *Settled 2026-09-27 (§NA21, D501): `Geng.C.Low.shapeOf` is
+      `Mono.shapeOf` and `provided` line for line, and the corpus holds the two
+      together — a disagreement calls a `$P` copy with a scalar, and `geng-c`'s
+      type check refuses the C. A change to either moves both.*
+- [ ] **Seven primitives are called at more than one C signature** (§NA21):
+      `arr_get`, `arr_set`, `tr_get`, `tr_set`, `tr_push` by element shape,
+      `str_foldl` by accumulator, `task_succeed` by value. Step 5's kernel
+      names them by shape; every other primitive has one signature in the
+      corpus.
+- [ ] **C evaluates a call's arguments in an unspecified order** (§NA21).
+      `Geng.C.Print` writes a nested call as an argument, so two arguments
+      that log or crash may do it in a different order from JavaScript and the
+      BEAM. To be settled before step 6 runs the logging cases: hoist every
+      call that is not pure into a temporary, or show none is reached.
+- [ ] **D483's `|>` rewrite does not fire on native** (§NA21). `Inline.pipe`
+      matches `Basics.apR` by name and `mono` has renamed it `apR$kPP`, so a
+      pipeline is the general inlining of a copy, which D483 measured at a
+      tenth of the formatter's time on node. Match the copy's name too;
+      measure with step 8's benchmark.
+- [ ] **`Terminal.Native`**: `geng make` of a native application stops at the
+      passed stage (§NA20, §NA21). The driver that runs `packages/c-backend`
+      and the C compiler inside the build carries the kernel, so step 5's.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

@@ -1,0 +1,85 @@
+module ApplyArity exposing (answer)
+
+{-| Eval/apply (`docs/m3-native.md` §NA19, §NA21).
+
+A closure's C signature is its shapes, and a call through one is at the arity
+the call has, which need not be the closure's: `apR : a -> (a -> b) -> b` at
+`b = Int -> Int` calls its function with one argument, and the function it is
+handed may take two. So every call through a closure goes through an apply
+that checks, calls the closure with fewer and applies the rest to what it
+answers, or asks the closure for a partial application.
+
+`keep` is here to stop the inliner from seeing through a closure: it is
+recursive, so it is never inlined, and what it hands back is a closure whose
+arity no call site knows.
+-}
+
+
+keep : Int -> a -> a
+keep n x =
+    if n <= 0 then
+        x
+
+    else
+        keep (n - 1) x
+
+
+add3 : Int -> Int -> Int -> Int
+add3 a b c =
+    a * 100 + b * 10 + c
+
+
+apR : a -> (a -> b) -> b
+apR x f =
+    f x
+
+
+curried : Int -> Int -> Int
+curried =
+    \a -> \b -> a - b
+
+
+answer : Int
+answer =
+    let
+        -- A known function given one argument of three: a partial
+        -- application, given one more, and then the last.
+        partial =
+            keep 1 (add3 1)
+
+        onceMore =
+            keep 1 (partial 2)
+
+        -- 123
+        r1 =
+            onceMore 3
+
+        -- A closure of two called with one through a type variable, which
+        -- makes a partial application, then called with the other: 42.
+        r2 =
+            (apR 6 (keep 1 (\x y -> x * y))) 7
+
+        -- A closure of one that answers a closure, called with two: 7.
+        r3 =
+            (keep 1 curried) 10 3
+
+        -- A closure of three called with three, and one made from it holding
+        -- one called with two: 456 and 789.
+        h =
+            keep 1 add3
+
+        r4 =
+            h 4 5 6
+
+        r5 =
+            (keep 1 (h 7)) 8 9
+
+        -- A closure that captures, applied through `apR`: 10 + 3 = 13.
+        k =
+            keep 1 3
+
+        r6 =
+            apR 10 (keep 1 (\x -> x + k))
+    in
+    -- 123 + 42 + 7 + 456 + 789 + 13 = 1430
+    r1 + r2 + r3 + r4 + r5 + r6

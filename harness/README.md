@@ -97,41 +97,34 @@ starts parsing the run **fails**: the case has stopped testing its own
 rejection. That is the opposite polarity to `fmt-known.txt`, whose entries are
 sources the formatter cannot read *yet* and which go **stale** when it can.
 
-`./harness/spike.py` is the Core → C spike's gate (`docs/m1a-c-spike.md` §X9,
-§X15, D22). It is **not** a fourth backend and it does not touch the corpus:
-seven programs written only to force one layout question each, compiled twice —
-once through the C spike, once through `geng-hs` behind a generated runner — and
-both must equal the value a human wrote (D68).
+`./harness/native.py` is the C backend's gate (`docs/m3-native.md` §NA21).
+It is the M1a spike's gate (`docs/m1a-c-spike.md` §X9) with the spike taken
+out: the same seven programs, each written to force one layout question, and
+two more that force what the spike never reached — `apply-arity`, a closure
+called with more and fewer arguments than it takes (§NA19's eval/apply), and
+`patterns`, a boxed constructor, an array's length, a string's literals and a
+nested pattern the case pass leaves whole.
 
 ```bash
-./harness/spike.py                      # every program
-./harness/spike.py -f closures          # one
-./harness/spike.py --notes              # regenerate the finding, run nothing
+./harness/native.py                     # every program
+./harness/native.py -f closures         # one
 ```
 
-The C is produced by `GENG_SPIKE_C` and `GENG_SPIKE_ROOT` hung off an ordinary
-build, because §X10 keeps the spike off the command line. `GENG_SPIKE_ROOT`
-names a **scalar binding** rather than a `main`, which is the whole reason it is
-affordable: rooted at `main` a program links 56 bindings and 26 kernel
-JavaScript functions before it says anything, and the language itself costs five
-of them.
+Each is built as a `native` application on `os` whose `main` prints its
+`answer`, to the passed stage; `harness/c-backend` links it from `answer`
+rather than from `main`, since there is no runtime to run a `main` with until
+§NA16's sixth step; and the C is compiled three times — clang `-O2`, gcc
+`-O2` and clang under UBSan with `-fno-sanitize-recover=all` (D490, D496) —
+every one with D490's flags, `NIX_HARDENING_ENABLE=""` (§NA20) and `-Werror`,
+since a warning in emitted C is a finding about `Geng.C.Print`. Every binary
+must print the value a human wrote (D68), and the same application built by
+`geng-hs` is the cross-check. `native/<name>/divergence` is its
+`divergence.txt`: `mutual-recursion` has one, where V8 has no tail calls, so
+ten million of them is a `RangeError` and there is no answer to compare.
 
-Two things this run checks that are not the answer. §X5's budget is mechanical —
-a C kernel function with no `missing` entry behind it in the *spike's own* link
-fails the run, so the kernel cannot quietly grow into a `core` port. And a
-**compiler warning on the generated C fails the run**, because the generated C
-is the thing under test.
-
-`spike/<name>/divergence` is its `divergence.txt`, and two programs have one:
-`int-arith`, where `Int` is a JS double so nothing wraps and the C answer is the
-specified one (D2), and `mutual-recursion`, where V8 has no tail calls so ten
-million of them is a `RangeError` and there is no answer to compare.
-
-The deliverable is not the pass, though. It is `harness/spike/FINDING.txt` —
-everything `Low` had to compute that Core does not carry, classified
-`derived`/`assumed`/`absent`. It is generated from `Core.Low`'s own notes, made
-as the lowering runs, so it records what happened rather than what was
-remembered.
+The corpus holds the rest of the backend from `run.py`: `geng-c` prints every
+case it builds as C and type-checks it (§NA21), which is where a node or a
+representation `Low` cannot lower is found.
 
 `./harness/wire.py` is the Core wire format's gate (`docs/core.md` C10,
 `docs/m1a-wire.md` §B12, D89). C10 wants one thing above everything — that two
@@ -396,7 +389,7 @@ program, `accept/task-parallel` (`m2-beam.md` §BM29), and keeps its rows. A
 (`m2-interop.md` §EI16), and `geng_rt_server`, the rules' own `gen_server`,
 went to `bench/beam-interop`.
 
-**The link agrees with the compiler's.** `Geng.Beam.Link` is
+**The link agrees with the compiler's.** `Geng.Core.Link` is
 `Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
 outside the Haskell binary cannot call the compiler's (`m2-beam.md` §BM17.2).
 So every accept case is compiled with `GENG_STAGE_WRITE=passed:`,
@@ -565,7 +558,7 @@ Measured that day, on 16 CPUs (`repl.py`'s row is history, D410):
 | `repl.py` | 3.1 min | 167 s (beside two other gates) | 259 s |
 | `wire.py` | 3.1 min | 94 s (`-j 4`, beside two other gates) | 224 s |
 | `run.py` | 2.4 min (`-j 4`) | — | 368 s |
-| `spike.py` | seconds | — | 24 s |
+| `spike.py` (now `native.py`) | seconds | — | 24 s |
 | **all seven** | **about 34 min** | | **452 s** |
 
 The shape has changed since: on 2026-09-19 the ten together are 1,901 s, and
@@ -587,7 +580,7 @@ totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
 
 - **A work directory per gate.** `run.py` uses `.harness-work/<target>/w<n>`,
   `core-golden.py` `.harness-work/core-golden`, `fmt.py` `.harness-work/fmt`,
-  `cache.py` `.harness-work/cache`, `beam.py` `.harness-work/beam`, `spike.py` `.spike-work` and `wire.py`
+  `cache.py` `.harness-work/cache`, `beam.py` `.harness-work/beam`, `native.py` `.harness-work/native` and `wire.py`
   `$TMPDIR/geng-wire`. `fmt.py` runs
   `core-golden.py` over its formatted sources, and that run used to share
   `core-golden.py`'s own directory. It passes `--work .harness-work/fmt/core-golden`

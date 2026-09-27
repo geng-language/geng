@@ -334,30 +334,30 @@ relabel$kR7b9535c0 =
 results : Array.Array { name : String.String, value : String.String }
 results =
   {Array.Array { name : String.String, value : String.String }} let
-    $n0 : { count : Basics.$I4, label : String.String } =
+    $n0 : { count : Basics.Int, label : String.String } =
       {{ count : Basics.Int, label : String.String }} record
         .count =
           {Basics.Int} 3i32
         .label =
           {String.String} "counted"
     counted : { count : Basics.Int, label : String.String } =
-      {{ count : Basics.$I4, label : String.String }} update
-        {{ count : Basics.$I4, label : String.String }} $n0
+      {{ count : Basics.Int, label : String.String }} update
+        {{ count : Basics.Int, label : String.String }} $n0
         .label =
           {String.String} prim str_append
             {String.String} "counted"
             {String.String} "!"
   in
     {Array.Array { name : String.String, value : String.String }} let
-      $n2 : { flag : Basics.$I4, label : String.String } =
+      $n2 : { flag : Basics.Bool, label : String.String } =
         {{ flag : Basics.Bool, label : String.String }} record
           .flag =
             {Basics.Bool} Basics.True#0
           .label =
             {String.String} "flagged"
       flagged : { flag : Basics.Bool, label : String.String } =
-        {{ flag : Basics.$I4, label : String.String }} update
-          {{ flag : Basics.$I4, label : String.String }} $n2
+        {{ flag : Basics.Bool, label : String.String }} update
+          {{ flag : Basics.Bool, label : String.String }} $n2
           .label =
             {String.String} prim str_append
               {String.String} "flagged"
@@ -413,11 +413,11 @@ results =
               {String.String} "Int64"
             .value =
               {String.String} let
-                $n7 : Basics.$I8 =
+                $n7 : Basics.Int64 =
                   {Basics.Int64} prim i32_to_i64
                     {Basics.Int} 64i32
                 $n8 : Basics.Int64 =
-                  {Basics.$I8} $n7
+                  {Basics.Int64} $n7
               in
                 {String.String} let
                   $m0 : Basics.Bool =
@@ -449,11 +449,11 @@ results =
               {String.String} "UInt8"
             .value =
               {String.String} let
-                $n10 : Basics.$I1 =
+                $n10 : Basics.UInt8 =
                   {Basics.UInt8} prim i32_to_u8
                     {Basics.Int} 8i32
                 $n11 : Basics.UInt8 =
-                  {Basics.$I1} $n10
+                  {Basics.UInt8} $n10
                 $n12 : Basics.Int =
                   {Basics.Int} prim u8_to_i32
                     {Basics.UInt8} $n11
@@ -488,11 +488,11 @@ results =
               {String.String} "Int16"
             .value =
               {String.String} let
-                $n14 : Basics.$I2 =
+                $n14 : Basics.Int16 =
                   {Basics.Int16} prim i32_to_i16
                     {Basics.Int} 16i32
                 $n15 : Basics.Int16 =
-                  {Basics.$I2} $n14
+                  {Basics.Int16} $n14
                 $n16 : Basics.Int =
                   {Basics.Int} prim i16_to_i32
                     {Basics.Int16} $n15
@@ -536,11 +536,11 @@ results =
               {String.String} app
                 {(Basics.Float32 -> String.String)} String.fromFloat32
                 {Basics.Float32} let
-                  $n18 : Basics.$F4 =
+                  $n18 : Basics.Float32 =
                     {Basics.Float32} prim f64_to_f32
                       {Basics.Float} 2.5f64
                 in
-                  {Basics.$F4} $n18
+                  {Basics.Float32} $n18
           {{ name : String.String, value : String.String }} record
             .name =
               {String.String} "{}"
@@ -561,29 +561,29 @@ results =
             .value =
               {String.String} access .name
                 {{ name : String.String }} let
-                  $n20 : Basics.$P =
+                  $n20 : { name : String.String } =
                     {{ name : String.String }} record
                       .name =
                         {String.String} "named"
                 in
-                  {Basics.$P} $n20
+                  {{ name : String.String }} $n20
           {{ name : String.String, value : String.String }} record
             .name =
               {String.String} "Maybe"
             .value =
               {String.String} let
-                $n21 : Basics.$P =
+                $n21 : Maybe.Maybe String.String =
                   {Maybe.Maybe String.String} Maybe.Just#0
                     {String.String} "some"
-                $n22 : Maybe.Maybe Basics.$P =
-                  {Basics.$P} $n21
+                $n22 : Maybe.Maybe String.String =
+                  {Maybe.Maybe String.String} $n21
               in
-                {Basics.$P} case
-                  {Maybe.Maybe Basics.$P} $n22
+                {String.String} case
+                  {Maybe.Maybe String.String} $n22
                 of
                   (Maybe.Just#0 _) ->
-                    {Basics.$P} case
-                      {Maybe.Maybe Basics.$P} $n22
+                    {String.String} case
+                      {Maybe.Maybe String.String} $n22
                     of
                       (Maybe.Just#0 $n23 : Basics.$P) ->
                         {Basics.$P} $n23
@@ -596,16 +596,16 @@ results =
               {String.String} "Array"
             .value =
               {String.String} let
-                $n24 : Basics.$P =
+                $n24 : Array.Array Basics.Int =
                   {Array.Array Basics.Int} array
                     {Basics.Int} 1i32
                     {Basics.Int} 2i32
                     {Basics.Int} 3i32
-                $n25 : Array.Array Basics.$I4 =
-                  {Basics.$P} $n24
+                $n25 : Array.Array Basics.Int =
+                  {Array.Array Basics.Int} $n24
                 $n26 : Basics.Int =
                   {Basics.Int} prim arr_length
-                    {Array.Array Basics.$I4} $n25
+                    {Array.Array Basics.Int} $n25
               in
                 {String.String} let
                   $m3 : Basics.Bool =
@@ -732,13 +732,13 @@ results =
               {String.String} "local"
             .value =
               {String.String} let
-                $n38 : Array.Array Basics.$I4 =
+                $n38 : Array.Array Basics.Int =
                   {Array.Array Basics.Int} app
                     {(Basics.Int -> Array.Array Basics.Int)} wrap$kI4
                     {Basics.Int} 1i32
                 $n39 : Basics.Int =
                   {Basics.Int} prim arr_length
-                    {Array.Array Basics.$I4} $n38
+                    {Array.Array Basics.Int} $n38
                 $n41 : String.String =
                   {String.String} let
                     $m6 : Basics.Bool =

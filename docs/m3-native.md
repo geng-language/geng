@@ -2,7 +2,7 @@
 
 Status: **survey, written 2026-09-27, before any backend code; every one of
 §NA15's questions decided the same day (D488–D497, §NA17); §NA16's first
-three steps built the same day (§NA18, §NA19, §NA20).** M2 closed the
+four steps built the same day (§NA18–§NA21).** M2 closed the
 same morning (D487). `DESIGN.md` names M3 in one line — "Backend + GC + C ABI"
 — and a great deal has been decided for it since M0: C through `Low` (D3, D4),
 Boehm behind one `geng_alloc()` (D5, D6, D47), a trampoline (D14), a stack guard
@@ -664,7 +664,8 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
    2026-09-27 (§NA20).*
 4. **`packages/c-backend`: `Low`**, ported from the spike and widened to
    every representation §NA1 lists, and the printer; the spike's seven
-   programs pass through it, and the spike and its kernel are deleted.
+   programs pass through it, and the spike and its kernel are deleted. *Built
+   2026-09-27 (§NA21).*
 5. **The kernel**: the primitives, group by group as §BM19.5–§BM19.9 did,
    `static inline`, with `prim-coverage` the case that says the table is done,
    and a `geng-c` harness target running what it can.
@@ -1151,3 +1152,218 @@ the profile's `include` and Boehm's `lib` itself.
 - The ten symbols are declared and not defined (step 6).
 - A gate-refused compile prints `Success!` after its error; it is what
   `extern-target-gating-beam` has recorded since §BM23, and is not this step's.
+
+## NA21 · Step 4 built: `packages/c-backend` (D501–D504)
+
+Built 2026-09-27, compiler `063cc1e5`. §NA16's fourth step asked for `Low` ported from the spike and
+widened to every representation §NA1 lists, and the printer, with the spike's
+seven programs passing through it and the spike and its kernel deleted. What
+exists now:
+
+| | lines | what |
+|---|---:|---|
+| `Geng.C.Low` | 2,348 | a linked program to `Low`: shapes, layouts, closure conversion, the calling convention, eval/apply's nodes, the trampoline |
+| `Geng.C.Print` | 1,760 | `Low` to C text, reading no `Core.Type` |
+| `Geng.C.Build` | 132 | a stage directory's bytes to C, for the two drivers there will be |
+| `runtime/geng.h`, `geng.c`, `geng_prim.h` | 250 | the closure header, the allocators, the crash and the entries; the spike's bump allocator and its fifteen primitives until steps 5 and 6 |
+| `harness/c-backend/Main.geng` | 151 | the driver: a stage in, `program.c` out, from the program's roots or `--root` |
+
+(Line counts are after `gren-format`, which lays out more lines than the spike's
+Haskell did; the spike was 2,660 lines for nine `Rep`s.)
+
+**The link moved.** `Geng.Beam.Link` is `Geng.Core.Link` in `packages/core-wire`:
+it was the BEAM backend's port of `Core/Program.hs`'s `link`, and it is now two
+backends'. Nothing in it changed.
+
+**The spike is gone.** `Core.Low`, `Generate.LowC`, `GENG_SPIKE_C` and
+`GENG_SPIKE_ROOT` are deleted from the fork (−1,694, −966 and the hooks), with
+`harness/spike/kernel/` and `FINDING.txt`; the finding stays where
+`m1a-c-spike.md` wrote it down. The seven programs are `harness/native/` now,
+and `harness/spike.py` is `harness/native.py` (D504).
+
+### D501 · A value's C type is its shape
+
+`Low`'s `Rep` had nine cases; `Geng.C.Low`'s `Shape` has D492's eight less
+`Row`, since a row variable is a closed record by the time a type holds it:
+
+| shape | C | what |
+|---|---|---|
+| `I1` `I2` `I4` `I8` | `int8_t` … `int64_t` | the integers, `Char`, and an all-nullary datatype's tag |
+| `F4` `F8` | `float`, `double` | |
+| `U` | `geng_unit` (`uint8_t`) | `{}` |
+| `P` | `void *` | everything else |
+
+**Every pointer is `void *`**, in a local, a parameter, a field and a result.
+A function's C signature is then a function of its shapes alone, so a copy
+`Mono` made at `$P` and the concrete code that calls it with a `Maybe Token`
+have one signature, and a closure's code is cast at an indirect call to exactly
+the type it has — which is the spike's cast argument, made by shapes where it
+was made by `Rep`s. A use reads through a cast: `((struct geng_r_… *) p)->f_x`.
+
+**A layout is named by its key**, so it is a function of the tree: a record's
+struct by its fields and their shapes (`geng_r_offset_I4__t_P`), a datatype's
+by its name and its arguments' shapes (`geng_d_core__Maybe__Maybe__P`), which
+is D498's rule — `Maybe Token` and `Maybe $P` are one struct. **Each
+constructor is a struct of its own, the tag first**, so a leading field of four
+bytes or fewer sits in the tag's padding with nothing moved: `Cons Int` is a tag,
+an `int32_t` and a pointer, 16 bytes, which is D488's packing. A constructor
+with no field of a type that has some is one static object and allocates
+nothing. An object with no `P` field is allocated by `geng_alloc_atomic` (D488).
+
+**Names are paths, not counters.** A C name is escaped injectively (an escape
+is `_` and a lowercase letter, so `__` is only where two parts meet:
+`g_core__Array__map_dkPP`), and a local is its Core name and the path of the
+node that bound it, a lifted lambda its binding's name and the lambda's path.
+`Low` threads no state and names nothing twice, and the same stage prints the
+same C.
+
+The corpus holds `Low`'s half of the shape rule to `Mono`'s (`Mono.shapeOf`,
+`Mono.provided`, the open item §NA19 registered): were the two to disagree about
+a type, a copy `Mono` keyed `$P` would be called with a scalar, and the C does
+not type-check (below).
+
+### D502 · Eval/apply
+
+§NA19 registered it: after monomorphization a closure may be called with fewer
+arguments than it takes (`apR` at `b = Int -> Int` hands its function one), or
+more (a closure of one that answers a closure, called with two). The spike's
+calls were all at the closure's arity.
+
+- **A closure is `{ code, info }`**, and a capturing one a struct of its own
+  with its captures after the header. `info` is a static `geng_info`: the
+  arity, and for each number of arguments short of it, the function that makes
+  a partial application holding them.
+- **A call through a closure goes through `geng_apply_<shapes>`**, one per call
+  signature, which switches on the arity: the same, a direct cast call; fewer,
+  a call with as many as it takes and the rest applied to the closure it
+  answers, through the helper for what is left; more, `info->paps[n - 1]`. A
+  result that is not `P` cannot be a partial application, and crashes there.
+- **The function makes its own partial applications**, because it is the only
+  one that knows the shapes of the arguments it has not been given yet: a
+  partial application of `f` holding `j` arguments is a struct of the closure it
+  was made from and the `j` values, its code calls `f` with them and its own,
+  and its `info` has the makers for holding more. A function of arity `m` that
+  is ever a closure carries `m − 1` codes and `m(m − 1)/2` makers.
+- A known function given fewer arguments than it takes is one maker call; given
+  more, a direct call and an apply of the rest.
+
+`harness/native/apply-arity` holds all of it: a partial application of a
+partial application (`add3_1_1`), a closure of two called with one through a
+type variable, a closure of one called with two, and a capturing closure through
+`apR`. It answers 1430 under clang, gcc and UBSan.
+
+### D503 · The inliner keeps the concrete side of a shape
+
+The corpus found it on the first run: 16 cases failed on `access .t` from a
+variable typed `$P` in `Bytes.Encode.writeSequence`. `mono` leaves a reference
+to a copy at its concrete type (D498), and then `inline` inlines the copy —
+`apR$kPP`, `|>` — binding each parameter by a `let` at the copy's type, `$P`,
+where the argument was a `{ offset : Int, t : Transient }`; a field read from
+that variable had lost the record it reads. Binding at the argument's type
+instead made the other side visible on `json-test-suite-messages`: a lambda
+inlined at `f x` inside `Maybe.map$kPP` builds a record, and the call it is
+inlined at is the copy's, typed `$P`, so retyping the result to the call's type
+lost the record there.
+
+Neither side is always the specific one, and D498 lays a shape and the type it
+stands for out alike, so `Inline.bindAll` keeps both: **`refine` takes the
+concrete side of every shape it meets**, structurally — a parameter's `let` and
+the inlined result are typed by it. It is two lines of `bindAll` and a
+twenty-line function. Nothing but a shape type is ever replaced, so a program
+without shapes compiles as it did. Two pinned goldens moved with it, and nothing else in
+`core-golden.py`: `mono-shapes`' `relabel` binds its two records at `{ count :
+Int, label : String }` and `{ flag : Bool, label : String }` where it wrote the
+row `{ r | label : String }`, and `record-nothing-fields`' copy binds `Maybe
+Int` where it wrote `Maybe $I4`.
+
+### D504 · The spike's gate is the C backend's, and the corpus holds the rest
+
+`harness/native.py` builds each of its programs as a `native` application on
+`os` whose `main` prints the `answer`, runs `harness/c-backend` over the stage
+with `--root=<Module>.answer` — the C `main` prints the root by its type, since
+there is no runtime to run a `main` with — and compiles the C three times:
+clang `-O2`, gcc `-O2`, and clang with `-fsanitize=undefined,float-cast-overflow
+-fno-sanitize-recover=all`, which is D490's UBSan gate from the first program
+rather than from step 5. Every compile has D490's flags, `NIX_HARDENING_ENABLE=""`
+and `-Werror`. The same application under `geng-hs` is the cross-check, as it was
+the spike's. Two programs join the seven, for what the spike never reached:
+`apply-arity` (D502) and `patterns` — a boxed constructor's tag, an array's
+length, a string's literals, a nested pattern, a record update. All nine pass:
+
+```
+closures 211 · custom-types 2049 · deep-self-recursion 10000000 · float-arith 4.0
+int-arith 322 · mutual-recursion 1 (geng-hs diverges) · records 212
+apply-arity 1430 · patterns 83
+```
+
+`mutual-recursion` runs ten million deep on D14's trampoline, as it did in the
+spike. X5's budget — a kernel function only where the linker reported one
+missing — went with the kernel: a primitive is `@prim` now, and step 5 writes
+the table.
+
+**The corpus is the rest of the gate.** `run.py`'s `geng-c` adds two steps to
+each build: the C backend over the stage, linked from `main`, and `clang
+-fsyntax-only -Werror` with D490's flags over what it prints. There is no
+kernel to include, so `--prototypes` declares each primitive by the signature
+it is called at (`geng_prim_arr_get__PI4_I4`), and the C type-checks on its own.
+A program `Low` cannot lower in full is refused, naming each node, so a
+representation `Low` has not reached is a failure, not a stub.
+
+### What the corpus found
+
+The first run printed 91 of 118 cases. Beside D503:
+
+- **The case pass leaves a leaf's pattern whole.** A branch's variables are
+  read by re-destructuring its original pattern with every test in it a
+  wildcard (`Core.Pass.Case.destructure`), so `Just { first, rest }` and
+  `RBNode { left = RBNode { … } }` arrive nested, as a case of one alternative
+  and no fallback. Such a case is known to match — the tree has tested it, or
+  the frontend proved it covers the type — so `Low` reads every variable out of
+  it, through constructors, records and arrays, and tests nothing (103 of the
+  first run's refusals). A case of more alternatives still refuses a nested
+  refutable pattern; none reaches it.
+- **An array's case is a switch on its length** (27): the tree tests an array
+  by how many items its pattern has. A pattern with a rest is refused and none
+  reaches it.
+- **An extern's C signature is the call's.** `Mono` leaves an extern with a row
+  alone, so `hostEndianness : e -> e -> Task x e` is called at an enum, which is
+  `int32_t`, and declared from its type it took two pointers. A `c` row is
+  declared by the signature the program calls it at, as a primitive is.
+
+After them, all of it: **118 of 118 cases print, and all type-check.** The
+three §NA4 names are refused at the gate for want of rows, as before, and the
+25 about JavaScript are skipped.
+
+### Measured
+
+`bench/native-survey/c-size.py` builds the corpus through `geng-c`'s own steps:
+
+- **Lines of C per program**: 108 to 47,641, median 3,242, 673,856 in all. The
+  largest is `prim-coverage`, which reaches every primitive; clang compiles it
+  in 0.46 s at `-O0` and 1.54 s at `-O2`, gcc in 1.11 s and 3.13 s — §NA10's
+  rate (about 1.2 s for 100,000 lines at clang `-O0`), so one translation unit
+  is not yet what decides the default optimization level. The front end's
+  number, which does, needs its `node` externs to have rows.
+- **Seven primitives are called at more than one signature**, each by an
+  element's or an accumulator's shape: `arr_get` at all eight shapes,
+  `arr_set`, `tr_get`, `tr_set` and `tr_push` at two to five, `str_foldl` at
+  `I4` and `P` accumulators, `task_succeed` at `I4`, `P` and `U`. Those are the
+  ones step 5's kernel names by shape; every other primitive has one C
+  signature in the whole corpus.
+
+### What it leaves
+
+- **`Terminal.Native`**: `geng make` of a native application still stops at
+  the passed stage. The driver that runs the backend and the C compiler inside
+  the build, as `Terminal.Beam` does, carries a kernel, so it is step 5's.
+- **The kernel** (step 5): `geng_prim.h` has the spike's fifteen; the table is
+  178, and the seven above want a name per shape. `geng.c`'s string and array
+  are stand-ins.
+- **C evaluates a call's arguments in an order it does not promise.** The
+  printer writes a nested call as an argument, so `f(g(x), h(y))` may run `h`
+  first; only a `Debug.log` or a crash can tell, and the corpus's cases that log
+  are step 6's to run. Registered.
+- **D483's `|>` rewrite does not fire on native.** `Inline.pipe` matches
+  `Basics.apR` by name, and `mono` has renamed it `apR$kPP` by the time `inline`
+  runs, so a pipeline on native is the general inlining of a copy, which D483
+  measured as a closure per step on node. Registered, for step 8's benchmark.
