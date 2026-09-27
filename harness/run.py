@@ -461,6 +461,18 @@ class Target:
         """
         return None
 
+    def unrun(self) -> str | None:
+        """Why a build that succeeded is not run, as the reason to skip the
+        case; `None` for a target that runs what it builds.
+
+        Only `geng-c` has one, for as long as it has no backend: its build
+        stops at the passed stage and its last step reads that stage back in
+        Geng, so a case it skips has built and been read, which is all there
+        is to hold until `packages/c-backend` exists (`docs/m3-native.md`
+        §NA20).
+        """
+        return None
+
     def run_cmd(self, output: str) -> list[str]:
         raise NotImplementedError
 
@@ -717,10 +729,21 @@ class GengHaskell(GrenJsTarget):
         # `geng-beam` drops; a reject case built for `beam` is about something
         # else and must not trip on the runtime first. It has the `beam`
         # package instead, `node`'s counterpart (D406).
-        beam = (application or {}).get("target") == "beam"
-        shell = {BEAM_PLATFORM_NAME: BEAM_PLATFORM, **LOCAL_PACKAGES} if beam else {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES}
+        # A `native` project runs on `os` (`docs/m3-native.md` §NA20), which
+        # reaches neither `node` nor `beam`, and there is no `os` package yet
+        # to stand where they do.
+        target = (application or {}).get("target")
+        if target == "beam":
+            shell = {BEAM_PLATFORM_NAME: BEAM_PLATFORM, **LOCAL_PACKAGES}
+            runtime = "beam"
+        elif target == "native":
+            shell = dict(LOCAL_PACKAGES)
+            runtime = "os"
+        else:
+            shell = {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES}
+            runtime = "node"
         on_disk = {**shell, **(packages or {})}
-        keys = {"geng": GENG_RANGE, "runtime": "beam" if beam else "node", **(application or {})}
+        keys = {"geng": GENG_RANGE, "runtime": runtime, **(application or {})}
         lines = ["[application]"]
         lines += [f"{key} = {json.dumps(value)}" for key, value in keys.items()]
         lines += ["", "[dependencies]"]
@@ -1123,6 +1146,93 @@ class GengBeam(GengHaskell):
         return ["./" + output]
 
 
+class GengC(GengHaskell):
+    """The fork built for `target = "native"`, as far as there is a native
+    pipeline: the front end, D320's gate, native's passes with
+    `GENG_MONO_STRICT=1`, and the passed stage written and read back in Geng.
+
+    `docs/m3-native.md` §NA16's third step (§NA20). A case is built as a
+    `native` application running on `os`, and its build is two processes:
+
+        GENG_STAGE_WRITE=passed:.geng-stage/passed  geng make   the stage
+        node core-pass .geng-stage/passed .geng-stage/geng       read back
+
+    The second is `harness/core-pass`, `geng-hs-staged`'s identity pass, and
+    it is here because `Geng.Core.Wire` is what `packages/c-backend` will read
+    the stage with: a monomorphic program's Core, whose types name the shapes
+    D498 wrote as `Basics.$I4` and the rest, reaches Geng byte for byte. Then
+    the case is skipped, since there is nothing to run it with until
+    §NA16's fourth step; its skip says it built.
+
+    `GENG_STAGE_WRITE` is in the environment of every build, a reject case's
+    too, so a build that is not refused exits 0 as a finished native build
+    will, rather than on the front end's `NO BACKEND FOR THE TARGET`, which a
+    reject case would count as its refusal.
+
+    The features are `geng-beam`'s: the 25 cases about JavaScript are the
+    same 25 here (§NA4). A case whose program reaches an extern with no `c`
+    row is refused at D320's gate, which on an accept case is this target
+    being unfinished, and it is skipped naming the externs; `core`'s ten have
+    rows (D499), so what is skipped is the three §NA4 says need rows of their
+    own or a package's.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-c"
+        self.description = "the geng fork built for native, to the passed stage and read back in Geng (no C backend yet)"
+        self.features = self.features - {
+            "extern-js",
+            "node",
+            "stream",
+            "crypto",
+            "crypto-unreleased",
+            "filehandle-metadata",
+        }
+        self.pass_app: Path | None = None
+
+    def manifest(
+        self,
+        packages: dict[str, Path] | None = None,
+        dependencies: dict[str, str] | None = None,
+        application: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
+        return super().manifest(
+            packages, dependencies, {"target": "native", **(application or {})}
+        )
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_STAGE_WRITE"] = f"passed:{STAGE_DIR}/passed"
+        e["GENG_MONO_STRICT"] = "1"
+        return e
+
+    def prepare(self) -> None:
+        # Built as the JavaScript program it is, by `geng-hs`: this target's
+        # manifest and environment would build it for native.
+        self.pass_app = build_core_pass(TARGETS["geng-hs"])
+
+    def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
+        passed = f"{STAGE_DIR}/passed"
+        return [
+            Step("passes", self.compile_cmd(root_module, output)),
+            Step("geng read", [str(devbox_bin() / "node"), str(self.pass_app), passed, f"{STAGE_DIR}/geng"]),
+        ]
+
+    GATE = "-- EXTERNS DO NOT SERVE THE TARGET"
+
+    def unbuilt(self, built: "Compile") -> str | None:
+        text = built.proc.stdout + built.proc.stderr
+        if built.stage != "passes" or self.GATE not in text:
+            return None
+        body = text.split(self.GATE, 1)[1].split("An extern serves", 1)[0]
+        rows = [line.strip() for line in body.splitlines() if ": " in line and line.startswith("        ")]
+        return "no c row: " + "; ".join(rows)
+
+    def unrun(self) -> str | None:
+        return "built for native and read back; no C backend runs it yet"
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
@@ -1135,6 +1245,7 @@ TARGETS: dict[str, Target] = {
         GengBodies(),
         GengStaged(),
         GengBeam(),
+        GengC(),
     ]
 }
 
@@ -1539,6 +1650,10 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             f"did not compile{built.where}",
             normalize(proc.stderr + "\n" + proc.stdout) + "\n",
         )
+
+    unrun = ws.target.unrun()
+    if unrun is not None:
+        return Result(case, ws.target.name, SKIP, unrun)
 
     recorded = case.divergence(ws.target.name)
     # A record may say this target **hangs**, which is a divergence nothing

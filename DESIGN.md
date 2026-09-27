@@ -1064,8 +1064,9 @@ gated on byte-identical Core.
 - **M3 · Native.** Backend + GC + C ABI. *Surveyed 2026-09-27
   (`docs/m3-native.md`), and every question it asked decided by Gilbert
   the same day (D488–D497, §NA17); §NA16 is the order of the work, and its
-  first two steps, flexible variables renamed on a clash (D494, §NA18) and
-  monomorphization by shape (D498, §NA19), are built.*
+  first three steps, flexible variables renamed on a clash (D494, §NA18),
+  monomorphization by shape (D498, §NA19) and a native build to the passed
+  stage on the devbox toolchain (D499, D500, §NA20), are built.*
 - **M4 · Self-host the frontend**, incrementally, gated on byte-identical Core
   against the Haskell frontend per phase.
 - **M5 · WASM**, and the runtime/effect layer per target.

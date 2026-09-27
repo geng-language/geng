@@ -2,7 +2,7 @@
 
 Status: **survey, written 2026-09-27, before any backend code; every one of
 §NA15's questions decided the same day (D488–D497, §NA17); §NA16's first
-two steps built the same day (§NA18, §NA19).** M2 closed the
+three steps built the same day (§NA18, §NA19, §NA20).** M2 closed the
 same morning (D487). `DESIGN.md` names M3 in one line — "Backend + GC + C ABI"
 — and a great deal has been decided for it since M0: C through `Low` (D3, D4),
 Boehm behind one `geng_alloc()` (D5, D6, D47), a trampoline (D14), a stack guard
@@ -660,7 +660,8 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
    strict flag says no reachable binding has a type variable, as
    `GENG_SPECIALIZE_STRICT` does for witnesses. *Built 2026-09-27 (§NA19).*
 3. **The `c` target** in the fork's table and the front end, stopping at the
-   passed stage (`m2-seam.md`), and `devbox.json`'s C toolchain.
+   passed stage (`m2-seam.md`), and `devbox.json`'s C toolchain. *Built
+   2026-09-27 (§NA20).*
 4. **`packages/c-backend`: `Low`**, ported from the spike and widened to
    every representation §NA1 lists, and the printer; the spike's seven
    programs pass through it, and the spike and its kernel are deleted.
@@ -1007,3 +1008,146 @@ and the C backend is the first reader it has. *Accepted by Gilbert as written,
 - **A library's generic exports have no copies.** The pass is not told the
   roots and copies only what a closed binding reaches, which is a program's
   whole world and not an embedded library's. That is §NA11's survey's.
+
+## NA20 · Step 3 built: the native target, to the passed stage (D499, D500)
+
+Built 2026-09-27, compiler `ba379793`, compiler-common `3f9f5f4`,
+compiler-node `11e0525` and core `f8922f5`. §NA16's third step asked for the `c` target in the fork's
+table and the front end, stopping at the passed stage, and the C toolchain in
+`devbox.json`. The table had the target already — `Target.Native`, `native` in a
+manifest, `ExternC` its extern language — and the binary already stopped a build
+with no backend wherever `GENG_STAGE_WRITE` said (§BM23: `Generate.emit` asks
+for a backend only where one is needed). What stood between a program and its
+passed stage was two walls, one behind the other:
+
+- **The manifest.** A `native` application's runtime has to be one the target
+  reaches — `any`, `os` or below `os` (`m1b-manifest.md` §MF9.5, D405) — and
+  the compiler built for none of them but `any`, which has no `main`.
+- **D320's gate.** Past the manifest, every program that prints was refused,
+  since `Console.write` had `js` and `erlang` rows and no `c` one:
+
+  ```
+  core
+      Console: write (js, erlang), writeErr (js, erlang)
+  ```
+
+### D500 · A native application runs on `os`, and the compiler builds for it
+
+`Compiler.Runtime.toPlatform` answers `node`'s platform for `os`, as D405 made
+it answer for `beam`: in the backend a platform decides which `main` a program
+may have, and `node`'s is D72's `Task Never {}`, a native program's too. Nothing
+of Node's reaches an `os` build through it: `runtimesFor "native"` does not
+reach `node`, and the gate keeps the `node` package's externs out. The wire's
+`Program.runtime` says `node` for an `os` build, as it does for `beam`, and
+nothing reads it.
+
+`linux`, `darwin` and `windows` stay unbuilt: they are for packages below `os`,
+and there is none until the `os` package is (§NA12). A native application says
+`runtime = "os"` and `target = "native"`; `runtime-node-for-native` holds the
+table's refusal of anything else.
+
+The lists that name the runtimes the compiler builds for were three string
+literals, two of them already stale (`PackageInstall`'s said `any, browser and
+node` after D405). They are `Runtime.built` and `Runtime.builtNames` now.
+
+**The front end's `NO BACKEND FOR THE TARGET`** said the compiler "has one
+backend, which writes JavaScript". It says now that it writes JavaScript for
+`js` and Erlang for `beam`, and that a build for another target can still stop
+after the passes with `GENG_STAGE_WRITE=passed:<directory>`, which is what a
+`geng make` of a native application answers until `packages/c-backend` exists.
+
+### D499 · `core`'s ten host externs have `c` rows
+
+Each of §NA6's ten `@extern`s has a row beside its `erlang` one, and the symbol
+is the Erlang module and function joined: `geng_core_console_write`,
+`geng_core_console_writeErr`, `geng_core_time_now`, `_here`, `_every`,
+`_cancel`, `_getZoneName`, `geng_core_process_sleep`,
+`geng_core_random_entropy`, `geng_core_bytes_hostEndianness`. The name keeps the
+Geng function's case, as the Erlang row does, so a row in one language says what
+it is in the other without a table. No C defines them yet: they are what §NA16
+step 6's runtime supplies, and the rows are here now because the gate asks for
+them before anything else can be measured.
+
+The three BEAM-boundary externs (`Inbound.check`, `Outbound.out`,
+`Migrate.check`) have no row, and nor does `log`: those are step 7's, with the
+three cases §NA4 names.
+
+### How it is held: `geng-c`
+
+`run.py`'s `geng-c` builds every case as a `native` application on `os`, with
+`GENG_STAGE_WRITE=passed:` and `GENG_MONO_STRICT=1` in every build's
+environment, and adds a second process to an accept case's build:
+`harness/core-pass`, `geng-hs-staged`'s identity pass, reading the stage back
+with `Geng.Core.Wire` and failing unless it writes the same bytes. That is the
+reader `packages/c-backend` will have, so the stage a native build leaves — a
+monomorphic program whose types name D498's `Basics.$I4` and the rest — is held
+to reach Geng intact before any Geng is written against it. A case that builds
+is then skipped, with a skip that says it built (`Target.unrun`); a case refused
+at the gate is skipped naming the externs with no `c` row (`Target.unbuilt`), as
+`geng-beam` names what it has no Erlang for. The stage variable is in a reject
+case's environment too, so a build nothing refuses exits 0 as a finished native
+build will, rather than on `NO BACKEND FOR THE TARGET`, which `run_reject` would
+count as the refusal.
+
+Measured, the whole corpus on `geng-c`: **0 failures**. Of 146 accept cases,
+**118 build and are read back** — §NA4's 116 portable cases and the two added
+since, `record-nothing-fields` and `mono-shapes`; **3 are refused at the gate**,
+exactly §NA4's (`inbound-round-trip`, `outbound-round-trip`, `log-lines`); and
+25 require what the target has not (`extern-js`, `node`, `stream`, `crypto`),
+`geng-beam`'s same 25. The 72 reject cases are refused, their wording checked
+where it was recorded for `geng-hs`.
+
+`reject/extern-target-gating-native` is `extern-target-gating-beam` for native,
+and holds D499 as well: the refusal names the application's `js`-only module
+and not `core`, which it named first before the rows.
+
+### The toolchain (D496), and what nix adds to it
+
+`devbox.json` has `clang` (21.1.8), `gcc` (15.3.0) and `boehmgc` (8.2.12), all
+from the nixpkgs revision OTP 27 is pinned to, so the compiler, the glibc it
+links (2.42) and Boehm are one set. Both compilers build and run an
+allocation loop against Boehm (200 lists of 100,000 cells, 205 collections, the
+same sum), and the binary runs outside `devbox` too, the store's paths being in
+its `RUNPATH`. §NA8's mismatch — the store's Boehm refusing to load into a
+program linked against the system's glibc — does not arise, and
+`build-boehm.sh` is the survey's alone.
+
+**nixpkgs' compiler wrapper hardens every compile, and one of its flags is
+D490's refusal.** `NIX_HARDENING_ENABLE` is set in the devbox environment, and
+the wrapper adds, with nothing on the command line asking:
+
+| flag | from | what it does to emitted C |
+|---|---|---|
+| `-fwrapv` | `strictoverflow` | signed overflow defined; **UBSan's `signed-integer-overflow` check is off** |
+| `-fstack-protector-strong` | `stackprotector` | a canary in every frame with an array |
+| `-fzero-call-used-regs=used-gpr` | `zerocallusedregs` | registers cleared on every return |
+| `-D_FORTIFY_SOURCE=2` | `fortify` | checked `memcpy` and the rest |
+
+plus `-fstack-clash-protection` (D490 asks for it), PIE and `relro`. Measured:
+`INT_MAX + 1` under `-fsanitize=undefined -fno-sanitize-recover=all` runs to
+completion and prints `-2147483648` under both compilers as devbox sets them
+up, and with `NIX_HARDENING_ENABLE=""` both report the overflow and exit 1.
+D490 writes wrapping arithmetic in the unsigned type so that it does not depend
+on `-fwrapv`; with the wrapper's `-fwrapv` in every build, a signed operation
+that D490 missed would be correct under devbox and wrong under any other
+compiler, and the UBSan gate D490 makes would not see it. **So a native compile
+the harness or the build runs sets `NIX_HARDENING_ENABLE=""`** (part of D500),
+from the first one step 5 makes, and the flags are D490's and nothing else; whether a released build wants any of the
+wrapper's hardening is its own question, measured when there is a program to
+measure it on.
+
+One more thing a step-5 target needs: the harness puts only the profile's
+`bin` on `PATH`, and the wrapper finds Boehm's header and library through
+`NIX_CFLAGS_COMPILE` and `NIX_LDFLAGS`, which only `devbox run` or `devbox
+shell` sets. A compile from the harness either runs under `devbox run` or passes
+the profile's `include` and Boehm's `lib` itself.
+
+### What it leaves
+
+- `geng make` of a native application answers `NO BACKEND FOR THE TARGET`, and
+  `GENG_STAGE_WRITE=passed:` gives the stage. The Geng side of the seam — a
+  `Terminal.Native` that runs the binary, the C backend and the C compiler, as
+  `Terminal.Beam` does — is step 4's and step 5's.
+- The ten symbols are declared and not defined (step 6).
+- A gate-refused compile prints `Success!` after its error; it is what
+  `extern-target-gating-beam` has recorded since §BM23, and is not this step's.

@@ -6184,6 +6184,18 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `accept/mono-shapes` holds a copy per shape with its types. The suites
       pass through it (31 of 31), and the front end is 1.14× its bindings and
       1.057× its bundle, and still compiles itself byte for byte.*
+- [x] **§NA16 step 3: the native target**, to the passed stage, and the C
+      toolchain in `devbox.json`.
+      *Built 2026-09-27 (§NA20, D499, D500): `os` is a runtime the compiler
+      builds, `core`'s ten host externs have `c` rows, and `run.py`'s `geng-c`
+      builds 118 accept cases for native and reads each stage back in Geng,
+      with the three §NA4 named refused at the gate for want of rows.
+      clang, gcc and Boehm come from OTP's nixpkgs revision.*
+- [ ] **nixpkgs' wrapper adds `-fwrapv` and more to every C compile** (§NA20).
+      It turns off UBSan's overflow check and makes devbox's builds differ from
+      any other compiler's. Step 5's compiles set `NIX_HARDENING_ENABLE=""`;
+      whether a released build wants any of the wrapper's hardening waits for
+      a program to measure.
 - [ ] **`Low` calls a closure at the arity its type says** (§NA19). After
       monomorphization, as before it, polymorphic code can call a closure
       with fewer arguments than the closure takes (`apR` at `b = String ->

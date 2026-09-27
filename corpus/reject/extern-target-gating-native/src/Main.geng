@@ -1,0 +1,23 @@
+module Main exposing (main)
+
+-- `ffi.md` F8 for the `native` target, as `reject/extern-target-gating-beam`
+-- is for `beam`: a native build that imports a `js`-only module is refused by
+-- name, with the declaration and the language it has, though the program never
+-- calls `now` (`m1b-manifest.md` §MF9, D320).
+--
+-- What it holds besides is what the refusal leaves out: `core`, whose
+-- `Console.write` this program calls, has a `c` row for each of its host
+-- externs (D499, `m3-native.md` §NA20), so the application's module is the
+-- only one named. Before them `core` was named first.
+--
+-- **The `native` target is the case's own** (`case.json`), so every target
+-- asks the same question of the same program.
+
+import Clock
+import Console
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Console.write Clock.name
