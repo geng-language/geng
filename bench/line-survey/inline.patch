@@ -1,0 +1,25 @@
+diff --git a/compiler/src/Core/Pass/Inline.hs b/compiler/src/Core/Pass/Inline.hs
+index 4f1ac008..6220ef5f 100644
+--- a/compiler/src/Core/Pass/Inline.hs
++++ b/compiler/src/Core/Pass/Inline.hs
+@@ -519,7 +519,10 @@ bindAll pairs body tipe sp =
+         [] ->
+           do
+             body' <- freshen env body
+-            let typed = body' {Core._exprType = refine (Core.typeOf body') tipe}
++            let -- Survey (m3-native.md §NA29): a body inlined from another
++                -- file stands at the call; one from this file keeps its row.
++                sp' = if Core._spanFile (Core.spanOf body') == Core._spanFile sp then Core.spanOf body' else sp
++                typed = body' {Core._exprType = refine (Core.typeOf body') tipe, Core._exprSpan = sp'}
+             return (foldr (\b acc -> Core.Expr (Core.ELet [b] acc) tipe sp) typed (reverse lets))
+         (binder, arg) : more
+           | atomic arg ->
+@@ -851,7 +854,7 @@ caseOfCase outer scrut alts fallback =
+     push e =
+       case Core._exprValue e of
+         Core.ECase s inner fb ->
+-          Core.Expr (Core.ECase s [Core.Alt p (push b) | Core.Alt p b <- inner] (fmap push fb)) outerType (Core.spanOf e)
++          Core.Expr (Core.ECase s [Core.Alt p (push b) | Core.Alt p b <- inner] (fmap push fb)) outerType outerSpan
+         Core.ELet binds body ->
+           Core.Expr (Core.ELet binds (push body)) outerType (Core.spanOf e)
+         _ ->

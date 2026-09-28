@@ -1866,3 +1866,181 @@ in each prints the same line, through `node` in one and the executable in the
 other. K8's `--target` flag, which "overrides the manifest for the one build",
 is not built, and cannot be only a flag: the runtime and the platform
 dependency change with the target. In the register.
+
+## NA29 · Survey: `#line`, so that gdb, perf and coverage see Geng
+
+Asked 2026-09-28: what it takes for a debugger, a profiler and a coverage tool to
+map a native program back to its Geng source. The C a native build compiles
+said nothing about it: every Core node carries a span (C5), and
+`packages/c-backend` dropped all of them — `Low`'s `Expr` has no field for one.
+The BEAM backend closed the same gap with a `-file` attribute per form
+(§BM21); C's equivalent is the `#line` directive, which the compiler carries
+into DWARF's line table, and every tool that reads the line table then reports
+the Geng file and row.
+
+This is a survey, measured with a prototype that is **not** in the tree:
+`bench/line-survey/c-backend.patch` and `inline.patch` are it, and
+`bench/line-survey/build.py` builds its two programs (`shapes`, a custom type,
+a `when`, a non-tail recursion and a lambda; `fib`, a longer run) with a
+`GENG_CC` wrapper that keeps the build directory `geng make` deletes. Tools:
+clang 21.1.8 and gcc 15.3.0 (devbox), gdb 15.1, perf, gcov 15.3.0 (from the
+store path of devbox's gcc), and an `llvm-cov`/`llvm-profdata` of LLVM 21.0.0.
+
+### NA29.1 · The prototype
+
+- **`Low` wraps a node in `XAt { file, row, body }`** where its location
+  differs from its parent's, the file named as §BM21 names it — the package
+  and the module's path, `app/Main.geng`, `core/Basics.geng`, since C5 keeps no
+  paths. Every function body is rooted at its location, since a C function
+  starts in C's own lines. Ten functions in `Low` and `Print` learn the node,
+  each in a line or two.
+- **`Print` writes a marker line where a location starts and ends**, and one
+  pass over the text makes them directives. `#line N` renumbers every line after
+  it, so a node printed as ten lines of C would claim ten rows counting up from
+  N; the pass gives **every C line under a Geng location its own `#line`**, and
+  writes `#line <true line> "program.c"` where the Geng code ends, so the
+  helpers, the eval/apply table and the entry keep their own lines.
+- A call hoisted into a temporary (D506) is on the temporary's line, so that
+  line has the call's row and not its parent's.
+- A function's head and closing brace have its body's location: the compiler
+  puts the prologue and the epilogue there. Before that change, 26.6% of `fib`'s
+  samples under perf were on `program.c`'s head and brace lines.
+
+### NA29.2 · What gdb shows
+
+At `-O0 -g`, with gdb's `set substitute-path` from `app` and `core` to their
+directories: `break Main.geng:28` stops there, `bt` names Geng files and rows
+through recursion, `list` shows Geng source, `step` and `next` move by Geng
+rows. Through a closure the backtrace is Geng, the eval/apply helper
+(`program.c`), and `core`'s `Array.foldlHelp` at `Array.geng:1130`.
+
+**The Core passes lose the call site, and that is the finding that matters
+most.** The first build had no code at all on `area`'s lines (15–20) or on
+`depth`'s `if` (24): the arithmetic and comparisons were inlined from `core`
+and their nodes carry `Basics.geng`'s rows (C5 wants that: an inlined node's
+span names the module it came from, `Core.Pass.Inline`). `break Main.geng:20`
+then stopped on line 25 of another function, silently. Three changes in the
+prototype, measured one at a time:
+
+| change | where | what it fixed |
+|---|---|---|
+| a node from a file other than its binding's own keeps its parent's row | `Low` | inlined `core` rows inside other modules' functions: 855 of the first build's 4,175 directives named `Basics.geng`, 72 after |
+| case-of-case keeps the outer case's span for the case it rebuilds | `Inline.hs` `caseOfCase` | `if n <= 0` (line 24): no code before, code after |
+| an inlined body's root takes the call site's span when the body is from another file | `Inline.hs` `bindAll` | `w * h` (line 19) was line 14; `3.0 * r * r` kept line 16 only because its argument had been let-bound |
+
+A body inlined from the *same* file keeps its own row, so `area` inlined into
+`total`'s lambda is on `area`'s lines, as a C debugger shows an inline
+function. What is left: `area`'s `when` is on line 14, the definition's row,
+not 15; and a function the Geng inliner removed (`area`) has no symbol, so
+`break Main.geng:15` works and `break area` does not.
+
+**Locals are C's names**: `v_n_P0` for `n`, `v__dn1_12110` for a temporary
+the inliner named. Values are what `Low` made them — `void *` for anything
+boxed. Both are the gdb plugin's, not this survey's.
+
+At `-O2 -g`, clang's own inlining appears as gdb's inline frames, still named
+by Geng rows; `depth 5` was folded away, as C at `-O2` is; and `step` enters
+the kernel's `static inline` primitives in `geng_prim.h`, which gdb's
+`skip file` would hide.
+
+### NA29.3 · Paths
+
+gdb needs the file. **`-ffile-prefix-map=app/=<project>/src/` and
+`core/=<core>/src/` at the C compile put real paths in the debug information,
+under clang and gcc both**, and gdb then finds every source with no setting at
+all. The C keeps C5's names, so Core and the C stay the same on every machine
+and only the compile command, which `Terminal.Native` makes and which knows
+every package's root, carries the machine's paths. **The map is a plain string
+prefix**: `app=` also rewrote the build directory `app6.native-build/` to
+`src6.native-build/`. It has to end in `/`.
+
+Two things gdb cannot find either way: `program.c`, for the helpers' frames,
+and the runtime's `geng.c`, `geng_rt.c` and `geng_prim.h`, which live in the
+build directory `geng make` deletes when it succeeds.
+
+### NA29.4 · What perf shows
+
+`perf report --sort sym` names the Geng functions by their C names
+(`g_app__Main__fib`, `g_app__Main__build__l1200`). `--sort srcline` and
+`perf annotate -l` give Geng rows: after the head-and-brace change, `fib`'s
+samples are `Main.geng:29` 40.6%, `Main.geng:33` 12.5%, and the rest the
+kernel's primitives (`geng_prim.h:55`, 34.4%) and code the compiler merged
+(`Main.geng:0`). A primitive clang inlined is reported at its own line, not at
+the Geng row that called it. Short programs are Boehm's: in a 0.3 s run of
+`fib`, `GC_mark_from` and `GC_push_contents_hdr` together are 28%.
+
+### NA29.5 · What coverage shows
+
+| tool | reports | how |
+|---|---|---|
+| gcc `--coverage`, gcov 15.3.0 | **Geng rows**, counts per line, and per C function where several share a row (`total` and its lambda on line 33) | the line table, so it follows `#line` |
+| clang `--coverage`, `llvm-cov gcov` | **Geng rows**, counted differently from gcc's (line 24: 12 against 6) | the same |
+| clang `-fprofile-instr-generate -fcoverage-mapping`, `llvm-cov report` | **`program.c` only**, by its physical lines | its coverage mapping is the source's own lines; `#line` is not read |
+
+gcov marks a row with a `*` when a block on it never ran, and every `when` in
+the C has a `default:` arm, `geng_crash("incomplete match")`, that never runs.
+So a fully covered `when` reads as partly covered. A report in Geng's terms
+would leave those out, which is an argument for coverage as a Core pass.
+
+### NA29.6 · What it costs
+
+`accept/prim-coverage`, the corpus's largest program: 89,983 lines of C with
+the directives, 41,757 of them `#line`, 48,226 without. `program.c` alone,
+compiled with D490's flags to an object by clang, best of two:
+
+| | no `#line` | with `#line` |
+|---|---|---|
+| `-O0` | 0.47 s, 775,080 B | 0.50 s, 775,080 B |
+| `-O0 -g` | 0.69 s, 1,656,192 B | 0.70 s, 1,624,584 B |
+| `-O2` | 3.71 s, 894,728 B | 3.73 s, 894,728 B |
+| `-O2 -g` | 4.85 s, 2,443,840 B | 4.87 s, 2,436,056 B |
+
+**The directives cost nothing measurable and do not change the code**: the
+objects without `-g` are the same size. `-g` is what costs, 0.2 s at `-O0`
+and 1.1 s at `-O2`, and about twice the object.
+
+The pass that writes them first cost 15 s: `geng make` of `prim-coverage` went
+from 10.9 s to 26.2 s, because it built the 90,000 lines with `Array.pushLast`,
+which copies the array on the JavaScript runtime. Accumulated as a string it
+is 10.7 s, the same as without the prototype.
+
+### NA29.7 · The corpus, with the prototype
+
+`run.py -t geng-c`: **219 case-runs, 185 pass, 34 skip**, as without it —
+UBSan and `-Wall -Wextra -Werror` see nothing in the directives. `core-golden`
+moves 142 of its 149 items, 489 module files (248 after the passes, 241
+monomorphized), and **every changed line is a file-table entry**: the pinned
+text prints no rows, and the tables shrink because an inlined body's root and a
+rebuilt case now name the call site rather than the module the code came from
+(`annotated-literals`' `Case` loses `Basics`, `Float32` and `Int64`). Built,
+the two `Inline` changes are a `core-golden` update with that explanation.
+
+### NA29.8 · What it leaves
+
+The prototype answers the survey's question: **`#line` is enough for gdb,
+perf and gcov to speak Geng rows, at no measurable cost, once the passes keep
+the call site.** What building it would decide:
+
+1. **Emit `#line` always, or only under `-g`.** They change no code
+   (§NA29.6), so always is the leaning: a `perf` or a crash's `addr2line`
+   needs no rebuild.
+2. **`-g` for `geng run`**, whose build is scratch and at `-O0` (D510): 0.2 s
+   on the largest program. `geng make` without it, and a flag or
+   `GENG_CFLAGS=-g` for it.
+3. **The span rule in `Core.Pass.Inline`**: the call site for a body inlined
+   from another file, the outer span for a case case-of-case rebuilds. It is a
+   change to what C5's spans mean after the passes — the module an inlined
+   node came from is no longer recorded — and it moves `core-golden`
+   (§NA29.7). The BEAM's `-file` and JavaScript's source maps read the same
+   spans, so all three would change together.
+4. **Paths by `-ffile-prefix-map`**, one per package root, ending in `/`,
+   made by `Terminal.Native`, which has the resolution. Or the backend is
+   handed the paths and writes them, which puts machine paths in the C.
+5. **Keep what a debugger needs**: the build directory holds `program.c` and
+   the runtime's sources, and is deleted. Keeping it under `-g`, or writing the
+   runtime's files somewhere stable, lets `list` work in every frame.
+6. **Not answered here**: the names a person sees (`g_app__Main__fib`,
+   `v_n_P0`), values (`void *`), the scheduler's frames, and a Geng process's
+   pending steps — the gdb Python plugin's survey; and coverage in Geng's own
+   terms, per `when` arm, which is a Core pass on every target rather than a
+   C tool's report.

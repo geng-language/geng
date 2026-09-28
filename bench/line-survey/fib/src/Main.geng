@@ -1,0 +1,42 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+type Shape
+    = Circle Float
+    | Rect { w : Float, h : Float }
+
+
+area : Shape -> Float
+area shape =
+    when shape is
+        Circle r ->
+            3.0 * r * r
+
+        Rect { w, h } ->
+            w * h
+
+
+build : Int -> Array Shape
+build n =
+    Array.initialize n 0 (\i -> if modBy 2 i == 0 then Circle (toFloat i) else Rect { w = toFloat i, h = 2.0 })
+
+
+fib : Int -> Int
+fib n =
+    if n < 2 then
+        n
+
+    else
+        fib (n - 1) + fib (n - 2)
+
+
+main : Task Never {}
+main =
+    let
+        total =
+            Array.foldl (\s acc -> acc + area s) 0 (build 3000000)
+    in
+    Console.write (String.fromFloat total ++ " " ++ String.fromInt (fib 36) ++ "\n")

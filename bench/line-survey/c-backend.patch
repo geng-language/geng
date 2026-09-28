@@ -1,0 +1,387 @@
+diff --git a/packages/c-backend/src/Geng/C/Low.geng b/packages/c-backend/src/Geng/C/Low.geng
+index d3f3f7b..fcb4982 100644
+--- a/packages/c-backend/src/Geng/C/Low.geng
++++ b/packages/c-backend/src/Geng/C/Low.geng
+@@ -222,6 +222,7 @@ type Expr
+     | XBounce { group : String, member : Int, args : Array Expr, shape : Shape }
+     | XCrash { crash : Crash, shape : Shape }
+     | XCannot { why : String, shape : Shape }
++    | XAt { file : String, row : Int, body : Expr }
+ 
+ 
+ {-| A C function: a top-level binding that is a lambda, a lifted lambda, or a
+@@ -304,6 +305,7 @@ type alias Tables =
+     , ctors : Dict String CtorInfo
+     , datas : Dict String Core.DataDecl
+     , enums : Set String
++    , files : Dict String (Array Core.FileEntry)
+     }
+ 
+ 
+@@ -339,6 +341,7 @@ tables program =
+                         Dict.empty
+             , datas = Array.foldl (\d acc -> Dict.set (Link.key d.name) d acc) Dict.empty program.declared
+             , enums = enums
++            , files = Array.foldl (\f acc -> Dict.set (Link.homeKey f.home) f.table acc) Dict.empty program.files
+             }
+ 
+         binding b =
+@@ -721,6 +724,9 @@ type alias Ctx =
+     , path : String
+     , locals : Dict String Local
+     , joins : Dict String { label : String, params : Array Param }
++    , home : Core.ModuleName
++    , file : String
++    , row : Int
+     }
+ 
+ 
+@@ -751,7 +757,7 @@ lower program =
+                     globalName b.name
+ 
+                 ctx =
+-                    { tables = t, top = c, path = "", locals = Dict.empty, joins = Dict.empty }
++                    { tables = t, top = c, path = "", locals = Dict.empty, joins = Dict.empty, home = b.name.home, file = sourceName b.name.home, row = UInt32.toInt b.bind.binder.span.startRow }
+             in
+             when peel b.bind.value is
+                 Core.ELam lam ->
+@@ -771,7 +777,7 @@ lower program =
+                             , captures = []
+                             , params = params
+                             , result = shapeOf t lam.body.type_
+-                            , body = lowerExpr inner lam.body
++                            , body = rooted inner (lowerExpr inner lam.body)
+                             }
+                     , caf = Nothing
+                     }
+@@ -865,8 +871,54 @@ tags declared =
+         ++ tagsOf "Basics" "Order" [ { ctor = "LT", define = "GENG_LT" }, { ctor = "EQ", define = "GENG_EQ" }, { ctor = "GT", define = "GENG_GT" } ]
+ 
+ 
++{-| A node, and where it came from when that is not where its parent did: an
++`XAt` names the Geng file and row, for the printer's `#line` (§NA29). -}
+ lowerExpr : Ctx -> Core.Expr -> Expr
+ lowerExpr ctx expr =
++    let
++        row =
++            UInt32.toInt expr.span.startRow
++
++        file =
++            Dict.get (Link.homeKey ctx.home) ctx.tables.files
++                |> Maybe.andThen (\table -> Array.findFirst (\entry -> entry.id == expr.span.file) table)
++                |> Maybe.map (\found -> sourceName found.value.name)
++                |> Maybe.withDefault (sourceName ctx.home)
++    in
++    -- A node from another file than its binding's own was inlined from it,
++    -- and stands at the row it was inlined at.
++    if row == 0 || (row == ctx.row && file == ctx.file) || (file /= sourceName ctx.home && ctx.row /= 0) then
++        lowerNode ctx expr
++
++    else
++        XAt { file = file, row = row, body = lowerNode { ctx | file = file, row = row } expr }
++
++
++{-| A function's body, starting where it is: a C function starts in the C's
++own lines, so a body whose root is on its parent's row still says so. -}
++rooted : Ctx -> Expr -> Expr
++rooted ctx body =
++    when body is
++        XAt _ ->
++            body
++
++        _ ->
++            if ctx.row == 0 then
++                body
++
++            else
++                XAt { file = ctx.file, row = ctx.row, body = body }
++
++
++{-| The package a module belongs to and its path under it, as the BEAM
++backend's `-file` names it (`m2-beam.md` §BM21): C5 keeps no paths. -}
++sourceName : Core.ModuleName -> String
++sourceName home =
++    home.package ++ "/" ++ String.join "/" (String.split "." home.module_) ++ ".geng"
++
++
++lowerNode : Ctx -> Core.Expr -> Expr
++lowerNode ctx expr =
+     let
+         shape =
+             shapeOf ctx.tables expr.type_
+@@ -1424,7 +1476,7 @@ liftedFun ctx binders body =
+         , captures = Array.map (\f -> { name = f.local.c, shape = f.local.shape }) free
+         , params = params
+         , result = shapeOf ctx.tables body.type_
+-        , body = lowerExpr inner body
++        , body = rooted inner (lowerExpr inner body)
+         }
+     , captures =
+         Array.map
+@@ -2276,6 +2328,9 @@ markBounces group members expr =
+                     , rest = markBounces group members j.rest
+                 }
+ 
++        XAt a ->
++            XAt { a | body = markBounces group members a.body }
++
+         _ ->
+             expr
+ 
+@@ -2287,6 +2342,9 @@ markBounces group members expr =
+ shapeOfExpr : Expr -> Shape
+ shapeOfExpr expr =
+     when expr is
++        XAt a ->
++            shapeOfExpr a.body
++
+         XLit l ->
+             l.shape
+ 
+@@ -2419,6 +2477,9 @@ them. -}
+ children : Expr -> Array Expr
+ children expr =
+     when expr is
++        XAt a ->
++            [ a.body ]
++
+         XLet l ->
+             [ l.value, l.body ]
+ 
+diff --git a/packages/c-backend/src/Geng/C/Print.geng b/packages/c-backend/src/Geng/C/Print.geng
+index c14b48f..605298f 100644
+--- a/packages/c-backend/src/Geng/C/Print.geng
++++ b/packages/c-backend/src/Geng/C/Print.geng
+@@ -248,6 +248,9 @@ lambda's body is its own function's, and `collect` reaches it once. -}
+ shallowChildren : Low.Expr -> Array Low.Expr
+ shallowChildren expr =
+     when expr is
++        Low.XAt a ->
++            [ a.body ]
++
+         Low.XLet l ->
+             [ l.value, l.body ]
+ 
+@@ -381,7 +384,7 @@ program options low =
+             Set.toArray found.strings |> Array.indexedFoldl (\i text acc -> Dict.set text i acc) Dict.empty
+ 
+         ctx =
+-            { options = options, env = Nothing, groupOf = groupOf, strings = strings }
++            { options = options, env = Nothing, groupOf = groupOf, strings = strings, loc = "" }
+ 
+         polymorphic table =
+             Dict.foldl
+@@ -490,10 +493,12 @@ program options low =
+             , "\n/* eval/apply */\n"
+             , String.join "" (Array.map applyHelper (Dict.values applies))
+             , "\n/* functions */\n"
+-            , String.join "" (Array.map (defineFun ctx) allFuns)
+-            , String.join "" (Array.map (defineCaf ctx) low.cafs)
++            , String.join "" (Array.map (\f -> located ctx f.body (\c -> defineFun c f)) allFuns)
++            , String.join "" (Array.map (\c -> located ctx c.body (\inner -> defineCaf inner c)) low.cafs)
++            , marker ""
+             , entry low.entry
+             ]
++            |> lineDirectives
+     , polymorphicPrims = polymorphic found.prims
+     , polymorphicExterns = polymorphic found.externs
+     }
+@@ -701,9 +706,104 @@ type alias Ctx =
+     , env : Maybe String
+     , groupOf : Dict String { group : Low.Group, index : Int }
+     , strings : Dict String Int
++    , loc : String
+     }
+ 
+ 
++{-| The marker line for a location, which `lineDirectives` turns into
++`#line`s: `/*@L row file*/` for a Geng row, `/*@C*/` for the C itself (§NA29).
++-}
++marker : String -> String
++marker loc =
++    if loc == "" then
++        "/*@C*/\n"
++
++    else
++        "/*@L " ++ loc ++ "*/\n"
++
++
++{-| A function, its head and closing brace included, at its body's location:
++the compiler puts the prologue and the epilogue on those lines. -}
++located : Ctx -> Low.Expr -> (Ctx -> String) -> String
++located ctx body define =
++    when body is
++        Low.XAt a ->
++            marker (atLoc a) ++ define { ctx | loc = atLoc a } ++ marker ""
++
++        _ ->
++            marker "" ++ define ctx
++
++
++atLoc : { file : String, row : Int, body : Low.Expr } -> String
++atLoc a =
++    String.fromInt a.row ++ " " ++ a.file
++
++
++{-| The markers made `#line`s. Every line of C under a Geng location gets the
++row, so a node printed as several lines is several lines of one row rather than
++rows counting up from it, and a directive is written only where the compiler's
++own count would say something else. Leaving the Geng code, the directive names
++`program.c` and its true line.
++-}
++lineDirectives : String -> String
++lineDirectives text =
++    let
++        step line acc =
++            if String.startsWith "/*@L " line then
++                { acc | want = String.dropLast 2 (String.dropFirst 5 line) }
++
++            else if line == "/*@C*/" then
++                { acc | want = "" }
++
++            else
++                let
++                    n =
++                        acc.lines
++
++                    directive =
++                        if acc.want == "" then
++                            if acc.said == "" then
++                                Nothing
++
++                            else
++                                Just { text = "#line " ++ String.fromInt (n + 2) ++ " \"program.c\"", said = "" }
++
++                        else if acc.said == acc.want then
++                            Nothing
++
++                        else
++                            when String.split " " acc.want is
++                                [ at, file ] ->
++                                    Just { text = "#line " ++ at ++ " \"" ++ file ++ "\"", said = acc.want }
++
++                                _ ->
++                                    Nothing
++
++                    written =
++                        when directive is
++                            Just d ->
++                                { acc | out = acc.out ++ d.text ++ "\n", lines = acc.lines + 1, said = d.said }
++
++                            Nothing ->
++                                acc
++
++                    -- The line after this one, in the compiler's count: one
++                    -- past, which a Geng location never wants again.
++                    said =
++                        if written.said == "" then
++                            ""
++
++                        else
++                            "+" ++ written.said
++                in
++                { written | out = written.out ++ line ++ "\n", lines = written.lines + 1, said = said }
++    in
++    (String.split "\n" text
++        |> Array.foldl step { out = "", lines = 0, want = "", said = "" }
++    ).out
++        |> String.dropLast 1
++
++
+ voids : Low.Fun -> String
+ voids f =
+     "    (void) geng_self;\n" ++ String.join "" (Array.map (\p -> "    (void) " ++ p.name ++ ";\n") f.params)
+@@ -1255,6 +1355,9 @@ put ind dest v =
+ stmt : Ctx -> String -> Dest -> Low.Expr -> String
+ stmt ctx ind dest expr =
+     when expr is
++        Low.XAt a ->
++            marker (atLoc a) ++ stmt { ctx | loc = atLoc a } ind dest a.body ++ marker ctx.loc
++
+         Low.XLet l ->
+             (if isValue l.value then
+                 let
+@@ -1547,6 +1650,9 @@ stmt ctx ind dest expr =
+ isValue : Low.Expr -> Bool
+ isValue expr =
+     when expr is
++        Low.XAt a ->
++            isValue a.body
++
+         Low.XLet _ ->
+             False
+ 
+@@ -1597,10 +1703,24 @@ value ctx ind expr =
+             let
+                 vs =
+                     Array.map
+-                        (\item ->
++                        (\item0 ->
+                             let
++                                -- A call hoisted into a temporary is on the
++                                -- temporary's line, so that line has the
++                                -- call's row and the parent's comes back after.
++                                at =
++                                    when item0 is
++                                        Low.XAt a ->
++                                            { item = a.body, ctx = { ctx | loc = atLoc a }, open = marker (atLoc a), close = marker ctx.loc }
++
++                                        _ ->
++                                            { item = item0, ctx = ctx, open = "", close = "" }
++
++                                item =
++                                    at.item
++
+                                 v =
+-                                    value ctx ind item
++                                    value at.ctx ind item
+                             in
+                             when callId item is
+                                 Just id ->
+@@ -1608,10 +1728,10 @@ value ctx ind expr =
+                                         temp =
+                                             "geng_h_" ++ id
+                                     in
+-                                    { pre = v.pre ++ ind ++ decl (Low.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n", v = temp }
++                                    { pre = at.open ++ v.pre ++ ind ++ decl (Low.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n" ++ at.close, v = temp }
+ 
+                                 Nothing ->
+-                                    v
++                                    { pre = at.open ++ v.pre ++ at.close, v = v.v }
+                         )
+                         items
+             in
+@@ -1621,6 +1741,13 @@ value ctx ind expr =
+             { pre = "", v = v }
+     in
+     when expr is
++        Low.XAt a ->
++            let
++                v =
++                    value { ctx | loc = atLoc a } ind a.body
++            in
++            { pre = marker (atLoc a) ++ v.pre ++ marker ctx.loc, v = v.v }
++
+         Low.XLit l ->
+             simple (literal ctx l.shape l.lit)
+ 
+@@ -1759,6 +1886,9 @@ value ctx ind expr =
+ callId : Low.Expr -> Maybe String
+ callId expr =
+     when expr is
++        Low.XAt a ->
++            callId a.body
++
+         Low.XCallTop c ->
+             Just c.id
+ 
+@@ -1785,6 +1915,9 @@ callId expr =
+ tempId : Low.Expr -> String
+ tempId expr =
+     when expr is
++        Low.XAt a ->
++            tempId a.body
++
+         Low.XLet l ->
+             l.name
+ 

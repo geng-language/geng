@@ -6251,6 +6251,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Built 2026-09-28 (§NA28, D510): the make at `-O0`, then the executable.*
 - [ ] **`geng test` on a native project** (§NA28) still builds through the
       binary's own backend, which has none for native.
+- [ ] **Source rows for gdb, perf and gcov on native** (§NA29). Surveyed
+      2026-09-28 with a prototype (`bench/line-survey/`): `#line` per C line
+      from the spans, at no measurable cost, gives gdb, perf and gcov Geng
+      rows, once `Core.Pass.Inline` keeps the call site's span for a body from
+      another file and the outer span in case-of-case. §NA29.8's five
+      questions are Gilbert's; the gdb plugin (names, values, frames) and a
+      Core coverage pass are their own surveys.
 - [ ] **One application, two targets** (§NA28). A manifest chooses one target
       and runtime, and the platform package follows; a program on `core` alone
       builds for `js` and `native` both. Two manifests over one source tree
