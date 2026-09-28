@@ -46,7 +46,6 @@ typedef struct geng_closure {
 
 /* MEMORY. Every allocation goes through one of these two (DESIGN.md 4.3c,
  * D488): the second for an object that holds no pointer. */
-void geng_init(void);
 void *geng_alloc(size_t bytes);
 void *geng_alloc_atomic(size_t bytes);
 
@@ -61,10 +60,20 @@ _Noreturn void geng_crash_todo(const char *where, void *message);
  * sees (D488). A literal is a static object the program emits. The bytes a
  * `String` points at are never written; a bytes transient's are, in place, as
  * JavaScript's `DataView` is. */
+typedef struct geng_buffer {
+    int32_t used;
+    int32_t capacity;
+} geng_buffer;
+
 typedef struct geng_bytes {
     int32_t length;
     int32_t pad;
     uint8_t *data;
+    /* The growable buffer the bytes are in, or NULL for a literal or a view
+     * that may not extend: `str_append` writes into the space past a
+     * string's end when nothing else has, as the BEAM appends to a binary
+     * (§NA24), so a run of appends to one accumulator is amortized O(1). */
+    geng_buffer *buffer;
 } geng_bytes;
 
 static inline int geng_string_equal(void *a, void *b) {
@@ -105,6 +114,144 @@ typedef struct geng_transient {
 } geng_transient;
 
 extern char geng_main_thread;
+
+/* TASKS (§E18, D495, D507; docs/m3-native.md §NA24).
+ *
+ * A task's value is a slot: a 64-bit union and the shape it holds, which the
+ * primitive that made it knows (D505), so the scheduler moves values of every
+ * shape without knowing any. It calls a Geng closure only through an adapter
+ * the program generates for the shapes at the call site, from its own
+ * `geng_apply_` helpers: an adapter takes the closure and its arguments as
+ * slots and answers a slot. */
+typedef enum { GENG_I1, GENG_I2, GENG_I4, GENG_I8, GENG_F4, GENG_F8, GENG_U, GENG_P } geng_shape;
+
+typedef struct geng_slot {
+    union {
+        int64_t i;
+        double f8;
+        float f4;
+        void *p;
+    } v;
+    int32_t shape;
+} geng_slot;
+
+#define GENG_SLOT(S, field, x) ((geng_slot) {.v.field = (x), .shape = GENG_##S})
+#define geng_slot_I1(x) GENG_SLOT(I1, i, (int64_t) (x))
+#define geng_slot_I2(x) GENG_SLOT(I2, i, (int64_t) (x))
+#define geng_slot_I4(x) GENG_SLOT(I4, i, (int64_t) (x))
+#define geng_slot_I8(x) GENG_SLOT(I8, i, (int64_t) (x))
+#define geng_slot_F4(x) GENG_SLOT(F4, f4, (x))
+#define geng_slot_F8(x) GENG_SLOT(F8, f8, (x))
+#define geng_slot_U(x) GENG_SLOT(U, i, (int64_t) (x))
+#define geng_slot_P(x) GENG_SLOT(P, p, (x))
+#define geng_get_I1(s) ((int8_t) (s).v.i)
+#define geng_get_I2(s) ((int16_t) (s).v.i)
+#define geng_get_I4(s) ((int32_t) (s).v.i)
+#define geng_get_I8(s) ((int64_t) (s).v.i)
+#define geng_get_F4(s) ((s).v.f4)
+#define geng_get_F8(s) ((s).v.f8)
+#define geng_get_U(s) ((geng_unit) 0)
+#define geng_get_P(s) ((s).v.p)
+
+typedef geng_slot (*geng_adapter_fn)(void *closure, geng_slot *args);
+
+/* An adapter is passed as data, a pointer to one of these, since a function
+ * pointer is not a `void *` in C. */
+typedef struct geng_adapter {
+    geng_adapter_fn call;
+} geng_adapter;
+
+typedef struct geng_task geng_task;
+typedef struct geng_process geng_process;
+typedef struct geng_wait geng_wait;
+
+/* A wait: a process parked on a binding node, answered once. What cancels it
+ * is its own, and may leave a task the canceller has to wait for. */
+typedef struct geng_cancel {
+    geng_task *(*fn)(void *env);
+    void *env;
+} geng_cancel;
+
+typedef geng_cancel (*geng_run_fn)(void *env, geng_wait *wait);
+
+geng_task *geng_task_succeed(geng_slot value);
+geng_task *geng_task_fail(geng_slot error);
+geng_task *geng_task_binding(geng_run_fn run, void *env);
+geng_task *geng_task_and_then(void *closure, geng_adapter *adapter, geng_task *task);
+geng_task *geng_task_on_error(void *closure, geng_adapter *adapter, geng_task *task);
+geng_task *geng_task_map(void *closure, geng_adapter *adapter, geng_task *task);
+geng_task *geng_task_map2(void *closure, geng_adapter *adapter, geng_task *a, geng_task *b);
+geng_task *geng_task_bracket(geng_task *acquire, void *release, geng_adapter *release_adapter, void *use,
+                             geng_adapter *use_adapter);
+geng_task *geng_task_concurrent(void *tasks, geng_shape shape);
+geng_task *geng_task_race(geng_task *first, void *rest);
+geng_task *geng_task_spawn(geng_task *task);
+geng_task *geng_task_kill(geng_process *process);
+geng_task *geng_task_context(void);
+geng_task *geng_task_with_context(void *context, geng_task *task);
+geng_task *geng_source_new(void);
+geng_task *geng_source_next(void *source, geng_shape shape);
+geng_task *geng_source_close(void *source);
+
+/* What a binding's run is handed: answering the wait, once. A second answer,
+ * or one after the wait was cancelled, is dropped (D286, D447). */
+void geng_answer(geng_wait *wait, geng_task *task);
+
+/* A row's two answers (D193's `succeed` and `fail`, in C). A row is called
+ * with its arguments and then the wait, and returns what cancels it, or
+ * `(geng_cancel) {0}` for nothing. */
+void geng_succeed(geng_wait *wait, geng_slot value);
+void geng_fail(geng_wait *wait, geng_slot error);
+
+/* A Geng function a row is handed, called: `core`'s rows are handed the
+ * constructors they build their answers with, which take one argument, or
+ * two, at a time or at once. Step 7 gives a row a general way (§NA24). */
+_Noreturn void geng_crash(const char *message);
+
+static inline void *geng_call_I8(void *f, int64_t x) {
+    geng_closure *c = f;
+    if (c->info->arity != 1) geng_crash("a row's function of the wrong arity");
+    return ((void *(*)(void *, int64_t)) c->code)(f, x);
+}
+
+static inline void *geng_call_I4(void *f, int32_t x) {
+    geng_closure *c = f;
+    if (c->info->arity != 1) geng_crash("a row's function of the wrong arity");
+    return ((void *(*)(void *, int32_t)) c->code)(f, x);
+}
+
+static inline void *geng_call_P(void *f, void *x) {
+    geng_closure *c = f;
+    if (c->info->arity != 1) geng_crash("a row's function of the wrong arity");
+    return ((void *(*)(void *, void *)) c->code)(f, x);
+}
+
+static inline void *geng_call_I4I4(void *f, int32_t x, int32_t y) {
+    geng_closure *c = f;
+    if (c->info->arity == 2) return ((void *(*)(void *, int32_t, int32_t)) c->code)(f, x, y);
+    if (c->info->arity == 1) return geng_call_I4(((void *(*)(void *, int32_t)) c->code)(f, x), y);
+    geng_crash("a row's function of the wrong arity");
+}
+
+/* A source, for a row that emits into one (ffi.md F4): whether it took it. */
+int geng_source_emit(void *source, geng_slot value);
+
+/* A timer on the runtime's heap (D495): `fire` runs when `delay` ms have
+ * passed, from the scheduler's loop; `geng_timer_cancel` stops one. */
+typedef struct geng_timer geng_timer;
+geng_timer *geng_timer_start(double delay, void (*fire)(void *env), void *env);
+void geng_timer_cancel(geng_timer *timer);
+
+/* The monotonic clock and the wall clock, in milliseconds. */
+double geng_now_monotonic(void);
+int64_t geng_now_wall(void);
+
+/* `Debug.log`: the tag and the value's text, on standard error. */
+void geng_debug_log(void *tag, void *text);
+
+/* The program's `main`: Boehm started, and `entry` run on D489's thread,
+ * whose status is the process's. */
+int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv));
 
 /* ENTRIES. A program rooted at a value prints it; one rooted at `main` hands
  * the task to the runtime (§NA16 step 6). */

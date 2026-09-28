@@ -1,47 +1,113 @@
-/* The runtime, as far as §NA16's fourth step needs one. docs/m3-native.md
- * §NA21.
+/* The runtime's memory, its crash and its entry (docs/m3-native.md §NA24).
  *
- * `geng_alloc` bump-allocates and never frees, as the spike's did: the
- * programs this runs compute one value and exit. Step 6 puts Boehm behind the
- * same two names (D5, D488) and adds D19's thread and §E18's scheduler; step 5
- * replaces the string and array stand-ins with D8's and R2's.
+ * D488: Boehm behind `geng_alloc` and its atomic twin, with interior pointers
+ * on (its default), marking serial, and heap growth its own policy.
+ *
+ * D489: the program runs on one thread `GC_pthread_create` makes, with a 1 GiB
+ * stack and a 1 MiB guard page, which `main` waits for. The thread has its own
+ * `sigaltstack` and a `SIGSEGV`/`SIGBUS` handler: a fault inside the guard is
+ * the stack exhausted, a crash like any other, its message written with
+ * `write(2)` and exit 1; any other fault takes its default action. §E18's
+ * scheduler is `geng_rt.c`, run on the same thread.
  */
+
+#define _GNU_SOURCE
+#define GC_THREADS
 
 #include "geng.h"
 
+#include <gc.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* MEMORY */
 
-#define GENG_CHUNK ((size_t) 64 << 20)
-
-static char *geng_next;
-static char *geng_end;
-
-void geng_init(void) {
-    geng_next = NULL;
-    geng_end = NULL;
-}
-
 void *geng_alloc(size_t bytes) {
-    bytes = (bytes + 15) & ~(size_t) 15;
-    if (geng_next == NULL || (size_t) (geng_end - geng_next) < bytes) {
-        size_t size = bytes > GENG_CHUNK ? bytes : GENG_CHUNK;
-        geng_next = malloc(size);
-        if (geng_next == NULL) {
-            geng_crash("out of memory");
-        }
-        geng_end = geng_next + size;
-    }
-    void *it = geng_next;
-    geng_next += bytes;
+    void *it = GC_MALLOC(bytes);
+    if (it == NULL) geng_crash("out of memory");
     return it;
 }
 
 void *geng_alloc_atomic(size_t bytes) {
-    return geng_alloc(bytes);
+    void *it = GC_MALLOC_ATOMIC(bytes);
+    if (it == NULL) geng_crash("out of memory");
+    return it;
+}
+
+/* THE PROGRAM'S THREAD (D489) */
+
+#define GENG_STACK ((size_t) 1 << 30)
+#define GENG_GUARD ((size_t) 1 << 20)
+
+static char *guard_low, *guard_high;
+
+static void on_fault(int sig, siginfo_t *info, void *context) {
+    (void) context;
+    char *at = info->si_addr;
+    if (at >= guard_low && at < guard_high) {
+        static const char message[] = "stack exhausted: the program recursed deeper than its 1 GiB stack\n";
+        ssize_t ignored = write(2, message, sizeof message - 1);
+        (void) ignored;
+        _exit(1);
+    }
+    signal(sig, SIG_DFL);
+}
+
+typedef struct {
+    int (*entry)(int argc, char **argv);
+    int argc;
+    char **argv;
+    int status;
+} geng_program;
+
+static void *program_thread(void *arg) {
+    geng_program *p = arg;
+    pthread_attr_t attr;
+    void *low;
+    size_t size;
+    if (pthread_getattr_np(pthread_self(), &attr) == 0) {
+        pthread_attr_getstack(&attr, &low, &size);
+        pthread_attr_destroy(&attr);
+        guard_low = (char *) low - GENG_GUARD;
+        guard_high = (char *) low + 4096;
+    }
+    stack_t alt;
+    alt.ss_sp = malloc(SIGSTKSZ * 4);
+    alt.ss_size = SIGSTKSZ * 4;
+    alt.ss_flags = 0;
+    sigaltstack(&alt, NULL);
+    struct sigaction on;
+    memset(&on, 0, sizeof on);
+    on.sa_sigaction = on_fault;
+    on.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&on.sa_mask);
+    sigaction(SIGSEGV, &on, NULL);
+    sigaction(SIGBUS, &on, NULL);
+    p->status = p->entry(p->argc, p->argv);
+    fflush(stdout);
+    fflush(stderr);
+    return NULL;
+}
+
+int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
+    GC_set_markers_count(1);
+    GC_INIT();
+    geng_program program = {entry, argc, argv, 0};
+    pthread_attr_t attr;
+    pthread_attr_init(&attr);
+    pthread_attr_setstacksize(&attr, GENG_STACK);
+    pthread_attr_setguardsize(&attr, GENG_GUARD);
+    pthread_t thread;
+    if (GC_pthread_create(&thread, &attr, program_thread, &program) != 0) {
+        fprintf(stderr, "could not start the program's thread\n");
+        return 1;
+    }
+    GC_pthread_join(thread, NULL);
+    return program.status;
 }
 
 /* CRASHES */
@@ -55,7 +121,7 @@ _Noreturn void geng_crash(const char *message) {
 _Noreturn void geng_crash_todo(const char *where, void *message) {
     geng_bytes *text = message;
     fflush(stdout);
-    fprintf(stderr, "TODO in %s: %.*s\n", where, (int) text->length, text->data);
+    fprintf(stderr, "Error: %s\n\n%.*s\n", where, (int) text->length, text->data);
     exit(1);
 }
 
@@ -96,9 +162,3 @@ void geng_print_string(void *value) {
     fputc('\n', stdout);
 }
 
-int geng_run_main(int argc, char **argv, void *task) {
-    (void) argc;
-    (void) argv;
-    (void) task;
-    geng_crash("no runtime yet to run a main with (docs/m3-native.md §NA16 step 6)");
-}

@@ -1069,6 +1069,29 @@ C_FLAGS = [
 ]
 
 
+# D490's UBSan build, which `geng-c` compiles every case with: undefined
+# behaviour in emitted C, the kernel or the runtime ends the run.
+C_UBSAN = ["-O1", "-g", "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all"]
+C_RUNTIME_SOURCES = [C_RUNTIME / "geng.c", C_RUNTIME / "geng_rt.c"]
+# `core`'s `c` rows, where ffi.md F1 puts them (D499, §NA24).
+C_CORE_ROWS = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
+
+
+def c_boehm() -> list[str]:
+    """Boehm's header and library, from the devbox profile's `bdw-gc.pc`: the
+    harness has only the profile's `bin` on `PATH`, and the compiler wrapper
+    finds them for itself only under `devbox run` (§NA20). The `rpath` lets the
+    binary run outside devbox, as §NA20 measured it does."""
+    pc = REPO / ".devbox" / "nix" / "profile" / "default" / "lib" / "pkgconfig" / "bdw-gc.pc"
+    fields = {}
+    for line in pc.read_text().splitlines():
+        if "=" in line and ":" not in line.split("=", 1)[0]:
+            key, value = line.split("=", 1)
+            fields[key.strip()] = value.strip()
+    lib, include = fields["libdir"], fields["includedir"]
+    return [f"-I{include}", f"-L{lib}", f"-Wl,-rpath,{lib}", "-lgc", "-lpthread"]
+
+
 def c_env() -> dict[str, str]:
     """nixpkgs' compiler wrapper adds `-fwrapv` and three other hardening flags
     to every compile unless this is empty, and `-fwrapv` hides a signed
@@ -1242,7 +1265,7 @@ class GengC(GengHaskell):
     def __init__(self) -> None:
         super().__init__()
         self.name = "geng-c"
-        self.description = "the geng fork built for native, printed as C by a Geng backend and type-checked (no runtime yet)"
+        self.description = "the geng fork built for native, printed as C by a Geng backend, compiled with the runtime under UBSan -> run"
         self.features = self.features - {
             "extern-js",
             "node",
@@ -1285,9 +1308,28 @@ class GengC(GengHaskell):
             Step("c backend", [str(devbox_bin() / "node"), str(self.c_app), passed, f"{STAGE_DIR}/program.c", "--prototypes"]),
             Step(
                 "cc",
-                [str(devbox_bin() / "clang"), *C_FLAGS, "-Werror", "-Wno-unused-command-line-argument", "-Wno-undefined-internal", "-fsyntax-only", f"-I{C_RUNTIME}", f"{STAGE_DIR}/program.c"],
+                [
+                    str(devbox_bin() / "clang"),
+                    *C_FLAGS,
+                    *C_UBSAN,
+                    "-Werror",
+                    "-Wno-unused-command-line-argument",
+                    f"-I{C_RUNTIME}",
+                    "-o",
+                    "app",
+                    f"{STAGE_DIR}/program.c",
+                    *[str(f) for f in C_RUNTIME_SOURCES],
+                    *[str(f) for f in sorted(C_CORE_ROWS.glob("*.c"))],
+                    *c_boehm(),
+                    "-lm",
+                ],
             ),
         ]
+
+    def run_cmd(self, output: str) -> list[str]:
+        # Capped: nothing is freed until step 6's Boehm, and a case that
+        # allocates in a loop would otherwise take the machine with it.
+        return ["sh", "-c", f"ulimit -v 4000000; exec ./{output}"]
 
     GATE = "-- EXTERNS DO NOT SERVE THE TARGET"
 
@@ -1300,7 +1342,7 @@ class GengC(GengHaskell):
         return "no c row: " + "; ".join(rows)
 
     def unrun(self) -> str | None:
-        return "built for native, printed as C and type-checked; no runtime runs it yet"
+        return None
 
 
 TARGETS: dict[str, Target] = {

@@ -84,6 +84,8 @@ type alias Found =
     , prims : Dict String (Dict String Sig)
     , externs : Dict String (Dict String Sig)
     , strings : Set String
+    , adapters : Dict String Sig
+    , tasks : Set String
     }
 
 
@@ -98,6 +100,8 @@ nothingFound =
     , prims = Dict.empty
     , externs = Dict.empty
     , strings = Set.empty
+    , adapters = Dict.empty
+    , tasks = Set.empty
     }
 
 
@@ -205,13 +209,29 @@ collect expr found =
                                 c.arms
                     }
 
+                Low.XAdapter a ->
+                    let
+                        sig =
+                            { args = a.args, result = a.result }
+                    in
+                    { found
+                        | adapters = Dict.set (sigName sig) sig found.adapters
+                        , applies = Dict.set (sigName sig) sig found.applies
+                    }
+
                 Low.XCallExtern c ->
                     let
                         sig =
                             { args = c.argShapes, result = c.shape }
                     in
                     { found
-                        | externs =
+                        | tasks =
+                            if c.task then
+                                Set.set c.symbol found.tasks
+
+                            else
+                                found.tasks
+                        , externs =
                             Dict.set c.symbol
                                 (Dict.set (sigName sig) sig (Maybe.withDefault Dict.empty (Dict.get c.symbol found.externs)))
                                 found.externs
@@ -401,7 +421,11 @@ program options low =
                     (\symbol sigs acc ->
                         when Array.first (Dict.values sigs) is
                             Just sig ->
-                                Array.pushLast ("extern " ++ ctype sig.result ++ " " ++ symbol ++ "(" ++ params (Array.map ctype sig.args) ++ ");\n") acc
+                                if Set.member symbol found.tasks then
+                                    Array.pushLast (row symbol sig) acc
+
+                                else
+                                    Array.pushLast ("extern " ++ ctype sig.result ++ " " ++ symbol ++ "(" ++ params (Array.map ctype sig.args) ++ ");\n") acc
 
                             Nothing ->
                                 acc
@@ -428,7 +452,7 @@ program options low =
                                 ++ String.fromInt bytes.length
                                 ++ ", 0, geng_sd_"
                                 ++ String.fromInt i
-                                ++ " };\n"
+                                ++ ", NULL };\n"
                             )
                             acc
                     )
@@ -439,7 +463,7 @@ program options low =
             , String.join "" (Array.map recordStruct (Dict.values found.records))
             , "/* constructors: the tag, then the fields (D488) */\n"
             , String.join "" (Array.map ctorStructDef (Dict.values found.ctors))
-            , String.join "" (Array.map staticCtor (Set.toArray found.statics |> Array.mapAndKeepJust (\n -> Dict.get n found.ctors)))
+            , String.join "" (Array.map (staticCtor (Dict.values found.ctors)) (Set.toArray found.statics |> Array.mapAndKeepJust (\n -> Dict.get n found.ctors)))
             , "/* closures */\n"
             , String.join "" (Array.map envStruct (Dict.values found.lifted))
             , String.join "" (Array.map papStructs closable)
@@ -450,6 +474,7 @@ program options low =
             , String.join "" (Array.map declareMaker (Dict.values found.lifted))
             , String.join "" (Array.map declarePaps closable)
             , String.join "" (Array.map (\s -> applySignature s ++ ";\n") (Dict.values applies))
+            , String.join "" (Array.map (\sig -> "static geng_slot geng_adapt_" ++ sigName sig ++ "(void *geng_f, geng_slot *geng_a);\n") (Dict.values found.adapters))
             , String.join "" (Array.map recordMakerDecl (Dict.values found.records))
             , String.join "" (Array.map ctorMakerDecl (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
             , "\n/* closure infos: each arity, and the makers of a partial application (§NA19) */\n"
@@ -460,6 +485,8 @@ program options low =
             , String.join "" (Array.map ctorMaker (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
             , String.join "" (Array.map maker (Dict.values found.lifted |> Array.keepIf (\f -> Array.length f.captures > 0)))
             , String.join "" (Array.map paps closable)
+            , "\n/* the adapters the runtime calls a Geng function through (D507) */\n"
+            , String.join "" (Array.map adapterDef (Dict.values found.adapters))
             , "\n/* eval/apply */\n"
             , String.join "" (Array.map applyHelper (Dict.values applies))
             , "\n/* functions */\n"
@@ -565,10 +592,26 @@ ctorStructDef c =
 
 
 {-| A constructor with no field of a type that has some: one static object,
-since there is nothing to allocate. -}
-staticCtor : Low.Ctor -> String
-staticCtor c =
-    "static struct " ++ ctorStruct c ++ " geng_static_" ++ ctorStruct c ++ " = { " ++ String.fromInt c.tag ++ " };\n\n"
+since there is nothing to allocate. It is a union of every constructor of its
+type the program has, so that it is as large as anything read through a
+pointer to it: a read of another constructor's field from it is on a path the
+tag test has already closed, and gcc at `-O2`, seeing the object's size and not
+the test, warned of one (§NA24). -}
+staticCtor : Array Low.Ctor -> Low.Ctor -> String
+staticCtor all c =
+    let
+        siblings =
+            Array.keepIf (\o -> o.data == c.data) all
+    in
+    "static union {\n    struct "
+        ++ ctorStruct c
+        ++ " it;\n"
+        ++ String.join "" (Array.indexedMap (\i o -> "    struct " ++ ctorStruct o ++ " o" ++ String.fromInt i ++ ";\n") siblings)
+        ++ "} geng_static_"
+        ++ ctorStruct c
+        ++ " = { { "
+        ++ String.fromInt c.tag
+        ++ " } };\n\n"
 
 
 envName : Low.Fun -> String
@@ -1067,6 +1110,82 @@ applyHelper sig =
         ++ "    }\n}\n\n"
 
 
+{-| A row whose Geng type is a `Task` (D193's convention in C, §NA24): it is
+called with its arguments and then the wait, and answers through
+`geng_succeed` or `geng_fail`, returning what cancels it. So a call is a
+binding node holding the arguments, and running the node calls the row.
+-}
+row : String -> Sig -> String
+row symbol sig =
+    let
+        fields =
+            Array.indexedMap (\i s -> decl s ("a" ++ String.fromInt i)) sig.args
+
+        env =
+            "struct geng_row_env_" ++ symbol
+    in
+    "extern geng_cancel "
+        ++ symbol
+        ++ "("
+        ++ params (Array.pushLast "geng_wait *" (Array.map ctype sig.args))
+        ++ ");\n"
+        ++ env
+        ++ " {\n"
+        ++ (if Array.length fields == 0 then
+                "    char geng_empty;\n"
+
+            else
+                String.join "" (Array.map (\f -> "    " ++ f ++ ";\n") fields)
+           )
+        ++ "};\nstatic geng_cancel geng_row_run_"
+        ++ symbol
+        ++ "(void *geng_env, geng_wait *geng_w) {\n    "
+        ++ env
+        ++ " *geng_e = geng_env;\n    (void) geng_e;\n    return "
+        ++ symbol
+        ++ "("
+        ++ params (Array.pushLast "geng_w" (Array.indexedMap (\i _ -> "geng_e->a" ++ String.fromInt i) sig.args))
+        ++ ");\n}\nGENG_UNUSED static void *geng_row_"
+        ++ symbol
+        ++ "("
+        ++ (if Array.length fields == 0 then
+                "void"
+
+            else
+                params fields
+           )
+        ++ ") {\n    "
+        ++ env
+        ++ " *geng_e = geng_alloc(sizeof *geng_e);\n"
+        ++ String.join "" (Array.indexedMap (\i _ -> "    geng_e->a" ++ String.fromInt i ++ " = a" ++ String.fromInt i ++ ";\n") sig.args)
+        ++ "    return geng_task_binding(geng_row_run_"
+        ++ symbol
+        ++ ", geng_e);\n}\n"
+
+
+{-| An adapter: a Geng closure called at these shapes, its arguments and its
+answer slots (D507). -}
+adapterDef : Sig -> String
+adapterDef sig =
+    let
+        name =
+            sigName sig
+    in
+    "static geng_slot geng_adapt_"
+        ++ name
+        ++ "(void *geng_f, geng_slot *geng_a) {\n    (void) geng_a;\n    return geng_slot_"
+        ++ Low.shapeCode sig.result
+        ++ "("
+        ++ applyName sig
+        ++ "("
+        ++ params (Array.pushFirst "geng_f" (Array.indexedMap (\i s -> "geng_get_" ++ Low.shapeCode s ++ "(geng_a[" ++ String.fromInt i ++ "])") sig.args))
+        ++ "));\n}\nstatic geng_adapter geng_adapter_"
+        ++ name
+        ++ " = { geng_adapt_"
+        ++ name
+        ++ " };\n"
+
+
 -- RECORDS AND CONSTRUCTORS
 
 
@@ -1523,7 +1642,14 @@ value ctx ind expr =
                 a =
                     all c.args
             in
-            { pre = a.pre, v = c.symbol ++ "(" ++ params a.vs ++ ")" }
+            if c.task then
+                { pre = a.pre, v = "geng_row_" ++ c.symbol ++ "(" ++ params a.vs ++ ")" }
+
+            else
+                { pre = a.pre, v = c.symbol ++ "(" ++ params a.vs ++ ")" }
+
+        Low.XAdapter a ->
+            simple ("(void *) &geng_adapter_" ++ sigName { args = a.args, result = a.result })
 
         Low.XPrim p ->
             let
@@ -1842,18 +1968,24 @@ cString s =
 
 entry : Low.Entry -> String
 entry e =
+    let
+        run body =
+            "static int geng_entry(int argc, char **argv) {\n    (void) argc;\n    (void) argv;\n"
+                ++ body
+                ++ "}\n\nint main(int argc, char **argv) {\n    return geng_main(argc, argv, geng_entry);\n}\n"
+    in
     when e is
         Low.EntryMain root ->
-            "int main(int argc, char **argv) {\n    geng_init();\n    return geng_run_main(argc, argv, " ++ root ++ "());\n}\n"
+            run ("    return geng_run_main(argc, argv, " ++ root ++ "());\n")
 
         Low.EntryInt root ->
-            "int main(void) {\n    geng_init();\n    geng_print_i32(" ++ root ++ "());\n    return 0;\n}\n"
+            run ("    geng_print_i32(" ++ root ++ "());\n    return 0;\n")
 
         Low.EntryFloat root ->
-            "int main(void) {\n    geng_init();\n    geng_print_f64(" ++ root ++ "());\n    return 0;\n}\n"
+            run ("    geng_print_f64(" ++ root ++ "());\n    return 0;\n")
 
         Low.EntryString root ->
-            "int main(void) {\n    geng_init();\n    geng_print_string(" ++ root ++ "());\n    return 0;\n}\n"
+            run ("    geng_print_string(" ++ root ++ "());\n    return 0;\n")
 
         Low.EntryNone why ->
             "/* no entry: " ++ why ++ " */\n"

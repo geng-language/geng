@@ -673,7 +673,8 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
 6. **The runtime**: Boehm behind `geng_alloc` and its atomic twin, D19's thread
    and guard, §E18's scheduler with the timer heap, the ten host rows; the 116
    portable cases pass, and the three the BEAM records as divergences should
-   pass here too.
+   pass here too. *Built
+   2026-09-27 but for `Terminal.Native` (§NA24).*
 7. **`c` rows** for a package's externs, and the three cases that need them.
 8. **The benchmark** (§NA14), and the backend compiling itself.
 9. **`os`**, a survey first.
@@ -1431,6 +1432,10 @@ not:
   and `f64_bits` of it would have told the machine's NaN from JavaScript's;
   `f64_bits`, `f32_bits` and the words answer `0x7FF8…` and `0x7FC0…` for every
   NaN, as the BEAM does, whose `nan` has no bits to keep (A1).
+  *Withdrawn 2026-09-27 (§NA24): wrong, and the corpus said so the first time
+  it ran. JavaScript keeps a NaN's bits (D235), `accept/bytes-widths` reads four
+  NaNs with payloads from bytes and writes them back, and the BEAM's answer is
+  its registered divergence, not the specification. The bits are moved as bits.*
 - **A `Float32` operation is done in `float`**, one rounding on SSE, which is
   JavaScript's `Math.fround` of the double operation for `+ − × ÷ √`, since a
   double holds more than twice a float's precision.
@@ -1540,3 +1545,85 @@ wants §E18's scheduler, which is step 6's. `TaskOp` lands with it.
   make` of a native program makes a binary that runs, and the corpus starts
   running on `geng-c` in the same step. §NA16's steps 5 and 6 are one piece of
   work from here.
+
+## NA24 · Step 6, first part: the runtime, and the corpus runs
+
+Built 2026-09-27. With D508, `TaskOp` and the runtime land together. What
+exists now:
+
+- **`runtime/geng_rt.c`, §E18's scheduler** on one thread (D495): the
+  JavaScript backend's `taskHelpers` transcribed — nodes, processes, the run
+  queue, cancellation that waits for release handlers, `bracket`, the scopes of
+  `concurrent`, `race` and `map2`, `spawn` and `kill`, D71's single-reader
+  source with D377's give-back, D449's context — with the event loop JavaScript
+  gets from node written out: when the run queue is empty the loop sleeps to
+  the earliest timer on its heap, and when there is no timer and `main` is
+  still waiting, nothing can wake it, which is the stall, reported in
+  JavaScript's words and exit 1 (D263).
+- **`TaskOp` in the kernel**, sixteen primitives, each a node builder.
+- **`core`'s ten `c` rows**, in the `core` checkout's `src/Ext/*.c` where F1
+  puts an implementation, beside the Erlang rows and answering as they do.
+- **Boehm behind the two allocators, and D489's thread** (`runtime/geng.c`):
+  `GC_malloc` and `GC_malloc_atomic`, marking serial (D488); the program runs
+  on a `GC_pthread_create` thread with a 1 GiB stack and a 1 MiB guard, and a
+  fault in the guard writes its message and exits 1. Measured: a recursion
+  that is not a tail call, a hundred million deep, compiled at `-O0` by clang
+  and by gcc, ends `stack exhausted: the program recursed deeper than its 1 GiB
+  stack` and status 1 in 0.54 s. (At `-O2` clang makes the same program a loop
+  and answers it.)
+
+### Decided in the building
+
+- **A Geng function the runtime calls goes through an adapter** (D507's
+  second half). `and_then`'s continuation, `on_error`'s, `map`'s and
+  `map2`'s functions and `bracket`'s `release` and `use` are each handed a
+  static adapter the program generates for the shapes at that call site, from
+  its own `geng_apply_` helpers, so an arity mismatch is handled as any other
+  call's (D502) and the scheduler never dispatches on a shape to call. `Low`
+  reads the shapes off the `Task x a` in the Core types, which is also how
+  `task_concurrent`, `task_parallel` and `source_next` are named by their
+  element (D505) and `task_fail` by its error.
+- **A `c` row whose Geng type is a `Task` is D193's convention in C**: called
+  with its arguments and then the `geng_wait *` it answers through
+  `geng_succeed` or `geng_fail`, returning what cancels it or nothing. The
+  program wraps a call of one in a binding node holding the arguments. A Geng
+  function a row is handed — `core`'s rows are handed the constructors they
+  answer with — is called through `geng_call_*` in `geng.h`; a general way for
+  a package's rows is step 7's.
+- **`Debug.todo` crashes in JavaScript's words**, `Error: ` and the place, then
+  the message (`accept/debug-todo`), as §BM19.8 made the BEAM's.
+
+### What running the corpus found
+
+`geng-c` now compiles every case with the runtime and `core`'s rows under
+D490's UBSan build (`-O1 -fsanitize=undefined,float-cast-overflow
+-fno-sanitize-recover=all`), which makes it D490's UBSan gate over the corpus,
+and runs it. **The first run passed 115 of 118**; the three were:
+
+- **`bytes-widths`: a NaN's payload.** §NA22 had `f64_bits` answer the one
+  quiet pattern for every NaN, following the BEAM — whose `nan` cannot carry
+  bits, which the corpus records as *its* divergence (A1). JavaScript keeps
+  the bits (D235) and so can C: they are moved as bits now, and §NA22's
+  paragraph is withdrawn where it stands.
+- **`debug-todo`**: the wording, above.
+- **`json-deep`: out of memory**, on the bump allocator, and with Boehm under
+  it, **more than five minutes at `-O2`** where JavaScript takes under a
+  second. `str_append` copied both sides, and `Json.Encode` builds a
+  100,000-level document by appending to one accumulator: quadratic.
+  JavaScript's strings are ropes and the BEAM appends to a binary in place, so
+  a string's bytes are in a buffer with room now, and an append to a string
+  that ends where its buffer's written bytes end writes into the room and
+  answers a longer view — every string already made sees only bytes before
+  that end, so none changes — and otherwise copies into a buffer of twice the
+  size. **0.89 s**, and the case passes.
+
+And one warning, which D490's `-Werror` made a failure: gcc at `-O2`, having
+inlined a `keep`, saw a payload read on a path where the value might be the
+four-byte static `Nothing`, and could not see that the tag test closes the
+path. A nullary constructor's static object is a union of every constructor of
+its type the program has now, as large as anything read through it.
+
+**After them, 118 of 118**: every accept case the native target builds runs
+and prints what the specification says, with `main-stalled-exit-status`,
+`time-every-closed-source` and `bytes-widths` — the three the BEAM records as
+divergences — among them.

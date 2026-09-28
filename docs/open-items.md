@@ -6244,6 +6244,18 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **`Terminal.Native`**: `geng make` of a native application stops at the
       passed stage (§NA20, §NA21). The driver that runs `packages/c-backend`
       and the C compiler inside the build carries the kernel, so step 5's.
+      *Moved to step 6 by D508.*
+- [x] **§NA16 step 6's first part: the runtime.** *Built 2026-09-27
+      (§NA24): §E18's scheduler in C, `TaskOp`, `core`'s ten `c` rows, Boehm
+      and D489's thread; `geng-c` compiles every case under UBSan and runs it,
+      118 of 118.*
+- [ ] **A native twin of `main-crash-exit-status` and a case that recurses ten
+      million deep** (D489's floor and crash, settled with the corpus). The
+      guard is measured (§NA24) but not yet a corpus case, and D489 says the
+      message's text is settled with those cases.
+- [ ] **`Debug.log` on native** reaches a kernel reference (`Gren.Kernel.Debug.log`)
+      that `Low` refuses; no native case calls it yet (the logging cases need
+      `node`). `geng_debug_log` is in the runtime for it.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

@@ -209,13 +209,13 @@ static inline int8_t geng_prim_i32_to_u8(int32_t a) { return (int8_t) (uint8_t) 
 static inline int16_t geng_prim_i32_to_i16(int32_t a) { return (int16_t) (uint16_t) (uint32_t) a; }
 static inline int16_t geng_prim_i32_to_u16(int32_t a) { return (int16_t) (uint16_t) (uint32_t) a; }
 
-/* A9's bits. A NaN reads as the one quiet pattern, as it does on the BEAM,
- * whose `nan` carries none: Geng has one NaN (A1), and the sign and payload
- * an x86 operation leaves on one are the machine's, not the value's. */
+/* A9's bits, moved as bits: a NaN keeps its sign and payload, as JavaScript's
+ * typed arrays keep them (D235), so a NaN read from bytes writes back the same
+ * bytes (`accept/bytes-widths`). The BEAM's `nan` cannot, which is its
+ * registered divergence (A1), not this backend's (§NA24). */
 
 static inline int64_t geng_prim_f64_bits(double a) {
     uint64_t bits;
-    if (isnan(a)) return (int64_t) UINT64_C(0x7FF8000000000000);
     memcpy(&bits, &a, sizeof bits);
     return (int64_t) bits;
 }
@@ -228,7 +228,6 @@ static inline double geng_prim_f64_from_bits(int64_t a) {
 
 static inline int32_t geng_prim_f32_bits(float a) {
     uint32_t bits;
-    if (isnan(a)) return (int32_t) UINT32_C(0x7FC00000);
     memcpy(&bits, &a, sizeof bits);
     return (int32_t) bits;
 }
@@ -269,6 +268,7 @@ static inline geng_bytes *geng_bytes_new(int32_t length) {
     it->length = length;
     it->pad = 0;
     it->data = (uint8_t *) (it + 1);
+    it->buffer = NULL;
     return it;
 }
 
@@ -277,6 +277,7 @@ static inline geng_bytes *geng_bytes_view(geng_bytes *of, int32_t from, int32_t 
     it->length = to - from;
     it->pad = 0;
     it->data = of->data + from;
+    it->buffer = NULL;
     return it;
 }
 
@@ -319,14 +320,39 @@ static inline int32_t geng_prim_str_length(void *s) {
     return geng_utf8_count(x->data, x->length);
 }
 
+/* An append writes in place when the left string ends where its buffer's
+ * written bytes end and there is room: every string already made views only
+ * bytes before that end, so none of them changes. Otherwise it copies into a
+ * buffer with room for as much again, so a run of appends is amortized O(1),
+ * which `Json.Encode` building a 100,000-level document needs
+ * (`accept/json-deep`, §NA24). */
 static inline void *geng_prim_str_append(void *a, void *b) {
     geng_bytes *x = a;
     geng_bytes *y = b;
     if (x->length == 0) return b;
     if (y->length == 0) return a;
-    geng_bytes *it = geng_bytes_new(x->length + y->length);
-    memcpy(it->data, x->data, (size_t) x->length);
-    memcpy(it->data + x->length, y->data, (size_t) y->length);
+    int32_t n = x->length + y->length;
+    geng_buffer *buf = x->buffer;
+    uint8_t *start = buf ? (uint8_t *) (buf + 1) : NULL;
+    geng_bytes *it = geng_alloc(sizeof *it);
+    it->length = n;
+    it->pad = 0;
+    if (buf && x->data + x->length == start + buf->used && buf->used + y->length <= buf->capacity) {
+        memcpy(start + buf->used, y->data, (size_t) y->length);
+        buf->used += y->length;
+        it->data = x->data;
+        it->buffer = buf;
+        return it;
+    }
+    int32_t capacity = n < 16 ? 32 : n * 2;
+    geng_buffer *fresh = geng_alloc_atomic(sizeof *fresh + (size_t) capacity);
+    fresh->used = n;
+    fresh->capacity = capacity;
+    uint8_t *to = (uint8_t *) (fresh + 1);
+    memcpy(to, x->data, (size_t) x->length);
+    memcpy(to + x->length, y->data, (size_t) y->length);
+    it->data = to;
+    it->buffer = fresh;
     return it;
 }
 
@@ -666,5 +692,48 @@ GENG_ELEMENT(F4, float, 0)
 GENG_ELEMENT(F8, double, 0)
 GENG_ELEMENT(U, geng_unit, 0)
 GENG_ELEMENT(P, void *, 1)
+
+/* ---- TaskOp (§E18, D507, §NA24) ---------------------------------------------
+ *
+ * Each builds a node for `geng_rt.c`'s scheduler. A value going in is made a
+ * slot here, by the shape the primitive is named for (D505); a Geng function
+ * comes with the adapter `Low` had the program generate for its shapes at
+ * the call site, passed as a `geng_adapter *`. */
+
+#define GENG_TASK_VALUE(S, T)                                                                              \
+    static inline void *geng_prim_task_succeed_##S(T v) { return geng_task_succeed(geng_slot_##S(v)); }     \
+    static inline void *geng_prim_task_fail_##S(T e) { return geng_task_fail(geng_slot_##S(e)); }           \
+    static inline void *geng_prim_task_concurrent_##S(void *tasks) { return geng_task_concurrent(tasks, GENG_##S); } \
+    static inline void *geng_prim_task_parallel_##S(void *tasks) { return geng_task_concurrent(tasks, GENG_##S); }   \
+    static inline void *geng_prim_source_next_##S(void *source) { return geng_source_next(source, GENG_##S); }
+
+GENG_TASK_VALUE(I1, int8_t)
+GENG_TASK_VALUE(I2, int16_t)
+GENG_TASK_VALUE(I4, int32_t)
+GENG_TASK_VALUE(I8, int64_t)
+GENG_TASK_VALUE(F4, float)
+GENG_TASK_VALUE(F8, double)
+GENG_TASK_VALUE(U, geng_unit)
+GENG_TASK_VALUE(P, void *)
+
+static inline void *geng_prim_task_and_then(void *k, void *t, void *adapter) { return geng_task_and_then(k, adapter, t); }
+static inline void *geng_prim_task_on_error(void *k, void *t, void *adapter) { return geng_task_on_error(k, adapter, t); }
+static inline void *geng_prim_task_map(void *f, void *t, void *adapter) { return geng_task_map(f, adapter, t); }
+
+static inline void *geng_prim_task_map2(void *f, void *a, void *b, void *adapter) {
+    return geng_task_map2(f, adapter, a, b);
+}
+
+static inline void *geng_prim_task_bracket(void *acquire, void *release, void *use, void *release_adapter, void *use_adapter) {
+    return geng_task_bracket(acquire, release, release_adapter, use, use_adapter);
+}
+
+static inline void *geng_prim_task_race(void *first, void *rest) { return geng_task_race(first, rest); }
+static inline void *geng_prim_task_spawn(void *t) { return geng_task_spawn(t); }
+static inline void *geng_prim_task_kill(void *process) { return geng_task_kill(process); }
+static inline void *geng_prim_task_context(void) { return geng_task_context(); }
+static inline void *geng_prim_task_with_context(void *context, void *t) { return geng_task_with_context(context, t); }
+static inline void *geng_prim_source_new(void) { return geng_source_new(); }
+static inline void *geng_prim_source_close(void *source) { return geng_source_close(source); }
 
 #endif

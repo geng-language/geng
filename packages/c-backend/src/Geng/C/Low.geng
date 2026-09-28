@@ -189,8 +189,11 @@ type Expr
     -- A saturated call of a top-level function: a direct call.
     | XCallTop { id : String, fn : String, args : Array Expr, shape : Shape }
     -- A `c` row: the symbol, called as the C function it is (D499).
-    | XCallExtern { id : String, symbol : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
+    | XCallExtern { id : String, symbol : String, task : Bool, args : Array Expr, argShapes : Array Shape, shape : Shape }
     | XPrim { id : String, name : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
+    -- The adapter through which the runtime calls a Geng function at these
+    -- shapes, as a primitive's argument (D507, §NA24).
+    | XAdapter { args : Array Shape, result : Shape }
     -- A call through a closure, at the arity the call has: eval/apply,
     -- since the closure may take more or fewer arguments (§NA19).
     | XApply { id : String, fn : Expr, args : Array Expr, argShapes : Array Shape, shape : Shape }
@@ -284,7 +287,7 @@ type alias Program =
 type Global
     = GFun { c : String, params : Array Shape, result : Shape }
     | GCaf { c : String, shape : Shape }
-    | GExtern { symbol : String, params : Array Shape, result : Shape }
+    | GExtern { symbol : String, task : Bool, params : Array Shape, result : Shape }
     | GNoRow String
 
 
@@ -367,6 +370,7 @@ tables program =
                     in
                     GExtern
                         { symbol = Maybe.withDefault (globalName q) (Array.first found.value.names)
+                        , task = isTask (resultType e.extern.binder.type_)
                         , params = sig.params
                         , result = sig.result
                         }
@@ -970,12 +974,15 @@ lowerExpr ctx expr =
                     let
                         argShapes =
                             Array.map (\x -> shapeOf ctx.tables x.type_) p.args
+
+                        extra =
+                            taskExtras ctx.tables name (Array.map .type_ p.args) expr.type_
                     in
                     XPrim
                         { id = ctx.path
-                        , name = name ++ primSuffix name argShapes shape
-                        , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) p.args
-                        , argShapes = argShapes
+                        , name = name ++ primSuffix name argShapes shape ++ extra.suffix
+                        , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) p.args ++ extra.adapters
+                        , argShapes = argShapes ++ Array.map (\_ -> P) extra.adapters
                         , shape = shape
                         }
 
@@ -1067,8 +1074,94 @@ primSuffix name args result =
         "task_succeed" ->
             argAt 0
 
+        "task_fail" ->
+            argAt 0
+
         _ ->
             ""
+
+
+{-| What a task primitive needs beyond its arguments' shapes, which are all
+`P` (§NA24). A value's shape is in the `Task x a` of a type, not in a C
+argument: `task_concurrent` and `source_next` are named by the shape of the
+array's element they answer (D505), and a primitive that calls a Geng function
+is handed an adapter for the shapes it calls it at (D507) — `and_then`'s
+continuation at the task's value, `on_error`'s at its error, `map`'s from the
+value to the new one, `map2`'s from both, and `bracket`'s `release` and `use`
+at the resource.
+-}
+taskExtras : Tables -> String -> Array Core.Type -> Core.Type -> { suffix : String, adapters : Array Expr }
+taskExtras t name args result =
+    let
+        arg i =
+            Maybe.withDefault (Core.TRecord { fields = [], row = Nothing }) (Array.get i args)
+
+        valueOf type_ =
+            taskPart 1 type_ |> shapeOf t
+
+        errorOf type_ =
+            taskPart 0 type_ |> shapeOf t
+
+        element =
+            "_" ++ shapeCode (elementShape t (taskPart 1 result))
+
+        adapter from to =
+            XAdapter { args = from, result = to }
+
+        none =
+            { suffix = "", adapters = [] }
+    in
+    when name is
+        "task_concurrent" ->
+            { none | suffix = element }
+
+        "task_parallel" ->
+            { none | suffix = element }
+
+        "source_next" ->
+            { none | suffix = element }
+
+        "task_and_then" ->
+            { none | adapters = [ adapter [ valueOf (arg 1) ] P ] }
+
+        "task_on_error" ->
+            { none | adapters = [ adapter [ errorOf (arg 1) ] P ] }
+
+        "task_map" ->
+            { none | adapters = [ adapter [ valueOf (arg 1) ] (valueOf result) ] }
+
+        "task_map2" ->
+            { none | adapters = [ adapter [ valueOf (arg 1), valueOf (arg 2) ] (valueOf result) ] }
+
+        "task_bracket" ->
+            { none | adapters = [ adapter [ valueOf (arg 0) ] P, adapter [ valueOf (arg 0) ] P ] }
+
+        _ ->
+            none
+
+
+{-| The error (0) or the value (1) of a `Task x a`. -}
+taskPart : Int -> Core.Type -> Core.Type
+taskPart i type_ =
+    when type_ is
+        Core.TCon c ->
+            Maybe.withDefault type_ (Array.get i c.args)
+
+        Core.TForall f ->
+            taskPart i f.body
+
+        _ ->
+            type_
+
+
+isTask : Core.Type -> Bool
+isTask type_ =
+    when type_ is
+        Core.TCon c ->
+            c.name.home.package == "core" && c.name.home.module_ == "Task.Internal" && c.name.name == "Task"
+
+        _ ->
+            False
 
 
 elementShape : Tables -> Core.Type -> Shape
@@ -1194,10 +1287,10 @@ global ctx q type_ args shape =
                     -- use makes it, and the C function is declared by the
                     -- signature it is called at, as a primitive is.
                     if n == m then
-                        XCallExtern { id = ctx.path, symbol = e.symbol, args = values, argShapes = Array.map .shape args, shape = shape }
+                        XCallExtern { id = ctx.path, symbol = e.symbol, task = e.task, args = values, argShapes = Array.map .shape args, shape = shape }
 
                     else if n > m then
-                        rest m (XCallExtern { id = ctx.path ++ "C", symbol = e.symbol, args = Array.takeFirst m values, argShapes = Array.map .shape (Array.takeFirst m args), shape = P })
+                        rest m (XCallExtern { id = ctx.path ++ "C", symbol = e.symbol, task = e.task, args = Array.takeFirst m values, argShapes = Array.map .shape (Array.takeFirst m args), shape = P })
 
                     else
                         let
@@ -1257,7 +1350,7 @@ ctorWrapper ctx info type_ =
 
 
 {-| An extern used as a function, or given fewer arguments than its row takes. -}
-externWrapper : { symbol : String, params : Array Shape, result : Shape } -> Expr
+externWrapper : { symbol : String, task : Bool, params : Array Shape, result : Shape } -> Expr
 externWrapper e =
     let
         params =
@@ -1269,7 +1362,7 @@ externWrapper e =
             , captures = []
             , params = params
             , result = e.result
-            , body = XCallExtern { id = "", symbol = e.symbol, args = Array.map (\p -> XVar { name = p.name, shape = p.shape }) params, argShapes = e.params, shape = e.result }
+            , body = XCallExtern { id = "", symbol = e.symbol, task = e.task, args = Array.map (\p -> XVar { name = p.name, shape = p.shape }) params, argShapes = e.params, shape = e.result }
             }
         , captures = []
         }
@@ -2265,6 +2358,9 @@ shapeOfExpr expr =
 
         XArrayLength _ ->
             I4
+
+        XAdapter _ ->
+            P
 
         XArrayItem a ->
             a.shape

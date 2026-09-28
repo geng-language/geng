@@ -164,7 +164,7 @@ def check(c_app: Path, program: Program) -> str | None:
         binary = out / ("program-" + label.replace(" ", "-"))
         cc = sh(
             [str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
-             "-o", str(binary), str(c_file), str(run.C_RUNTIME / "geng.c"), "-lm"],
+             "-o", str(binary), str(c_file), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"],
             out,
             {**os.environ, **run.c_env(), "PATH": f"{run.devbox_bin()}:{os.environ.get('PATH', '')}"},
         )
@@ -218,7 +218,7 @@ def prim_diff() -> str | None:
         for source, argv in ((PRIM_CHECK, [str(table)]), (PRIM_RULES, [])):
             binary = WORK / (source.stem + "-" + label.replace(" ", "-"))
             cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
-                     "-o", str(binary), str(source), str(run.C_RUNTIME / "geng.c"), "-lm"], WORK, env)
+                     "-o", str(binary), str(source), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"], WORK, env)
             if cc.returncode != 0 or cc.stderr.strip():
                 return f"{label} did not compile {source.name} cleanly:\n" + indent(cc.stdout + cc.stderr)
             ran = sh([str(binary), *argv], WORK, dict(os.environ))
@@ -252,6 +252,7 @@ def main() -> int:
             print("[ FAIL ] the primitives")
             print(indent(failure))
     c_app = run.build_c_backend(run.TARGETS["geng-hs"], WORK / "c-backend")
+    program_failures = 0
     for program in programs:
         try:
             failure = check(c_app, program)
@@ -259,6 +260,7 @@ def main() -> int:
             failure = f"timed out: {err}"
         if failure:
             failures += 1
+            program_failures += 1
             print(f"[ FAIL ] {program.name}")
             print(indent(failure))
         elif program.divergence:
@@ -266,7 +268,8 @@ def main() -> int:
         else:
             print(f"[  ok  ] {program.name}  = {program.expected}")
     print()
-    print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - failures} pass, {failures} fail")
+    print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - program_failures} pass, {program_failures} fail"
+          + ("" if failures == program_failures else "; the primitives FAIL"))
     return 1 if failures else 0
 
 
