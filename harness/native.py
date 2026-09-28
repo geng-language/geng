@@ -147,7 +147,9 @@ def check(c_app: Path, program: Program) -> str | None:
     out = WORK / program.name
     build = out / "native"
     stage(native, program, build)
-    env = native.env()
+    # The stage, not the executable: a native `geng make` stops there when it
+    # is asked to (§NA25), and this links from `answer` rather than `main`.
+    env = {**native.env(), "GENG_STAGE_WRITE": f"passed:{run.STAGE_DIR}/passed"}
     made = sh(native.compile_cmd("Main", "app"), build, env)
     if made.returncode != 0:
         return "the native build failed:\n" + indent(made.stdout + made.stderr)
@@ -197,6 +199,67 @@ def check(c_app: Path, program: Program) -> str | None:
     return None
 
 
+# THE CARRIED RUNTIME (§NA25)
+#
+# `Geng.C.Runtime` carries the runtime's files as strings, so that `geng make`
+# writes them beside the program and needs no install step (D389's reason for
+# the BEAM's). `--embed` writes it; a plain run holds it to the files.
+
+EMBEDDED = run.C_PKG / "src" / "Geng" / "C" / "Runtime.geng"
+CARRIED = ["geng.h", "geng_prim.h", "geng.c", "geng_rt.c"]
+
+
+def embedded() -> str:
+    import beam
+
+    lines = [
+        "module Geng.C.Runtime exposing (sources)",
+        "",
+        "{-| The C a native build needs that no program emits: the runtime's header,",
+        "the kernel, the allocator and D489's thread, and §E18's scheduler.",
+        "",
+        "**This module is generated.** `./harness/native.py --embed` writes it from",
+        "`packages/c-backend/runtime/`, and a plain run of that gate holds it to the",
+        "files, so the two cannot drift.",
+        "",
+        "It is carried rather than found on disk for D389's reason: the runtime is the",
+        "backend's, and a compiler that had to be told where its own backend keeps its",
+        "C would need an install step this one does not. A package's `src/Ext/*.c` is",
+        "not carried: an extern's implementation is the package's (`ffi.md` F1).",
+        "",
+        "@docs sources",
+        "",
+        "-}",
+        "",
+        "",
+        "{-| The runtime's files, each by the name a build writes it under. -}",
+        "sources : Array { name : String, text : String }",
+        "sources =",
+    ]
+    names = [n.replace(".", "_").replace("geng_", "geng") for n in CARRIED]
+    names = ["gengH", "gengPrimH", "gengC", "gengRtC"]
+    for index, (file, name) in enumerate(zip(CARRIED, names)):
+        head = "    [ " if index == 0 else "    , "
+        lines.append(f'{head}{{ name = "{file}", text = {name} }}')
+    lines.append("    ]")
+    for file, name in zip(CARRIED, names):
+        lines += ["", "", f"{name} : String", f"{name} =", "    " + beam.literal((run.C_RUNTIME / file).read_text(encoding="utf-8"))]
+    return "\n".join(lines) + "\n"
+
+
+def check_embedded(write: bool) -> str | None:
+    want = embedded()
+    if write:
+        EMBEDDED.write_text(want, encoding="utf-8")
+        print(f"embed: {EMBEDDED.relative_to(REPO)} written from {len(CARRIED)} files")
+        return None
+    have = EMBEDDED.read_text(encoding="utf-8") if EMBEDDED.exists() else ""
+    if have != want:
+        return f"the carried runtime has drifted from {run.C_RUNTIME.relative_to(REPO)}: run ./harness/native.py --embed"
+    print(f"[  ok  ] the carried runtime: {len(CARRIED)} files, as the compiler has them")
+    return None
+
+
 PRIM_GEN = HERE / "beam-prim-diff" / "gen.js"
 PRIM_CHECK = HERE / "c-prim-diff" / "check.c"
 PRIM_RULES = HERE / "c-prim-diff" / "rules.c"
@@ -233,7 +296,11 @@ def prim_diff() -> str | None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-f", "--filter", help="only programs whose name contains this")
+    parser.add_argument("--embed", action="store_true", help="write Geng.C.Runtime from runtime/ and stop")
     args = parser.parse_args()
+    if args.embed:
+        check_embedded(True)
+        return 0
 
     programs = collect(args.filter)
     if not programs:
@@ -245,6 +312,10 @@ def main() -> int:
 
     WORK.mkdir(parents=True, exist_ok=True)
     failures = 0
+    drifted = check_embedded(False)
+    if drifted:
+        failures += 1
+        print("[ FAIL ] " + drifted)
     if not args.filter:
         failure = prim_diff()
         if failure:

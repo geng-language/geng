@@ -572,7 +572,11 @@ The shape has changed since: on 2026-09-19 the ten together are 1,901 s, and
 process between two of them (`docs/m2-seam.md` §DS6.7, §DS6.9). `fmt.py` is
 1,502 s and `core-golden.py` 1,339 s. `beam.py` joined on 2026-09-20: its rules are
 8 s, and the link check it grew the same day compiles every accept case to a
-stage directory and is 202 s at `-j 4`.
+stage directory and is 202 s at `-j 4`. On 2026-09-27, with `geng-c` compiling every case
+with the C runtime under UBSan and running it (`m3-native.md` §NA25), the ten
+together took **3,819 s**: `run.py` 3,709 s, `fmt.py` 2,540 s, `core-golden.py`
+2,321 s, `beam.py` 1,802 s, `cache.py` 1,159 s, `wire.py` 874 s, `native.py`
+238 s. `geng-c` alone is 458 s at `-j 3`.
 
 Every gate's output is the same as a serial run's, line for line, apart from
 `run.py`, which prints in the order its workers finish (as it always has). With

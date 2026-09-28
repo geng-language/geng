@@ -1223,36 +1223,23 @@ class GengBeam(GengHaskell):
 
 
 class GengC(GengHaskell):
-    """The fork built for `target = "native"`, as far as there is a native
-    pipeline: the front end, D320's gate, native's passes with
-    `GENG_MONO_STRICT=1`, and the passed stage written and read back in Geng.
+    """The fork built for `target = "native"`: `geng make`, which runs the
+    front end, D320's gate and native's passes, then `packages/c-backend` and
+    the C compiler in the same process (`Terminal.Native`, §NA25), and then
+    the executable it made.
 
-    `docs/m3-native.md` §NA16's third step (§NA20). A case is built as a
-    `native` application running on `os`, and its build is two processes:
+    `docs/m3-native.md` §NA20–§NA25. A case is built as a `native`
+    application running on `os`, with the command a person would run:
 
-        GENG_STAGE_WRITE=passed:.geng-stage/passed  geng make   the stage
-        node core-pass .geng-stage/passed .geng-stage/geng       read back
-        node c-backend .geng-stage/passed .geng-stage/program.c  the C (§NA21)
-        clang -fsyntax-only .geng-stage/program.c                 checked
+        geng make Main --output=app      the stage, the C, and the binary
+        ./app                            run
 
-    The second is `harness/core-pass`, `geng-hs-staged`'s identity pass, and
-    it is here because `Geng.Core.Wire` is what `packages/c-backend` reads
-    the stage with: a monomorphic program's Core, whose types name the shapes
-    D498 wrote as `Basics.$I4` and the rest, reaches Geng byte for byte. The
-    third is the C backend (§NA16 step 4, §NA21): the program linked from its
-    `main`, lowered and printed, and refused if `Low` cannot lower all of it;
-    and the fourth holds the C to clang's type checker with D490's flags and
-    `-Werror` against the kernel: with `--prototypes` the program redeclares
-    each primitive it calls at the signature it calls it at, which the
-    kernel's definition has to agree with, and which stands in for one the
-    kernel does not have yet (`-Wno-undefined-internal`, step 5, §NA22).
-    Then the case is skipped, since there is no runtime to run a `main` with
-    until step 6; its skip says it built.
-
-    `GENG_STAGE_WRITE` is in the environment of every build, a reject case's
-    too, so a build that is not refused exits 0 as a finished native build
-    will, rather than on the front end's `NO BACKEND FOR THE TARGET`, which a
-    reject case would count as its refusal.
+    The C is compiled as D490's UBSan gate asks, through `GENG_CFLAGS`:
+    `-O1 -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all`,
+    and `-Wall -Wextra -Werror`, since a warning in emitted C is a finding
+    about `Geng.C.Print`; with Boehm's paths, which the harness reads from the
+    devbox profile (`c_boehm`). `GENG_MONO_STRICT=1` holds `Mono` to leaving no
+    type variable.
 
     The features are `geng-beam`'s: the 25 cases about JavaScript are the
     same 25 here (§NA4). A case whose program reaches an extern with no `c`
@@ -1265,7 +1252,7 @@ class GengC(GengHaskell):
     def __init__(self) -> None:
         super().__init__()
         self.name = "geng-c"
-        self.description = "the geng fork built for native, printed as C by a Geng backend, compiled with the runtime under UBSan -> run"
+        self.description = "the geng fork built for native by geng make: Core -> C by a Geng backend -> clang (UBSan) -> run"
         self.features = self.features - {
             "extern-js",
             "node",
@@ -1274,8 +1261,6 @@ class GengC(GengHaskell):
             "crypto-unreleased",
             "filehandle-metadata",
         }
-        self.pass_app: Path | None = None
-        self.c_app: Path | None = None
 
     def manifest(
         self,
@@ -1289,60 +1274,27 @@ class GengC(GengHaskell):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_STAGE_WRITE"] = f"passed:{STAGE_DIR}/passed"
         e["GENG_MONO_STRICT"] = "1"
+        e["GENG_CC"] = str(devbox_bin() / "clang")
+        e["GENG_CFLAGS"] = " ".join(
+            [*C_UBSAN, "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument", *c_boehm()]
+        )
         e.update(c_env())
         return e
 
-    def prepare(self) -> None:
-        # Built as the JavaScript programs they are, by `geng-hs`: this
-        # target's manifest and environment would build them for native.
-        self.pass_app = build_core_pass(TARGETS["geng-hs"])
-        self.c_app = build_c_backend(TARGETS["geng-hs"], WORK / "c-backend")
-
-    def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
-        passed = f"{STAGE_DIR}/passed"
-        return [
-            Step("passes", self.compile_cmd(root_module, output)),
-            Step("geng read", [str(devbox_bin() / "node"), str(self.pass_app), passed, f"{STAGE_DIR}/geng"]),
-            Step("c backend", [str(devbox_bin() / "node"), str(self.c_app), passed, f"{STAGE_DIR}/program.c", "--prototypes"]),
-            Step(
-                "cc",
-                [
-                    str(devbox_bin() / "clang"),
-                    *C_FLAGS,
-                    *C_UBSAN,
-                    "-Werror",
-                    "-Wno-unused-command-line-argument",
-                    f"-I{C_RUNTIME}",
-                    "-o",
-                    "app",
-                    f"{STAGE_DIR}/program.c",
-                    *[str(f) for f in C_RUNTIME_SOURCES],
-                    *[str(f) for f in sorted(C_CORE_ROWS.glob("*.c"))],
-                    *c_boehm(),
-                    "-lm",
-                ],
-            ),
-        ]
-
     def run_cmd(self, output: str) -> list[str]:
-        # Capped: nothing is freed until step 6's Boehm, and a case that
-        # allocates in a loop would otherwise take the machine with it.
+        # Capped, as every built program's run is on this machine.
         return ["sh", "-c", f"ulimit -v 4000000; exec ./{output}"]
 
     GATE = "-- EXTERNS DO NOT SERVE THE TARGET"
 
     def unbuilt(self, built: "Compile") -> str | None:
         text = built.proc.stdout + built.proc.stderr
-        if built.stage != "passes" or self.GATE not in text:
+        if self.GATE not in text:
             return None
         body = text.split(self.GATE, 1)[1].split("An extern serves", 1)[0]
         rows = [line.strip() for line in body.splitlines() if ": " in line and line.startswith("        ")]
         return "no c row: " + "; ".join(rows)
-
-    def unrun(self) -> str | None:
-        return None
 
 
 TARGETS: dict[str, Target] = {

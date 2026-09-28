@@ -6241,10 +6241,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       pipeline is the general inlining of a copy, which D483 measured at a
       tenth of the formatter's time on node. Match the copy's name too;
       measure with step 8's benchmark.
-- [ ] **`Terminal.Native`**: `geng make` of a native application stops at the
+- [x] **`Terminal.Native`**: `geng make` of a native application stops at the
       passed stage (§NA20, §NA21). The driver that runs `packages/c-backend`
       and the C compiler inside the build carries the kernel, so step 5's.
-      *Moved to step 6 by D508.*
+      *Moved to step 6 by D508.* *Built 2026-09-27 (§NA25): `geng make` makes the
+      executable, and `geng-c` runs it.*
+- [ ] **`geng run` of a native application** (§NA25): `Terminal.Run` runs the
+      output with node or as an escript; a native build's is an executable.
 - [x] **§NA16 step 6's first part: the runtime.** *Built 2026-09-27
       (§NA24): §E18's scheduler in C, `TaskOp`, `core`'s ten `c` rows, Boehm
       and D489's thread; `geng-c` compiles every case under UBSan and runs it,

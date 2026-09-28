@@ -32,19 +32,23 @@ sys.path.insert(0, str(REPO / "harness"))
 import run  # noqa: E402
 
 WORK = REPO / ".harness-work" / "c-size"
+C_APP = None
 
 
 def one(target: run.Target, index: int, case: run.Case) -> dict:
     ws = run.Workspace(target, WORK / f"w{index}")
     ws.stage(case)
-    steps = target.compile_steps(case.entry_module, "app")
-    out = ""
-    for step in steps:
-        proc = ws.sh(step.cmd, 900, step.env)
-        if step.name == "c backend":
-            out = proc.stdout
-        if proc.returncode != 0:
-            return {"case": case.name, "built": False, "stage": step.name}
+    # The stage, which a native `geng make` stops at when asked (§NA25), and
+    # then the C backend's driver over it, whose `--prototypes` report is the
+    # primitives and externs called at more than one signature.
+    passed = f"{run.STAGE_DIR}/passed"
+    proc = ws.sh(target.compile_cmd(case.entry_module, "app"), 900, {"GENG_STAGE_WRITE": f"passed:{passed}"})
+    if proc.returncode != 0:
+        return {"case": case.name, "built": False, "stage": "passes"}
+    proc = ws.sh([str(run.devbox_bin() / "node"), str(C_APP), passed, f"{run.STAGE_DIR}/program.c", "--prototypes"], 900)
+    if proc.returncode != 0:
+        return {"case": case.name, "built": False, "stage": "c backend"}
+    out = proc.stdout
     c = (ws.dir / run.STAGE_DIR / "program.c").read_text()
     kept = WORK / "c" / f"{case.name}.c"
     kept.parent.mkdir(parents=True, exist_ok=True)
@@ -56,8 +60,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("-j", "--jobs", type=int, default=4)
     args = parser.parse_args()
+    global C_APP
     target = run.TARGETS["geng-c"]
-    target.prepare()
+    C_APP = run.build_c_backend(run.TARGETS["geng-hs"], WORK / "c-backend")
     cases = [c for c in run.load_cases(["accept"]) if all(f in target.features for f in c.requires)]
     slots = queue.Queue()
     for i in range(args.jobs):

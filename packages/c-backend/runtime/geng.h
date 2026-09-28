@@ -1,12 +1,12 @@
-/* The C every program the Geng C backend emits is compiled against.
- * docs/m3-native.md §NA21.
+/* The C every program the Geng C backend emits is compiled against
+ * (docs/m3-native.md §NA21–§NA25), which `geng make` writes beside the
+ * program from `Geng.C.Runtime` (§NA25).
  *
- * What is here is what `Geng.C.Print` names: the closure header and its
- * `geng_info`, the two allocators, the crash, strings and arrays as far as a
- * literal needs them, and `main`'s entries. The primitives are `geng_prim.h`'s
- * (§NA16 step 5); the runtime proper -- Boehm, D19's thread, §E18's scheduler
- * -- is step 6's, and until then `geng.c` is the spike's bump allocator and
- * a program can only be rooted at a value.
+ * The closure header and its `geng_info` (D502), the data layouts -- the
+ * string and bytes struct, the flat array, the transient (§NA23) -- the two
+ * allocators D488 names, the crash, the task slot and the scheduler's API
+ * (D507, §NA24), and `main`'s entry. The primitives are `geng_prim.h`'s,
+ * `geng.c` is Boehm and D489's thread, and `geng_rt.c` is §E18's scheduler.
  */
 
 #ifndef GENG_H
