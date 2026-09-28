@@ -808,6 +808,9 @@ static geng_timer *heap_pop(void) {
 /* ---- MAIN ------------------------------------------------------------------ */
 
 static int main_done;
+static int32_t exit_status;
+
+void geng_set_exit_status(int32_t status) { exit_status = status; }
 
 static geng_task *main_ended(void *env, geng_slot value) {
     (void) env;
@@ -846,5 +849,5 @@ int geng_run_main(int argc, char **argv, void *task) {
     }
     fflush(stdout);
     fflush(stderr);
-    return 0;
+    return exit_status;
 }

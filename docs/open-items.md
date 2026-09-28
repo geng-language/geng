@@ -6266,6 +6266,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       terminal it is kept. Measured 2026-09-28. Not decided: `write(2)`, line
       buffering, or a buffer of the runtime's own the handler can write out.
       Settled with D489's floor and crash cases.
+- [ ] **`Os.setExitCode` takes an `Int` or a `UInt8`** (§NA27, D509). Built
+      2026-09-28 as a stopgap with `Int`, node's and the BEAM's type, which a
+      POSIX parent sees mod 256 (Go's `os.Exit` does the same, measured). To
+      be decided, with where `setExitCode` lives, by the `os` survey (§NA16
+      step 9).
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

@@ -149,6 +149,10 @@ NATIVE_PASSES = "specialize,mono,inline,float,mutual,case,tailcall"
 
 BEAM_PLATFORM = REPO / "packages" / "beam"
 BEAM_PLATFORM_NAME = "github.com/geng-language/beam"
+# `os`'s stopgap, `Os.setExitCode` (`m3-native.md` §NA27): a native project's
+# shell has it as a `beam` one has `beam`.
+OS_PLATFORM = REPO / "packages" / "os"
+OS_PLATFORM_NAME = "github.com/geng-language/os"
 
 # The compilers a fork shell says it builds with: the series the fork is.
 GENG_RANGE = "0.6.0 <= v < 0.7.0"
@@ -730,14 +734,14 @@ class GengHaskell(GrenJsTarget):
         # else and must not trip on the runtime first. It has the `beam`
         # package instead, `node`'s counterpart (D406).
         # A `native` project runs on `os` (`docs/m3-native.md` §NA20), which
-        # reaches neither `node` nor `beam`, and there is no `os` package yet
-        # to stand where they do.
+        # reaches neither `node` nor `beam`; `os`'s stopgap package stands
+        # where they do (§NA27).
         target = (application or {}).get("target")
         if target == "beam":
             shell = {BEAM_PLATFORM_NAME: BEAM_PLATFORM, **LOCAL_PACKAGES}
             runtime = "beam"
         elif target == "native":
-            shell = dict(LOCAL_PACKAGES)
+            shell = {OS_PLATFORM_NAME: OS_PLATFORM, **LOCAL_PACKAGES}
             runtime = "os"
         else:
             shell = {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES}
@@ -1260,7 +1264,7 @@ class GengC(GengHaskell):
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",
-        }
+        } | {"os"}
 
     def manifest(
         self,
@@ -1802,7 +1806,10 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
                 diff_text("\n".join(want_stderr) + "\n", "\n".join(got_stderr) + "\n", "case.json", "actual"),
             )
 
-    if run.returncode == 0 and got == want:
+    # A case with no crash may still give `exit`: the status a program that
+    # completes ends with, as `accept/os-exit-status` sets one (§NA27).
+    want_status = int(case.meta.get("exit", 0)) if want_crash is None else 0
+    if run.returncode == want_status and got == want:
         if recorded is not None:
             # The divergence has been fixed and its record is now a lie. Fail
             # loudly: a stale divergence file quietly excuses the next one.
@@ -1815,12 +1822,12 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
         return Result(case, ws.target.name, PASS)
 
     if recorded is None:
-        if run.returncode != 0:
+        if run.returncode != want_status:
             return Result(
                 case,
                 ws.target.name,
                 FAIL,
-                f"program exited {run.returncode}",
+                f"program exited {run.returncode}" + (f", the case says {want_status}" if want_status else ""),
                 normalize(run.stderr) + "\n",
             )
         return Result(

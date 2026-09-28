@@ -140,6 +140,7 @@ PACKAGE_SRCS = {
     "core-wire": "packages/core-wire/src",
     "beam-backend": "packages/beam-backend/src",
     "beam": "packages/beam/src",
+    "os": "packages/os/src",
     "effectful-tests": "vendor/blaix/gren-effectful-tests/src",
     "gren-argparse": "vendor/gilramir/gren-argparse/src",
     "gren-bignum": "vendor/gilramir/gren-bignum/src",

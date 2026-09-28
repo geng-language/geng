@@ -260,4 +260,8 @@ void geng_print_f64(double value);
 void geng_print_string(void *value);
 int geng_run_main(int argc, char **argv, void *task);
 
+/* The status `geng_run_main` answers when `main` completes: 0 unless a row set
+ * it (the `os` package's `Os.setExitCode`, §NA27). The last one set wins. */
+void geng_set_exit_status(int32_t status);
+
 #endif
