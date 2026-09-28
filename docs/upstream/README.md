@@ -28,7 +28,7 @@ corpus entry changes colour on its own.
 | `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
 | `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | [core#146](https://github.com/gren-lang/core/issues/146) |
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
-| `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
+| `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63), fixed on `main` 2026-09-27, not yet released |
 | `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
 | `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
 | `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | [core#150](https://github.com/gren-lang/core/issues/150) |
@@ -49,9 +49,9 @@ corpus entry changes colour on its own.
 | `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67) |
 | `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69) |
 | `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68) |
-| `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70) |
-| `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72) |
-| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71) |
+| `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70), open — held back as a breaking change |
+| `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72), fixed on `main` 2026-09-27, not yet released |
+| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix, not yet released |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
@@ -117,6 +117,33 @@ behaviour upstream intends. None is waiting for review. Of the ones filed on 202
 
 `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
+
+**Four `node` issues were closed on 2026-09-27**, fixed on upstream's `main`
+and not yet in a release, so `stock-gren`, which pins `node` 6.1.3, still
+shows them and the corpus divergences stand until one ships. The fixes were
+read against the reports and the fork's own:
+
+- `node#63` (`427b915`): `writeFromOffset` takes the offset it is given, as
+  the fork's `src/Ext/FileSystem.js` does.
+- `node#72` (`323181f`): `mkdtemp` names its error by the template, the
+  report's fix and the fork's.
+- `node#57` (`d6d435b`): `_HttpClient_prepBytes` keeps `byteOffset` and
+  `byteLength`. It was filed before this directory existed and has no file
+  here; the fork hands `fetch` the view itself.
+- `node#71` (`cab69f7`) is **fixed only in part.** Upstream splits the string
+  `Headers.entries()` gives on `,` rather than collecting the entries, which
+  separates a header `fetch` joined, but measured under node 22 against a
+  local server it also cuts every value with a comma in it: `date` becomes
+  `["Mon", "28 Sep 2026 11:18:27 GMT"]`, and a cookie's `Expires=Wed, 21 Oct
+  2026 …` is cut in two. A repeated `set-cookie`, which the report names,
+  still keeps only the last cookie, since `entries()` gives it once per cookie
+  and each goes through `__Dict_set`. The fork collects the entries by name
+  (`src/Ext/HttpClient.js`), which keeps both cookies and leaves the `date`
+  whole. Nothing is posted about it yet.
+
+`node#70` stays open: the maintainer holds the fix back because changing
+`FileHandle.metadata`'s annotation is a breaking change. The fork has the
+corrected annotation.
 
 The two `ChildProcess.spawn` reports came from replacing `spawn`'s command
 manager with a task (`docs/m1b-source.md` §SO16), whose case spawns `echo` with
