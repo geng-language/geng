@@ -51,7 +51,7 @@ corpus entry changes colour on its own.
 | `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68) |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70), open — held back as a breaking change |
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72), fixed on `main` 2026-09-27, not yet released |
-| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix, not yet released |
+| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix, not yet released; follow-up comment drafted, not posted |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
@@ -140,9 +140,39 @@ read against the reports and the fork's own:
   and each goes through `__Dict_set`. The fork collects the entries by name
   (`src/Ext/HttpClient.js`), which keeps both cookies and leaves the `date`
   whole. The reproduction, built by stock `gren` 0.6.6 against `node` at
-`ecf18b1` as a `local:` dependency, is
-`~/prj/gren-bug-reports/2026-09-28-httpclient-header-commas`. Nothing is
-posted about it yet.
+  `ecf18b1` as a `local:` dependency and run against `https://github.com`, is
+  `~/prj/gren-bug-reports/2026-09-28-httpclient-header-commas`: GitHub's
+  `date` comes back as two values, and of its three cookies `send` keeps one,
+  cut in two at its `expires`.
+
+  The fix wanted is to stop splitting, not to split better. `fetch` joins a
+  repeated header with `", "` before the kernel sees it, and that cannot be
+  undone in general: RFC 9110 §5.3 allows combining only list-valued fields,
+  and even those can hold a quoted comma. `set-cookie` is the one `fetch`
+  keeps apart (`entries()` once per cookie, or `getSetCookie()`), and the
+  legacy streaming path already reads Node's `headersDistinct`, which gives
+  real per-line values. So upstream's new `withDuplicatedHeader` test asks for
+  something `fetch` cannot give. The comment below points at those facts
+  without handing over the loop, since the choice between taking
+  `entries()` as given and moving `send` to a source that keeps the lines is
+  the maintainer's. **Drafted, not posted**, for review:
+
+  > Thanks for the fix! One problem with splitting on `,`: some header values
+  > contain commas that aren't separators. `date` is the everyday one ("Mon,
+  > 28 Sep 2026 …"), along with `expires` and `last-modified`, and cookies
+  > carry an `expires=Tue, …` attribute. Against `https://github.com`, `send`
+  > now returns `date` as two values, and of GitHub's three cookies it keeps
+  > one, cut in half at its `expires`. (Repro:
+  > https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-28-httpclient-header-commas)
+  >
+  > I think the underlying constraint is that `fetch` joins repeated headers
+  > with `", "` before Gren sees them, and that isn't reversible in general.
+  > RFC 9110 §5.3 only allows it for list-valued fields, and even those can
+  > contain quoted commas. `set-cookie` is the one `fetch` keeps apart,
+  > through `entries()` or `getSetCookie()`. The streaming API's
+  > `headersDistinct` gets real per-line values, but the `fetch` path doesn't
+  > have an equivalent. So the duplicated-header test might be asking for
+  > something `fetch` can't give.
 
 `node#70` stays open: the maintainer holds the fix back because changing
 `FileHandle.metadata`'s annotation is a breaking change. The fork has the
