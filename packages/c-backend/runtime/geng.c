@@ -125,6 +125,43 @@ _Noreturn void geng_crash_todo(const char *where, void *message) {
     exit(1);
 }
 
+/* HANDLES (D516) */
+
+void *geng_handle_box(geng_slot value) {
+    geng_slot *box = value.shape == GENG_P ? geng_alloc(sizeof *box) : geng_alloc_atomic(sizeof *box);
+    *box = value;
+    return box;
+}
+
+static const char *const shape_names[] = {
+    "an Int8 or a UInt8", "an Int16 or a UInt16", "an Int, a UInt32, a Char or an enum", "an Int64 or a UInt64",
+    "a Float32", "a Float", "{}", "a value in the heap",
+};
+
+static geng_slot handle_open(void *place, void *handle, int32_t shape) {
+    geng_slot *box = handle;
+    if (box == NULL || box->shape != shape) {
+        geng_bytes *where = place;
+        const char *held = box == NULL ? "nothing" : box->shape >= 0 && box->shape <= GENG_P ? shape_names[box->shape] : "no Geng value";
+        fflush(stdout);
+        fprintf(stderr, "Error: the Handle at %.*s holds %s where its type asks for %s\n", (int) where->length, where->data, held,
+                shape_names[shape]);
+        exit(1);
+    }
+    return *box;
+}
+
+#define GENG_HANDLE_OPEN(S) \
+    geng_slot geng_handle_open_##S(void *place, void *handle) { return handle_open(place, handle, GENG_##S); }
+GENG_HANDLE_OPEN(I1)
+GENG_HANDLE_OPEN(I2)
+GENG_HANDLE_OPEN(I4)
+GENG_HANDLE_OPEN(I8)
+GENG_HANDLE_OPEN(F4)
+GENG_HANDLE_OPEN(F8)
+GENG_HANDLE_OPEN(U)
+GENG_HANDLE_OPEN(P)
+
 /* ARRAYS */
 
 char geng_main_thread;

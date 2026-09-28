@@ -153,6 +153,29 @@ typedef struct geng_slot {
 #define geng_get_U(s) ((geng_unit) 0)
 #define geng_get_P(s) ((s).v.p)
 
+/* HANDLES (D515, D516). A `c` row whose declared type has a type variable is
+ * handed a slot there, and answers one, so one row is one C function at every
+ * type it is used at. A `Handle` that holds a Geng value -- what
+ * `Outbound.out` makes and `Inbound.check` reads -- is a slot in the heap:
+ * `geng_handle_box` makes one, as a row that hands a value out as a `Handle`
+ * does, and the program opens one at the shape its type asks for, a boundary
+ * crash naming the place when it holds another. A `Handle` a row made of
+ * something else is the row's own, and is never opened. */
+void *geng_handle_box(geng_slot value);
+
+/* `Bool`'s tags, which `core`'s declaration fixes and the program defines, for
+ * a row answering one: `geng_slot_I4(geng_true)`. */
+extern const int32_t geng_true;
+extern const int32_t geng_false;
+geng_slot geng_handle_open_I1(void *place, void *handle);
+geng_slot geng_handle_open_I2(void *place, void *handle);
+geng_slot geng_handle_open_I4(void *place, void *handle);
+geng_slot geng_handle_open_I8(void *place, void *handle);
+geng_slot geng_handle_open_F4(void *place, void *handle);
+geng_slot geng_handle_open_F8(void *place, void *handle);
+geng_slot geng_handle_open_U(void *place, void *handle);
+geng_slot geng_handle_open_P(void *place, void *handle);
+
 typedef geng_slot (*geng_adapter_fn)(void *closure, geng_slot *args);
 
 /* An adapter is passed as data, a pointer to one of these, since a function
@@ -205,7 +228,8 @@ void geng_fail(geng_wait *wait, geng_slot error);
 
 /* A Geng function a row is handed, called: `core`'s rows are handed the
  * constructors they build their answers with, which take one argument, or
- * two, at a time or at once. Step 7 gives a row a general way (§NA24). */
+ * two, at a time or at once. A general way, for any function's shapes, is not
+ * built: no row outside `core` is handed a function yet (§NA31). */
 _Noreturn void geng_crash(const char *message);
 
 static inline void *geng_call_I8(void *f, int64_t x) {

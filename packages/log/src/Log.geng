@@ -42,10 +42,13 @@ each field as `key=value`:
 
     2026-09-23T14:05:01.123Z warning job rejected job=j-17 queued=4
 
+**A native program writes the same line**, to standard error.
+
 **The level at which lines are kept is `Notice` unless something says
 otherwise**, which is OTP's default: `Info` and `Debug` are dropped until
-[`setLevel`](#setLevel), a release's `sys.config`, or on JavaScript the
-`GENG_LOG_LEVEL` environment variable (`info`, `debug`, …) asks for them.
+[`setLevel`](#setLevel), a release's `sys.config`, or on JavaScript and
+natively the `GENG_LOG_LEVEL` environment variable (`info`, `debug`, …) asks
+for them.
 
 Logging never fails: a line that cannot be written is dropped, as OTP drops
 one a failing handler cannot take.
@@ -344,19 +347,22 @@ no rendering: `logger:allow/2` on the BEAM, the threshold on JavaScript.
 -}
 @extern(js, "Log", "enabled")
 @extern(erlang, "geng_log", "enabled")
+@extern(c, "geng_log_enabled")
 enabledExtern : String -> Task x Bool
 
 
 {-| A kept line. The fields go to the BEAM through `Outbound` (D428), as their
-D367 shape, and to JavaScript rendered: a record does not cross to a JavaScript
-row (`ffi.md` F2), and on JavaScript `outbound` is the value itself, which the
-row does not read.
+D367 shape, and to JavaScript and C rendered: a record does not cross to a
+JavaScript or a C row (`ffi.md` F2), and `outbound` is the value itself on
+JavaScript and a box holding it in C, which neither row reads.
 -}
 @extern(js, "Log", "log")
 @extern(erlang, "geng_log", "log")
+@extern(c, "geng_log_log")
 logExtern : String -> String -> Handle -> Array String -> Task x {}
 
 
 @extern(js, "Log", "setLevel")
 @extern(erlang, "geng_log", "set_level")
+@extern(c, "geng_log_setLevel")
 setLevelExtern : String -> Task x {}

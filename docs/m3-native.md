@@ -676,6 +676,7 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
    pass here too. *Built
    2026-09-27 (§NA24, §NA25).*
 7. **`c` rows** for a package's externs, and the three cases that need them.
+   *Built 2026-09-28 (§NA31, D515–D517).*
 8. **The benchmark** (§NA14), and the backend compiling itself.
 9. **`os`**, a survey first.
 10. **The embedding ABI**, a survey first, with D19 on a host's thread
@@ -2104,3 +2105,109 @@ names has to exist, which holds D513, and `Main.geng` rows 16, 19, 24, 25 and
 28 have to have code, which holds D514 (they had none before it, §NA29.2). A
 build without the flag has to leave no build directory. Every other `geng-c`
 case builds with the directives.
+
+## NA31 · Step 7: `c` rows for a package's externs
+
+Built 2026-09-28. §NA4 named the three accept cases a native target could not
+build for want of rows: `inbound-round-trip` and `outbound-round-trip`, whose
+own externs have a type variable in them, and `log-lines`, which needs `Log`'s
+rows and `core`'s `Outbound.out`. All three pass on `geng-c` now, and nothing
+in the corpus is skipped there for want of a row.
+
+What the three asked of the backend was not a way to hand a row a Geng
+function, which §NA27 guessed step 7 would be, but two other things: what a
+row sees where its type is a variable, and what a `Handle` is when it holds a
+Geng value.
+
+### D515 · A type variable at a `c` row crosses as a slot
+
+`out : a -> Handle` is one C function, and `Mono` leaves an extern alone, so
+each use calls it at its own shape: an `Int` in one call, a pointer in the
+next. Until now `Print` declared a row by the signature of its call, which
+for such a row is two declarations of one function, and C has no overloading.
+So **where a row's declared type is a type variable, it is handed a
+`geng_slot`, and answers one**: the 64-bit union and shape tag the scheduler
+already moves values of every shape in (D507). `Low` has a ninth shape for it,
+`S`, which no Geng value has; `XSlot` makes one of a value at its shape
+(`geng_slot_I4(x)`), `XUnslot` reads one as the shape the use asks for
+(`geng_get_I4(s)`), and an extern used as a function has a wrapper per shape
+it is used at. A variable inside a type (`Array a`, `Maybe a`) is a pointer
+whatever `a` is, and crosses as one; a `Task`'s value was a slot already.
+
+One of `core`'s rows had a bare variable: `Bytes.hostEndianness : endianness
+-> endianness -> Task x endianness`, whose C took two `int32_t`s. The gate
+found it — `bytes-widths` under UBSan, a `geng_wait` at address `0x1`, since
+the slots moved the wait — and the row takes two slots and answers the one it
+chooses as it came. Nothing but a run holds a row's C to its declared type:
+the row is compiled apart from the program, and C does not check a call
+against a definition in another file.
+
+### D516 · A `Handle` that holds a Geng value is a slot in the heap
+
+`Outbound.out` and `Inbound.check` are `core`'s, referred to by the compiler
+at every type it supplies an instance for, applied first to a function per
+hole. On the BEAM the backend generates the conversion and the check in their
+place and the `erlang` rows are never called; on JavaScript the holes are
+dropped and both rows are the identity (D200). **`Low` makes both in place**,
+as those backends do, from the reference's type:
+
+- `Outbound.out h1 … hn v` is `geng_handle_box(geng_slot_S(v))`: the value's
+  slot, boxed, with `geng_alloc_atomic` when it holds no pointer.
+- `Inbound.check h1 … hn place h` is `geng_handle_open_S(place, h)`, read at
+  the shape `S` the type asks for. A box holding another shape is a crash
+  naming `place`, before anything is read: `Error: the Handle at Main.count
+  holds a value in the heap where its type asks for an Int, a UInt32, a Char
+  or an enum`. `Migrate.check` is the same.
+- The holes are dropped, as JavaScript drops them: a `Dict` goes out as the
+  tree it is, and comes back as it went. Given fewer arguments than it takes,
+  either is a closure taking the rest.
+
+So a `Handle` in C is JavaScript's value rather than the BEAM's term — what a
+row reads of it is the program's representation, and a row does not read it —
+with the one check the representation allows: the shape. A row that hands a
+Geng value out makes the box with `geng_handle_box`, as `inbound-round-trip`'s
+`out` does. A `Handle` a row made of something of its own, a `FILE *`, is the
+row's, and opening one with `inbound` reads what is not a slot; a tag word in
+the box would catch it, and is not built, since nothing does it.
+
+`core`'s three have `c` rows now, `geng_core_outbound_out`,
+`geng_core_inbound_check` and `geng_core_migrate_check`, which D320's gate
+needs and no C defines, as their `erlang` rows are never called.
+
+### D517 · `Log` writes JavaScript's line natively
+
+`packages/log/src/Ext/geng_log.c`: the time in UTC to the millisecond, the
+level, the message and the rendered fields, one line on standard error, the
+threshold `notice` unless `GENG_LOG_LEVEL` names another, and `setLevel`
+moving it — `Log.js` line for line. There is no `logger` to hand a report to,
+and a native program, like a node one, is run from a shell or by something
+that keeps its standard error, so it makes node's choice rather than a third. The fields' `Handle`, the BEAM's, is not read.
+`Bool`'s tags, which the row answers `enabled` with, are the program's
+`#define`s and the row is compiled apart from it, so the program defines
+`geng_true` and `geng_false` for rows, from them.
+
+### How it is held
+
+- `inbound-round-trip`, `outbound-round-trip` and `log-lines` pass on
+  `geng-c`, the first two with `c` rows of their own in `src/Ext/*.c`.
+- `log-lines`' `stderr-js` is held on `geng-c` as on JavaScript: `run.py`
+  compares standard error on every target but the BEAM, and changing one of
+  its lines fails the case (tried).
+- `core-golden` moves on the three rows' modules' and `Log`'s digests and on
+  the two round-trip cases' pinned Core, each by its new `c` line, and on
+  nothing else.
+- `accept/inbound-native-shape-crash` hands a `String` out and takes it back as
+  an `Int`, and demands the crash and status 1. It needs `os`, the runtime only
+  a native program has: JavaScript would believe the value and the BEAM checks
+  the whole type with its own message. Changing the place in the expected line
+  fails it (tried).
+
+### What it leaves
+
+- **A row handed a Geng function** still has only `core`'s `geng_call_*`, for
+  the constructors `core`'s rows build answers with. The general way is the
+  adapters of D507, which the scheduler already calls closures through; no row
+  outside `core` takes a function yet, and `ffi-roundtrip` and its siblings,
+  which are about `js`, are where one would.
+- A record or a custom type still does not cross to a row (`ffi.md` F2): a
+  row that wants one takes a `Handle` of it, or its fields.

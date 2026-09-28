@@ -70,6 +70,10 @@ import UInt32
 {-| What a value is at the C level: `Mono.Shape`'s eight, less `Row`, which
 names a row variable's layout in a copy's key and is a closed record, and so a
 `P`, by the time a type holds it.
+
+`S` is none of `Mono`'s, and no Geng value has it: it is a `geng_slot`, what a
+`c` row is handed and answers where its declared type is a type variable
+(D515). Only `XSlot`, `XUnslot` and the calls between them have it.
 -}
 type Shape
     = I1
@@ -80,6 +84,7 @@ type Shape
     | F8
     | U
     | P
+    | S
 
 
 {-| A shape's letters, as `Mono.code` writes them in a copy's name. -}
@@ -106,6 +111,9 @@ shapeCode shape =
 
         U ->
             "U"
+
+        S ->
+            "S"
 
         P ->
             "P"
@@ -191,6 +199,10 @@ type Expr
     | XCallTop { id : String, fn : String, args : Array Expr, shape : Shape }
     -- A `c` row: the symbol, called as the C function it is (D499).
     | XCallExtern { id : String, symbol : String, task : Bool, args : Array Expr, argShapes : Array Shape, shape : Shape }
+    -- A value as a slot, where a `c` row's type has a variable (D515), and a
+    -- slot as the value of the shape the use asks for.
+    | XSlot { value : Expr, from : Shape }
+    | XUnslot { slot : Expr, shape : Shape }
     | XPrim { id : String, name : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
     -- The adapter through which the runtime calls a Geng function at these
     -- shapes, as a primitive's argument (D507, §NA24).
@@ -289,8 +301,20 @@ type alias Program =
 type Global
     = GFun { c : String, params : Array Shape, result : Shape }
     | GCaf { c : String, shape : Shape }
-    | GExtern { symbol : String, task : Bool, params : Array Shape, result : Shape }
+    | GExtern ExternRow
     | GNoRow String
+
+
+{-| A `c` row: its symbol, and for each parameter and the result whether the
+declared type there is a type variable, which crosses as a slot (D515). -}
+type alias ExternRow =
+    { symbol : String
+    , task : Bool
+    , params : Array Shape
+    , result : Shape
+    , slots : Array Bool
+    , resultSlot : Bool
+    }
 
 
 type alias CtorInfo =
@@ -371,12 +395,17 @@ tables program =
                     let
                         sig =
                             signature partial e.extern.binder.type_
+
+                        vars =
+                            variables e.extern.binder.type_
                     in
                     GExtern
                         { symbol = Maybe.withDefault (globalName q) (Array.first found.value.names)
                         , task = isTask (resultType e.extern.binder.type_)
                         , params = sig.params
                         , result = sig.result
+                        , slots = vars.params
+                        , resultSlot = vars.result
                         }
 
                 Nothing ->
@@ -413,6 +442,30 @@ signature t type_ =
 
         _ ->
             { params = [], result = shapeOf t type_ }
+
+
+{-| Which of a row's parameters, and whether its result, are a type variable,
+at the level `signature` reads. -}
+variables : Core.Type -> { params : Array Bool, result : Bool }
+variables type_ =
+    let
+        isVar t =
+            when t is
+                Core.TVar _ ->
+                    True
+
+                _ ->
+                    False
+    in
+    when type_ is
+        Core.TForall f ->
+            variables f.body
+
+        Core.TFun f ->
+            { params = Array.map isVar f.args, result = isVar f.result }
+
+        _ ->
+            { params = [], result = isVar type_ }
 
 
 {-| The types whose values the runtime provides: `Mono.provided`. `core`
@@ -1293,6 +1346,237 @@ used as a value. The cases are the calling convention.
 -}
 global : Ctx -> Core.QualName -> Core.Type -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
 global ctx q type_ args shape =
+    when boundary q is
+        Just kind ->
+            crossing ctx kind type_ args shape
+
+        Nothing ->
+            globalAt ctx q type_ args shape
+
+
+{-| `Inbound.check`, `Migrate.check` and `Outbound.out`, which the compiler
+refers to at each type it supplies an instance for, applied first to a function
+per hole (D422, D428). As the JavaScript and BEAM backends do, `Low` makes
+each in place, at the type of the reference, rather than calling a row
+(D516): a `Handle` that holds a Geng value is a slot in the heap.
+-}
+type Crossing
+    = Out
+    | Check
+
+
+boundary : Core.QualName -> Maybe Crossing
+boundary q =
+    if q.home.package /= "core" then
+        Nothing
+
+    else if (q.home.module_ == "Inbound" || q.home.module_ == "Migrate") && q.name == "check" then
+        Just Check
+
+    else if q.home.module_ == "Outbound" && q.name == "out" then
+        Just Out
+
+    else
+        Nothing
+
+
+{-| D516 · `Outbound.out h1 … hn v` boxes `v`'s slot, and `Inbound.check h1
+… hn place h` opens the slot `h` holds at the shape the reference's type asks
+for, a boundary crash naming `place` if it holds another. The holes are
+dropped, as JavaScript drops them: a `Dict` goes out as the value it is. Given
+fewer arguments than that, it is a closure taking the rest.
+-}
+crossing : Ctx -> Crossing -> Core.Type -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
+crossing ctx kind type_ args shape =
+    let
+        spine =
+            arrows type_
+
+        isHole t =
+            when Array.takeFirst 2 (arrows t).args is
+                [ Core.TCon a, Core.TCon b ] ->
+                    a.name.home.module_ == "String" && a.name.name == "String" && b.name.home.module_ == "Extern" && b.name.name == "Handle"
+
+                _ ->
+                    False
+
+        holes =
+            when kind is
+                Out ->
+                    max 0 (Array.length spine.args - 1)
+
+                Check ->
+                    Array.length (takeWhile isHole spine.args)
+
+        total =
+            when kind is
+                Out ->
+                    holes + 1
+
+                Check ->
+                    holes + 2
+
+        subject =
+            when kind is
+                Out ->
+                    Array.get holes spine.args |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing })
+
+                Check ->
+                    after total type_
+
+        subjectShape =
+            shapeOf ctx.tables subject
+
+        convert given =
+            when kind is
+                Out ->
+                    XCallExtern
+                        { id = ctx.path ++ "B"
+                        , symbol = "geng_handle_box"
+                        , task = False
+                        , args = Array.map (\g -> XSlot { value = g.expr, from = g.shape }) given
+                        , argShapes = [ S ]
+                        , shape = P
+                        }
+
+                Check ->
+                    XUnslot
+                        { slot =
+                            XCallExtern
+                                { id = ctx.path ++ "B"
+                                , symbol = "geng_handle_open_" ++ shapeCode subjectShape
+                                , task = False
+                                , args = Array.map .expr given
+                                , argShapes = [ P, P ]
+                                , shape = S
+                                }
+                        , shape = subjectShape
+                        }
+
+        n =
+            Array.length args
+
+        kept =
+            Array.dropFirst holes args
+    in
+    if n >= total then
+        let
+            direct =
+                convert (Array.takeFirst (total - holes) kept)
+        in
+        if n == total then
+            direct
+
+        else
+            XApply
+                { id = ctx.path
+                , fn = direct
+                , args = Array.map .expr (Array.dropFirst total args)
+                , argShapes = Array.map .shape (Array.dropFirst total args)
+                , shape = shape
+                }
+
+    else
+        let
+            -- The parameters still to come, holes among them, and the
+            -- arguments given past the holes, which the closure captures.
+            wanted =
+                Array.dropFirst n (Array.takeFirst total spine.args)
+                    |> Array.indexedMap (\i t -> { name = "v_a" ++ String.fromInt i, shape = shapeOf ctx.tables t, hole = n + i < holes })
+
+            captured =
+                Array.indexedMap (\i g -> { name = "v_c" ++ String.fromInt i, shape = g.shape, expr = g.expr }) kept
+
+            given =
+                Array.map (\c -> { expr = XCapture { name = c.name, shape = c.shape }, shape = c.shape }) captured
+                    ++ (wanted |> Array.keepIf (\w -> not w.hole) |> Array.map (\w -> { expr = XVar { name = w.name, shape = w.shape }, shape = w.shape }))
+        in
+        XClosure
+            { fun =
+                { name =
+                    (when kind is
+                        Out ->
+                            "geng_w_outbound_"
+
+                        Check ->
+                            "geng_w_inbound_"
+                    )
+                        ++ String.join "" (Array.map (\c -> shapeCode c.shape) captured)
+                        ++ "_"
+                        ++ String.join "" (Array.map (\w -> shapeCode w.shape) wanted)
+                        ++ "_"
+                        ++ shapeCode subjectShape
+                , captures = Array.map (\c -> { name = c.name, shape = c.shape }) captured
+                , params = Array.map (\w -> { name = w.name, shape = w.shape }) wanted
+                , result =
+                    when kind is
+                        Out ->
+                            P
+
+                        Check ->
+                            subjectShape
+                , body = convert given
+                }
+            , captures = Array.map .expr captured
+            }
+
+
+{-| A function type's arguments along its result, and what is left. -}
+arrows : Core.Type -> { args : Array Core.Type, result : Core.Type }
+arrows type_ =
+    when type_ is
+        Core.TForall f ->
+            arrows f.body
+
+        Core.TFun f ->
+            let
+                inner =
+                    arrows f.result
+            in
+            { args = f.args ++ inner.args, result = inner.result }
+
+        _ ->
+            { args = [], result = type_ }
+
+
+{-| A function type with its first `k` arguments taken. -}
+after : Int -> Core.Type -> Core.Type
+after k type_ =
+    if k <= 0 then
+        type_
+
+    else
+        when type_ is
+            Core.TForall f ->
+                after k f.body
+
+            Core.TFun f ->
+                let
+                    count =
+                        Array.length f.args
+                in
+                if k >= count then
+                    after (k - count) f.result
+
+                else
+                    Core.TFun { f | args = Array.dropFirst k f.args }
+
+            _ ->
+                type_
+
+
+takeWhile : (a -> Bool) -> Array a -> Array a
+takeWhile keep items =
+    when Array.findFirst (\x -> not (keep x)) items is
+        Just found ->
+            Array.takeFirst found.index items
+
+        Nothing ->
+            items
+
+
+globalAt : Ctx -> Core.QualName -> Core.Type -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
+globalAt ctx q type_ args shape =
     let
         n =
             Array.length args
@@ -1353,18 +1637,20 @@ global ctx q type_ args shape =
                     in
                     -- The shapes are the call's: `Mono` leaves an extern with a
                     -- row alone, so a variable in its type is whatever each
-                    -- use makes it, and the C function is declared by the
-                    -- signature it is called at, as a primitive is.
+                    -- use makes it. The C function is declared by the
+                    -- signature it is called at, as a primitive is, but for a
+                    -- variable, which crosses as a slot (D515), so that one
+                    -- row is one C function at every use.
                     if n == m then
-                        XCallExtern { id = ctx.path, symbol = e.symbol, task = e.task, args = values, argShapes = Array.map .shape args, shape = shape }
+                        callExtern ctx.path e args shape
 
                     else if n > m then
-                        rest m (XCallExtern { id = ctx.path ++ "C", symbol = e.symbol, task = e.task, args = Array.takeFirst m values, argShapes = Array.map .shape (Array.takeFirst m args), shape = P })
+                        rest m (callExtern (ctx.path ++ "C") e (Array.takeFirst m args) P)
 
                     else
                         let
                             wrapper =
-                                externWrapper e
+                                externWrapper e (signature ctx.tables type_)
                         in
                         if n == 0 then
                             wrapper
@@ -1418,20 +1704,70 @@ ctorWrapper ctx info type_ =
         }
 
 
-{-| An extern used as a function, or given fewer arguments than its row takes. -}
-externWrapper : { symbol : String, task : Bool, params : Array Shape, result : Shape } -> Expr
-externWrapper e =
+{-| A call of a `c` row with its arguments, each at the shape the use has. A
+parameter whose declared type is a variable is handed a slot, and a result
+that is one is read as the shape the use asks for (D515).
+-}
+callExtern : String -> ExternRow -> Array { expr : Expr, shape : Shape } -> Shape -> Expr
+callExtern id e args shape =
+    let
+        crossed =
+            Array.indexedMap
+                (\i a ->
+                    if Maybe.withDefault False (Array.get i e.slots) then
+                        { expr = XSlot { value = a.expr, from = a.shape }, shape = S }
+
+                    else
+                        a
+                )
+                args
+
+        call =
+            XCallExtern
+                { id = id
+                , symbol = e.symbol
+                , task = e.task
+                , args = Array.map .expr crossed
+                , argShapes = Array.map .shape crossed
+                , shape =
+                    if e.resultSlot then
+                        S
+
+                    else
+                        shape
+                }
+    in
+    if e.resultSlot then
+        XUnslot { slot = call, shape = shape }
+
+    else
+        call
+
+
+{-| An extern used as a function, or given fewer arguments than its row takes,
+at the shapes of the use: they are the declared ones but where the declared
+type has a variable, and a wrapper is named for them where it has one.
+-}
+externWrapper : ExternRow -> { params : Array Shape, result : Shape } -> Expr
+externWrapper e use =
     let
         params =
-            Array.indexedMap (\i s -> { name = "v_a" ++ String.fromInt i, shape = s }) e.params
+            Array.indexedMap (\i s -> { name = "v_a" ++ String.fromInt i, shape = s }) use.params
+
+        name =
+            if Array.any identity e.slots || e.resultSlot then
+                "geng_w_" ++ e.symbol ++ "_" ++ String.join "" (Array.map shapeCode use.params) ++ "_" ++ shapeCode use.result
+
+            else
+                "geng_w_" ++ e.symbol
     in
     XClosure
         { fun =
-            { name = "geng_w_" ++ e.symbol
+            { name = name
             , captures = []
             , params = params
-            , result = e.result
-            , body = XCallExtern { id = "", symbol = e.symbol, task = e.task, args = Array.map (\p -> XVar { name = p.name, shape = p.shape }) params, argShapes = e.params, shape = e.result }
+            , result = use.result
+            , body = callExtern "" e (Array.map (\p -> { expr = XVar { name = p.name, shape = p.shape }, shape = p.shape }) params) use.result
             }
         , captures = []
         }
@@ -2389,6 +2725,12 @@ shapeOfExpr expr =
         XCallExtern c ->
             c.shape
 
+        XSlot _ ->
+            S
+
+        XUnslot u ->
+            u.shape
+
         XPrim p ->
             p.shape
 
@@ -2514,6 +2856,12 @@ children expr =
 
         XCallExtern c ->
             c.args
+
+        XSlot l ->
+            [ l.value ]
+
+        XUnslot u ->
+            [ u.slot ]
 
         XPrim p ->
             p.args

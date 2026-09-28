@@ -5,7 +5,10 @@ Every value here goes out through `out`, an identity row, and comes back
 through `inbound`, at the type it was: directly, and through `maybeOf` and
 `pairOf`, whose constraint is a witness the compiler builds with a hole for the
 variable. On the BEAM each is checked, and passes. On JavaScript nothing is
-checked (D200), and the holes are taken and dropped. Both print the same.
+checked (D200), and the holes are taken and dropped. In C the row is handed a
+slot, since its type is a variable there (D515), and boxes it; `inbound` opens
+the box at the shape each use asks for, and drops the holes (D516). All three
+print the same.
 -}
 
 import Extern exposing (Handle)
@@ -24,6 +27,7 @@ type alias Point =
 
 @externPure(js, "Terms", "out")
 @externPure(erlang, "inbound_terms", "out")
+@externPure(c, "inbound_terms_out")
 out : a -> Handle
 
 

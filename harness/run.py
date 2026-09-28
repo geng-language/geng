@@ -1248,9 +1248,12 @@ class GengC(GengHaskell):
     The features are `geng-beam`'s: the 25 cases about JavaScript are the
     same 25 here (§NA4). A case whose program reaches an extern with no `c`
     row is refused at D320's gate, which on an accept case is this target
-    being unfinished, and it is skipped naming the externs; `core`'s ten have
-    rows (D499), so what is skipped is the three §NA4 says need rows of their
-    own or a package's.
+    being unfinished, and it is skipped naming the externs. `core`'s ten have
+    rows (D499), and since §NA31 the three §NA4 said needed rows of their own
+    or a package's have them, so none is skipped for want of one.
+
+    `Log`'s native rows write JavaScript's line (D517), so a case's
+    `stderr-js` is held here as on JavaScript.
     """
 
     def __init__(self) -> None:
@@ -1790,7 +1793,8 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     # D441 · a case may say what a JavaScript target writes on standard error,
     # each line's leading time taken off, since `Log`'s lines are the program's
     # diagnostics and not its output. The BEAM's lines are `logger`'s, and
-    # `corpus/interop/log` holds those.
+    # `corpus/interop/log` holds those. A native program's are JavaScript's
+    # (D517), and `geng-c` is held to them here too.
     want_stderr = case.meta.get("stderr-js")
     if want_stderr is not None and isinstance(ws.target, GrenJsTarget) and not isinstance(ws.target, GengBeam) and run.returncode == 0 and got == want:
         got_stderr = [

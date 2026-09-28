@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+{-| D516: in C a `Handle` that holds a Geng value is a slot in the heap, and
+`inbound` opens it at the shape its type asks for. JavaScript believes what it
+is handed (D200) and the BEAM checks the whole type, so this is the C
+backend's own check, and the only one it can make: a `String` handed out and
+taken back as an `Int` is a pointer where a 32-bit integer is asked for. The
+case needs `os`, the runtime only a native program has.
+-}
+
+import Console
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Task exposing (Task)
+
+
+@externPure(c, "shape_crash_out")
+out : a -> Handle
+
+
+main : Task Never {}
+main =
+    let
+        count : Int
+        count =
+            inbound "Main.count" (out "seven")
+    in
+    Console.write (String.fromInt count ++ "\n")

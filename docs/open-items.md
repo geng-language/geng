@@ -6251,6 +6251,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Built 2026-09-28 (§NA28, D510): the make at `-O0`, then the executable.*
 - [ ] **`geng test` on a native project** (§NA28) still builds through the
       binary's own backend, which has none for native.
+- [x] **§NA16 step 7: `c` rows for a package's externs**, and the three cases
+      §NA4 named. *Built 2026-09-28 (§NA31): a type variable at a row crosses
+      as a slot (D515), a `Handle` holding a Geng value is a boxed slot that
+      `Low` opens at the use's shape (D516), and `Log` writes node's line
+      natively (D517). `inbound-round-trip`, `outbound-round-trip` and
+      `log-lines` pass on `geng-c`, `log-lines`' standard error included, and
+      `inbound-native-shape-crash` holds the shape check.*
+- [ ] **A `c` row handed a Geng function** (§NA31) has only `core`'s
+      `geng_call_*`, for the constructors `core`'s rows build answers with.
+      The general way is D507's adapters. No row outside `core` takes a
+      function yet; the first that does builds it.
 - [x] **Source rows for gdb, perf and gcov on native** (§NA29). Surveyed
       2026-09-28 with a prototype (`bench/line-survey/`). *Built the same day
       (§NA30, D511–D514): `#line` always, `--debug-info` for `-g` and the kept
