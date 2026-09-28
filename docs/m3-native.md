@@ -328,7 +328,7 @@ runtime has to supply:**
 
 | extern | C |
 |---|---|
-| `Console.write`, `Console.writeErr` | `write(2)` in a loop until every byte is written |
+| `Console.write`, `Console.writeErr` | `write(2)` in a loop until every byte is written *(built as `fwrite` to stdio's buffer instead; §NA26)* |
 | `Time.now` | `clock_gettime(CLOCK_REALTIME)`, milliseconds as `Int64` |
 | `Time.here` | `localtime_r`'s `tm_gmtoff` |
 | `Time.getZoneName` | `TZ`, then `/etc/localtime`'s link, then `/etc/timezone`, then the offset — `geng_core_time.erl`'s order |
@@ -1688,3 +1688,41 @@ full; `geng-c` alone is 458 s at `-j 3`.
   node or escript; it wants the executable run instead.
 - **`Debug.log`**, and **D489's floor and crash as corpus cases**, are in the
   register (§NA24).
+
+## NA26 · `Console`'s rows write through stdio, and a stack crash loses what they wrote
+
+Found 2026-09-28, reading `core`'s `src/Ext/geng_core_console.c` against §NA6.
+§NA6 has `Console.write` and `writeErr` as `write(2)` in a loop until every
+byte is written. What §NA24 built is `fwrite` to `stdout` or `stderr`: the task
+succeeds once stdio's buffer has the bytes, `writeErr` flushes `stdout` first,
+and the runtime flushes both when `main` completes (`geng_run_main`) and before
+a crash's message (`geng_crash`, `geng_crash_todo`), and `geng_debug_log`
+flushes `stdout` before it writes.
+
+One exit does not flush: D489's fault handler, which on a fault in the guard
+writes its message with `write(2)` and calls `_exit(1)`. It cannot call
+`fflush`, which is not async-signal-safe, and `_exit` does not flush. When
+`stdout` is a file or a pipe, stdio buffers it fully, so what `main` wrote
+before running out of stack is lost. Measured with
+`main-crash-exit-status`'s program built by `geng make` with `-O0` added
+through `GENG_CFLAGS` (at `-O2` clang makes the recursion a loop, §NA24):
+
+| `stdout` is | what reaches it | stderr | status |
+|---|---|---|---|
+| a terminal | `before the crash` | the stack message | 1 |
+| a file | nothing (0 bytes) | the stack message | 1 |
+
+That breaks P8's claim as the case states it, that what was written before a
+crash is not lost with it. Nothing in the corpus shows it:
+`main-crash-exit-status` is node's (`"requires": ["node"]`), and its native
+twin is D489's open corpus case (§NA24).
+
+`Console`'s doc comment says a write's task completes "once the runtime has
+taken the text", which stdio's buffer satisfies; the ordering it promises
+holds either way. What differs is the crash, and the cost: a `write(2)` per
+call is a system call per `Console.write`, where the buffer is one per 4 KiB.
+**Not decided.** The ways out are `write(2)` as §NA6 has it; stdio line
+buffered, which still loses a partial line; or a buffer of the runtime's own
+that the fault handler can hand to `write(2)`, since that is async-signal-safe
+where `fflush` is not. To be settled with D489's corpus cases, which are what
+would hold it.

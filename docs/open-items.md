@@ -6259,6 +6259,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **`Debug.log` on native** reaches a kernel reference (`Gren.Kernel.Debug.log`)
       that `Low` refuses; no native case calls it yet (the logging cases need
       `node`). `geng_debug_log` is in the runtime for it.
+- [ ] **A stack crash on native loses what `Console.write` buffered**
+      (§NA26). `core`'s `c` rows write through stdio where §NA6 said
+      `write(2)`, and D489's fault handler ends with `_exit(1)`, which does not
+      flush: to a file or pipe, `main-crash-exit-status`'s line is lost, to a
+      terminal it is kept. Measured 2026-09-28. Not decided: `write(2)`, line
+      buffering, or a buffer of the runtime's own the handler can write out.
+      Settled with D489's floor and crash cases.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
