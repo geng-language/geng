@@ -521,6 +521,13 @@ there were calls. It inlines small non-recursive bindings across modules and
 folds the cases that leaves known. An inlined node's span keeps its own module,
 so a module's file table can now hold more than itself (C5).
 
+*Amended, 2026-09-28 — `m3-native.md` §NA30, D514.* Except where the call was:
+the root of a copy from another file has the call's span, and a case that
+case-of-case rebuilds has the outer case's. Otherwise `if n <= 0` in `Main` had
+no code on its row after the passes, only `Basics`' comparison, and a debugger,
+a profiler and a source map could not find it. The nodes under the root keep
+their own module's spans.
+
 *Written, 2026-09-26 — `pre-m3-js.md` §JS7, D483.* Floating is the sixth,
 `GENG_CORE_PASSES=float`, per module, between inlining and `mutual`: a `let`
 in a `let`'s right-hand side or in a `case`'s scrutinee moves out to sit before

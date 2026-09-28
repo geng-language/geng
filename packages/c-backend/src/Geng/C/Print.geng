@@ -19,6 +19,11 @@ destination — returned, assigned to a slot, or handed to a trampoline — or,
 where C wants an expression, as statements that compute it into a temporary
 named for the node's path, followed by the temporary.
 
+**Every line of a Geng function's C says which Geng row it is** (D511): an
+`XAt` from `Low` is a marker line here, and [`program`](#program) makes the
+markers `#line`s once the text is whole, so a debugger, a profiler and gcov
+report Geng files and rows (`docs/m3-native.md` §NA30).
+
 **Every allocation goes through `geng_alloc` or `geng_alloc_atomic`** (§4.3c's
 first reversibility condition, D488), and the atomic one wherever the layout
 holds no pointer: a record or a constructor of scalars, a closure capturing
@@ -248,6 +253,9 @@ lambda's body is its own function's, and `collect` reaches it once. -}
 shallowChildren : Low.Expr -> Array Low.Expr
 shallowChildren expr =
     when expr is
+        Low.XAt a ->
+            [ a.body ]
+
         Low.XLet l ->
             [ l.value, l.body ]
 
@@ -381,7 +389,7 @@ program options low =
             Set.toArray found.strings |> Array.indexedFoldl (\i text acc -> Dict.set text i acc) Dict.empty
 
         ctx =
-            { options = options, env = Nothing, groupOf = groupOf, strings = strings }
+            { options = options, env = Nothing, groupOf = groupOf, strings = strings, loc = "" }
 
         polymorphic table =
             Dict.foldl
@@ -490,10 +498,12 @@ program options low =
             , "\n/* eval/apply */\n"
             , String.join "" (Array.map applyHelper (Dict.values applies))
             , "\n/* functions */\n"
-            , String.join "" (Array.map (defineFun ctx) allFuns)
-            , String.join "" (Array.map (defineCaf ctx) low.cafs)
+            , String.join "" (Array.map (\f -> located ctx f.body (\inner -> defineFun inner f)) allFuns)
+            , String.join "" (Array.map (\c -> located ctx c.body (\inner -> defineCaf inner c)) low.cafs)
+            , marker ""
             , entry low.entry
             ]
+            |> lineDirectives
     , polymorphicPrims = polymorphic found.prims
     , polymorphicExterns = polymorphic found.externs
     }
@@ -701,7 +711,87 @@ type alias Ctx =
     , env : Maybe String
     , groupOf : Dict String { group : Low.Group, index : Int }
     , strings : Dict String Int
+    , loc : String
     }
+
+
+{-| The marker line for a location, which `lineDirectives` turns into `#line`s:
+`/*@L row file*/` for a Geng row, `/*@C*/` for the C's own lines (D511). A
+location is `ctx.loc`'s spelling, `row file`, and `""` is the C's. -}
+marker : String -> String
+marker loc =
+    if loc == "" then
+        "/*@C*/\n"
+
+    else
+        "/*@L " ++ loc ++ "*/\n"
+
+
+atLoc : { file : String, row : Int, body : Low.Expr } -> String
+atLoc a =
+    String.fromInt a.row ++ " " ++ a.file
+
+
+{-| A function at its body's location, its head and closing brace included,
+since the compiler puts the prologue and the epilogue on those lines. -}
+located : Ctx -> Low.Expr -> (Ctx -> String) -> String
+located ctx body define =
+    when body is
+        Low.XAt a ->
+            marker (atLoc a) ++ define { ctx | loc = atLoc a } ++ marker ""
+
+        _ ->
+            marker "" ++ define ctx
+
+
+{-| The markers made `#line`s (D511, §NA30).
+
+`#line N` renumbers every line after it, so a node printed as several lines of
+C would claim several rows counting up from N. So **every line under a Geng
+location has its own directive**; they cost nothing measurable and change no
+code (§NA29.6). Where the Geng code ends, the directive gives the C back its own
+name and true line, so the helpers and the entry keep theirs.
+-}
+lineDirectives : String -> String
+lineDirectives text =
+    let
+        step line acc =
+            if String.startsWith "/*@L " line then
+                { acc | want = String.dropLast 2 (String.dropFirst 5 line) }
+
+            else if line == "/*@C*/" then
+                { acc | want = "" }
+
+            else if acc.want /= "" then
+                when String.split " " acc.want is
+                    [ at, file ] ->
+                        { acc
+                            | out = acc.out ++ "#line " ++ at ++ " \"" ++ file ++ "\"\n" ++ line ++ "\n"
+                            , lines = acc.lines + 2
+                            , geng = True
+                        }
+
+                    _ ->
+                        { acc | out = acc.out ++ line ++ "\n", lines = acc.lines + 1 }
+
+            else if acc.geng then
+                -- The directive is line `lines + 1`, so the line after it is
+                -- `lines + 2`.
+                { acc
+                    | out = acc.out ++ "#line " ++ String.fromInt (acc.lines + 2) ++ " \"program.c\"\n" ++ line ++ "\n"
+                    , lines = acc.lines + 2
+                    , geng = False
+                }
+
+            else
+                { acc | out = acc.out ++ line ++ "\n", lines = acc.lines + 1 }
+    in
+    -- A string, not an array of lines: `Array.pushLast` copies on the
+    -- JavaScript runtime, and over `prim-coverage`'s 90,000 lines that was 15 s.
+    (String.split "\n" text
+        |> Array.foldl step { out = "", lines = 0, want = "", geng = False }
+    ).out
+        |> String.dropLast 1
 
 
 voids : Low.Fun -> String
@@ -1255,6 +1345,9 @@ put ind dest v =
 stmt : Ctx -> String -> Dest -> Low.Expr -> String
 stmt ctx ind dest expr =
     when expr is
+        Low.XAt a ->
+            marker (atLoc a) ++ stmt { ctx | loc = atLoc a } ind dest a.body ++ marker ctx.loc
+
         Low.XLet l ->
             (if isValue l.value then
                 let
@@ -1547,6 +1640,9 @@ stmt ctx ind dest expr =
 isValue : Low.Expr -> Bool
 isValue expr =
     when expr is
+        Low.XAt a ->
+            isValue a.body
+
         Low.XLet _ ->
             False
 
@@ -1597,10 +1693,24 @@ value ctx ind expr =
             let
                 vs =
                     Array.map
-                        (\item ->
+                        (\located_ ->
                             let
+                                -- A call hoisted into a temporary is on the
+                                -- temporary's line, so that line has the
+                                -- call's row, and the parent's comes back after.
+                                at =
+                                    when located_ is
+                                        Low.XAt a ->
+                                            { item = a.body, ctx = { ctx | loc = atLoc a }, open = marker (atLoc a), close = marker ctx.loc }
+
+                                        _ ->
+                                            { item = located_, ctx = ctx, open = "", close = "" }
+
+                                item =
+                                    at.item
+
                                 v =
-                                    value ctx ind item
+                                    value at.ctx ind item
                             in
                             when callId item is
                                 Just id ->
@@ -1608,10 +1718,10 @@ value ctx ind expr =
                                         temp =
                                             "geng_h_" ++ id
                                     in
-                                    { pre = v.pre ++ ind ++ decl (Low.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n", v = temp }
+                                    { pre = at.open ++ v.pre ++ ind ++ decl (Low.shapeOfExpr item) temp ++ " = " ++ v.v ++ ";\n" ++ at.close, v = temp }
 
                                 Nothing ->
-                                    v
+                                    { pre = at.open ++ v.pre ++ at.close, v = v.v }
                         )
                         items
             in
@@ -1621,6 +1731,13 @@ value ctx ind expr =
             { pre = "", v = v }
     in
     when expr is
+        Low.XAt a ->
+            let
+                v =
+                    value { ctx | loc = atLoc a } ind a.body
+            in
+            { pre = marker (atLoc a) ++ v.pre ++ marker ctx.loc, v = v.v }
+
         Low.XLit l ->
             simple (literal ctx l.shape l.lit)
 
@@ -1759,6 +1876,9 @@ value ctx ind expr =
 callId : Low.Expr -> Maybe String
 callId expr =
     when expr is
+        Low.XAt a ->
+            callId a.body
+
         Low.XCallTop c ->
             Just c.id
 
@@ -1785,6 +1905,9 @@ callId expr =
 tempId : Low.Expr -> String
 tempId expr =
     when expr is
+        Low.XAt a ->
+            tempId a.body
+
         Low.XLet l ->
             l.name
 

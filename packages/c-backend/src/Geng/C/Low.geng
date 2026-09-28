@@ -171,7 +171,8 @@ type Crash
 type to print; a node that is a statement in C (a switch, a join, an
 allocation filled in field by field) carries the path of the Core node it came
 from as `id`, which is unique in its function and is what the printer names its
-temporaries by.
+temporaries by. `XAt` is not a value but a location: its body was written at
+that Geng file and row (D511).
 -}
 type Expr
     = XLit { lit : Lit, shape : Shape }
@@ -222,6 +223,7 @@ type Expr
     | XBounce { group : String, member : Int, args : Array Expr, shape : Shape }
     | XCrash { crash : Crash, shape : Shape }
     | XCannot { why : String, shape : Shape }
+    | XAt { file : String, row : Int, body : Expr }
 
 
 {-| A C function: a top-level binding that is a lambda, a lifted lambda, or a
@@ -304,6 +306,7 @@ type alias Tables =
     , ctors : Dict String CtorInfo
     , datas : Dict String Core.DataDecl
     , enums : Set String
+    , files : Dict String (Array Core.FileEntry)
     }
 
 
@@ -339,6 +342,7 @@ tables program =
                         Dict.empty
             , datas = Array.foldl (\d acc -> Dict.set (Link.key d.name) d acc) Dict.empty program.declared
             , enums = enums
+            , files = Array.foldl (\f acc -> Dict.set (Link.homeKey f.home) f.table acc) Dict.empty program.files
             }
 
         binding b =
@@ -721,6 +725,9 @@ type alias Ctx =
     , path : String
     , locals : Dict String Local
     , joins : Dict String { label : String, params : Array Param }
+    , home : Core.ModuleName
+    , file : String
+    , row : Int
     }
 
 
@@ -751,7 +758,15 @@ lower program =
                     globalName b.name
 
                 ctx =
-                    { tables = t, top = c, path = "", locals = Dict.empty, joins = Dict.empty }
+                    { tables = t
+                    , top = c
+                    , path = ""
+                    , locals = Dict.empty
+                    , joins = Dict.empty
+                    , home = b.name.home
+                    , file = sourceName b.name.home
+                    , row = UInt32.toInt b.bind.binder.span.startRow
+                    }
             in
             when peel b.bind.value is
                 Core.ELam lam ->
@@ -771,7 +786,7 @@ lower program =
                             , captures = []
                             , params = params
                             , result = shapeOf t lam.body.type_
-                            , body = lowerExpr inner lam.body
+                            , body = rooted inner (lowerExpr inner lam.body)
                             }
                     , caf = Nothing
                     }
@@ -865,8 +880,62 @@ tags declared =
         ++ tagsOf "Basics" "Order" [ { ctor = "LT", define = "GENG_LT" }, { ctor = "EQ", define = "GENG_EQ" }, { ctor = "GT", define = "GENG_GT" } ]
 
 
+{-| A node, wrapped in an `XAt` naming its Geng file and row where those are
+not its parent's, which the printer writes as `#line` (D511, §NA30).
+
+A node from a file other than its binding's own is `core`'s or a package's
+code copied in, and it stands where its parent does: `Core.Pass.Inline` gives
+the root of such a copy the call's span (D514), and the nodes under it keep
+the rows they were written at, which a person stepping through `Main` has no
+use for.
+-}
 lowerExpr : Ctx -> Core.Expr -> Expr
 lowerExpr ctx expr =
+    let
+        row =
+            UInt32.toInt expr.span.startRow
+
+        file =
+            Dict.get (Link.homeKey ctx.home) ctx.tables.files
+                |> Maybe.andThen (\table -> Array.findFirst (\entry -> entry.id == expr.span.file) table)
+                |> Maybe.map (\found -> sourceName found.value.name)
+                |> Maybe.withDefault (sourceName ctx.home)
+    in
+    if row == 0 || (row == ctx.row && file == ctx.file) || file /= sourceName ctx.home then
+        lowerNode ctx expr
+
+    else
+        XAt { file = file, row = row, body = lowerNode { ctx | file = file, row = row } expr }
+
+
+{-| A function's body at its location. A C function starts in the C's own
+lines, so a body whose root is on its parent's row, as a lambda's often is,
+still says where it is. -}
+rooted : Ctx -> Expr -> Expr
+rooted ctx body =
+    when body is
+        XAt _ ->
+            body
+
+        _ ->
+            if ctx.row == 0 then
+                body
+
+            else
+                XAt { file = ctx.file, row = ctx.row, body = body }
+
+
+{-| The file a `#line` names: the module's package and its path under it, as
+the BEAM backend's `-file` does (`m2-beam.md` §BM21), since C5 keeps no paths.
+`Terminal.Native` maps these to the files on the machine (D513).
+-}
+sourceName : Core.ModuleName -> String
+sourceName home =
+    home.package ++ "/" ++ String.join "/" (String.split "." home.module_) ++ ".geng"
+
+
+lowerNode : Ctx -> Core.Expr -> Expr
+lowerNode ctx expr =
     let
         shape =
             shapeOf ctx.tables expr.type_
@@ -1424,7 +1493,7 @@ liftedFun ctx binders body =
         , captures = Array.map (\f -> { name = f.local.c, shape = f.local.shape }) free
         , params = params
         , result = shapeOf ctx.tables body.type_
-        , body = lowerExpr inner body
+        , body = rooted inner (lowerExpr inner body)
         }
     , captures =
         Array.map
@@ -2276,6 +2345,9 @@ markBounces group members expr =
                     , rest = markBounces group members j.rest
                 }
 
+        XAt a ->
+            XAt { a | body = markBounces group members a.body }
+
         _ ->
             expr
 
@@ -2287,6 +2359,9 @@ markBounces group members expr =
 shapeOfExpr : Expr -> Shape
 shapeOfExpr expr =
     when expr is
+        XAt a ->
+            shapeOfExpr a.body
+
         XLit l ->
             l.shape
 
@@ -2419,6 +2494,9 @@ them. -}
 children : Expr -> Array Expr
 children expr =
     when expr is
+        XAt a ->
+            [ a.body ]
+
         XLet l ->
             [ l.value, l.body ]
 

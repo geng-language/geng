@@ -46,6 +46,12 @@ at `-O0`, into `.gren/`, and runs the executable, so over `RUN_CASES` the bytes
 on its standard output and its status must be what `geng make` and `./app`
 give. Its compile is headless, so a build that printed progress to standard
 output would be caught here.
+
+**Then `--debug-info`** (D511–D514, §NA30): `native-lines/`'s program built
+with it, and its line table read with readelf. Every file the table names has
+to be on disk, which is the claim that every `#line` name was mapped to a real
+file, and the rows a person would break on have to have code, which is the
+claim that the passes kept the call site.
 """
 
 from __future__ import annotations
@@ -299,6 +305,73 @@ def prim_diff() -> str | None:
     return None
 
 
+# D511–D514's program, and the rows of it a person would break on: each arm of
+# `area`'s `when`, whose arithmetic is `core`'s, inlined (D514), and `depth`'s
+# `if`, which case-of-case rebuilds (D514), its two branches and its call.
+LINES = HERE / "native-lines"
+LINE_ROWS = {16, 19, 24, 25, 28}
+
+
+def readelf() -> str:
+    return str(run.devbox_bin() / "readelf")
+
+
+def line_table(exe: Path) -> dict[str, set[int]]:
+    """The rows `exe`'s line table has statements on, by the file each is in, as
+    readelf's decoded dump names it: a header line naming the file, then its
+    rows."""
+    dump = subprocess.run(
+        [readelf(), "--debug-dump=decodedline", str(exe)], capture_output=True, text=True, check=True
+    ).stdout
+    table: dict[str, set[int]] = {}
+    current = None
+    for line in dump.splitlines():
+        if line.endswith(":") and " " not in line:
+            current = line[:-1]
+            table.setdefault(current, set())
+            continue
+        fields = line.split()
+        if current and len(fields) == 4 and fields[3] == "x" and fields[1].isdigit():
+            table[current].add(int(fields[1]))
+    return table
+
+
+def check_lines() -> str | None:
+    """`geng make --debug-info` (D511–D514, §NA30), without anything a machine
+    sets up by hand: every file the line table names is on disk, so every
+    `#line` name was mapped; `LINE_ROWS` of `Main.geng` have code; and the build
+    directory is kept with the flag and gone without it. Returns the failure,
+    or None."""
+    target = run.TARGETS["geng-c"]
+    project = WORK / "lines"
+    shutil.rmtree(project, ignore_errors=True)
+    shutil.copytree(LINES / "src", project / "src")
+    target.write_manifest(project)
+    # -O0, since at -O2 the C compiler folds `depth 5` away.
+    env = {**target.env(), "GENG_CFLAGS": " ".join(["-O0", *run.c_boehm()])}
+    plain = sh(target.gren() + ["make", "Main", "--output=plain"], project, env)
+    if plain.returncode != 0:
+        return "geng make refused it:\n" + indent(plain.stdout + plain.stderr)
+    if (project / "plain.native-build").exists():
+        return "a build without --debug-info kept its build directory"
+    made = sh(target.gren() + ["make", "Main", "--debug-info"], project, env)
+    if made.returncode != 0:
+        return "geng make --debug-info refused it:\n" + indent(made.stdout + made.stderr)
+    if not (project / "app.native-build" / "program.c").exists():
+        return "geng make --debug-info did not keep program.c"
+    table = line_table(project / "app")
+    missing = sorted(f for f in table if not (project / f).exists())
+    if missing:
+        return "the line table names files that are not there:\n" + indent("\n".join(missing))
+    main = [rows for f, rows in table.items() if f.endswith("/Main.geng")]
+    if not main:
+        return "the line table has no Main.geng"
+    absent = sorted(LINE_ROWS - set().union(*main))
+    if absent:
+        return f"Main.geng rows with no code: {absent}"
+    return None
+
+
 # `prim-coverage` is the corpus's largest program; `os-exit-status` ends with a
 # status of its own (D509), which `geng run` has to hand on.
 RUN_CASES = ["prim-coverage", "os-exit-status"]
@@ -394,6 +467,13 @@ def main() -> int:
             print(indent(failure))
         else:
             print(f"[  ok  ] geng run agrees with geng make and ./app on {', '.join(RUN_CASES)}")
+        failure = check_lines()
+        if failure:
+            failures += 1
+            print("[ FAIL ] --debug-info's line table")
+            print(indent(failure))
+        else:
+            print(f"[  ok  ] --debug-info: every file the line table names is there, and Main.geng rows {sorted(LINE_ROWS)} have code")
     print()
     print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - program_failures} pass, {program_failures} fail"
           + ("" if failures == program_failures else "; the primitives or geng run FAIL"))

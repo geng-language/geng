@@ -903,6 +903,7 @@ on the wrong branch silently builds the wrong thing.
 |---|---|
 | `geng make` | Geng compilation: Core, three passes, then JS, or Erlang compiled by `erlc` into an OTP application (`<output>.otp/`, D433) and an escript |
 | `geng run` | make and run: `node` for the js target, the escript for beam, the executable for native (at `-O0`, D510) |
+| `--debug-info` | native only: `-g`, and the C and the runtime's sources kept, for gdb, perf and gcov (D512) |
 | `geng fmt [--check]` | canonical and zero-option (D62); keeps the author's flat-or-expanded choice |
 | `geng protobuf` | reads proto3 and generates one Geng module per file |
 | `geng init`, `geng package …` | project creation, and install, uninstall, outdated, validate, bump, diff |

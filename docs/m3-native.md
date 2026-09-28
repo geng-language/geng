@@ -2044,3 +2044,63 @@ the call site.** What building it would decide:
    pending steps — the gdb Python plugin's survey; and coverage in Geng's own
    terms, per `when` arm, which is a Core pass on every target rather than a
    C tool's report.
+
+## NA30 · `#line` built: gdb, perf and gcov see Geng rows
+
+Built 2026-09-28 from §NA29's prototype, on Gilbert's answers to §NA29.8 the
+same day.
+
+### D511 · Every native build writes `#line`
+
+On every C line under a Geng location, whatever the flags: they change no code
+and cost nothing measurable (§NA29.6), and a `perf` or an `addr2line` over a
+build nobody asked for debug information then still needs no rebuild. `Low`
+wraps a node in `XAt { file, row, body }` where its location is not its
+parent's; `Print` writes markers and `lineDirectives` makes them `#line`s once
+the text is whole, as §NA29.1 describes. The one change from the prototype is
+that pass, which now needs only to know whether the line before was Geng's:
+since every Geng line gets its own directive, the prototype's reckoning of what
+the compiler's own count would say was never used.
+
+### D512 · `--debug-info` on `geng make` and `geng run`
+
+`-g`, and **the build directory kept** beside the program, less the stage:
+`program.c` and the runtime's sources are what gdb shows for the frames that
+are not Geng's, and the build deleted them. Neither command compiles with `-g`
+without the flag, `geng run` included (D510's `-O0` stays). Only the native
+target reads it. A `GENG_CFLAGS=-g` still works, and keeps nothing.
+
+### D513 · The debug information names real files
+
+The C names a module by its package and path, as C5 keeps them (`app/Main.geng`,
+`core/Basics.geng`, `github.com/example/tiny/Tiny/Sum.geng`), so the C is the
+same on every machine. `Terminal.Native` passes `-ffile-prefix-map` for each:
+every module of the project by its own path, since the project chooses its
+source directories, and every package, `core` among them, by its `src/`, each
+ending in `/` (§NA29.3's collision). `program.c`, which is what the C calls
+itself where the Geng code ends, is mapped to the file in the build directory.
+Always passed, like D511. Measured: gdb with no settings stops at
+`Main.geng:19`, in a package's `Sum.geng:10` (built at `-O0`: at `-O2` clang
+folds `sumTo 10` to 55), and lists `core`'s `Array.geng` and the kept
+`program.c`.
+
+### D514 · Inlining keeps the call site's span
+
+`Core.Pass.Inline`: the root of a copy from another file has the call's span,
+and a case that case-of-case rebuilds has the outer case's (`core.md`, amended).
+A copy from the same file keeps its own rows, as a C debugger shows an inline
+function. `Low` gives every other node from a file other than its binding's
+own its parent's location. `core-golden` moves on every item whose Core the
+passes touch, and on nothing but file tables: the pinned text prints no rows,
+and a module's table no longer lists a module only its inlined nodes named.
+The BEAM's `-file` (§BM21) and JavaScript's source maps read the same spans,
+and name the call's row where they named `core`'s.
+
+### How it is held
+
+`native.py` builds `harness/native-lines/` with `geng make --debug-info` at
+`-O0` and reads its line table with devbox's `readelf`: every file the table
+names has to exist, which holds D513, and `Main.geng` rows 16, 19, 24, 25 and
+28 have to have code, which holds D514 (they had none before it, §NA29.2). A
+build without the flag has to leave no build directory. Every other `geng-c`
+case builds with the directives.
