@@ -51,7 +51,7 @@ corpus entry changes colour on its own.
 | `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68) |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70), open — held back as a breaking change |
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72), fixed on `main` 2026-09-27, not yet released |
-| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix, not yet released; follow-up comment drafted, not posted |
+| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix, not yet released; follow-up [comment](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409) posted 2026-09-28 |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
@@ -155,7 +155,9 @@ read against the reports and the fork's own:
   something `fetch` cannot give. The comment below points at those facts
   without handing over the loop, since the choice between taking
   `entries()` as given and moving `send` to a source that keeps the lines is
-  the maintainer's. **Drafted, not posted**, for review:
+  the maintainer's. The draft, which Gilbert
+  [posted](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409)
+  reworded, on 2026-09-28:
 
   > Thanks for the fix! One problem with splitting on `,`: some header values
   > contain commas that aren't separators. `date` is the everyday one ("Mon,
