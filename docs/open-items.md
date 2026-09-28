@@ -6273,6 +6273,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       question 4; `DESIGN.md` §4.3c, `core.md` C7, `concurrency-native.md`
       §N4): the answer to the `Dict` rows that tuning Boehm is not. A survey,
       after M3; reopens D5.
+- [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
+      family of optimisations natively and on JavaScript, never on the BEAM
+      and never a complexity contract. The first case is a `Dict` threaded
+      through a loop, done by a compiler-inserted transient with owner tags,
+      since knowing a variable is dead does not tell you its nodes are
+      unshared. Survey first (§NA33.2): whether the analysis fires, a
+      hand-written prototype, and the tag word's cost; compare it with the
+      reference-counting survey above.
 - [ ] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
 - [ ] **gcc is 1.5× clang on `split` and `word_count`, and 2× on `fib`**

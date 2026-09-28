@@ -2426,7 +2426,120 @@ moves no golden already pinned.
 4. **Reference counting with reuse**, `DESIGN.md` §4.3c's other native
    collector. *Leaning: registered as a survey after M3, since it is the answer
    to the `Dict` rows that tuning is not, and it reopens D5.*
+   *Answered in part 2026-09-28: D518 (§NA33) takes updates in place wherever
+   a backend can mutate, the first case being a compiler-inserted `Dict`
+   transient for a loop, and this survey is to compare the two.*
 
 The macro half's last §NA14 item, `gren-format` over the 1.3 MB `geng fmt
 --check` measures on JavaScript, needs files and a directory walk from `os`,
 and waits for step 9.
+
+## NA33 · Updating in place where a backend can mutate (D518)
+
+Decided 2026-09-28, from §NA32.5's finding: the `Dict` rows are Boehm marking
+the whole live tree, 327 times in `MapSum`, to find that the path each
+`Dict.set` copied away is dead. Tuning moves how often, not what each costs
+(§NA32.4). This section is the direction and what a survey measures first.
+Nothing is built.
+
+### D518 · A backend that can mutate may update in place where nothing can see the old value
+
+Where a backend's representation can be mutated — natively, and on
+JavaScript, whose objects and arrays can be — the compiler may overwrite a
+value in place instead of copying it, wherever it can show that nothing will
+read the old value again. It is an optimisation and never a meaning: a program
+answers the same on every backend, with or without it.
+
+- **It is a family, not one pass.** The loop of §NA33.1 is the first case.
+  Other patterns are taken as they are found, each one with its own
+  measurement, and each one only on the backends where it applies.
+- **The BEAM has none of it.** An Erlang term cannot be mutated. It also needs
+  it least: each process has its own generational heap, so a dead path is
+  collected without the old tree being marked.
+- **It is not a complexity contract.** C7 (`core.md`) rejected reference
+  counting with reuse as the way to make `Array.set` cheap, because `set`
+  would then be O(1) natively and O(n) elsewhere, and a program would come to
+  depend on that. D518 promises nothing a program could depend on. An update
+  in place is a speedup where it fires, and the published cost of every
+  function stays what it is on every backend. C7's own "Worth taking
+  regardless" (a static last-use analysis, "free where it fires … cannot be
+  *relied* on") is D518's first instance, and `Array`'s transient (D240) stays
+  the way to get a cost that can be relied on.
+- **A mutable value the compiler makes is confined to one thread.**
+  `concurrency-native.md` §N7.1 requires that a transient carry its owning
+  thread. One made for a loop never leaves the loop, so it cannot reach
+  another thread.
+
+### NA33.1 · The first case: a `Dict` threaded through a loop
+
+`MapSum`'s `fill` (`bench/js-languages/geng/src/Work.geng`) hands each `d` only
+to the next call:
+
+```elm
+fill i n d =
+    if i > n then d
+    else fill (i + 1) n (Dict.set i (modBy 1000 i) d)
+```
+
+**Knowing that `d` is not used again does not tell you that its nodes are not
+shared.** An `Array` is one block, so a dead array can be overwritten. A
+`Dict` is a tree whose nodes are shared between versions, and a `set` in
+place has to overwrite every node on its path:
+
+```elm
+grown = fill 10 20 base      -- base is used after this
+```
+
+`d` is used linearly inside `fill`, but the first `d` is `base`. The first
+`set` has to copy its path. The subtrees that `set` did not touch are still
+`base`'s, and a second `set` that walks into one of them and overwrites it
+would change `base`.
+
+That leaves two ways:
+
+1. **Prove the whole tree fresh.** In `MapSum` the dict starts as
+   `Dict.empty`, so every node was built in the loop. The specializer would
+   clone `fill` for a caller whose argument is fresh, and `set` would get an
+   in-place version. This fires only on a dict built from nothing inside the
+   loop.
+2. **A transient the compiler inserts, with owner tags** (Clojure's editable
+   nodes). `toTransient` at the loop's entry makes a fresh tag. `setT`
+   overwrites a node that carries the tag and copies one that does not,
+   stamping the copy with the tag. `persistent` at the exit retires the tag.
+   A node of `base`'s is copied once, the first time the loop touches it, and
+   overwritten after that. The analysis then has to prove only what it can
+   prove: that no intermediate `d` escapes the loop.
+
+**The second is the one to survey**, since it does not depend on where the
+dict came from, and it works on JavaScript as well as natively.
+
+The analysis gives up as soon as an intermediate `d` escapes: into a closure,
+into a list or an undo history, used after the loop, or used on one branch
+and not the other. Those keep today's path copying. Reference counting with
+reuse (§NA32.7 question 4) catches them at run time, and is still the answer
+there.
+
+**Arithmetic, not a measurement:** at about 80 bytes for a new leaf (§NA32.4's
+two objects), 200,000 inserts allocate about 16 MB a round, where
+§NA32.4 measured 300 MB.
+
+### NA33.2 · What the survey measures first
+
+1. **Whether the analysis would fire where it matters:** `fill` after
+   `tailcall`, `WordCount`'s `List.foldl` after inlining, the backend's own
+   passes under `bench/native-self`. Count the loops that qualify and the
+   ones that do not, and the reason for each.
+2. **A hand-written prototype before any pass:** `MapSum` and `WordCount`
+   written against a `setT` in `core`, natively and on node, which puts a
+   ceiling on what the pass could win.
+3. **The tag's cost on every other `Dict`:** a word per node, on every
+   backend that carries it, in every program. Measure that against the
+   alternatives: a tag only on nodes a transient made, or knowing which
+   nodes are fresh some other way. It interacts with §NA32.7 question 3's
+   flat node.
+4. **How it sits beside reference counting:** which rows each one moves, so
+   that §NA32.7 question 4's survey compares the two rather than assuming
+   one.
+5. **Other patterns D518 admits:** a record updated field by field in a loop,
+   and `Array.set` on a dead array without the explicit transient. List them
+   from the same programs, and do not build any of them yet.
