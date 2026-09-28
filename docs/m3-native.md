@@ -1802,3 +1802,67 @@ only `geng-c` has, and a native project's shell in `run.py` holds
 `stderr-first-line`, gives a completing program's status too
 (`harness/README.md`). Changing the expected status to 2 fails the case, as it
 should.
+
+## NA28 · `geng run` builds and runs a native program
+
+Built 2026-09-28. §NA25 left `geng run` of a native application going through
+`Terminal.Run`'s `node` or escript. It is §BM25's shape now: the build `geng
+make` does, headless, into `.gren/app`, and then that executable.
+
+```
+geng run Main
+  .gren/app.native-build/     the stage and the C, gone when the build succeeds
+  .gren/app                   the executable, and what this then runs
+```
+
+### D510 · `geng run` compiles the C at `-O0`
+
+Gilbert's, 2026-09-28. A `geng run` build is scratch and is run once, so it
+compiles at `-O0` where `geng make` keeps `-O2`; D490's flags are the same in
+both. `GENG_CFLAGS` comes after the level on the command line, so an `-O` in it
+is the one the compiler takes, for either command. Measured over
+`accept/prim-coverage`, the corpus's largest program, with only Boehm's paths
+in `GENG_CFLAGS`, twice each: `geng make` 10.9 and 10.8 s, `geng run` 7.5 and
+7.4 s, the run included. §NA10's question, the default level for `geng make`,
+stays open.
+
+### Decided in the building
+
+- **The executable is started as itself**, with no shell and no interpreter.
+  §BM25.2 runs `escript <path>` rather than the shebang because the escript's
+  interpreter has to be the one the build resolved; a native program has
+  none, so nothing is resolved. Its status is `geng run`'s: `Os.setExitCode`'s
+  (D509) and a crash's 1 (D489) reach the caller. As on the BEAM, the program
+  is given no arguments.
+- **An earlier run's `.gren/app` goes before the build**, as
+  `Terminal.Beam.forgetProgram` does for the BEAM. The one successful build
+  that writes no program is one a person's `GENG_STAGE_WRITE` stopped at the
+  stage (§NA25), and it is now refused as `THE BUILD STOPPED AT THE STAGE`
+  where it would have run the last program built.
+- `Terminal.Run.RunConfig`'s `escript : Maybe String` is a `Runner` now:
+  `Escript`, `Executable` or `ByPlatform`.
+- **`geng test` on a native project is not built.** It still builds through
+  the binary's own backend, which has none for native.
+
+### How it is held
+
+`native.py` runs `accept/prim-coverage` and `accept/os-exit-status` both ways,
+`geng make` and `./app` against `geng run`, and demands the same bytes on
+standard output, the same status, and the status the case gives: 4,462 bytes
+and 0, and 3 (D509). As §BM25.3 says of the BEAM, the compile is headless, so a
+build that printed progress to standard output would be caught here and by
+nothing in `run.py`. Under the harness `GENG_CFLAGS` carries `-O1` for UBSan,
+so this holds what runs, not the level.
+
+### Not decided: one application for two targets
+
+An application's `geng.toml` chooses one `target` and one `runtime`
+(`packaging.md` K8), and its platform package follows from them (`node`, or
+`os`). A program that uses only `core`, as a `Task Never {}` `main` writing to
+`Console` does, builds for either. Today a person can have both by keeping two
+manifests over one source tree, and that works as it stands, measured with two
+project directories whose `source-directories` is `["../src"]`: `geng run Main`
+in each prints the same line, through `node` in one and the executable in the
+other. K8's `--target` flag, which "overrides the manifest for the one build",
+is not built, and cannot be only a flag: the runtime and the platform
+dependency change with the target. In the register.

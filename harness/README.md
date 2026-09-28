@@ -105,6 +105,8 @@ called with more and fewer arguments than it takes (§NA19's eval/apply),
 `patterns`, a boxed constructor, an array's length, a string's literals and a
 nested pattern the case pass leaves whole, and `strings`, `core`'s own string,
 array and float-printing code on the kernel (§NA23).
+Last it holds `geng run` to `geng make` and `./app` over `accept/prim-coverage`
+and `accept/os-exit-status`: the same bytes and the same status (§NA28).
 
 ```bash
 ./harness/native.py                     # every program

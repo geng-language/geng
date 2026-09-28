@@ -40,6 +40,12 @@ second configuration (D496); the third is D490's UBSan build, with
 kernel is a failure here from the first program. Every compile passes D490's
 flags and sets `NIX_HARDENING_ENABLE=""` (§NA20), and a warning is an error:
 a warning in emitted C is a finding about `Geng.C.Print`.
+
+**`geng run` is held last** (§NA28): it builds the same program as `geng make`,
+at `-O0`, into `.gren/`, and runs the executable, so over `RUN_CASES` the bytes
+on its standard output and its status must be what `geng make` and `./app`
+give. Its compile is headless, so a build that printed progress to standard
+output would be caught here.
 """
 
 from __future__ import annotations
@@ -293,6 +299,48 @@ def prim_diff() -> str | None:
     return None
 
 
+# `prim-coverage` is the corpus's largest program; `os-exit-status` ends with a
+# status of its own (D509), which `geng run` has to hand on.
+RUN_CASES = ["prim-coverage", "os-exit-status"]
+
+
+def capped(cmd: list[str]) -> list[str]:
+    """A command in a 4 GB scope: a built program's run is capped on this
+    machine, and under `geng run` the program is a child of the compiler."""
+    return ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=4G", "-p", "MemorySwapMax=0", *cmd]
+
+
+def check_run() -> str | None:
+    """`geng run` against `geng make` and `./app`, over `RUN_CASES`. Returns
+    the failure, or None."""
+    target = run.TARGETS["geng-c"]
+    cases = {c.name: c for c in run.load_cases(["accept"]) if c.name in RUN_CASES}
+    missing = [name for name in RUN_CASES if name not in cases]
+    if missing:
+        return "there is no accept case " + ", ".join(missing)
+    ws = run.Workspace(target, 0, WORK / "geng-run")
+    problems = []
+    for name in RUN_CASES:
+        case = cases[name]
+        ws.stage(case)
+        built = ws.compile(case.entry_module, "app", 900)
+        if built.proc.returncode != 0:
+            problems.append(f"{name}: geng make refused it:\n" + indent(built.proc.stdout + built.proc.stderr))
+            continue
+        made = ws.sh(capped(target.run_cmd("app")), 900)
+        ran = ws.sh(capped(target.gren() + ["run", case.entry_module]), 900)
+        if (made.returncode, made.stdout) != (ran.returncode, ran.stdout):
+            problems.append(
+                f"{name}: geng make and ./app exit {made.returncode} with {len(made.stdout)} bytes, "
+                f"geng run exits {ran.returncode} with {len(ran.stdout)}:\n" + indent(ran.stderr)
+            )
+        elif ran.returncode != case.meta.get("exit", 0):
+            problems.append(f"{name}: both exit {ran.returncode}, and the case says {case.meta.get('exit', 0)}")
+        elif not ran.stdout:
+            problems.append(f"{name}: printed nothing either way")
+    return "\n".join(problems) or None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-f", "--filter", help="only programs whose name contains this")
@@ -338,9 +386,17 @@ def main() -> int:
             print(f"[ ok/d ] {program.name}  = {program.expected}  (geng-hs diverges)")
         else:
             print(f"[  ok  ] {program.name}  = {program.expected}")
+    if not args.filter:
+        failure = check_run()
+        if failure:
+            failures += 1
+            print("[ FAIL ] geng run")
+            print(indent(failure))
+        else:
+            print(f"[  ok  ] geng run agrees with geng make and ./app on {', '.join(RUN_CASES)}")
     print()
     print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - program_failures} pass, {program_failures} fail"
-          + ("" if failures == program_failures else "; the primitives FAIL"))
+          + ("" if failures == program_failures else "; the primitives or geng run FAIL"))
     return 1 if failures else 0
 
 

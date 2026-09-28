@@ -6246,8 +6246,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and the C compiler inside the build carries the kernel, so step 5's.
       *Moved to step 6 by D508.* *Built 2026-09-27 (§NA25): `geng make` makes the
       executable, and `geng-c` runs it.*
-- [ ] **`geng run` of a native application** (§NA25): `Terminal.Run` runs the
+- [x] **`geng run` of a native application** (§NA25): `Terminal.Run` runs the
       output with node or as an escript; a native build's is an executable.
+      *Built 2026-09-28 (§NA28, D510): the make at `-O0`, then the executable.*
+- [ ] **`geng test` on a native project** (§NA28) still builds through the
+      binary's own backend, which has none for native.
+- [ ] **One application, two targets** (§NA28). A manifest chooses one target
+      and runtime, and the platform package follows; a program on `core` alone
+      builds for `js` and `native` both. Two manifests over one source tree
+      work today (measured); K8's `--target` is not built and would have to
+      carry the runtime and the platform dependency with it. Gilbert to decide.
 - [x] **§NA16 step 6's first part: the runtime.** *Built 2026-09-27
       (§NA24): §E18's scheduler in C, `TaskOp`, `core`'s ten `c` rows, Boehm
       and D489's thread; `geng-c` compiles every case under UBSan and runs it,
