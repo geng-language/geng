@@ -61,10 +61,13 @@ type alias Options =
 
 {-| The C, and the primitives a program calls at more than one signature,
 each with the signatures: the ones a kernel written by shape has to be told
-apart.
+apart. `noEntry` is why the C has no `main`, when it has none: a driver asks
+this rather than reading the text, which for a program holding the backend
+holds the backend's own strings (§NA32).
 -}
 type alias Output =
     { text : String
+    , noEntry : Maybe String
     , polymorphicPrims : Array { name : String, signatures : Array String }
     , polymorphicExterns : Array { name : String, signatures : Array String }
     }
@@ -510,6 +513,13 @@ program options low =
             , entry low.entry
             ]
             |> lineDirectives
+    , noEntry =
+        when low.entry is
+            Low.EntryNone why ->
+                Just why
+
+            _ ->
+                Nothing
     , polymorphicPrims = polymorphic found.prims
     , polymorphicExterns = polymorphic found.externs
     }

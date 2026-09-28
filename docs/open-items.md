@@ -6241,6 +6241,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       pipeline is the general inlining of a copy, which D483 measured at a
       tenth of the formatter's time on node. Match the copy's name too;
       measure with step 8's benchmark.
+      *Measured 2026-09-28 (§NA32.5): no `apR` or `apL` call survives in the
+      C of either benchmark, the backend's own source included; what the rule
+      would save natively is compile time.*
 - [x] **`Terminal.Native`**: `geng make` of a native application stops at the
       passed stage (§NA20, §NA21). The driver that runs `packages/c-backend`
       and the C compiler inside the build carries the kernel, so step 5's.
@@ -6249,6 +6252,34 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [x] **`geng run` of a native application** (§NA25): `Terminal.Run` runs the
       output with node or as an escript; a native build's is an executable.
       *Built 2026-09-28 (§NA28, D510): the make at `-O0`, then the executable.*
+- [x] **§NA16 step 8: the benchmark, and the backend compiling itself.**
+      *Built 2026-09-28 (§NA32): `bench/native-languages/` (Geng native,
+      node and BEAM against C and Go) and `bench/native-self/`, the C backend
+      compiling its own passed stage natively and on node to the same 11.5 MB
+      of C, 1.6× node's time as built. Its source found two defects, fixed:
+      the inliner's substituted names now keep D503's concrete side
+      (`accept/accessor-through-shape-copy`), and `Terminal.Native` asks
+      `Print.Output.noEntry` rather than searching the C for a string.*
+- [ ] **Boehm's heap and interior pointers** (§NA32.4, §NA32.7 questions 1
+      and 2): 75–80% of the allocation-heavy programs' time is Boehm. A
+      free-space divisor of 1 is 1.3–1.6×; interior pointers off, with
+      displacements below 4 KB registered, 5–30% quicker and 26–39% less
+      allocated. Gilbert to decide; the premise of turning interior pointers
+      off has no test yet.
+- [ ] **Flat constructors in `Low`** (§NA32.5, §NA32.7 question 3): D443's
+      rule natively, a `Dict` node one allocation where it is two. Leaning
+      yes; Gilbert to decide.
+- [ ] **Reference counting with reuse analysis natively** (§NA32.5, §NA32.7
+      question 4; `DESIGN.md` §4.3c, `core.md` C7, `concurrency-native.md`
+      §N4): the answer to the `Dict` rows that tuning Boehm is not. A survey,
+      after M3; reopens D5.
+- [ ] **`gren-format` natively** (§NA14's last macro item) waits for step
+      9's files and directory walk.
+- [ ] **gcc is 1.5× clang on `split` and `word_count`, and 2× on `fib`**
+      (§NA32.1). Not looked at.
+- [ ] **Allocating inline from Boehm's free lists** (§NA32.4): 7% on
+      `MapSum` with interior pointers off, nothing with them on. Not built;
+      revisit with a collector change.
 - [ ] **`geng test` on a native project** (§NA28) still builds through the
       binary's own backend, which has none for native.
 - [x] **§NA16 step 7: `c` rows for a package's externs**, and the three cases

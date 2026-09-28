@@ -1,0 +1,53 @@
+module Case exposing (results)
+
+{-| A field read where a shape copy's variable stands for the record
+(`m3-native.md` §NA32).
+
+`Core.Pass.Mono` makes one `Result.map` for every pointer, whose value is a
+`$P`, and the inliner opens `Result.map .text` into a `case` whose binder is
+that `$P`, then `.text`'s lambda into a read of the field from it. Natively the
+read needs the record's layout, which a `$P` does not say, and the C backend
+refused the program until the inliner kept the parameter's record type on the
+name it substituted (D503's rule, for substituted names as for bound ones).
+The C backend's own source was the first program to do it: `Result.map .text`
+in `Geng.C.Build`, and the same shape through `Maybe`, `Array.findFirst` and
+`when`.
+-}
+
+
+type alias Output =
+    { text : String
+    , size : Int
+    }
+
+
+pick : Result String Output -> Result String String
+pick r =
+    Result.map .text r
+
+
+sizes : Maybe Output -> Maybe Int
+sizes m =
+    Maybe.map .size m
+
+
+named : Array { name : String, data : Int } -> Maybe Int
+named files =
+    Array.findFirst (\f -> f.name == "b") files
+        |> Maybe.map (\found -> found.value.data)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Result.map .text"
+      , value =
+            when pick (Ok { text = "hi", size = 2 }) is
+                Ok t ->
+                    t
+
+                Err e ->
+                    "Err " ++ e
+      }
+    , { name = "Maybe.map .size", value = Maybe.withDefault -1 (sizes (Just { text = "x", size = 7 })) |> String.fromInt }
+    , { name = "findFirst's .value", value = Maybe.withDefault -1 (named [ { name = "a", data = 1 }, { name = "b", data = 2 } ]) |> String.fromInt }
+    ]

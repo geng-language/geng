@@ -1,0 +1,63 @@
+module Main exposing (main)
+
+{-| `Compile` as a native executable: the stage directory `SELF_IN` names, to
+the C file `SELF_OUT` names. The four rows are `Ext/geng_self.c`'s, since the
+`os` package has no files yet (§NA16 step 9).
+-}
+
+import Bytes exposing (Bytes)
+import Compile
+import Console
+import Os
+import Task exposing (Task)
+import Time
+
+
+@extern(c, "geng_self_env")
+getEnv : String -> Task x String
+
+
+{-| The directory's entries, one to a line. -}
+@extern(c, "geng_self_list")
+listDirectory : String -> Task String String
+
+
+@extern(c, "geng_self_read")
+readFile : String -> Task String Bytes
+
+
+@extern(c, "geng_self_write")
+writeFile : String -> String -> Task String {}
+
+
+main : Task Never {}
+main =
+    run
+        |> Task.onError
+            (\problem ->
+                Console.writeErr (problem ++ "\n")
+                    |> Task.andThen (\_ -> Os.setExitCode 1)
+            )
+
+
+run : Task String {}
+run =
+    Task.await (getEnv "SELF_IN") <| \from ->
+    Task.await (getEnv "SELF_OUT") <| \to ->
+    Task.await (listDirectory from) <| \names ->
+    Task.await (names |> String.split "\n" |> Array.keepIf Compile.isCore |> Array.sort |> Array.map (read from) |> Task.sequence) <| \files ->
+    Task.await Time.now <| \before ->
+        when Compile.compile files is
+            Err problem ->
+                Task.fail problem
+
+            Ok text ->
+                Task.await Time.now <| \after ->
+                Task.await (writeFile to text) <| \_ ->
+                    Console.write (Compile.report before after text)
+
+
+read : String -> String -> Task String { name : String, data : Bytes }
+read directory name =
+    readFile (directory ++ "/" ++ name)
+        |> Task.map (\data -> { name = name, data = data })

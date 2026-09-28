@@ -677,7 +677,8 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
    2026-09-27 (§NA24, §NA25).*
 7. **`c` rows** for a package's externs, and the three cases that need them.
    *Built 2026-09-28 (§NA31, D515–D517).*
-8. **The benchmark** (§NA14), and the backend compiling itself.
+8. **The benchmark** (§NA14), and the backend compiling itself. *Built
+   2026-09-28 (§NA32): both halves but `gren-format`, which waits for step 9.*
 9. **`os`**, a survey first.
 10. **The embedding ABI**, a survey first, with D19 on a host's thread
     prototyped before anything is built on it.
@@ -2211,3 +2212,221 @@ that keeps its standard error, so it makes node's choice rather than a third. Th
   which are about `js`, are where one would.
 - A record or a custom type still does not cross to a row (`ffi.md` F2): a
   row that wants one takes a `Handle` of it, or its fields.
+
+## NA32 · Step 8: the benchmark, and the backend compiling itself
+
+Measured 2026-09-28. §NA14 asked for two halves, and both are built:
+`bench/native-languages/` is the micro half and `bench/native-self/` the
+macro half. Most of this section is where the time goes, which is Boehm, and
+four questions for Gilbert at the end.
+
+### NA32.1 · The micro half
+
+`bench/native-languages/run.py` builds `bench/js-languages`' Geng source four
+ways, natively with `geng make` under clang (`c`, the default) and gcc, on node
+and on the BEAM, and times it beside hand-written C (`plain/ref.c`, the
+ceiling) and Go 1.27.1 (`plain/ref.go`, the peer). A round is `bench/js-languages`'
+(best wall time less the best of `Base`, over 20 rounds), every answer is held
+to `ref.c`'s first, and every run is in a 4 GB scope. `./run.py --runs 7`,
+milliseconds a round:
+
+| workload | Geng native, clang | Geng native, gcc | Geng on node | Geng on the BEAM | C | Go |
+|---|---:|---:|---:|---:|---:|---:|
+| `Base`, the whole run | 88.3 | 89.1 | 93.6 | 473.9 | 19.5 | 31.8 |
+| `fib 32` | 4.9 | 2.2 | 19.7 | 15.0 | 8.7 | 8.1 |
+| `map_sum 200000` | 314.1 | 318.6 | 70.0 | 67.1 | 9.2 | 8.6 |
+| `split`, 200,000 words | 14.1 | 8.6 | 8.8 | 18.1 | 2.1 | 1.7 |
+| `word_count`, 200,000 words | 266.3 | 179.3 | 125.5 | 311.4 | 4.9 | 4.1 |
+
+- **Arithmetic and calls are ahead of C.** `fib` is 4× node and 1.8× the
+  hand-written C, whose `uint32_t` casts are D2's arithmetic written out;
+  gcc's copy is twice clang's. Why Geng's C is quicker than `ref.c`'s has not
+  been looked at.
+- **Allocation is behind node, by 4.5× on `map_sum` and 2.1× on
+  `word_count`.** Both are `Dict`, a persistent red-black tree (D444): every
+  insert copies a path. The rest of this section is those two rows.
+- **C and Go are a ceiling, not a peer, on the `Dict` rows.** They use hash
+  tables, as `ref.js` uses `Map`; D444 keeps `Dict` ordered, so a tree in
+  either would be the comparable program, and neither has one.
+- **gcc is 1.5× clang on `word_count` and `split`.** Not looked at. clang is
+  the default for its compile times (§NA15 question 9, D496).
+
+### NA32.2 · The macro half: the C backend compiling itself
+
+`bench/native-self/src/Compile.geng` is what `Terminal.Native` hands
+`packages/c-backend`: a stage directory's files, linked, lowered and printed
+as C. `native/Main.geng` runs it as a native executable, with four rows of its
+own for files and the environment (`native/Ext/geng_self.c`), since `os` has
+no files yet (step 9); `node/Main.geng` runs it on node through
+`FileSystem`. The stage both read is the native driver's own passed stage, 77
+files and 3.75 MB of Core wire format, so the program being compiled is the C
+backend, `core-wire` and `core`, and so is the program compiling it. Each
+driver times itself between reading the files and writing the C, and the two
+C files, 11.47 MB, have to be the same bytes before anything is printed. They
+are.
+
+`./run.py --runs 5`, best of five, milliseconds:
+
+| | native, clang | native, gcc | node |
+|---|---:|---:|---:|
+| compile | 8,554 | 8,094 | 5,221 |
+| the whole run | 8,620 | 8,156 | 5,366 |
+
+The native backend is 1.6× node on its own source as `geng make` builds it
+today. §NA32.4 is where that goes: with Boehm tuned it is 0.8–1.1×.
+
+### NA32.3 · What the backend's own source found
+
+§NA2 wanted the backend as its own first user because it has every shape a
+compiler has, and it found two things the corpus did not have.
+
+- **A field read through an inlined accessor.** `Result.map .text` in
+  `Geng.C.Build` did not lower, and neither did thirteen other bindings of
+  `c-backend` and `core-wire`: *"a field .text read from something that is not
+  a record"*. `Mono` makes one `Result.map` for every pointer, whose value is a
+  `$P` (D498), and the inliner opens `.text`'s lambda at that `$P` variable, so
+  the field is read from something whose type does not say its layout. D503
+  had met the same shape at a name the inliner *binds* and fixed it with
+  `refine`; this is a name it *substitutes*, which D503 did not cover. **The
+  inliner's `freshen` now keeps the concrete side of the two types at every
+  name it replaces** (compiler, `Core.Pass.Inline`), which is D503's rule
+  where it was missing, and not a new decision. `accept/accessor-through-shape-copy`
+  holds it on every target: `Result.map .text`, `Maybe.map .size` and a field
+  of what `Array.findFirst` answers, which fails on `geng-c` without the change
+  (tried) and passes with it.
+- **"No `main`" was a search of the C for a string.** `Terminal.Native` read
+  whether a program had an entry by looking for `/* no entry:` in the text
+  `Print` wrote, and the C backend's source holds that string as a literal, so
+  a program containing the backend was refused as a library. `Print.Output`
+  now has `noEntry : Maybe String`, the reason when there is no entry, and the
+  driver asks it.
+
+### NA32.4 · Where the time goes: Boehm
+
+`perf` over `MapSum` (with §NA30's `--debug-info`): **80% of the time is in
+`libgc`**, marking (`GC_mark_from`, `GC_push_contents_hdr`, 48%), sweeping and
+allocating; the three `Dict` functions are 12%. The self-compile is the same
+picture at 75%. A round of `map_sum` allocates 300 MB, 1.5 KB an insert, and
+`MapSum` collects 327 times, each marking the whole live tree:
+Boehm is neither generational nor moving, where V8's young generation
+bump-allocates and never looks at the old tree to free the garbage.
+
+Three things make it that much, each measured by a runtime with knobs
+(`GC_expand_hp`, `GC_set_free_space_divisor`, `GC_set_all_interior_pointers`
+and `GC_register_displacement`, each from the environment, the rest of
+`geng.c` as `geng make` has it), over `MapSum`, `WordCount` and the
+self-compile:
+
+1. **The heap is small.** Boehm grows the heap to about three times the live
+   data (free-space divisor 3) and collects whenever that is used: 50 MB for
+   `MapSum`, where node's resident set is 229 MB.
+2. **Every object is one byte longer.** With interior pointers on (D488's
+   default), Boehm adds a byte to every object so that a pointer one past its
+   end still points into it. A `Dict` node is two objects (§NA32.5), 16 bytes
+   and 28, which the byte makes 32 and 48; without it they are 16 and 32, and
+   `MapSum` allocates 3,693 MB where it allocated 6,096.
+3. **The allocation call.** Once the heap is big enough, `GC_malloc`'s path,
+   through a thread-local lookup in a shared library, is a third of what is
+   left.
+
+Whole runs, milliseconds, best of three (20 rounds for the two workloads,
+so not the per-round figures of §NA32.1), and the resident set:
+
+| Boehm | `MapSum` | `WordCount` | self-compile, `compile` | self, RSS |
+|---|---:|---:|---:|---:|
+| as built (D488) | 7,109 | 6,381 | 8,928 | 254 MB |
+| free-space divisor 1 | 4,445 | 4,747 | 5,933 | 382 MB |
+| initial heap 256 MB | 3,105 | 3,342 | 6,605 | 370 MB |
+| initial heap 512 MB | | | 4,861 | 628 MB |
+| interior pointers off, displacements to 4 KB | 4,997¹ | 5,095¹ | 8,526 | 192 MB |
+| the same, divisor 1 | 3,508¹ | 3,918¹ | 5,767 | 301 MB |
+| the same, initial heap 256 MB | 2,482 | 3,128 | 5,895 | 344 MB |
+| the same, initial heap 512 MB | | | 4,292 | 624 MB |
+| node | 1,560² | 2,900² | 5,221 | 440 MB |
+
+¹ without the displacements, which change nothing measurable: 2,501 and
+3,143 ms at 256 MB without them, 2,482 and 3,128 with. ² one run, under
+`/usr/bin/time`, which also gave node's resident set: 229 and 190 MB.
+
+- **Turning interior pointers off does not have to give up pointers into an
+  object.** `GC_register_displacement` for every offset below 4 KB makes a
+  pointer into the first 4 KB of any object keep it, at no measurable cost.
+  What it gives up is the end byte, so a pointer one past an object's end, or
+  into an array past its first 4 KB, no longer keeps it. Whether emitted C
+  ever keeps only such a pointer is the premise D488 left interior pointers on
+  for, and it is not measured here: every program in this section answered
+  right without them, which is not a proof.
+- **Allocating inline gains 7%.** Boehm's `GC_MALLOC_WORDS_KIND`, from free
+  lists the runtime owns (one thread allocates), took `MapSum` from 2,625 to
+  2,445 ms with interior pointers off and a 256 MB heap, and nothing with
+  them on. With them on it is also wrong unless each size is rounded past the
+  end byte: a first version handed out exact sizes and crashed, and Boehm's
+  header says the macro is for interior pointers off. The free lists also have
+  to be emptied at the start of every collection, since a list of pointer-free
+  objects is reachable only at its head. Not worth building at 7%.
+- **Node's memory is the fair comparison.** At the resident set node uses for
+  the same program, the native backend compiles itself in 0.8–1.1× node's
+  time. `WordCount` comes to 1.1× node's whole run, and `MapSum` stays 1.6×
+at any heap Boehm is given.
+
+### NA32.5 · What is left: two objects a node, and no generations
+
+- **A `Dict` node is two allocations**: `RBNode_gren_builtin` holding a
+  record. D443 flattened a constructor whose one field is a closed record into
+  one tuple on the BEAM (`Geng.Beam.Flat`), and `pre-m3-js.md` §JS4 measured
+  the same on node at 1.4× on the tree alone. `Low` lays a constructor out as
+  a struct of its fields, so the flat layout is one struct; D498 notes that
+  `Mono.shapeOf` has to agree with any unboxing `Low` does, which this is not
+  (the node stays a pointer). Unmeasured natively until it is built.
+- **A tracing collector without generations pays for the live heap on every
+  collection.** Tuning moves how often, not what each costs. The other answer
+  `DESIGN.md` §4.3c names for a native functional language is reference
+  counting with reuse analysis (Perceus, Lean, Roc): immutable values form no
+  cycles but recursive closures, and a `Dict.set` on a dict nothing else holds
+  reuses the path it copies, which is where `map_sum`'s 300 MB a round goes.
+  `core.md` C7 rejected it for `Array.set`, because it would make `set` O(1)
+  natively and O(n) on JavaScript and the BEAM, and `concurrency-native.md`
+  §N4 noted that C7's other objection, no reason to pay for it, would weaken
+  once there was one. This section is one. It is a survey, not a step.
+- **D483's `|>` rewrite not firing natively** (§NA21, registered "measure with
+  step 8"): no call to `apR` or `apL` survives in either benchmark's C, since
+  the general inliner opens every copy; what the rewrite would save natively
+  is the inliner's time at compile time, not the program's.
+
+### NA32.6 · How it is held
+
+Neither benchmark is a gate: timing is not a pass or a fail. What the
+self-compile holds is correctness: `bench/native-self/run.py` stops unless the
+native and node drivers write the same C from the same stage, which makes it
+the largest program run natively and compared. `accept/accessor-through-shape-copy`
+is the corpus's half. All ten gates pass (4,039 s); `core-golden` and `fmt`
+failed only for the new case's missing goldens and its line in
+`mono/deps.sha256`, and pass on the re-record (1,578 s). The inliner's change
+moves no golden already pinned.
+
+### NA32.7 · For Gilbert
+
+1. **Boehm's heap.** D488 left heap growth to Boehm "until a real program
+   says what to tune". Two programs say it: a free-space divisor of 1 is
+   1.3–1.6× quicker on all three for about 1.5× the memory, still under
+   node's; a fixed
+   initial heap does better on the small programs and costs its size on every
+   program, `hello` included. *Leaning: `GC_set_free_space_divisor(1)` in
+   `geng_main`, left to `GC_FREE_SPACE_DIVISOR` when that is set.*
+2. **Interior pointers.** D488 said measure them again on real programs, and
+   turning them off takes 5% off the self-compile and 20–30% off the `Dict`
+   loops, and 26–39% off what is allocated. *Leaning: off, with every
+   displacement below 4 KB registered, if a way to hold the premise can be
+   found first (a corpus run with a collection forced at every allocation,
+   which the Boehm in devbox cannot do without a debug build); otherwise left
+   on, and this table kept.*
+3. **Flat constructors in `Low`**, D443's rule natively. *Leaning: yes, built
+   and measured as the next thing, with `Geng.Beam.Flat`'s rule and the BEAM's
+   corpus cases.*
+4. **Reference counting with reuse**, `DESIGN.md` §4.3c's other native
+   collector. *Leaning: registered as a survey after M3, since it is the answer
+   to the `Dict` rows that tuning is not, and it reopens D5.*
+
+The macro half's last §NA14 item, `gren-format` over the 1.3 MB `geng fmt
+--check` measures on JavaScript, needs files and a directory walk from `os`,
+and waits for step 9.

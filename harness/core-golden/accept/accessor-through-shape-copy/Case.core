@@ -1,0 +1,116 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+named : (Array.Array { data : Basics.Int, name : String.String } -> Maybe.Maybe Basics.Int)
+named =
+  \files ->
+    app
+      Basics.apR
+      app
+        Array.findFirst
+        \f ->
+          app
+            String.$i$Eq$String$eq
+            access .name
+              f
+            "b"
+        files
+      app
+        Maybe.map
+        \found ->
+          access .data
+            access .value
+              found
+
+pick : (Result.Result String.String { size : Basics.Int, text : String.String } -> Result.Result String.String String.String)
+pick =
+  \r ->
+    app
+      Result.map
+      \$r ->
+        access .text
+          $r
+      r
+
+sizes : (Maybe.Maybe { size : Basics.Int, text : String.String } -> Maybe.Maybe Basics.Int)
+sizes =
+  \m ->
+    app
+      Maybe.map
+      \$r ->
+        access .size
+          $r
+      m
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Result.map .text"
+      .value =
+        case
+          app
+            Case.pick
+            Result.Ok#0
+              record
+                .size =
+                  2i32
+                .text =
+                  "hi"
+        of
+          (Result.Ok#0 t) ->
+            t
+          (Result.Err#1 e) ->
+            app
+              String.$i$Appendable$String$append
+              "Err "
+              e
+
+    record
+      .name =
+        "Maybe.map .size"
+      .value =
+        app
+          Basics.apR
+          app
+            Maybe.withDefault
+            -1i32
+            app
+              Case.sizes
+              Maybe.Just#0
+                record
+                  .size =
+                    7i32
+                  .text =
+                    "x"
+          String.fromInt
+    record
+      .name =
+        "findFirst's .value"
+      .value =
+        app
+          Basics.apR
+          app
+            Maybe.withDefault
+            -1i32
+            app
+              Case.named
+              array
+                record
+                  .data =
+                    1i32
+                  .name =
+                    "a"
+                record
+                  .data =
+                    2i32
+                  .name =
+                    "b"
+          String.fromInt
+

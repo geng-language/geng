@@ -1,0 +1,37 @@
+module Compile exposing (compile, isCore, report)
+
+{-| What both drivers run (`docs/m3-native.md` §NA14's macro half): a stage
+directory's files, linked, lowered and printed as C by `packages/c-backend`,
+the work `geng make` hands the backend for a `native` build. `native/` runs it
+as a native executable and `node/` on node, over the same stage.
+-}
+
+import Geng.C.Build as Build
+import Int64
+import Time
+
+
+{-| The C, or why there is none. -}
+compile : Array Build.File -> Result String String
+compile files =
+    Build.link files
+        |> Result.andThen (Build.generate { primPrototypes = False })
+        |> Result.map .text
+
+
+isCore : String -> Bool
+isCore =
+    Build.isCore
+
+
+{-| The line a driver prints: the milliseconds between the two times, which
+are taken after the files are read and before the C is written, and the
+C's length.
+-}
+report : Time.Posix -> Time.Posix -> String -> String
+report before after text =
+    "compile "
+        ++ String.fromInt (Int64.toInt (Time.inMilliseconds (Time.diff before after)))
+        ++ " ms, "
+        ++ String.fromInt (String.count text)
+        ++ " bytes of C\n"

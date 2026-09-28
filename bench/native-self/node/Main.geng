@@ -1,0 +1,55 @@
+module Main exposing (main)
+
+{-| `Compile` on node: the stage directory `SELF_IN` names, to the C file
+`SELF_OUT` names, as `native/Main.geng` does it natively.
+-}
+
+import Bytes exposing (Bytes)
+import Compile
+import Console
+import Dict
+import FileSystem
+import FileSystem.Path as Path
+import Node
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Node.getEnvironmentVariables
+        |> Task.andThen (\vars -> Task.await FileSystem.initialize (run vars))
+        |> Task.onError
+            (\problem ->
+                Console.writeErr (problem ++ "\n")
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+            )
+
+
+run : Dict.Dict String String -> FileSystem.Permission -> Task String {}
+run vars fs =
+    let
+        from =
+            Dict.get "SELF_IN" vars |> Maybe.withDefault ""
+
+        to =
+            Dict.get "SELF_OUT" vars |> Maybe.withDefault ""
+    in
+    Task.await (FileSystem.listDirectory fs (Path.fromPosixString from) |> Task.mapError FileSystem.errorToString) <| \entries ->
+    Task.await (entries |> Array.map (\entry -> Path.filenameWithExtension entry.path) |> Array.keepIf Compile.isCore |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
+    Task.await Time.now <| \before ->
+        when Compile.compile files is
+            Err problem ->
+                Task.fail problem
+
+            Ok text ->
+                Task.await Time.now <| \after ->
+                Task.await (FileSystem.writeFile fs (Bytes.fromString text) (Path.fromPosixString to) |> Task.mapError FileSystem.errorToString) <| \_ ->
+                    Console.write (Compile.report before after text)
+
+
+read : FileSystem.Permission -> String -> String -> Task String { name : String, data : Bytes }
+read fs directory name =
+    FileSystem.readFile fs (Path.fromPosixString (directory ++ "/" ++ name))
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\data -> { name = name, data = data })
