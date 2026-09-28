@@ -139,7 +139,10 @@ read against the reports and the fork's own:
   still keeps only the last cookie, since `entries()` gives it once per cookie
   and each goes through `__Dict_set`. The fork collects the entries by name
   (`src/Ext/HttpClient.js`), which keeps both cookies and leaves the `date`
-  whole. Nothing is posted about it yet.
+  whole. The reproduction, built by stock `gren` 0.6.6 against `node` at
+`ecf18b1` as a `local:` dependency, is
+`~/prj/gren-bug-reports/2026-09-28-httpclient-header-commas`. Nothing is
+posted about it yet.
 
 `node#70` stays open: the maintainer holds the fix back because changing
 `FileHandle.metadata`'s annotation is a breaking change. The fork has the
