@@ -484,3 +484,43 @@ And the cases the documents have owed since M1b:
    `node-childprocess` and `node-childprocess-spawn`.
 6. `gren-format` natively: §NA32's last macro benchmark, and the fourth program
    of D525's memory survey.
+
+## OS14 · The decisions, 2026-09-29
+
+Gilbert took the leanings on §OS12's first six questions. The seventh had no
+leaning and stays open: what an `exit` that ends the program at once does with
+what `Console` buffered is §NA26's question, and it has to be answered before
+§OS13's third step builds `exit`.
+
+- **D526 · `os`'s API is the portable one.** It is written to P5 and P6, and
+  sized by §OS2's census rather than by `node`'s surface. Every value is
+  checked against a `node` call and an Erlang `file`, `os` or `open_port` call
+  before it lands, so that `js` and `erlang` rows can be added later. It is
+  built with `c` rows only at M3. §NA34.1's question, whether `os` widens in
+  D24's hierarchy or a level goes above it, is left to D24.
+- **D527 · A regular-file call runs in place, and `poll` joins the scheduler.**
+  `geng_run_main`'s sleep becomes `poll` over every descriptor a process waits
+  on, with the earliest timer as its timeout. A pipe, `stdin` and a child's
+  pidfd are waited on there, and the stall rule becomes "no timer and no
+  descriptor". A worker thread for regular files waits for a program that
+  shows the latency (§OS4; in the register).
+- **D528 · `Path` and operating-system strings are bytes.** `Path` holds the
+  platform's bytes: `toString` repairs to UTF-8 with U+FFFD, `toBytes` and
+  `fromBytes` are exact, and `Eq` and `Ord` compare bytes on Linux. Arguments
+  and environment variables come as `String`, repaired, and as `Bytes`. This
+  answers `open-items.md`'s M7 entry for `os`.
+- **D529 · No `Stream` in `os` at M3.** Files, pipes to a child and `stdin`
+  are handles read and written in pieces, where `read` answers the next chunk
+  and an empty one at the end. Native `Stream` rows are a later piece of their
+  own, and a `Stream` over a handle comes with them.
+- **D530 · `ErrorKind` has no `WouldBlock` and no `Interrupted`.** Neither can
+  reach a program: `EAGAIN` on the runtime's own descriptors parks the process
+  until `poll` says it is ready, and `EINTR` is retried by the row. A raw one
+  that slipped through a row would arrive as `Other`, with the platform's
+  message in `detail`, which is where a row's bug belongs. Geng has no
+  `#[non_exhaustive]`, so a kind that cannot happen is a dead arm in every
+  exhaustive match. A later non-blocking API answers "not ready" in its own
+  result type, not as an error kind.
+- **D531 · A process starts with `posix_spawn`.** Its cost does not grow with
+  the heap (§OS5), and nothing runs between `fork` and `exec` in a program with
+  Boehm's threads.

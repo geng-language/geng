@@ -6314,6 +6314,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **The `os` package** (§NA16 step 9): surveyed 2026-09-29
       (`m3-os.md`), with seven questions for Gilbert (§OS12) and the build
       order after them (§OS13). Nothing built.
+      *Decided 2026-09-29 as D526–D531 (§OS14): questions 1–6 as leaned.
+      Question 7, what `exit` does with what `Console` buffered (§NA26),
+      is open and blocks §OS13's third step.*
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker
