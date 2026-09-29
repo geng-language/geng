@@ -611,19 +611,59 @@ recordStruct layout =
     "struct "
         ++ Low.recordName layout
         ++ " {\n"
-        ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape (fieldName f.field) ++ ";\n") layout)
+        ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape (fieldName f.field) ++ ";\n") (packed [ 8, 4, 2, 1 ] .shape layout))
         ++ "};\n\n"
 
 
 ctorStructDef : Low.Ctor -> String
 ctorStructDef c =
+    let
+        fields =
+            Array.indexedMap (\i s -> { name = "f" ++ String.fromInt i, shape = s }) c.fields
+    in
     "struct "
         ++ ctorStruct c
         ++ " { /* "
         ++ c.name
         ++ " */\n    int32_t tag;\n"
-        ++ String.join "" (Array.indexedMap (\i s -> "    " ++ decl s ("f" ++ String.fromInt i) ++ ";\n") c.fields)
+        ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape f.name ++ ";\n") (packed [ 4, 2, 1, 8 ] .shape fields))
         ++ "};\n\n"
+
+
+{-| A struct's members in the order that leaves the least padding (D523): by
+the alignment of their shapes, in the order given, and otherwise as they came.
+Every member is read and written by name, so only the declaration moves. A
+record takes its eight-byte members first; a constructor its four-byte ones,
+which fill the four bytes after its tag, then the smaller, then the
+eight-byte ones. A `Dict` node, a tag, a colour, an `Int` key and value and
+two subtrees, is 32 bytes where it was 40, one of Boehm's 16-byte size classes
+less.
+-}
+packed : Array Int -> (a -> Low.Shape) -> Array a -> Array a
+packed order shapeOf items =
+    Array.foldl (\align acc -> acc ++ Array.keepIf (\x -> alignment (shapeOf x) == align) items) [] order
+
+
+alignment : Low.Shape -> Int
+alignment shape =
+    when shape is
+        Low.I1 ->
+            1
+
+        Low.U ->
+            1
+
+        Low.I2 ->
+            2
+
+        Low.I4 ->
+            4
+
+        Low.F4 ->
+            4
+
+        _ ->
+            8
 
 
 {-| A constructor with no field of a type that has some: one static object,

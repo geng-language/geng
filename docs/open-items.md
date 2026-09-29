@@ -6260,7 +6260,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the inliner's substituted names now keep D503's concrete side
       (`accept/accessor-through-shape-copy`), and `Terminal.Native` asks
       `Print.Output.noEntry` rather than searching the C for a string.*
-- [ ] **Boehm's heap and interior pointers** (§NA32.4, §NA32.7 questions 1
+- [x] **Boehm's heap and interior pointers** (§NA32.4, §NA32.7 questions 1
       and 2): 75–80% of the allocation-heavy programs' time is Boehm. A
       free-space divisor of 1 is 1.3–1.6×; interior pointers off, with
       displacements below 4 KB registered, 5–30% quicker and 26–39% less
@@ -6273,13 +6273,24 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       block, and `geng-c-gc` runs the corpus with a collection every
       thousand allocations. The premise failed as §NA32.4 left it: a
       `String` or `Bytes` slice deep into a dropped value lost its bytes.*
-- [ ] **Flat constructors in `Low`** (§NA32.5, §NA32.7 question 3): D443's
+- [x] **Flat constructors in `Low`** (§NA32.5, §NA32.7 question 3): D443's
       rule natively, a `Dict` node one allocation where it is two. Leaning
       yes; Gilbert to decide.
+      *Built 2026-09-28 as D522 and D523 (§NA37): flat constructors, locals
+      that stand for their record rather than allocating it, and structs
+      packed. `map_sum` is 1.2× node where it was 4.5×, `word_count` 1.1×
+      (gcc ahead of node), and the self-compile is level with node.*
 - [ ] **Reference counting with reuse analysis natively** (§NA32.5, §NA32.7
       question 4; `DESIGN.md` §4.3c, `core.md` C7, `concurrency-native.md`
       §N4): the answer to the `Dict` rows that tuning Boehm is not. A survey,
       after M3; reopens D5.
+- [ ] **`interop/otp-state-machine`'s timer line fails under load.** "a
+      named timeout beat while armed" read `false` in `beam` twice on
+      2026-09-28, each time with all ten gates running at once (D520's run and
+      D522's), and passed with `beam` alone both times. The case times a
+      named timeout against a wait, and the full gate load stretches the
+      wait. Not looked at: the fix is a margin the case can give, or a wait
+      for an event rather than a time.
 - [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
       family of optimisations natively and on JavaScript, never on the BEAM
       and never a complexity contract. The first case is a `Dict` threaded

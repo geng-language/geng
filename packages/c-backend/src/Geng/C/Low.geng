@@ -317,11 +317,19 @@ type alias ExternRow =
     }
 
 
+{-| A constructor as `Low` lays it out. `flat` is D443's rule, natively
+(D522): a constructor whose one field is a closed record with a field is laid
+out with that record's fields as its own, in Core's order, and `flat` holds
+their names, while `fields` holds their types. The Geng program still builds
+and matches it with the record, which [`construct`](#construct) and
+[`ctorReads`](#ctorReads) turn into the fields and back.
+-}
 type alias CtorInfo =
     { data : Core.DataDecl
     , name : Core.QualName
     , tag : Int
     , fields : Array Core.Type
+    , flat : Maybe (Array String)
     }
 
 
@@ -356,8 +364,21 @@ tables program =
                         (\d acc ->
                             Array.foldl
                                 (\c inner ->
+                                    let
+                                        flat =
+                                            if Set.member (Link.key d.name) provided then
+                                                Nothing
+
+                                            else
+                                                flatRecord c.fields
+                                    in
                                     Dict.set (Link.key c.name)
-                                        { data = d, name = c.name, tag = UInt32.toInt c.tag, fields = c.fields }
+                                        { data = d
+                                        , name = c.name
+                                        , tag = UInt32.toInt c.tag
+                                        , fields = Maybe.withDefault c.fields (Maybe.map (Array.map .type_) flat)
+                                        , flat = Maybe.map (Array.map .field) flat
+                                        }
                                         inner
                                 )
                                 acc
@@ -417,6 +438,34 @@ tables program =
                 |> (\d -> Array.foldl (\b acc -> Dict.set (Link.key b.name) (binding b) acc) d program.bindings)
                 |> (\d -> Array.foldl (\e acc -> Dict.set (Link.key { home = e.home, name = e.extern.binder.name }) (extern e) acc) d program.externs)
     }
+
+
+{-| The record a constructor's one field is, when it is a closed record with
+at least one field: `Geng.Beam.Flat.recordOf`. -}
+flatRecord : Array Core.Type -> Maybe (Array Core.FieldType)
+flatRecord fields =
+    when fields is
+        [ Core.TRecord r ] ->
+            if r.row == Nothing && Array.length r.fields > 0 then
+                Just r.fields
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| How many arguments a constructor takes in the Geng program: one, the
+record, for a flat one. -}
+ctorArity : CtorInfo -> Int
+ctorArity info =
+    when info.flat is
+        Just _ ->
+            1
+
+        Nothing ->
+            Array.length info.fields
 
 
 {-| A binding's value with any type abstraction taken off, which `Mono` has
@@ -765,10 +814,19 @@ localName name path =
 -- LOWERING
 
 
+{-| A local: its C name and shape, whether it is a capture, and `inline`,
+the expression it stands for where it has no C variable of its own. That is a
+flat constructor's record, bound by a pattern: every use of the local is that
+record, made of the constructor's payloads, so a record pattern or a field
+read reads a payload and only a use of the record as a whole allocates it
+(D522). A closure that captures one captures the record, built where the
+closure is.
+-}
 type alias Local =
     { c : String
     , shape : Shape
     , captured : Bool
+    , inline : Maybe Expr
     }
 
 
@@ -829,7 +887,7 @@ lower program =
 
                         inner =
                             Array.foldl
-                                (\pair acc -> bindLocal pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False } acc)
+                                (\pair acc -> bindLocal pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False, inline = Nothing } acc)
                                 ctx
                                 (Array.map2 (\x p -> { binder = x, param = p }) lam.binders params)
                     in
@@ -1065,12 +1123,40 @@ lowerNode ctx expr =
         Core.EUpdate u ->
             when recordLayout ctx.tables expr.type_ is
                 Just layout ->
-                    XUpdate
-                        { id = ctx.path
-                        , layout = layout
-                        , base = lowerExpr (at 0 ctx) u.base
-                        , fields = Array.indexedMap (\i f -> { field = f.field, value = lowerExpr (at (i + 1) ctx) f.value }) u.fields
-                        }
+                    let
+                        base =
+                            lowerExpr (at 0 ctx) u.base
+
+                        fields =
+                            Array.indexedMap (\i f -> { field = f.field, value = lowerExpr (at (i + 1) ctx) f.value }) u.fields
+                    in
+                    when inlineRead base is
+                        -- A flat constructor's record, updated: the record
+                        -- built with the new fields in place of those
+                        -- payloads, rather than built and then copied (D522).
+                        Just _ ->
+                            XRecord
+                                { layout = layout
+                                , fields =
+                                    Array.map
+                                        (\f ->
+                                            when Array.findFirst (\n -> n.field == f.field) fields is
+                                                Just found ->
+                                                    found.value.value
+
+                                                Nothing ->
+                                                    fieldOf base layout f.field f.shape
+                                        )
+                                        layout
+                                }
+
+                        Nothing ->
+                            XUpdate
+                                { id = ctx.path
+                                , layout = layout
+                                , base = base
+                                , fields = fields
+                                }
 
                 Nothing ->
                     XCannot { why = "a record update whose type is not a record", shape = shape }
@@ -1078,7 +1164,7 @@ lowerNode ctx expr =
         Core.EAccess a ->
             when recordLayout ctx.tables a.base.type_ is
                 Just layout ->
-                    XField { base = lowerExpr (at 0 ctx) a.base, layout = layout, field = a.field, shape = shape }
+                    fieldOf (lowerExpr (at 0 ctx) a.base) layout a.field shape
 
                 Nothing ->
                     XCannot { why = "a field ." ++ a.field ++ " read from something that is not a record", shape = shape }
@@ -1328,11 +1414,16 @@ variable : Ctx -> String -> Shape -> Expr
 variable ctx name shape =
     when Dict.get name ctx.locals is
         Just local ->
-            if local.captured then
-                XCapture { name = local.c, shape = local.shape }
+            when local.inline is
+                Just e ->
+                    e
 
-            else
-                XVar { name = local.c, shape = local.shape }
+                Nothing ->
+                    if local.captured then
+                        XCapture { name = local.c, shape = local.shape }
+
+                    else
+                        XVar { name = local.c, shape = local.shape }
 
         Nothing ->
             XCannot { why = "the local " ++ name ++ " is not in scope", shape = shape }
@@ -1595,7 +1686,7 @@ globalAt ctx q type_ args shape =
     in
     when Dict.get (Link.key q) ctx.tables.ctors is
         Just info ->
-            if n == Array.length info.fields then
+            if n == ctorArity info then
                 construct ctx info type_ values shape
 
             else if n == 0 then
@@ -1679,10 +1770,98 @@ construct ctx info type_ values shape =
             XStaticData { ctor = ctor }
 
         else
-            XData { ctor = ctor, args = values }
+            when info.flat is
+                Just names ->
+                    let
+                        layout =
+                            flatLayout names ctor
+
+                        record =
+                            Maybe.withDefault (XLit { lit = LUnit, shape = U }) (Array.first values)
+                    in
+                    when withoutAt record is
+                        XRecord r ->
+                            XData { ctor = ctor, args = r.fields }
+
+                        _ ->
+                            let
+                                name =
+                                    localName "flat" (ctx.path ++ "R")
+
+                                base =
+                                    XVar { name = name, shape = P }
+                            in
+                            XLet
+                                { name = name
+                                , shape = P
+                                , value = record
+                                , body = XData { ctor = ctor, args = Array.map (\f -> XField { base = base, layout = layout, field = f.field, shape = f.shape }) layout }
+                                }
+
+                Nothing ->
+                    XData { ctor = ctor, args = values }
 
 
-{-| A constructor with a field, used as a function. -}
+{-| A flat constructor's record's layout: its fields' names at the shapes the
+constructor has them. -}
+flatLayout : Array String -> Ctor -> Array Field
+flatLayout names ctor =
+    Array.map2 (\name shape -> { field = name, shape = shape }) names ctor.fields
+
+
+{-| An expression without the locations around it. -}
+withoutAt : Expr -> Expr
+withoutAt expr =
+    when expr is
+        XAt a ->
+            withoutAt a.body
+
+        _ ->
+            expr
+
+
+{-| What a constructor pattern's arguments match, each read from `on` and at
+its type: the payloads, or for a flat constructor one record made of them,
+which a record pattern reads the payloads back out of (`fieldOf`) and a
+pattern that binds the record as a whole allocates, as the BEAM builds the
+map back (D443, D522).
+-}
+ctorReads : CtorInfo -> Ctor -> Array Core.Type -> Expr -> Array { read : Expr, type_ : Core.Type }
+ctorReads info ctor types on =
+    let
+        payload i =
+            XPayload { on = on, ctor = ctor, index = i, shape = Array.get i ctor.fields |> Maybe.withDefault P }
+    in
+    when info.flat is
+        Just names ->
+            [ { read = XRecord { layout = flatLayout names ctor, fields = Array.indexedMap (\i _ -> payload i) names }
+              , type_ = Core.TRecord { fields = Array.map2 (\name t -> { field = name, type_ = t }) names types, row = Nothing }
+              }
+            ]
+
+        Nothing ->
+            Array.indexedMap (\i t -> { read = payload i, type_ = t }) types
+
+
+{-| A record's field, taken straight from a record being built rather than
+through the record. -}
+fieldOf : Expr -> Array Field -> String -> Shape -> Expr
+fieldOf read layout field shape =
+    when withoutAt read is
+        XRecord r ->
+            when Array.findFirst (\f -> f.field == field) r.layout is
+                Just found ->
+                    Array.get found.index r.fields |> Maybe.withDefault (XField { base = read, layout = layout, field = field, shape = shape })
+
+                Nothing ->
+                    XField { base = read, layout = layout, field = field, shape = shape }
+
+        _ ->
+            XField { base = read, layout = layout, field = field, shape = shape }
+
+
+{-| A constructor with a field, used as a function. A flat one takes the
+record. -}
 ctorWrapper : Ctx -> CtorInfo -> Core.Type -> Expr
 ctorWrapper ctx info type_ =
     let
@@ -1690,7 +1869,21 @@ ctorWrapper ctx info type_ =
             ctorAt ctx.tables info type_
 
         params =
-            Array.indexedMap (\i s -> { name = "v_f" ++ String.fromInt i, shape = s }) ctor.fields
+            when info.flat is
+                Just _ ->
+                    [ { name = "v_f0", shape = P } ]
+
+                Nothing ->
+                    Array.indexedMap (\i s -> { name = "v_f" ++ String.fromInt i, shape = s }) ctor.fields
+
+        args =
+            when info.flat is
+                Just names ->
+                    flatLayout names ctor
+                        |> Array.map (\f -> XField { base = XVar { name = "v_f0", shape = P }, layout = flatLayout names ctor, field = f.field, shape = f.shape })
+
+                Nothing ->
+                    Array.map (\p -> XVar { name = p.name, shape = p.shape }) params
     in
     XClosure
         { fun =
@@ -1698,7 +1891,7 @@ ctorWrapper ctx info type_ =
             , captures = []
             , params = params
             , result = P
-            , body = XData { ctor = ctor, args = Array.map (\p -> XVar { name = p.name, shape = p.shape }) params }
+            , body = XData { ctor = ctor, args = args }
             }
         , captures = []
         }
@@ -1816,8 +2009,8 @@ liftedFun ctx binders body =
             { ctx
                 | locals =
                     Array.foldl
-                        (\pair acc -> Dict.set pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False } acc)
-                        (Array.foldl (\f acc -> Dict.set f.core { c = f.local.c, shape = f.local.shape, captured = True } acc) Dict.empty free)
+                        (\pair acc -> Dict.set pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False, inline = Nothing } acc)
+                        (Array.foldl (\f acc -> Dict.set f.core { c = f.local.c, shape = f.local.shape, captured = True, inline = Nothing } acc) Dict.empty free)
                         (Array.map2 (\x p -> { binder = x, param = p }) binders params)
                 , top = name
                 , path = ""
@@ -1834,11 +2027,16 @@ liftedFun ctx binders body =
     , captures =
         Array.map
             (\f ->
-                if f.local.captured then
-                    XCapture { name = f.local.c, shape = f.local.shape }
+                when f.local.inline is
+                    Just e ->
+                        e
 
-                else
-                    XVar { name = f.local.c, shape = f.local.shape }
+                    Nothing ->
+                        if f.local.captured then
+                            XCapture { name = f.local.c, shape = f.local.shape }
+
+                        else
+                            XVar { name = f.local.c, shape = f.local.shape }
             )
             free
     }
@@ -1871,7 +2069,7 @@ lowerLet ctx i binds body =
                 { name = name
                 , shape = shape
                 , value = value
-                , body = lowerLet (bindLocal b.binder.name { c = name, shape = shape, captured = False } ctx) (i + 1) (Array.dropFirst 1 binds) body
+                , body = lowerLet (bindLocal b.binder.name { c = name, shape = shape, captured = False, inline = Nothing } ctx) (i + 1) (Array.dropFirst 1 binds) body
                 }
 
 
@@ -1886,7 +2084,7 @@ letRec ctx binds body =
             Array.indexedMap (\i b -> { core = b.binder.name, c = localName b.binder.name (step i ctx.path ++ "R") }) binds
 
         inner =
-            Array.foldl (\n acc -> bindLocal n.core { c = n.c, shape = P, captured = False } acc) ctx names
+            Array.foldl (\n acc -> bindLocal n.core { c = n.c, shape = P, captured = False, inline = Nothing } acc) ctx names
 
         closures =
             Array.indexedMap
@@ -1960,7 +2158,7 @@ join ctx binds body shape =
 
                 withParams =
                     Array.foldl
-                        (\pair acc -> bindLocal pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False } acc)
+                        (\pair acc -> bindLocal pair.binder.name { c = pair.param.name, shape = pair.param.shape, captured = False, inline = Nothing } acc)
                         here
                         (Array.map2 (\x p -> { binder = x, param = p }) h.binders h.params)
             in
@@ -2169,14 +2367,19 @@ armOf ctx kind on onShape type_ alt shape =
                 name =
                     localName b.name ctx.path
             in
-            CatchAll
-                (XLet
-                    { name = name
-                    , shape = onShape
-                    , value = on
-                    , body = lowerExpr (bindLocal b.name { c = name, shape = onShape, captured = False } ctx) alt.body
-                    }
-                )
+            when inlineRead on is
+                Just _ ->
+                    CatchAll (lowerExpr (bindLocal b.name { c = name, shape = onShape, captured = False, inline = inlineRead on } ctx) alt.body)
+
+                Nothing ->
+                    CatchAll
+                        (XLet
+                            { name = name
+                            , shape = onShape
+                            , value = on
+                            , body = lowerExpr (bindLocal b.name { c = name, shape = onShape, captured = False, inline = Nothing } ctx) alt.body
+                            }
+                        )
 
         Core.PAs as_ ->
             let
@@ -2184,10 +2387,15 @@ armOf ctx kind on onShape type_ alt shape =
                     localName as_.binder.name ctx.path
 
                 inner =
-                    bindLocal as_.binder.name { c = name, shape = onShape, captured = False } ctx
+                    bindLocal as_.binder.name { c = name, shape = onShape, captured = False, inline = inlineRead on } ctx
 
                 wrap x =
-                    XLet { name = name, shape = onShape, value = on, body = x }
+                    when inlineRead on is
+                        Just _ ->
+                            x
+
+                        Nothing ->
+                            XLet { name = name, shape = onShape, value = on, body = x }
             in
             when armOf inner kind on onShape type_ { pattern = as_.pattern, body = alt.body } shape is
                 Labelled arm ->
@@ -2216,23 +2424,21 @@ armOf ctx kind on onShape type_ alt shape =
                             ctor =
                                 ctorAt ctx.tables info type_
 
-                            types =
-                                ctorFieldTypes info type_
+                            reads =
+                                ctorReads info ctor (ctorFieldTypes info type_) on
 
                             binding =
                                 Array.indexedFoldl
                                     (\i sub acc ->
                                         Result.andThen
                                             (\found ->
-                                                let
-                                                    fieldShape =
-                                                        Array.get i ctor.fields |> Maybe.withDefault P
+                                                when Array.get i reads is
+                                                    Just r ->
+                                                        irrefutable False ctx (ctx.path ++ "F" ++ String.fromInt i) sub r.read r.type_
+                                                            |> Result.map (\more -> found ++ more)
 
-                                                    fieldType =
-                                                        Array.get i types |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing })
-                                                in
-                                                irrefutable False ctx (ctx.path ++ "F" ++ String.fromInt i) sub (XPayload { on = on, ctor = ctor, index = i, shape = fieldShape }) fieldType
-                                                    |> Result.map (\more -> found ++ more)
+                                                    Nothing ->
+                                                        Err ("the constructor " ++ Link.key c.name ++ " matched with more arguments than it has")
                                             )
                                             acc
                                     )
@@ -2313,21 +2519,17 @@ irrefutable known ctx path pattern read type_ =
 
                     else
                         let
-                            ctor =
-                                ctorAt ctx.tables info type_
-
-                            types =
-                                ctorFieldTypes info type_
+                            reads =
+                                ctorReads info (ctorAt ctx.tables info type_) (ctorFieldTypes info type_) read
                         in
                         Array.indexedFoldl
                             (\i sub acc ->
-                                Result.andThen
-                                    (nested i
-                                        sub
-                                        (XPayload { on = read, ctor = ctor, index = i, shape = Array.get i ctor.fields |> Maybe.withDefault P })
-                                        (Array.get i types |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing }))
-                                    )
-                                    acc
+                                when Array.get i reads is
+                                    Just r ->
+                                        Result.andThen (nested i sub r.read r.type_) acc
+
+                                    Nothing ->
+                                        Err ("the constructor " ++ Link.key c.name ++ " matched with more arguments than it has")
                             )
                             (Ok [])
                             c.args
@@ -2367,7 +2569,7 @@ irrefutable known ctx path pattern read type_ =
                 shape =
                     shapeOf ctx.tables type_
             in
-            irrefutable known ctx (path ++ "A") a.pattern (XVar { name = name, shape = shape }) type_
+            irrefutable known ctx (path ++ "A") a.pattern (Maybe.withDefault (XVar { name = name, shape = shape }) (inlineRead read)) type_
                 |> Result.map (\more -> Array.pushFirst { core = a.binder.name, c = name, shape = shape, read = read } more)
 
         Core.PRecord r ->
@@ -2395,7 +2597,7 @@ irrefutable known ctx path pattern read type_ =
                                                 |> Maybe.map (\x -> x.value.type_)
                                                 |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing })
                                     in
-                                    irrefutable known ctx (step i (path ++ "S")) f.pattern (XField { base = read, layout = layout, field = f.field, shape = shapeOf ctx.tables fieldType }) fieldType
+                                    irrefutable known ctx (step i (path ++ "S")) f.pattern (fieldOf read layout f.field (shapeOf ctx.tables fieldType)) fieldType
                                         |> Result.map (\more -> found ++ more)
                                 )
                                 acc
@@ -2408,12 +2610,46 @@ bindAll : Ctx -> Array Binding -> Core.Expr -> Expr
 bindAll ctx binds body =
     let
         inner =
-            Array.foldl (\b acc -> bindLocal b.core { c = b.c, shape = b.shape, captured = False } acc) ctx binds
+            Array.foldl (\b acc -> bindLocal b.core { c = b.c, shape = b.shape, captured = False, inline = inlineRead b.read } acc) ctx binds
     in
     Array.foldr
-        (\b acc -> XLet { name = b.c, shape = b.shape, value = b.read, body = acc })
+        (\b acc ->
+            when inlineRead b.read is
+                Just _ ->
+                    acc
+
+                Nothing ->
+                    XLet { name = b.c, shape = b.shape, value = b.read, body = acc }
+        )
         (lowerExpr inner body)
         binds
+
+
+{-| A read a local may stand for rather than be bound to: a flat constructor's
+record made of its payloads, which reads nothing but the value it is in, so
+repeating it where the local is used is repeating loads (D522). -}
+inlineRead : Expr -> Maybe Expr
+inlineRead read =
+    when withoutAt read is
+        XRecord r ->
+            if Array.all isPayload r.fields then
+                Just read
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+isPayload : Expr -> Bool
+isPayload expr =
+    when withoutAt expr is
+        XPayload _ ->
+            True
+
+        _ ->
+            False
 
 
 {-| A constructor's fields' types at the type its value has. -}

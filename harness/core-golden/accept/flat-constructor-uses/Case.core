@@ -1,0 +1,854 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Box a
+  | 0 Case.Box { count : Basics.Int, item : a }
+
+data Case.Shape
+  | 0 Case.Circle { r : Basics.Int }
+  | 1 Case.Rect { h : Basics.Int, w : Basics.Int }
+  | 2 Case.Dot
+
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Box a)
+  eq =
+    Case.$i$Eq$Box$eq
+
+derived instance Basics.Eq Case.Shape
+  eq =
+    Case.$i$Eq$Shape$eq
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Box a)
+  compare =
+    Case.$i$Ord$Box$compare
+
+derived instance Basics.Ord Case.Shape
+  compare =
+    Case.$i$Ord$Shape$compare
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Box a)
+  inspect =
+    Case.$i$Inspect$Box$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Box$inspectAnnotation
+
+derived instance Inspect.Inspect Case.Shape
+  inspect =
+    Case.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Shape$inspectAnnotation
+
+
+$i$Eq$Box$eq : forall a. (Basics.Eq a) => (Case.Box a, Case.Box a -> Basics.Bool)
+$i$Eq$Box$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Box#0 $r0) ->
+              case
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .count
+                    $l0
+                  access .count
+                    $r0
+              of
+                Basics.True#0 ->
+                  app
+                    access .eq
+                      $w0
+                    access .item
+                      $l0
+                    access .item
+                      $r0
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Box : forall a. (Basics.Eq a) => { eq : (Case.Box a, Case.Box a -> Basics.Bool) }
+$i$Eq$Box =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Box$eq
+          $w0
+
+$i$Eq$Shape$eq : (Case.Shape, Case.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Circle#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Circle#0 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              access .r
+                $l0
+              access .r
+                $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Rect#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Rect#1 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .h
+                  $l0
+                access .h
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .w
+                    $l0
+                  access .w
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+          _ ->
+            Basics.False#1
+
+      Case.Dot#2 ->
+        case
+          $1
+        of
+          Case.Dot#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Case.$i$Eq$Shape$eq
+
+$i$Inspect$Box$inspect : forall a. (Inspect.Inspect a) => (Case.Box a -> String.String)
+$i$Inspect$Box$inspect =
+  \wit $w2 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Case.Box#0 $c0) ->
+          app
+            Inspect.ctor
+            "Box"
+            array
+              app
+                Inspect.arg
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "count"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Int$inspect
+                          access .count
+                            $c0
+                    record
+                      .name =
+                        "item"
+                      .value =
+                        app
+                          access .inspect
+                            $w2
+                          access .item
+                            $c0
+
+
+$i$Inspect$Box$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Box a) -> Maybe.Maybe String.String)
+$i$Inspect$Box$inspectAnnotation =
+  \wit $w3 ->
+    \$0 ->
+      Inspect.none
+
+$i$Inspect$Box : forall a. (Inspect.Inspect a) => { inspect : (Case.Box a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Box a) -> Maybe.Maybe String.String) }
+$i$Inspect$Box =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Case.$i$Inspect$Box$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Case.$i$Inspect$Box$inspectAnnotation
+          $w0
+
+$i$Inspect$Shape$inspect : (Case.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Circle#0 $c0) ->
+        app
+          Inspect.ctor
+          "Circle"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "r"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .r
+                          $c0
+      (Case.Rect#1 $c0) ->
+        app
+          Inspect.ctor
+          "Rect"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "h"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .h
+                          $c0
+                  record
+                    .name =
+                      "w"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .w
+                          $c0
+      Case.Dot#2 ->
+        app
+          Inspect.ctor
+          "Dot"
+          array
+
+
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Shape : { inspect : (Case.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Case.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Shape$inspectAnnotation
+
+$i$Ord$Box$compare : forall a. (Basics.Ord a) => (Case.Box a, Case.Box a -> Basics.Order)
+$i$Ord$Box$compare =
+  \wit $w1 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Box#0 $r0) ->
+              case
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .count
+                    $l0
+                  access .count
+                    $r0
+              of
+                Basics.EQ#1 ->
+                  app
+                    access .compare
+                      $w1
+                    access .item
+                      $l0
+                    access .item
+                      $r0
+                $o ->
+                  $o
+
+
+
+
+$i$Ord$Box : forall a. (Basics.Ord a) => { compare : (Case.Box a, Case.Box a -> Basics.Order) }
+$i$Ord$Box =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Case.$i$Ord$Box$compare
+          $w0
+
+$i$Ord$Shape$compare : (Case.Shape, Case.Shape -> Basics.Order)
+$i$Ord$Shape$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Circle#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Circle#0 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              access .r
+                $l0
+              access .r
+                $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.Rect#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Rect#1 $r0) ->
+            case
+              app
+                Basics.$i$Ord$Int$compare
+                access .h
+                  $l0
+                access .h
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .w
+                    $l0
+                  access .w
+                    $r0
+              $o ->
+                $o
+
+          (Case.Circle#0 $_0) ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      Case.Dot#2 ->
+        case
+          $1
+        of
+          Case.Dot#2 ->
+            Basics.EQ#1
+          (Case.Circle#0 $_0) ->
+            Basics.GT#2
+          (Case.Rect#1 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Shape : { compare : (Case.Shape, Case.Shape -> Basics.Order) }
+$i$Ord$Shape =
+  record
+    .compare =
+      Case.$i$Ord$Shape$compare
+
+area : (Case.Shape -> Basics.Int)
+area =
+  \shape ->
+    case
+      shape
+    of
+      (Case.Circle#0 { r = r }) ->
+        app
+          Basics.$i$Num$Int$mul
+          app
+            Basics.$i$Num$Int$mul
+            3i32
+            r
+          r
+      (Case.Rect#1 { h = h, w = w }) ->
+        app
+          Basics.$i$Num$Int$mul
+          w
+          h
+      Case.Dot#2 ->
+        0i32
+
+
+asPattern : (Case.Shape -> Basics.Int)
+asPattern =
+  \shape ->
+    case
+      shape
+    of
+      (Case.Rect#1 ({ w = w } as r)) ->
+        app
+          Basics.$i$Num$Int$add
+          app
+            Basics.$i$Num$Int$mul
+            w
+            100i32
+          access .h
+            r
+      _ ->
+        -1i32
+
+
+boxes : Array.Array (Case.Box Basics.Float)
+boxes =
+  app
+    Array.map
+    \i ->
+      Case.Box#0
+        record
+          .count =
+            i
+          .item =
+            app
+              Basics.$i$Fractional$Float$fdiv
+              app
+                Basics.toFloat
+                i
+              4.0f64
+    array
+      1i32
+      2i32
+      3i32
+
+describe : (Case.Shape -> String.String)
+describe =
+  \shape ->
+    case
+      shape
+    of
+      (Case.Circle#0 { r = r }) ->
+        app
+          String.$i$Appendable$String$append
+          "Circle r="
+          app
+            String.fromInt
+            r
+      (Case.Rect#1 { h = h, w = w }) ->
+        app
+          String.$i$Appendable$String$append
+          "Rect "
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              w
+            app
+              String.$i$Appendable$String$append
+              "x"
+              app
+                String.fromInt
+                h
+      Case.Dot#2 ->
+        "Dot"
+
+
+fromRecord : ({ h : Basics.Int, w : Basics.Int } -> Case.Shape)
+fromRecord =
+  \rec ->
+    Case.Rect#1
+      rec
+
+makers : Array.Array (({ h : Basics.Int, w : Basics.Int } -> Case.Shape))
+makers =
+  array
+    \$0 ->
+      Case.Rect#1
+        $0
+    \r ->
+      Case.Rect#1
+        update
+          r
+          .h =
+            0i32
+
+perimeter : (Case.Shape -> Basics.Int)
+perimeter =
+  \shape ->
+    case
+      shape
+    of
+      (Case.Rect#1 r) ->
+        app
+          Basics.$i$Num$Int$mul
+          2i32
+          app
+            Basics.$i$Num$Int$add
+            access .w
+              r
+            access .h
+              r
+      _ ->
+        0i32
+
+
+scaler : (Case.Shape, Basics.Int -> Basics.Int)
+scaler =
+  \shape ->
+    case
+      shape
+    of
+      (Case.Rect#1 r) ->
+        \k ->
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$mul
+              access .w
+                r
+              k
+            access .h
+              r
+      _ ->
+        \$0 ->
+          0i32
+
+
+unbox : (Case.Box a -> { count : Basics.Int, item : a })
+unbox =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Box#0 b) ->
+        b
+
+
+whole : (Case.Shape -> { h : Basics.Int, w : Basics.Int })
+whole =
+  \shape ->
+    case
+      shape
+    of
+      (Case.Rect#1 r) ->
+        r
+      _ ->
+        record
+          .h =
+            0i32
+          .w =
+            0i32
+
+
+widen : (Case.Shape -> Case.Shape)
+widen =
+  \shape ->
+    case
+      shape
+    of
+      (Case.Rect#1 r) ->
+        Case.Rect#1
+          update
+            r
+            .w =
+              app
+                Basics.$i$Num$Int$add
+                access .w
+                  r
+                10i32
+      other ->
+        other
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    made =
+      app
+        Array.map
+        \$0 ->
+          Case.Rect#1
+            $0
+        array
+          record
+            .h =
+              2i32
+            .w =
+              1i32
+          record
+            .h =
+              6i32
+            .w =
+              5i32
+  in
+    let
+      rect =
+        Case.Rect#1
+          record
+            .h =
+              4i32
+            .w =
+              3i32
+    in
+      array
+        record
+          .name =
+            "area of each"
+          .value =
+            app
+              Basics.apR
+              app
+                Basics.apR
+                array
+                  Case.Circle#0
+                    record
+                      .r =
+                        2i32
+                  rect
+                  Case.Dot#2
+                app
+                  Array.map
+                  app
+                    Basics.composeR
+                    Case.area
+                    String.fromInt
+              app
+                String.join
+                " "
+        record
+          .name =
+            "Rect as a function"
+          .value =
+            app
+              Basics.apR
+              app
+                Basics.apR
+                made
+                app
+                  Array.map
+                  Case.describe
+              app
+                String.join
+                ", "
+        record
+          .name =
+            "from a record"
+          .value =
+            app
+              Case.describe
+              app
+                Case.fromRecord
+                record
+                  .h =
+                    8i32
+                  .w =
+                    7i32
+        record
+          .name =
+            "bound whole"
+          .value =
+            app
+              Basics.apR
+              app
+                Case.whole
+                rect
+              \r ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    access .w
+                      r
+                  app
+                    String.$i$Appendable$String$append
+                    ","
+                    app
+                      String.fromInt
+                      access .h
+                        r
+        record
+          .name =
+            "as"
+          .value =
+            app
+              String.fromInt
+              app
+                Case.asPattern
+                rect
+        record
+          .name =
+            "captured"
+          .value =
+            app
+              String.fromInt
+              app
+                Case.scaler
+                rect
+                10i32
+        record
+          .name =
+            "updated"
+          .value =
+            app
+              Case.describe
+              app
+                Case.widen
+                rect
+        record
+          .name =
+            "read by field"
+          .value =
+            app
+              String.fromInt
+              app
+                Case.perimeter
+                rect
+        record
+          .name =
+            "equal to one made from a record"
+          .value =
+            case
+              app
+                Case.$i$Eq$Shape$eq
+                rect
+                app
+                  Case.fromRecord
+                  record
+                    .h =
+                      4i32
+                    .w =
+                      3i32
+            of
+              Basics.True#0 ->
+                "yes"
+              Basics.False#1 ->
+                "no"
+
+        record
+          .name =
+            "unequal after an update"
+          .value =
+            case
+              app
+                Case.$i$Eq$Shape$eq
+                app
+                  Case.widen
+                  rect
+                rect
+            of
+              Basics.True#0 ->
+                "equal"
+              Basics.False#1 ->
+                "unequal"
+
+        record
+          .name =
+            "Rect held in an array"
+          .value =
+            app
+              Basics.apR
+              app
+                Basics.apR
+                Case.makers
+                app
+                  Array.map
+                  \make ->
+                    app
+                      Case.describe
+                      app
+                        make
+                        record
+                          .h =
+                            1i32
+                          .w =
+                            9i32
+              app
+                String.join
+                ", "
+        record
+          .name =
+            "boxes of Float"
+          .value =
+            app
+              Basics.apR
+              app
+                Basics.apR
+                Case.boxes
+                app
+                  Array.map
+                  \b ->
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        access .count
+                          app
+                            Case.unbox
+                            b
+                      app
+                        String.$i$Appendable$String$append
+                        ":"
+                        app
+                          String.fromFloat
+                          access .item
+                            app
+                              Case.unbox
+                              b
+              app
+                String.join
+                " "
+        record
+          .name =
+            "boxes of String"
+          .value =
+            app
+              Basics.apR
+              app
+                Basics.apR
+                array
+                  Case.Box#0
+                    record
+                      .count =
+                        1i32
+                      .item =
+                        "one"
+                app
+                  Array.map
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Case.Box#0 { item = item }) ->
+                        item
+
+              app
+                String.join
+                ""
+

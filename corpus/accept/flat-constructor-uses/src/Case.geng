@@ -1,0 +1,150 @@
+module Case exposing (results)
+
+{-| Every way a program meets a flat constructor (D443, D522).
+
+`docs/m3-native.md` §NA37. On the BEAM and natively a constructor whose one
+field is a closed record is laid out with the record's fields as its own, and
+the record exists as a value only where the program takes it whole. Each row
+here is one of the places the backends turn the fields back into a record, or
+a record into the fields.
+
+-}
+
+
+type Shape
+    = Circle { r : Int }
+    | Rect { w : Int, h : Int }
+    | Dot
+
+
+type Box a
+    = Box { count : Int, item : a }
+
+
+{-| Matched with a record pattern, which reads the fields. -}
+area : Shape -> Int
+area shape =
+    when shape is
+        Circle { r } ->
+            3 * r * r
+
+        Rect { w, h } ->
+            w * h
+
+        Dot ->
+            0
+
+
+{-| Given a record it did not write out. -}
+fromRecord : { w : Int, h : Int } -> Shape
+fromRecord rec =
+    Rect rec
+
+
+{-| Bound whole, and handed on as a record. -}
+whole : Shape -> { w : Int, h : Int }
+whole shape =
+    when shape is
+        Rect r ->
+            r
+
+        _ ->
+            { w = 0, h = 0 }
+
+
+{-| Bound whole with `as` around a record pattern. -}
+asPattern : Shape -> Int
+asPattern shape =
+    when shape is
+        Rect ({ w } as r) ->
+            w * 100 + r.h
+
+        _ ->
+            -1
+
+
+{-| Bound whole and captured by a function. -}
+scaler : Shape -> (Int -> Int)
+scaler shape =
+    when shape is
+        Rect r ->
+            \k -> r.w * k + r.h
+
+        _ ->
+            \_ -> 0
+
+
+{-| Bound whole and updated. -}
+widen : Shape -> Shape
+widen shape =
+    when shape is
+        Rect r ->
+            Rect { r | w = r.w + 10 }
+
+        other ->
+            other
+
+
+{-| Bound whole, read by field. -}
+perimeter : Shape -> Int
+perimeter shape =
+    when shape is
+        Rect r ->
+            2 * (r.w + r.h)
+
+        _ ->
+            0
+
+
+describe : Shape -> String
+describe shape =
+    when shape is
+        Circle { r } ->
+            "Circle r=" ++ String.fromInt r
+
+        Rect { w, h } ->
+            "Rect " ++ String.fromInt w ++ "x" ++ String.fromInt h
+
+        Dot ->
+            "Dot"
+
+
+{-| `Rect` as a value, held where the passes do not open it. -}
+makers : Array ({ w : Int, h : Int } -> Shape)
+makers =
+    [ Rect, \r -> Rect { r | h = 0 } ]
+
+
+boxes : Array (Box Float)
+boxes =
+    Array.map (\i -> Box { count = i, item = toFloat i / 4 }) [ 1, 2, 3 ]
+
+
+unbox : Box a -> { count : Int, item : a }
+unbox (Box b) =
+    b
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        rect =
+            Rect { w = 3, h = 4 }
+
+        made =
+            Array.map Rect [ { w = 1, h = 2 }, { w = 5, h = 6 } ]
+    in
+    [ { name = "area of each", value = [ Circle { r = 2 }, rect, Dot ] |> Array.map (area >> String.fromInt) |> String.join " " }
+    , { name = "Rect as a function", value = made |> Array.map describe |> String.join ", " }
+    , { name = "from a record", value = describe (fromRecord { w = 7, h = 8 }) }
+    , { name = "bound whole", value = whole rect |> (\r -> String.fromInt r.w ++ "," ++ String.fromInt r.h) }
+    , { name = "as", value = String.fromInt (asPattern rect) }
+    , { name = "captured", value = String.fromInt (scaler rect 10) }
+    , { name = "updated", value = describe (widen rect) }
+    , { name = "read by field", value = String.fromInt (perimeter rect) }
+    , { name = "equal to one made from a record", value = if rect == fromRecord { w = 3, h = 4 } then "yes" else "no" }
+    , { name = "unequal after an update", value = if widen rect == rect then "equal" else "unequal" }
+    , { name = "Rect held in an array", value = makers |> Array.map (\make -> describe (make { w = 9, h = 1 })) |> String.join ", " }
+    , { name = "boxes of Float", value = boxes |> Array.map (\b -> String.fromInt (unbox b).count ++ ":" ++ String.fromFloat (unbox b).item) |> String.join " " }
+    , { name = "boxes of String", value = [ Box { count = 1, item = "one" } ] |> Array.map (\(Box { item }) -> item) |> String.join "" }
+    ]

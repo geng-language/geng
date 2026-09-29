@@ -2773,3 +2773,91 @@ Measured the day it was built, beside D520 (§NA35):
 | `MapSum`'s resident set, whole run | 97 MB | 79 MB | 229 MB |
 
 `map_sum` is 2.3× node and `word_count` 1.4×; the self-compile is 1.1×.
+
+## NA37 · Flat constructors natively (D522), and packed structs (D523)
+
+Built 2026-09-28, §NA32.7 question 3 as Gilbert answered it, with a second
+step the first one showed was needed, and a third the layout offered.
+
+### D522 · A constructor whose one field is a closed record is laid out as that record's fields
+
+D443's rule (`m2-beam-toptier.md` §TT15.5), natively. `Low`'s constructor
+table gives such a constructor, in a type the runtime does not provide, the
+record's fields as its own, in Core's order, and remembers their names
+(`CtorInfo.flat`). A `Dict` node is one struct, a tag and five fields, where
+it was a constructor holding a pointer to a record. The Geng program still
+builds and matches it with the record, and `Low` turns one into the other:
+
+- **Building one:** a record written out in place gives its fields straight
+  to the constructor. Any other record is read field by field once, from a
+  `v_flat_` temporary. A constructor used as a function takes the record.
+  The corpus never reaches that last path, since the passes turn a
+  constructor used as a value into a lambda, which is the path before it.
+- **Matching one:** a constructor pattern's argument reads as a record made
+  of the constructor's payloads. A record pattern over it reads the payloads
+  (`fieldOf`), so it allocates nothing.
+- **A local bound to that record stands for it** (`Local.inline`) and has no
+  C variable. **This was the second step.** Built without it, `map_sum` went
+  from 152 to 257 ms a round, slower than the two-object node: the case pass
+  matches `RBNode_gren_builtin { color = Red, … }` as `RBNode_gren_builtin $m2`
+  and then a record pattern on `$m2`, so every match allocated the record it
+  had just taken apart. With it, a field read or a record pattern on such a
+  local is a payload, an update of it is the record built with the new
+  fields, and only a use of it as a whole value allocates it. A closure that
+  captures one captures the record, built where the closure is.
+
+`Mono.shapeOf` is untouched (D498): the node is still a pointer, and only what
+it points to changed.
+
+### D523 · A struct's members are declared in the order that pads least
+
+A constructor's fields were declared in their order. The flat `Dict` node with
+`Int` keys and values came to 40 bytes: tag, colour, key, four bytes of
+padding, two subtrees, value and four more. `Geng.C.Print` declares a
+constructor's four-byte members first, into the four bytes after its tag,
+then its two- and one-byte ones, then the eight-byte ones. A record's members
+go from largest to smallest. Every member is read and written by name, and
+the only positional initializer, a static nullary constructor's, sets just the
+tag, so only the declarations move. The node is 32 bytes, one of Boehm's
+16-byte size classes smaller. A node with `String` keys is 40 bytes either
+way (three pointers), and `word_count` does not move.
+
+### Measured
+
+`bench/native-languages/run.py --runs 3`, ms a round, and
+`bench/native-self/run.py`:
+
+| | D521 (§NA36) | D522 | D522 and D523 | node |
+|---|---:|---:|---:|---:|
+| `map_sum`, clang | 151.8 | 96.7 | **81.3** | 66.6 |
+| `map_sum`, gcc | 153.9 | 100.3 | 83.2 | |
+| `word_count`, clang | 172.3 | 131.5 | 131.8 | 121.7 |
+| `word_count`, gcc | 150.5 | **118.2** | **117.5** | 121.7 |
+| self-compile, `compile`, clang (ms) | 5,302 | 4,775 | 4,908 | 4,770 |
+| self-compile, gcc | 5,079 | **4,521** | **4,623** | |
+| `MapSum`'s resident set | 79 MB | 88 MB | 70 MB | 229 MB |
+
+The flat node without D522's inline locals, for the record: `map_sum` 257.0,
+`word_count` 265.6, the self-compile 5,712 ms. Where it began (§NA32.1):
+`map_sum` 314.1 and `word_count` 266.3, 4.5× and 2.1× node. Now `map_sum`
+is 1.2× node, `word_count` 1.1× (gcc ahead of node), and the self-compile is
+level with node (gcc 3% ahead). The self-compile's two clang figures, 4,775 and
+4,908, are within its run-to-run spread; D523 is not what moved it.
+
+### How it is held
+
+- `accept/flat-constructor-uses` builds, matches, binds whole, binds with
+  `as`, captures, updates, compares and holds as values the constructors of a
+  type with a flat constructor, and a flat `Box a` at `Float` (an unboxed
+  `double` in the node) and at `String`. It passes on every target, stock
+  Gren's included. On the BEAM it holds D443 by the same rows. Its C has the
+  flat structs and the `v_flat_` path.
+- `geng-c` passes 192 and `geng-c-gc` 191, the two new cases among them, so
+  every native case but `json-deep` also runs with the heap collected under
+  it every thousand allocations.
+- The self-compile's C is the same from node and natively, 11,203,659 bytes.
+- `core-golden` moves only by the new case and its line in
+  `mono/deps.sha256`, and the wire reports only by its module (247). All ten
+  gates pass (4,392 s). `beam` failed beside the others on
+  `otp-state-machine`'s timer line, as it did with D520 (§NA35), and passed
+  alone (738 s); the register has it.
