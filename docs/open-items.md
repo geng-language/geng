@@ -6284,6 +6284,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       question 4; `DESIGN.md` §4.3c, `core.md` C7, `concurrency-native.md`
       §N4): the answer to the `Dict` rows that tuning Boehm is not. A survey,
       after M3; reopens D5.
+      *Widened 2026-09-29 by D525 (§NA38): one survey with three arms,
+      reference counting with reuse, D518's transient and a nursery of our
+      own in front of Boehm (mostly copying, Boehm as the old generation),
+      measured over `map_sum`, `word_count`, the self-compile, `geng fmt` and
+      programs added for patterns those lack.*
+- [ ] **Parallel marking** (§NA38.1): `GC_MARKERS=4` takes `MapSum` from
+      1.80 s to 1.51 s wall (node 1.46), at 1.97 s of CPU where it was 1.74;
+      as built Boehm marks on one thread. Could be set in `geng_main` as D520
+      set the divisor. `word_count` and the self-compile not measured; not
+      decided.
 - [ ] **`interop/otp-state-machine`'s timer line fails under load.** "a
       named timeout beat while armed" read `false` in `beam` twice on
       2026-09-28, each time with all ten gates running at once (D520's run and

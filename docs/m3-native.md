@@ -2432,6 +2432,8 @@ moves no golden already pinned.
    *Answered in part 2026-09-28: D518 (§NA33) takes updates in place wherever
    a backend can mutate, the first case being a compiler-inserted `Dict`
    transient for a loop, and this survey is to compare the two.*
+   *Widened 2026-09-29 by D525 (§NA38): a third arm, a nursery of our own in
+   front of Boehm, and a set of programs that includes `geng fmt`.*
 
 *Gilbert's answers, 2026-09-28: question 1 yes, question 2 off with the
 premise tested (a debug build of Boehm that collects at every allocation, run
@@ -2861,3 +2863,156 @@ level with node (gcc 3% ahead). The self-compile's two clang figures, 4,775 and
   gates pass (4,392 s). `beam` failed beside the others on
   `otp-state-machine`'s timer line, as it did with D520 (§NA35), and passed
   alone (738 s); the register has it.
+
+## NA38 · Where `map_sum`'s last 20% goes, and a survey with three arms (D525)
+
+Measured 2026-09-29 on the build §NA37 measured, from Gilbert's question of why
+`map_sum` is still behind node and whether the `Dict` needs reference counting
+to live with several versions of a tree at once. Nothing is built.
+
+### NA38.1 · What node does that Boehm does not
+
+`MapSum`'s whole run, 20 rounds and `Base`: 1.78 s natively under clang, 1.46 s
+on node. `perf` over the native one:
+
+| | share | about |
+|---|---:|---:|
+| marking (`GC_mark_from`, `GC_push_contents_hdr`, `GC_clear_hdr_marks`) | 29% | 510 ms |
+| allocating (`GC_malloc_kind`, `GC_malloc`, `geng_alloc`, both PLT stubs, `GC_end_stubborn_change`, the TLS lookup) | 21% | 370 ms |
+| sweeping (`GC_reclaim_generic`) | 10% | 170 ms |
+| the program (`balance`, `setHelp`, `foldl`) | 28% | 500 ms |
+
+`GC_PRINT_STATS=1`: 77 collections, every one of them full and with the world
+stopped, 551 ms together, 507 of it marking. At the last collection the live
+data is about 22 MB and the heap 62 MB.
+
+Node's run, by `--trace-gc`: 375 scavenges, 305 ms together, and 3
+mark-compacts, 24 ms. `perf stat` counts 24.7 G instructions on node against
+19.0 G natively, at 3.1 instructions a cycle against 2.2, on 1.39 CPUs against
+0.99. The emitted C does less work than V8's code does. What node has:
+
+1. **Generations.** An immutable program's new object points only at older
+   ones. The path a `Dict.set` copies away dies young, and a scavenge copies
+   out what survives and never looks at the dead path or at the old tree.
+   Boehm marks the whole live tree, about 200,000 nodes, on each of its 77
+   collections to find the same dead paths.
+2. **Bump allocation inline**, in the JIT's code. Ours is a call through the
+   PLT into `libgc`, with a thread-local lookup (§NA32.4's third item).
+3. **Helper threads.** The scavenges are parallel, and the old generation is
+   marked concurrently.
+4. **Memory.** Node's resident set is 223 MB, ours 70 MB.
+
+**Several versions of a tree need no reference counting to be correct.**
+Versions sharing subtrees is exactly what a tracing collector handles, and
+Boehm handles it now. Reference counting, like D518, is a question of speed:
+the reuse it gives when a version is the only reference.
+
+Two of Boehm's own knobs, tried from the environment on the same binary, best
+of three:
+
+| | wall | user |
+|---|---:|---:|
+| as built (one marker) | 1.80 s | 1.74 s |
+| `GC_MARKERS=2` | 1.58 s | 1.78 s |
+| `GC_MARKERS=4` | 1.51 s | 1.97 s |
+| `GC_ENABLE_INCREMENTAL=1` (one run) | 4.19 s | 3.28 s |
+| node | 1.46 s | 1.87 s |
+
+- **Parallel marking brings the wall time level with node's**, at more CPU.
+  Boehm says "Single marker thread, turning off parallel marking" as built.
+  It is one environment variable away, and like D520's divisor it could be
+  set in `geng_main` and left to the environment. It is not decided here.
+  Whether it moves `word_count` and the self-compile has not been measured.
+- **Boehm's generational mode is 2.3× slower.** It learns which pages were
+  written by protecting them, and that costs more here than the collections it
+  saves. It is not the answer to point 1.
+
+### NA38.2 · A nursery of our own in front of Boehm
+
+The third way to answer point 1, beside D518's transient and reference counting
+with reuse. **It is a swap for every allocation, not a collector for
+containers only.** Generations sort objects by age, not by type. With only
+`Dict` nodes young, every record, closure or list cell that Boehm allocated
+after a `set` could point at a young node, and a minor collection would have
+to scan Boehm's heap to find those pointers. That is the whole-heap marking it
+exists to avoid.
+
+It does not replace Boehm either. The shape to survey:
+
+- **A nursery per thread**, bump-allocated inline in the emitted C, into which
+  every object goes. This answers point 2 as well.
+- **Minor collections that mostly copy** (Bartlett's scheme). Stacks and
+  registers are still scanned conservatively, and a young object one of them
+  points at is pinned and promoted where it is. Pointers inside objects are
+  scanned precisely and rewritten. Precise stack maps, which DESIGN.md §4.3c
+  prices as a shadow stack in every emitted frame, are not needed.
+- **Boehm as the old generation.** A survivor is copied into a `GC_malloc`'d
+  block. A full collection sees the nursery as roots, or runs after a minor
+  one.
+- **A write barrier only where a value is changed after it is built.** Geng
+  code never points an old object at a young one, since an object can only
+  point at what existed before it. What mutates is a short list, which the
+  survey counts from the runtime and `Low` rather than from memory: `Array`'s
+  transient (D240), D518's transients if they are built, a recursive closure
+  filled in after it is allocated, and the runtime's builders.
+
+What it costs, to be measured:
+
+- **A layout for every object.** Copying needs to know which words are
+  pointers; Boehm needs only pointers-or-not. `Low` knows every layout, so
+  this is a header or a descriptor per tag. It is memory on every object, and
+  it takes back some of what D523 packed.
+- **Views.** A `String` or `Bytes` view points into its block (D521).
+  Copying the block means rewriting `data` from `block` and an offset, so the
+  scanner has to know a view. Large buffers would be allocated old.
+- **Rows.** A row holding a young pointer across an allocation is safe on the
+  stack, where it pins, and nowhere else. `ffi.md` would need the rule.
+- **Threads.** A value sent to another thread is promoted first, a cost on
+  §N7's message passing to be made explicit where it is paid.
+- **`geng-c-gc`** would need a mode that forces minor collections.
+
+DESIGN.md §4.3c's first condition, a single `geng_alloc()` seam, still holds
+if the seam becomes an inline function in the emitted C; the second, the
+trampoline, is untouched.
+
+What it does not give is reuse. `fill` would still allocate §NA33's 300 MB a
+round, cheaply, where reuse would allocate about 16 MB.
+
+### D525 · The native memory survey has three arms, and runs over a set of programs that do real data-structure work
+
+§NA32.7 question 4's survey, which D518 widened to compare the transient with
+reference counting, is widened again:
+
+1. **Reference counting with reuse** (Perceus, Lean, Roc; DESIGN.md §4.3c's
+   last row). Reopens D5.
+2. **D518's transient**, and whatever other in-place patterns D518 admits
+   (§NA33.2).
+3. **A nursery in front of Boehm** (§NA38.2).
+
+Each is measured over the same programs, beside today's Boehm and node, for
+time, CPU, resident set and bytes allocated. The arms can combine: a transient
+cuts allocation under either collector, and reference counting and a nursery
+each serve the cases the transient's analysis gives up on. The survey says
+which rows each moves, alone and together.
+
+**The programs** are chosen for data-structure work that looks like real code,
+not for one loop the analysis can be tuned to:
+
+- `map_sum` and `word_count` (§NA32.1): one `Dict`, built from nothing and
+  threaded through a loop, with `Int` keys and with `String` keys.
+- **The self-compile** (§NA32.2): the C backend over its own 77-file stage,
+  many structures of many shapes, some kept and some thrown away.
+- **`geng fmt` over a tree of Geng**, the formatter's own work of parsing,
+  building and laying out, over §NA14's 1.3 MB. It needs `os`'s files and a
+  directory walk (step 9). If the survey comes first, a driver with rows of its
+  own for files, as `bench/native-self/native/` has, will do.
+- **More as they are found**, each one added for a pattern the others lack: a
+  `Dict` whose old versions are kept (an undo history), one shared between
+  closures, `Array` work, and a long-running process whose live data stays
+  large. The first two are where reuse does not fire and a nursery should
+  still help; a program that keeps every version is where reference counting
+  pays its counts for nothing.
+
+Held to §NA32.6's rule: timing is not a gate. Each program's answer is checked
+against node's before it is timed, as `bench/native-languages` and
+`bench/native-self` already do.
