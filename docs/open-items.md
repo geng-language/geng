@@ -6311,6 +6311,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       reference-counting survey above.
 - [ ] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
+- [ ] **The `os` package** (§NA16 step 9): surveyed 2026-09-29
+      (`m3-os.md`), with seven questions for Gilbert (§OS12) and the build
+      order after them (§OS13). Nothing built.
+- [ ] **A regular-file call on `os` holds the scheduler for as long as it
+      takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
+      100 MB, and indefinitely on a stalled network filesystem. A worker
+      thread is the way out, at 7 µs a call where in place is 1.1. Revisit
+      when a program shows the latency.
 - [ ] **gcc is 1.5× clang on `split` and `word_count`, and 2× on `fib`**
       (§NA32.1). Not looked at.
 - [ ] **Allocating inline from Boehm's free lists** (§NA32.4): 7% on

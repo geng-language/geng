@@ -1,0 +1,20 @@
+# The `os` survey's measurements
+
+`docs/m3-os.md`. Nothing here is built into Geng: each program measures one
+question the survey asks, and the section it answers is in its header.
+
+| file | measures | § |
+|---|---|---|
+| `census.py` | what the tree's `.geng` files use of `node`'s platform modules and `Stream`, by value and by project (`-v` lists the projects) | OS2 |
+| `fsops.c`, `fsops.js` | a `stat`, and a walk that lists, stats and reads a tree, in place and through a worker thread natively, and with node's `Sync` and callback APIs | OS4 |
+| `coldread.c` | one whole-file read, cold (its pages dropped with `posix_fadvise`) and cached | OS4 |
+| `spawn.c`, `spawn.js` | starting `/bin/true` and waiting for it with a heap held: `fork`+`execve` and `posix_spawn`, and node's `spawn` and `spawnSync` | OS5 |
+
+Build the C with `gcc -O2 -o <out> <file>.c -lpthread` (with
+`NIX_HARDENING_ENABLE=""` under devbox), and run the JavaScript with devbox's
+node:
+
+    ./fsops stat <path> 200000      node fsops.js stat <path> 200000
+    ./fsops walk <dir>              node fsops.js walk <dir>
+    ./coldread <file>...
+    ./spawn <heap MB> 1000          node spawn.js <heap MB> 1000

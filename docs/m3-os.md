@@ -1,0 +1,486 @@
+# M3 · The `os` package: a survey
+
+Status: **survey, written 2026-09-29, before any code.** This is `m3-native.md`
+§NA16's ninth step. §NA12 left it as its own survey, as `geng/beam` was
+(`m2-interop.md`), with the six `node` cases §NA4 names as its first corpus.
+Every figure was measured on Linux 6.8.0 and glibc 2.39, on an AMD Ryzen 7
+8845HS (16 threads) with an NVMe disk and ext4. Native code was built with gcc
+13.3 at `-O2`, and node was v22.23.2 from `devbox.json`. The fork was at
+`a7e161e7` and `core` at `756b576`. The programs are in `bench/os-survey/`. As
+with the other surveys, these sections stay as written when the work lands
+below them.
+
+Governing decisions: **D24** (the runtime axis: `os` is portable, Linux first),
+**P4** and **D258** (capabilities, and only the application mints them), **P5**
+(the `os` API's shape: no descriptors, no `errno`, no POSIX-only concepts,
+`Int64` sizes), **P6** (`Path` is abstract), **P7** as amended by **D495** (one
+thread, §E18's scheduler, and a blocking call only where nothing else could be
+waiting), **P8** (`main : Task Never {}`, and exit in the runtime's package),
+**D57** and `m1b-bracket.md` (`bracket` closes what a failure would leak),
+**D509** (`packages/os` exists, with `Os.setExitCode` as a stopgap), **D519**
+(an application lists the runtimes it can build for) and §NA34.1 (a platform
+package that is itself portable), and `open-items.md`'s M7 entry (an
+operating-system string is bytes before it is a `String`).
+
+---
+
+## OS1 · What was asked, and what the measurements found
+
+P5 designed the shape of `os` in 2026-09 and left the contents. §NA12 names
+three things that have moved since then: `Stream` exists, operating-system
+strings are M7's, and capabilities are minted only by the application. Step 8
+added a fourth: `gren-format` natively, the last macro benchmark, waits for
+files and a directory walk (§NA32). D519 added a fifth, which is where `os` sits
+beside `node`.
+
+Nothing here is built. What the survey measured:
+
+| found | § |
+|---|---|
+| outside the corpus and `node`'s own tests, programs use **43** of the 156 values `node`'s platform modules expose, and HTTP only in `compiler-node`'s package download | OS2 |
+| **36 lines in five projects** use the fact that node's `Path` is a transparent record. Six accessors cover every one | OS3 |
+| a `stat` costs **1.1 µs** in place and **7.8 µs** through a worker thread. node, whose callback API always uses its thread pool, takes **9.5 µs** | OS4 |
+| walking and reading `/usr/include` (7,576 files, 83 MB) takes **54 ms** in place, 161 ms through a worker, 73 ms on node's `Sync` API and 400 ms on its callback API | OS4 |
+| the longest a regular-file read keeps the thread is the whole read: **1 ms for a cold 1.3 MB file** and 80 ms for a cold 100 MB one | OS4 |
+| **node forks**: with 1 GB of heap, starting `/bin/true` costs **34 ms** a child on node and **0.6 ms with `posix_spawn`** | OS5 |
+| **node loses a file name that is not UTF-8**: `listDirectory` gives `caf�` for the bytes `caf\xE9`, and opening that name fails with `ENOENT` | OS6 |
+| `Stream` is Web Streams with `js` rows only. A Geng program cannot emit into a `Source`, so natively it is C rows, not Geng | OS7 |
+| the native runtime ignores `argc` and `argv` (`geng_run_main`), so no native program can read its arguments today | OS9 |
+| the BEAM has **no file API at all** | OS10 |
+
+---
+
+## OS2 · What the tree's programs use of `node`
+
+`bench/os-survey/census.py` reads every `.geng` file outside `node`'s own
+`src/`, groups files by the project whose `geng.toml` is nearest, and counts
+references to each value the platform modules expose. A reference counts
+whether it is qualified through the import's alias or exposed by name. The
+corpus counts as one project, `.`. 46 projects import `Node`, but for most of
+them that is a benchmark writing its result to `stdout`.
+
+**By module**, with the projects that import it outside `node`'s own tests:
+
+| module | projects | what they use |
+|---|---:|---|
+| `Node` | 46 | `getEnvironment` (37 projects: arguments, `stdout`), `setExitCode` (7), `getEnvironmentVariables` (6), `getPlatform` (2), `exitWithCode` (1), signal listeners (1) |
+| `Stream` | 26 | `writeLineAsBytes` (20 projects, every one writing to `stdout`), `readUntilClosed` (4), gzip and `textDecoder` (2: package download) |
+| `FileSystem.Path` | 16 | `fromPosixString` (268 sites), `append` (129), `toPosixString` (79), `filenameWithExtension` (35), `parentPath` (15), `prepend` (12) |
+| `FileSystem` | 14 | `errorToString` (74 sites), `readFile` (39), `writeFile` (31), `remove` (22), `makeDirectory` (18), `initialize` (18), `listDirectory` (16), `checkAccess` (16) |
+| `Terminal` | 8 | `initialize` and `describe` only: is `stdout` a terminal, and how wide |
+| `ChildProcess` | 6 | `run` (13 sites), `spawn` (14), `waitForExit` (8), `streams` (4), `kill` (2) |
+| `HttpClient` | 2 | `compiler-node`'s package download, and the corpus |
+| `FileSystem.FileHandle` | 1 | the corpus only |
+| `HttpServer`, `WebSocketServer` | 1, 0 | the corpus only |
+
+**The four programs that matter most:**
+
+| program | values used | what they are |
+|---|---:|---|
+| the compiler's CLI (`vendor/gren-lang/compiler`) | 43 | 16 `FileSystem` (`readFile`, `writeFile`, `listDirectory`, `makeDirectory`, `remove`, `checkAccess`, `metadata`, `move`, `realPath`, `copyFile`, `homeDirectory`, `currentWorkingDirectory`), 9 `Path`, 6 `ChildProcess` (`git`, the BEAM and C toolchains), `Node`'s environment, variables, platform and exit code, `Stream` for `stdin` and a child's pipes |
+| `compiler-node` | 31 | the same file set, and `HttpClient` with gzip for package download |
+| `gren-format` | 14 | `readFile`, `writeFile`, `listDirectory`, `metadata`, `move`, `errorToString`, four `Path` values, the environment and `Terminal.initialize` |
+| `gren-coverage-node` | 17 | files, a temporary directory, `ChildProcess.run` |
+
+Leaving `Stream` aside, the platform modules expose 156 values, and programs
+outside the corpus and `node`'s own tests use 43 of them. **These are the ones
+no such program uses**: `FileSystem.FileHandle` as a whole (only the corpus
+opens a handle), 10 of `FileSystem`'s 12 `errorIs…` predicates, `Node.exit` and
+`exitWithCode`, `changeOwner`, `hardLink`, `watch`, `Terminal`'s raw mode,
+resize and title, and everything under `HttpServer` and `WebSocketServer`.
+The error is used in two ways: printed (74 sites) and tested for one kind,
+not-found (6) or already-exists (1).
+
+---
+
+## OS3 · `Path`: how much depends on the record
+
+P6 makes `Path` abstract because the structural equality of node's transparent
+record is wrong on Windows and on default macOS. 65 files import
+`FileSystem.Path`. Grepping them for `.root`, `.directory`, `.filename` and
+`.extension`, for a record update of those fields, and for `Path.build`, and
+reading each hit, finds **36 lines in eight files of five projects**: the
+CLI's `Terminal/Format`, `PackageInstall` and `Protobuf`, `compiler-node`'s
+`Compiler/Outline` and `Cli/Parser`, `gren-format`'s `Format` (a copy of the
+CLI's module), `gren-coverage-node` and `gren-argparse`'s tests. Hits on other
+records with a field of the same name (`Git.geng`'s `remote.root`, `Native`'s
+package `p.root`, `Corpus.root`) are left out, and so is `node-filepath`, which
+tests the record. What the 36 lines do:
+
+| they ask | lines | an accessor that answers it |
+|---|---:|---|
+| the extension, compared with `"geng"`, `"gren"` or `"js"` | 11 | `extension : Path -> String` |
+| whether the path is absolute (`root == ""`) | 5 | `isAbsolute : Path -> Bool` |
+| the file name, for a source-name or walkable-directory test | 4 | `filename : Path -> String` |
+| the same path with another extension (`{ path \| extension = "tmp" }`) | 3 | `withExtension : String -> Path -> Path` |
+| a path relative to a base, from the common prefix of two `directory` arrays (three functions: `Format`'s two copies and `Protobuf`'s) | 13 | `relativeTo : Path -> Path -> Maybe Path`, and `components : Path -> Array Path` for `Protobuf`'s comparison |
+
+So the abstract type costs these programs the six accessors and nothing else.
+Everything else in the tree goes through `fromPosixString`, `append` and
+`toPosixString`, which P6's surface keeps under other names. `fromWin32String`
+(23 sites) is the CLI and `compiler-node` asking node's question, "which syntax
+does this platform write?". On `os` that question is the platform's own, so the
+`Path` API parses the platform's syntax and has no Win32 variant.
+
+---
+
+## OS4 · Where a file operation runs
+
+D495 says the native runtime blocks "only where nothing else could be waiting".
+A file operation is where that rule meets a real choice. There are three
+places a call can run:
+
+1. **In place**, on the scheduler's thread. This is P7's original rule, and it
+   is how Rust's standard library and C do it. While the call is in the
+   kernel, nothing else in the program runs: no timer fires and no other
+   process in the tree takes a step.
+2. **On a worker thread.** The scheduler queues the request, a worker makes
+   the system call and writes an eventfd, and the scheduler, parked in
+   `poll(2)`, takes the answer. This is libuv's shape, so it is node's, and
+   Tokio's `spawn_blocking`.
+3. **Non-blocking, with readiness.** On Linux this means io_uring for files,
+   since `epoll` reports a regular file as always ready. The toolchain does not
+   have it, and it was not measured.
+
+`bench/os-survey/fsops.c` measures the first two, with one request outstanding
+at a time as a `Task` chain has it. `fsops.js` measures node's two APIs. The
+callback API runs each call on libuv's pool, and the `Sync` API runs it in
+place. Best of five, run twice, with the second run within 3% of the first:
+
+| | in place | worker thread | node `Sync` | node callback |
+|---|---:|---:|---:|---:|
+| one `stat` of a cached path | **1.1 µs** | 7.8 µs | 1.4 µs | 9.5 µs |
+| walk the compiler's `src/` (3 directories, 25 files, 0.6 MB): list, stat, read | 0.2 ms | 0.6 ms | 0.5 ms | 1.5 ms |
+| walk `/usr/include` (298 directories, 7,576 files, 83 MB) | **54 ms** | 161 ms | 73 ms | 400 ms |
+
+A worker costs about 7 µs a call, which is two context switches and the
+eventfd. Node pays about as much, because every call of node's `FileSystem`
+externs is a callback. So **native in place is about 7× node on the walk that
+node's `FileSystem` does, and native with a worker is 2.5×.** Either way, I/O
+is not what `gren-format` natively will measure. The 74-file tree that `geng
+fmt --check` takes 4.2 s over on node (`pre-m3-js.md` §JS7) is well under a
+millisecond of I/O.
+
+**What in place costs is latency, not throughput.** `coldread.c` reads a file
+whole after `posix_fadvise(DONTNEED)` has dropped its pages, which needs no
+root, and then reads it again from the page cache. Best of three:
+
+| file | cold | cached |
+|---|---:|---:|
+| 1.3 MB | 1.0 ms | 0.06 ms |
+| 100 MB | 80 ms | 44 ms |
+
+So on a local disk a regular-file call holds the scheduler for as long as it
+takes to read what was asked for. For a source file that is under a
+millisecond. For a whole 100 MB file it is tens of milliseconds, and a
+`Time.every` of 10 ms would fire late by that much. A network filesystem or a
+stalled disk can hold it indefinitely. That case is the argument for a worker
+that measurement alone does not make. Go hands the thread's scheduler context
+to another thread once a system call has taken more than 20 µs, and the
+runtime would need threads to do the same.
+
+**Pipes, a terminal's `stdin`, a child's exit and sockets are different.**
+They can wait forever, and the program has to go on while they do:
+`node-childprocess-spawn` reads a child's output beside a timer. These need
+readiness, and Linux has it for all of them. A pipe and a terminal are
+`poll`able descriptors made non-blocking. A child's exit is a pidfd
+(`pidfd_open`, Linux 5.3), which `poll` reports readable when the child ends
+and which `waitid(P_PIDFD)` reaps. That was checked on this kernel with
+`posix_spawn` and `sleep 0.2`. None of this needs a thread.
+
+**So `poll` goes in the loop §NA7 described.** Today `geng_run_main` does this:
+drain the run queue, and when it is empty, `nanosleep` to the earliest timer,
+or report the stall. With `os`, the sleep becomes `poll` over every descriptor
+some process waits on, with the earliest timer as the timeout. The stall rule
+becomes "no timer and no descriptor being waited on". A regular-file call runs
+in place, as P7 has it. A worker thread is the known way out if a program shows
+the latency, and the only way out for a network filesystem. Because `Os.File`
+is opaque (`concurrency-native.md` §N5), moving a call to a worker changes no
+signature.
+
+A worker thread would be a second thread in a Boehm program. D489 already runs
+`main` on a thread made by `GC_pthread_create`. A worker that only makes system
+calls into a buffer the requesting process keeps reachable does not need to be
+registered with Boehm, but one that allocates does.
+
+---
+
+## OS5 · Starting a process
+
+`ChildProcess` is used by six projects: the CLI runs `git`, the C compiler and
+the program it just built, and `gren-coverage-node` runs the program under test.
+`spawn.c` starts `/bin/true` and waits for it, 1,000 times, after first
+touching a heap of 10 MB or 1 GB. It does this by `fork` and `execve`, and by
+`posix_spawn`. `spawn.js` does the same on node, with `spawn`, as
+`ChildProcess.spawn`'s extern calls it, and with `spawnSync`:
+
+| | heap 10 MB | heap 1 GB |
+|---|---:|---:|
+| `fork` + `execve` | 1.05 ms | **33.3 ms** |
+| `posix_spawn` | 0.60 ms | **0.60 ms** |
+| node `spawn` | 1.90 ms | 34.3 ms |
+| node `spawnSync` | 2.08 ms | 34.6 ms |
+
+`fork` copies the parent's page tables, so its cost grows with the heap. Node
+forks too, because libuv's `uv_spawn` uses `fork` on Linux. glibc's
+`posix_spawn` uses `clone(CLONE_VM | CLONE_VFORK)` and copies nothing, so its
+cost does not depend on the heap. A Geng program that holds a large live
+heap, a compiler for one, and starts a child per file would pay node's 34 ms
+every time with `fork`.
+
+**So `os` starts a process with `posix_spawn`.** It also leaves nothing to get
+wrong between `fork` and `exec` in a program that has Boehm's threads.
+`posix_spawn_file_actions` covers what the six projects ask for: a working
+directory (`addchdir_np`, glibc 2.29), a replaced environment, and
+`stdin`/`stdout`/`stderr` inherited, sent to `/dev/null` or made pipes. `run`'s
+duration limit (`RunDuration`) is a timer that kills the child. Its output
+limit (`maximumBytesWrittenToStreams`) is a count kept on the pipes.
+
+`ChildProcess.run`'s `Shell` option (`DefaultShell` is `/bin/sh -c`) is P5
+rule 3's problem: a shell's syntax is a platform's. Node spells it `shell:
+true` everywhere, and gets `cmd.exe` on Windows. `os` can keep the option and
+say that what the shell accepts is the platform's.
+
+---
+
+## OS6 · Operating-system strings are bytes
+
+On Linux, a file name, a program argument and an environment variable are byte
+strings with no encoding. `open-items.md`'s M7 entry registers that Geng hands
+them over only as `String`, repaired to UTF-8, and that Gilbert may run in an
+EUC-KR locale. `m2-interop.md` §EI15.3 measured the BEAM's side. Node's was
+measured here with two files in one directory, `café` written in UTF-8 and the
+Latin-1 bytes `caf\xE9`:
+
+| node reads | it gets | and then |
+|---|---|---|
+| `readdirSync` of the directory | `café`, and `caf�` (bytes `63 61 66 EF BF BD`) | reading `café` gives its contents; **reading `caf�` fails with `ENOENT`** |
+| `process.argv` holding `FF 78` | `�x` | the argument's bytes are gone |
+| `process.env` holding EUC-KR `B0 A1` (가) | `��` | the value's bytes are gone |
+
+The first row is the one that matters for `os`. **A directory listing hands a
+program a name that it cannot then open**, and a formatter walking a tree that
+holds such a file would report it missing. Node's own API can take a `Buffer`
+for a path and give `{ encoding: "buffer" }` listings, and `node`'s
+`FileSystem` uses neither.
+
+So, for `os`:
+
+- **`Path` holds the platform's bytes.** On Linux that is the byte string. On
+  Windows it would be the UTF-16 units, as Rust's `OsString` does it. `append`,
+  `parent`, `filename` and `extension` split on the separator byte, which is
+  never part of a multi-byte UTF-8 or EUC-KR character. So every path a
+  listing gives back opens, whatever its bytes. `toString` repairs to UTF-8
+  with U+FFFD, for printing. `toBytes` and `fromBytes` are exact.
+  `Eq` and `Ord` compare bytes on Linux, which is P6's "platform-defined".
+- **Arguments and environment variables come both ways**, as M7 asks: the
+  `String` form, repaired as today's are, and the `Bytes` form beside it,
+  with the decoding left to the program. M3 would build the API that M7 would
+  otherwise have to replace.
+
+---
+
+## OS7 · `Stream`
+
+`geng/stream` is `runtime = "any"`, but it is Web Streams. Its 604 lines of Geng
+call 16 `js` rows in 239 lines of `Stream.js`, and it has no other
+implementation. In `node` it is what `stdin`, `stdout` and `stderr` are, and a
+child's pipes, `readFileStream` and `writeFileStream`, and an HTTP body.
+
+What the census says the tree needs from it:
+
+- **`stdout`**: 20 projects write lines to `env.stdout` with
+  `writeLineAsBytes`. Every one is a benchmark or a test runner that predates
+  `Console`, and D281 left their writers alone on purpose. `Console.write` is
+  the portable way, and it is already native (§NA6).
+- **`stdin`**: the CLI reads a yes or no from it (`PackageBump`), and
+  `bench/json/fast` reads a document.
+- **A child's pipes**: the CLI uses `ChildProcess.streams` once.
+- **Transformations**: `gzip` and `textDecoder` are in `compiler-node`'s package
+  download, which is HTTP and so post-M3 (`Os.Net`).
+
+**A Geng body cannot implement it.** A `Stream` is a queue with a parked
+reader and a parked writer: the writer waits for room, which is backpressure.
+Core's `Source` has the parked reader, but only a host can emit into one (F4),
+so nothing written in Geng can be the other end. Natively that makes `Stream` a
+set of C rows: a bounded queue in the runtime, with its two waits as §E18
+waits, plus `customTransformation`, which is handed a Geng function and so is
+§NA31's open "a `c` row handed a Geng function". It is a separate piece of work
+from `os`.
+
+What `os` needs instead is **reading and writing a handle in pieces**, and P5's
+`Os.File` already is that: `read` answers the next chunk, and an empty chunk at
+the end. The same handle type serves a file, a pipe to a child, and `stdin`.
+The difference is only where the call runs (OS4). A `Stream` over a handle can
+be added once `Stream` has native rows, as `node` builds its streams over its
+descriptors.
+
+---
+
+## OS8 · Errors
+
+P5's `Error` is `{ kind : ErrorKind, operation : String, path : Maybe Path,
+detail : String }`, with Rust's `ErrorKind`. Node's `FileSystem.Error` is
+`{ path, code, message }`, with 12 predicates over `code`. The census says
+programs do two things with an error: print it (74 sites) and ask whether it
+is not-found (6) or already-exists (1). Both are served by the kind. The
+`errno` mapping, after Rust's `decode_error_kind`:
+
+| `ErrorKind` | Linux `errno` |
+|---|---|
+| `NotFound` | `ENOENT` |
+| `PermissionDenied` | `EACCES`, `EPERM` |
+| `AlreadyExists` | `EEXIST` |
+| `NotADirectory` | `ENOTDIR` |
+| `IsADirectory` | `EISDIR` |
+| `DirectoryNotEmpty` | `ENOTEMPTY` |
+| `WouldBlock` | `EAGAIN` |
+| `Interrupted` | `EINTR` (retried by the row, so a program should not see it) |
+| `StorageFull` | `ENOSPC`, `EDQUOT` |
+| `InvalidPath` | `ENAMETOOLONG`, `ELOOP`, `EINVAL` on a path |
+| `Other` | everything else, with `strerror` in `detail` |
+
+`Interrupted` and `WouldBlock` describe the mechanism rather than the outcome,
+and with OS4's design neither reaches a program. P5 listed them after Rust's
+enum, where they exist for callers of raw non-blocking I/O, and `os` has no
+such callers. **Keeping them in the type is a promise nothing will keep**, so
+the survey's leaning is to drop both.
+
+`node-filesystem` and `node-childprocess` print node's codes (`ENOENT`) in
+their expected output. An `os` twin prints the kind.
+
+---
+
+## OS9 · The environment, capabilities and exit
+
+- **Arguments are not wired.** `geng_run_main(int argc, char **argv, void
+  *task)` discards both. The row that answers them is small. What it answers
+  is OS6's question.
+- **Capabilities** follow `node`'s shape: an opaque `Permission` per module
+  that touches the world (`File`, `Directory`, `Process`), minted by a
+  `@capability` `initialize` that only the application can call (D258).
+  Reading the environment is `@capability` as `Node.getEnvironment` is. `node`
+  has three permissions (`FileSystem`, `ChildProcess`, `Terminal`). P4 leaves
+  the granularity open. One permission for files and directories together is
+  `node`'s choice, and the census has no program that holds one without the
+  other.
+- **Exit.** `Os.setExitCode` exists (D509), with its `Int` or `UInt8` question
+  still open (§NA27). An `exit` that ends the program at once (`Node.exit`,
+  `exitWithCode`, which no program outside the corpus uses) has to flush what
+  `Console` wrote, and that is §NA26's undecided stdio question. A native
+  `exit` makes that question concrete: `fflush` and then `_exit`, or
+  `write(2)` everywhere and nothing to flush.
+- **Platform and architecture.** `node-process` asks for them and P5 does not
+  list them. Two projects in the census ask for the platform, to choose a path
+  syntax, which is OS3's `fromWin32String` question and goes away with it.
+- **`Terminal.describe`** (is `stdout` a terminal, and its width) is used by
+  every test runner, for colour. It is `isatty` and `TIOCGWINSZ`, and is
+  portable in meaning.
+
+---
+
+## OS10 · Where `os` sits: its own API, or the portable one
+
+§NA34.1 leaves this open: whether `os` should be a platform package that
+`node` and `beam` could also implement, so that most applications would need no
+`[runtime.R]` table under D519. The measurements bear on it:
+
+- **The BEAM has no file API.** `geng/beam` has processes, servers, tables and
+  application configuration, and nothing for files, directories or child
+  processes. A BEAM program that needs a file today writes its own `erlang`
+  row. So `os`'s API with `erlang` rows would be the BEAM's first file API, not
+  a second one.
+- **`node`'s API is what 14 projects are written against**, and P5 and P6 differ
+  from it in ways that are fixes, not taste: OS3's `Path`, OS6's bytes, OS8's
+  kinds, OS5's `posix_spawn` (behind the same signature). The 43 values of OS2
+  each have a `node` call that implements them. Given `js` rows, `os`'s API
+  would run on node over `fs`, with `Buffer` paths for OS6.
+- **The API's size is set by the census, not by `node`'s surface.** 43 values
+  cover every program in the tree outside the corpus. `node`'s 156 include HTTP,
+  WebSockets, watching, signals and ownership. Those stay in `node`, or move
+  to a `linux` package (P5 rule 3, D24).
+
+So **`os`'s API can be written portable from the start**. It can be written to
+P5 and P6, with every value checked against a `node` call and an Erlang
+`file`/`os`/`open_port` call before it lands, and built with `c` rows only at
+M3. §NA34.1's hierarchy question, whether `os` widens or a level goes above
+it, is D24's and does not have to be settled first. What must not happen is
+an `os` API that only C can implement.
+
+---
+
+## OS11 · The corpus
+
+§NA4's six `node` cases are the first corpus, as §NA12 said. Each gets an
+`os` twin that `geng-c` runs:
+
+| `node` case | `os` twin needs |
+|---|---|
+| `node-filepath` | `Path` from and to strings, `parent`, `append`, `filename`, `extension` |
+| `node-filehandle-metadata` | `open`, `metadata`, `close` |
+| `node-process` | arguments, variables, the exit code |
+| `node-childprocess` | `run`: success, failure in the program, failure to start, working directory, environment, duration, output limit |
+| `node-filesystem` | read, write, list, move, remove, a temporary directory, errors with their path and kind |
+| `node-childprocess-spawn` | `spawn` with pipes, reading a pipe beside a timer, `wait`, `kill`, failure to start. This is the case that needs OS4's `poll` |
+
+And the cases the documents have owed since M1b:
+
+- **`reject/no-file-leak`** (`concurrency-native.md` §N9.8, `m1b-bracket.md`):
+  an `os` program whose body fails closes its file, on every backend.
+  Natively, "closed" is checkable: a failing body in a loop of 10,000 opens
+  under `RLIMIT_NOFILE` 256.
+- **`accept/path-equality`** (P9): the same path with different case compares
+  by the platform's rule. On Linux, only `Linux` can be run, so the case holds
+  byte equality there, and the other platforms' rows wait for their ports.
+- **A name that is not UTF-8** (OS6): list a directory holding `caf\xE9`, open
+  what the listing gave, and read it back. Node fails this, so the `node`
+  twin records it as a divergence.
+- **An argument and a variable that are not UTF-8**, as
+  `interop/platform` does on the BEAM, run under `LANG=C` and under a UTF-8
+  locale.
+
+---
+
+## OS12 · For Gilbert
+
+1. **Is `os`'s API the portable one (OS10)?** It would be written to P5 and
+   P6, sized by the census, each value checked against a `node` and an Erlang
+   call, with `c` rows only at M3. The other way is `node`'s API copied
+   natively, which gives a port by swapping one dependency, at the cost of
+   node's `Path`, errors and lost file names. *Leaning: portable, with
+   §NA34.1's hierarchy question left to D24.*
+2. **Where a file call runs (OS4).** Should regular-file calls run in place, with
+   `poll` in the scheduler loop for pipes, `stdin` and a child's pidfd? The
+   other way is a worker thread from the start. *Leaning: in place plus
+   `poll`. In place is 3× faster than a worker on a walk, and the worker is a
+   change behind an opaque handle when a program shows the latency. The
+   register gets the network-filesystem case.*
+3. **`Path` and operating-system strings are bytes (OS6).** Should `Path` hold
+   the platform's bytes and give `toString` (repaired), `toBytes` and
+   `fromBytes`, with arguments and variables in both forms? This answers M7's
+   entry for `os` now. *Leaning: yes.*
+4. **No `Stream` in `os` at M3 (OS7).** Should `os` have handles that are read
+   and written in pieces, for files, pipes and `stdin`, with native `Stream`
+   rows as their own later piece? *Leaning: yes.*
+5. **`ErrorKind` without `WouldBlock` and `Interrupted` (OS8).** *Leaning:
+   drop both.*
+6. **Processes start with `posix_spawn` (OS5).** This is not a question of
+   API, only of how it is built, and it is listed so that it is seen: node
+   pays 34 ms a child at 1 GB.
+7. **§NA26 comes due with `exit`.** An `Os.exit` that ends the program at
+   once has to decide what happens to what `Console` buffered. *No leaning:
+   Gilbert postponed it (§NA26), and this is where it comes due.*
+
+## OS13 · The order, once answered
+
+1. The runtime: `poll` in `geng_run_main`'s loop, with a descriptor wait as a
+   §E18 wait beside the timer heap, the stall rule widened, and `argc`/`argv`
+   kept. `core`'s corpus must not move.
+2. `Os.Path`, pure Geng over bytes, and `node-filepath`'s twin.
+3. `Os.Env` (arguments, variables, exit) and `node-process`'s twin.
+4. `Os.File` and `Os.Directory`, and the twins of `node-filesystem` and
+   `node-filehandle-metadata`, `no-file-leak`, and the non-UTF-8 name.
+5. `Os.Process`: `run`, then `spawn` with pipes, and the twins of
+   `node-childprocess` and `node-childprocess-spawn`.
+6. `gren-format` natively: §NA32's last macro benchmark, and the fourth program
+   of D525's memory survey.

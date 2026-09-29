@@ -679,7 +679,8 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
    *Built 2026-09-28 (§NA31, D515–D517).*
 8. **The benchmark** (§NA14), and the backend compiling itself. *Built
    2026-09-28 (§NA32): both halves but `gren-format`, which waits for step 9.*
-9. **`os`**, a survey first.
+9. **`os`**, a survey first. *Surveyed 2026-09-29 in `m3-os.md`, with its
+   questions for Gilbert in §OS12.*
 10. **The embedding ABI**, a survey first, with D19 on a host's thread
     prototyped before anything is built on it.
 
