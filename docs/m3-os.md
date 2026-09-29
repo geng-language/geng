@@ -571,3 +571,58 @@ writes 100,000 lines, 2.5 MB, one `Console.write` each, best of seven:
 So a system call per write costs 0.4 to 0.9 µs, which is up to 2.5× the
 buffered time for a program that does nothing but write short lines. That is
 still faster than node, which writes to a file or a pipe on every call as well.
+
+## OS16 · Step 1: `poll` in the scheduler's loop
+
+§OS13's first step, built 2026-09-29 as D527 has it, in
+`packages/c-backend/runtime/geng_rt.c`.
+
+**A descriptor wait is a timer's twin.** `geng_io_wait(fd, events, ready,
+env)` registers one, and `geng_io_cancel` stops one that has not run. It is
+one-shot, as a timer is: `ready` runs once from the loop with poll(2)'s
+`revents`, which carry `POLLHUP` and `POLLERR` whatever was asked for, and a
+row that wants more waits again. A row makes its descriptor non-blocking and
+waits here on `EAGAIN`. That is D530's promise that `WouldBlock` never reaches
+a program. Cancelling marks the wait and takes its `ready` away, and the loop
+drops marked waits before it next polls, so a cancel costs nothing and is safe
+from inside another `ready`.
+
+**The loop.** When the run queue is empty it drops cancelled timers and
+cancelled waits. If neither a timer nor a wait is left and `main` has not
+completed, that is the stall, and the message and status 1 are D263's as
+before. Otherwise, with a wait registered, it calls `ppoll` with the earliest
+timer's deadline as the timeout, at nanosecond resolution, or with no limit
+when there is no timer. It hands on every ready descriptor in the order the
+waits were registered, and each `ready` runs what it wakes to its end, as a
+timer's `fire` does. Then it fires the earliest timer if its deadline has
+passed, read afresh, since a `ready` may have cancelled it or ended `main`.
+With no wait registered it sleeps in `nanosleep` exactly as before, so a
+program that only uses timers takes the path it took.
+
+**The arguments are kept.** `geng_run_main` stores `argc` and `argv`, and
+`geng_argc()` and `geng_argv()` answer them to the rows §OS13's third step
+writes.
+
+**How it is held.** Nothing in `core` or the corpus waits on a descriptor
+until `Os.File` and `Os.Process`. `harness/c-runtime/loop.c` drives the loop
+from C, through the runtime's own calls, as a row will. `native.py` builds it
+under its three compiles and runs six scenarios, each as its own process:
+
+| scenario | what it holds |
+|---|---|
+| `order` | a 0 ms timer, then a 20 ms timer that writes into a pipe, then the wait on the pipe's other end |
+| `timer-beside-io` | a timer ends `main` while a wait on a pipe that nothing writes is still registered |
+| `cancel-in-round` | two pipes ready in one `poll`; the first `ready` cancels the second, which does not run |
+| `hangup` | a wait on a pipe whose write end is closed is answered with `POLLHUP` |
+| `io-only` | no timer, a wait that another thread answers after 50 ms: the loop waits and does not stall |
+| `stall` | a wait registered and cancelled, and no timer: the stall message and status 1 |
+
+Each checks the arguments were kept. With the cancel's `ready = NULL` removed,
+`cancel-in-round` fails with `saw "a b"`. A loop that never fires a timer while
+a wait is registered, which this step's first draft was, hangs
+`timer-beside-io`, and the harness gives each scenario 10 s.
+
+`Console`'s rows (D532) still wait in their own `poll` when standard output
+would block, holding the scheduler. A parent that makes the descriptor
+non-blocking is rare, and D532 chose that. Parking the writer on a
+`geng_io_wait` is possible now, if a program shows the need.

@@ -34,6 +34,12 @@ captured (D68).
 values, against the JavaScript the JS backend emits for it, under the same
 three compiles. A primitive the kernel does not have yet is named, not failed.
 
+**Then the scheduler's loop** (`harness/c-runtime/loop.c`, D527, `m3-os.md`
+§OS16): waits on descriptors beside timers, written in C through the runtime's
+own calls since no row waits on one yet, each scenario a process of its own
+under the same three compiles, and the stall the loop reports when nothing is
+left to wait on.
+
 **Every binary has to agree.** clang is the default compiler and gcc the
 second configuration (D496); the third is D490's UBSan build, with
 `-fno-sanitize-recover=all`, so undefined behaviour in emitted C or the
@@ -305,6 +311,36 @@ def prim_diff() -> str | None:
     return None
 
 
+LOOP = HERE / "c-runtime" / "loop.c"
+# Each scenario of `loop.c` and what it prints; `stall` is the loop's own
+# report, on standard error, and status 1.
+LOOP_SCENARIOS = ["order", "timer-beside-io", "cancel-in-round", "hangup", "io-only"]
+STALL = "main cannot complete: it is waiting for an event that nothing still running can deliver\n"
+
+
+def runtime_loop() -> str | None:
+    """`harness/c-runtime/loop.c`: the scheduler's loop with descriptors in
+    it (D527, `m3-os.md` §OS16), each scenario a process of its own, under
+    each of the three compiles. Returns the failure, or None."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, **run.c_env()}
+    for label, compiler, flags in CONFIGS:
+        binary = WORK / ("loop-" + label.replace(" ", "-"))
+        cc = sh([str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
+                 "-o", str(binary), str(LOOP), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"], WORK, env)
+        if cc.returncode != 0 or cc.stderr.strip():
+            return f"{label} did not compile {LOOP.name} cleanly:\n" + indent(cc.stdout + cc.stderr)
+        for scenario in [*LOOP_SCENARIOS, "stall"]:
+            try:
+                ran = subprocess.run([str(binary), scenario], cwd=WORK, capture_output=True, text=True, timeout=10)
+            except subprocess.TimeoutExpired:
+                return f"{label}: {scenario} did not end in 10 s"
+            want = (1, "", STALL) if scenario == "stall" else (0, f"ok {scenario}\n", "")
+            if (ran.returncode, ran.stdout, ran.stderr) != want:
+                return f"{label}: {scenario} exited {ran.returncode}:\n" + indent(ran.stdout + ran.stderr)
+    return None
+
+
 # D511–D514's program, and the rows of it a person would break on: each arm of
 # `area`'s `when`, whose arithmetic is `core`'s, inlined (D514), and `depth`'s
 # `if`, which case-of-case rebuilds (D514), its two branches and its call.
@@ -443,6 +479,13 @@ def main() -> int:
             failures += 1
             print("[ FAIL ] the primitives")
             print(indent(failure))
+        failure = runtime_loop()
+        if failure:
+            failures += 1
+            print("[ FAIL ] the scheduler's loop")
+            print(indent(failure))
+        else:
+            print(f"[  ok  ] the scheduler's loop, under all three: {', '.join(LOOP_SCENARIOS)}, stall")
     c_app = run.build_c_backend(run.TARGETS["geng-hs"], WORK / "c-backend")
     program_failures = 0
     for program in programs:
@@ -476,7 +519,7 @@ def main() -> int:
             print(f"[  ok  ] --debug-info: every file the line table names is there, and Main.geng rows {sorted(LINE_ROWS)} have code")
     print()
     print(f"{len(programs)} programs, {len(CONFIGS)} compiles each: {len(programs) - program_failures} pass, {program_failures} fail"
-          + ("" if failures == program_failures else "; the primitives or geng run FAIL"))
+          + ("" if failures == program_failures else "; the primitives, the loop or geng run FAIL"))
     return 1 if failures else 0
 
 

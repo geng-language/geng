@@ -271,6 +271,21 @@ typedef struct geng_timer geng_timer;
 geng_timer *geng_timer_start(double delay, void (*fire)(void *env), void *env);
 void geng_timer_cancel(geng_timer *timer);
 
+/* A wait on a descriptor, beside the timers (D527): `ready` runs once from
+ * the scheduler's loop, with poll(2)'s `revents`, when `fd` is ready for
+ * `events` (`POLLIN`, `POLLOUT`) or has hung up or failed; `geng_io_cancel`
+ * stops one that has not run. A row makes its descriptor non-blocking and
+ * waits here on `EAGAIN`. While any wait is registered the program has not
+ * stalled. */
+typedef struct geng_io geng_io;
+geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short revents), void *env);
+void geng_io_cancel(geng_io *io);
+
+/* The program's arguments, as `main` was handed them: `geng_argv()[0]` is
+ * the program's name. */
+int geng_argc(void);
+char **geng_argv(void);
+
 /* The monotonic clock and the wall clock, in milliseconds. */
 double geng_now_monotonic(void);
 int64_t geng_now_wall(void);

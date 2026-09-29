@@ -9,10 +9,12 @@
  *   - **Values of every shape.** A task's value is a slot (D507); a Geng
  *     closure is called through the adapter the program generated for the
  *     shapes at the call site, so nothing here dispatches on a shape to call.
- *   - **The event loop.** When the run queue is empty the loop sleeps to the
- *     earliest timer on its heap and fires it, and when there is no timer
- *     either and `main` is still waiting, nothing can wake it: that is the
- *     stall, reported as JavaScript reports it, and exit 1 (D263).
+ *   - **The event loop.** When the run queue is empty the loop waits in
+ *     poll(2) on every descriptor a row waits on, until one is ready or the
+ *     earliest timer on its heap is due, and hands on what happened (D527).
+ *     When there is no timer and no descriptor either and `main` is still
+ *     waiting, nothing can wake it: that is the stall, reported as JavaScript
+ *     reports it, and exit 1 (D263).
  *   - **Tail calls.** None are needed: `step` is a loop over a process's own
  *     stack, which is what makes a deep `andThen` chain cost no C stack.
  *
@@ -21,11 +23,12 @@
  * two side by side.
  */
 
-#define _DEFAULT_SOURCE
+#define _GNU_SOURCE
 
 #include "geng.h"
 
 #include <errno.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -805,6 +808,97 @@ static geng_timer *heap_pop(void) {
     return top;
 }
 
+/* ---- DESCRIPTORS (D527) ---------------------------------------------------- */
+
+/* A wait on a descriptor, as a timer is one on the clock: one-shot, answered
+ * from the loop, and cancelled by marking it, since the loop drops a
+ * cancelled one before it next polls. */
+struct geng_io {
+    int fd;
+    short events;
+    void (*ready)(void *env, short revents);
+    void *env;
+    int cancelled;
+};
+
+static geng_io **ios;
+static int32_t io_count, io_capacity;
+static struct pollfd *polled;
+static geng_io **readied;
+static int32_t polled_capacity;
+
+geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short revents), void *env) {
+    geng_io *io = geng_alloc(sizeof *io);
+    io->fd = fd;
+    io->events = events;
+    io->ready = ready;
+    io->env = env;
+    io->cancelled = 0;
+    if (io_count == io_capacity) {
+        int32_t capacity = io_capacity ? io_capacity * 2 : 16;
+        geng_io **grown = geng_alloc((size_t) capacity * sizeof *grown);
+        if (io_count) memcpy(grown, ios, (size_t) io_count * sizeof *grown);
+        ios = grown;
+        io_capacity = capacity;
+    }
+    ios[io_count++] = io;
+    return io;
+}
+
+void geng_io_cancel(geng_io *io) {
+    io->cancelled = 1;
+    io->ready = NULL;
+}
+
+static void io_prune(void) {
+    int32_t kept = 0;
+    for (int32_t k = 0; k < io_count; k++)
+        if (!ios[k]->cancelled) ios[kept++] = ios[k];
+    for (int32_t k = kept; k < io_count; k++) ios[k] = NULL;
+    io_count = kept;
+}
+
+/* Wait in poll(2) for at most `wait` ms, or without a limit when it is
+ * negative, and hand on every descriptor that is ready, in the order they were
+ * waited on. A wait registered by a `ready` is polled next time round; one
+ * cancelled by an earlier `ready` in the same round is not handed on. */
+static void io_poll(double wait) {
+    if (io_count > polled_capacity) {
+        polled = geng_alloc_atomic((size_t) io_count * sizeof *polled);
+        readied = geng_alloc((size_t) io_count * sizeof *readied);
+        polled_capacity = io_count;
+    }
+    int32_t n = io_count;
+    for (int32_t k = 0; k < n; k++) polled[k] = (struct pollfd) {.fd = ios[k]->fd, .events = ios[k]->events};
+    struct timespec t, *limit = NULL;
+    if (wait >= 0) {
+        long long ns = (long long) (wait * 1e6);
+        t = (struct timespec) {(time_t) (ns / 1000000000LL), (long) (ns % 1000000000LL)};
+        limit = &t;
+    }
+    if (ppoll(polled, (nfds_t) n, limit, NULL) <= 0) return;
+    int32_t count = 0;
+    for (int32_t k = 0; k < n; k++)
+        if (polled[k].revents) {
+            readied[count] = ios[k];
+            polled[count].revents = polled[k].revents;
+            ios[k]->cancelled = 1;
+            count++;
+        }
+    io_prune();
+    for (int32_t k = 0; k < count; k++) {
+        geng_io *io = readied[k];
+        readied[k] = NULL;
+        /* Marked above so that the loop drops it; a cancel since has taken
+         * its `ready` away. */
+        if (io->ready) {
+            void (*ready)(void *, short) = io->ready;
+            io->ready = NULL;
+            ready(io->env, polled[k].revents);
+        }
+    }
+}
+
 /* ---- MAIN ------------------------------------------------------------------ */
 
 static int main_done;
@@ -826,26 +920,39 @@ void geng_debug_log(void *tag, void *text) {
     fputc('\n', stderr);
 }
 
+static int program_argc;
+static char **program_argv;
+
+int geng_argc(void) { return program_argc; }
+char **geng_argv(void) { return program_argv; }
+
 int geng_run_main(int argc, char **argv, void *task) {
-    (void) argc;
-    (void) argv;
+    program_argc = argc;
+    program_argv = argv;
     empty_context = geng_array_alloc(0, sizeof(void *), 0);
     raw_spawn(then(T_AND_THEN, c_cont(main_ended, NULL), task));
     while (!main_done) {
         while (heap_count > 0 && heap[0]->cancelled) heap_pop();
-        if (heap_count == 0) {
+        io_prune();
+        if (heap_count == 0 && io_count == 0) {
             fflush(stdout);
             fprintf(stderr, "main cannot complete: it is waiting for an event that nothing still running can deliver\n");
             return 1;
         }
-        double wait = heap[0]->deadline - geng_now_monotonic();
-        if (wait > 0) {
+        double wait = heap_count > 0 ? heap[0]->deadline - geng_now_monotonic() : -1;
+        if (io_count > 0) {
+            io_poll(heap_count > 0 && wait < 0 ? 0 : wait);
+        } else if (wait > 0) {
             struct timespec t = {(time_t) (wait / 1000.0), (long) (((long long) (wait * 1e6)) % 1000000000LL)};
             while (nanosleep(&t, &t) != 0 && errno == EINTR) {
             }
         }
+        /* What a descriptor woke may have ended `main`, or cancelled the
+         * timer, and the deadline is read again after the wait. */
+        while (heap_count > 0 && heap[0]->cancelled) heap_pop();
+        if (main_done || heap_count == 0 || heap[0]->deadline > geng_now_monotonic()) continue;
         geng_timer *due = heap_pop();
-        if (!due->cancelled) due->fire(due->env);
+        due->fire(due->env);
     }
     fflush(stdout);
     fflush(stderr);
