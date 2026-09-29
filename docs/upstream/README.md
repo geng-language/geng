@@ -51,7 +51,7 @@ corpus entry changes colour on its own.
 | `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68) |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70), open — held back as a breaking change |
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72), fixed on `main` 2026-09-27, not yet released |
-| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix, not yet released; follow-up [comment](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409) posted 2026-09-28 |
+| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix; follow-up [comment](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409) posted 2026-09-28; fixed on `main` 2026-09-29 (`58e0688`), not yet released |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
@@ -175,6 +175,26 @@ read against the reports and the fork's own:
   > `headersDistinct` gets real per-line values, but the `fetch` path doesn't
   > have an equivalent. So the duplicated-header test might be asking for
   > something `fetch` can't give.
+
+  **Fixed on `main` on 2026-09-29 by `58e0688`**, not yet released. `send`
+  now collects `Headers`' entries by name, which is the report's fix and the
+  fork's, and the duplicated-header test was rewritten to ask for what `fetch`
+  gives: two `set-cookie` values apart and a repeated `dups` as the one value
+  `"dup1, dup2"`. The comma reproduction, built by stock `gren` 0.6.6 against
+  `node` at `58e0688` and run against `https://github.com` on 2026-09-29, gives
+  `date` as one value and GitHub's three cookies whole.
+
+  The same commit adds `HttpServer.Response.appendHeader`, so a server can send
+  a header more than once, which it needs for a second cookie; a response's
+  headers become a `Dict String (Array String)`. **It keys the Dict on the name
+  as the caller spelled it**, while node's `setHeader`, which each entry goes
+  to, matches names without case. Measured with a stock-built server and `curl`:
+  `appendHeader "set-cookie"` twice sends both lines, and `appendHeader
+  "Set-Cookie" "a=1"` then `appendHeader "set-cookie" "b=2"` sends only
+  `set-cookie: b=2`. `setHeader` had the same keying before, where the Dict's
+  order decided which spelling won. The fork carries `appendHeader` with the
+  names lowercased (`docs/m1b-extern.md` §H16.7, D524). Gilbert is holding the
+  report until upstream releases the function, since it is unreleased code.
 
 `node#70` stays open: the maintainer holds the fix back because changing
 `FileHandle.metadata`'s annotation is a breaking change. The fork has the

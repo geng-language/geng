@@ -1123,6 +1123,45 @@ checked when its file was ported:
 
 The four reports wait for Gilbert's review.
 
+### H16.7 · A response header sent more than once — **D524, 2026-09-29**
+
+`HttpServer.Response.setHeader` kept one string per header name, so a server
+could not set two cookies: `set-cookie` lines cannot be joined into one, since a
+cookie's `expires` has a comma in it (RFC 6265 §3). Upstream's `58e0688`, the
+commit that finished node#71 on the client, adds `appendHeader` for it
+(`docs/upstream/README.md`).
+
+**D524.** The fork carries `appendHeader`, and both it and `setHeader` store the
+header name lowercased. A response's headers are a `Dict String (Array
+String)`; `setHeader` replaces a name's values with its one, and `appendHeader`
+adds a value after them. `respond` in `src/Ext/HttpServer.js` hands each array
+to node's `setHeader`, which writes a line per value, so the JavaScript did not
+change. The lowercasing is where the fork departs from upstream. Node's
+`setHeader` matches names without case, so a Dict keyed on the name as it was
+spelled holds `"Set-Cookie"` and `"set-cookie"` apart, and the second
+`setHeader` call replaces the first: measured on a server built by stock `gren`
+against `58e0688`, appending `a=1` as `"Set-Cookie"` and `b=2` as
+`"set-cookie"` sends only `b=2`. The names are lowercase on the wire, which
+HTTP/2 requires anyway, and no client may depend on the case of a name.
+
+**What holds it:** `node-http-client`'s suite, which `suites.py` now holds to
+19 checks, not 17. Its server gains upstream's `/multi-headers` route, with the
+first cookie appended as `"Set-Cookie"`, and `/replaced-headers`, which appends
+two values under two spellings and then sets a third under another. The client
+reads back both cookies apart, `dups` as the one value `"dup1, dup2"` `fetch`
+joins it to, and `three` alone. With the lowercasing taken out, the two new
+checks fail (16 pass, 3 fail, the third being the client's exit).
+
+Gates: all ten pass. `suites`, `run` (2,453 case-runs, 2,148 pass, 41
+diverge, 264 skip), `native`, `wire`, `cache`, `proto` and `resolve` passed
+in the first run (4,424 s). `core-golden`, `fmt` and `beam` failed there on the
+goldens this change moves, and passed (1,766 s) once they were recorded:
+`deps.sha256` and its `passed` and `mono` copies for `HttpServer.Response` and
+`Internal.Response`, and `node-http-server`'s link, which reaches 67 bindings
+as emitted, not 54, and 26 fields, not 23. `beam` compares the Geng linker with
+that link golden, so it failed with it. `wire`'s reports move by the two
+modules.
+
 ## H17 · Step 6 · `core`'s effects as `@extern` — **DONE, 2026-09-15 (D205)**
 
 Step 6 moves the kernel code behind `core`'s effects to `@extern`: `Time`,

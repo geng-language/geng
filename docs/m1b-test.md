@@ -804,7 +804,7 @@ by `suites.py`. This takes the gate from 10 suites to 19.
 | `node/integration-tests/child-process` | `node-test` | 3 |
 | `node/integration-tests/signals` | `node-test` | 3 |
 | `node/integration-tests/http-server` | `node-test` | 8 |
-| `node/integration-tests/http-client` | `node-test` | 17 |
+| `node/integration-tests/http-client` | `node-test` | 17 (19 from D524, `m1b-extern.md` §H16.7) |
 | `node/integration-tests/websocket` | `node-test` | 13 |
 | `core/integration_tests` | `test-runner-node` | 1,022 |
 | `gren-argparse/tests` | `test-runner-node` | 136 |

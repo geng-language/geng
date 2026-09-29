@@ -180,7 +180,7 @@ SUITES = [
     Suite(
         "node-http-client",
         "vendor/gren-lang/node/integration-tests/http-client",
-        [Run("Tests", {"passed": 17, "failed": 0}, output="tests-app", script="test/requests.mjs")],
+        [Run("Tests", {"passed": 19, "failed": 0}, output="tests-app", script="test/requests.mjs")],
         kind="node-test",
         prebuild=[("vendor/gren-lang/node/integration-tests/http-client", "TestsServer", "server-app")],
     ),
