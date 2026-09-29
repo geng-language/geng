@@ -6266,6 +6266,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       displacements below 4 KB registered, 5–30% quicker and 26–39% less
       allocated. Gilbert to decide; the premise of turning interior pointers
       off has no test yet.
+      *Question 1 built 2026-09-28 as D520 (§NA35): a free-space divisor of
+      1, and the self-compile is 1.1× node where it was 1.7×. Question 2 is
+      answered (off, with the premise tested) and is to be built.*
 - [ ] **Flat constructors in `Low`** (§NA32.5, §NA32.7 question 3): D443's
       rule natively, a `Dict` node one allocation where it is two. Leaning
       yes; Gilbert to decide.

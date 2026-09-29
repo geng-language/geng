@@ -1,7 +1,10 @@
 /* The runtime's memory, its crash and its entry (docs/m3-native.md §NA24).
  *
  * D488: Boehm behind `geng_alloc` and its atomic twin, with interior pointers
- * on (its default), marking serial, and heap growth its own policy.
+ * on (its default) and marking serial. D520: a free-space divisor of 1, so the
+ * heap grows to about twice the live data before it collects, where Boehm's
+ * default of 3 collected MapSum 327 times (§NA32.4); GC_FREE_SPACE_DIVISOR in
+ * the environment still sets it.
  *
  * D489: the program runs on one thread `GC_pthread_create` makes, with a 1 GiB
  * stack and a 1 MiB guard page, which `main` waits for. The thread has its own
@@ -95,6 +98,8 @@ static void *program_thread(void *arg) {
 
 int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
     GC_set_markers_count(1);
+    /* Before GC_INIT, which reads GC_FREE_SPACE_DIVISOR over it. */
+    GC_set_free_space_divisor(1);
     GC_INIT();
     geng_program program = {entry, argc, argv, 0};
     pthread_attr_t attr;

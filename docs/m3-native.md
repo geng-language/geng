@@ -2643,3 +2643,42 @@ would need no `[runtime.R]` table. That needs `os` to be something `node` and
 `beam` sit below in D24's hierarchy, either by `os` itself widening or by a
 level above all three, which amends D24. It is not decided here, and D519
 stands either way.
+
+## NA35 · Boehm collects at twice the live data (D520)
+
+Built 2026-09-28, §NA32.7 question 1 as Gilbert answered it.
+
+### D520 · A free-space divisor of 1
+
+`geng_main` calls `GC_set_free_space_divisor(1)` before `GC_INIT`, so the heap
+grows to about twice the live data before Boehm collects, where its default of
+3 collected at about a third more. `GC_INIT` reads `GC_FREE_SPACE_DIVISOR`
+over it, so a person can still set it from the environment.
+`GC_FREE_SPACE_DIVISOR=3` gives back the old heap (tried: `MapSum` 6.3 s where
+the default is now 4.0 s).
+
+Measured the day it was built, the same programs as §NA32.1 and §NA32.2:
+
+| | before (§NA32) | D520 | node |
+|---|---:|---:|---:|
+| `map_sum`, ms a round, clang | 314.1 | 200.2 | 70.7 |
+| `map_sum`, gcc | 318.6 | 204.7 | |
+| `word_count`, clang | 266.3 | 219.2 | 125.8 |
+| `word_count`, gcc | 179.3 | 176.7 | |
+| `split`, clang | 14.1 | 11.3 | 8.8 |
+| self-compile, `compile`, clang (ms) | 8,928 | 5,583 | 5,019 |
+| self-compile, gcc | | 5,516 | |
+| `MapSum`'s resident set, whole run | 61 MB | 97 MB | 229 MB |
+
+`bench/native-languages/run.py --runs 3` and `bench/native-self/run.py`; the
+resident set is `/usr/bin/time`'s, and node's is §NA32.4's. The self-compile
+is now 1.1× node, and `map_sum` 2.8× (it was 4.5×). What is left on the `Dict`
+rows is §NA32.7 questions 2 and 3, and D518.
+
+### How it is held
+
+The divisor is a timing matter, not a correctness one, so no case holds it.
+All ten gates pass (4,162 s); `run`'s `geng-c` is 190 cases as before. `beam`
+failed once beside the other nine, on `interop/otp-state-machine`'s "a named
+timeout beat while armed", a line about timers, and passed alone (745 s).
+D520 changes nothing the BEAM runs.
