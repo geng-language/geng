@@ -305,7 +305,12 @@ void geng_print_string(void *value);
 int geng_run_main(int argc, char **argv, void *task);
 
 /* The status `geng_run_main` answers when `main` completes: 0 unless a row set
- * it (the `os` package's `Os.setExitCode`, §NA27). The last one set wins. */
+ * it (the `os` package's `Os.Env.setExitCode`, §NA27). The last one set wins. */
 void geng_set_exit_status(int32_t status);
+
+/* End the program now with `status`, from a row (`Os.Env.exitWithCode`,
+ * m3-os.md §OS18): what stdio holds is written through, as when `main`
+ * completes, and nothing still running is waited for. */
+_Noreturn void geng_exit(int32_t status);
 
 #endif

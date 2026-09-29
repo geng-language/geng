@@ -6320,6 +6320,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Question 7 answered the same day as D532: `Console` is unbuffered.*
       *§OS13 step 1 built as §OS16 (the loop's `poll`, `argc`/`argv`), step 2
       as §OS17 (`Os.Path`, D533).*
+      *Step 3 built as §OS18 (`Os.Env`, D534); `Os.setExitCode` moved there.*
 - [ ] **Two repairs of bytes that are not UTF-8** (`m3-os.md` §OS17, D533).
       `Os.Path` gives one U+FFFD for each maximal subpart, as JavaScript's
       `TextDecoder` does; `geng/beam`'s `text` gives one for each byte, so
@@ -6327,6 +6328,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       repairs arguments and variables and should use `Os.Internal.repair`;
       whether `geng/beam` changes to match, or the repair moves to `core`,
       is open.
+      *§OS18 does: `Os.Env` repairs arguments and variables with it.*
 - [ ] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by
@@ -6406,6 +6408,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       POSIX parent sees mod 256 (Go's `os.Exit` does the same, measured). To
       be decided, with where `setExitCode` lives, by the `os` survey (§NA16
       step 9).
+      *Where it lives is settled: `Os.Env.setExitCode`, beside
+      `exitWithCode`, which takes an `Int` too (§OS18, D534). The width is
+      still open.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

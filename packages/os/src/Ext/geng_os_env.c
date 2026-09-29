@@ -1,0 +1,70 @@
+/* `Os.Env`'s rows (geng-lang docs/m3-os.md §OS18): D193's convention in C, as
+ * `core`'s are, answering at once with nothing to cancel. The arguments and
+ * the variables are handed over as the bytes the kernel gave, and `Os.Env`
+ * repairs them to `String`s (D528). */
+
+#include <string.h>
+
+#include "geng.h"
+
+extern char **environ;
+
+static geng_bytes *bytes(const char *s, size_t n) {
+    geng_bytes *b = geng_alloc(sizeof *b + n);
+    b->length = (int32_t) n;
+    b->pad = 0;
+    b->data = (uint8_t *) (b + 1);
+    b->buffer = NULL;
+    b->block = NULL;
+    memcpy(b->data, s, n);
+    return b;
+}
+
+/* The arguments after the program's name. */
+geng_cancel geng_os_env_args(geng_wait *wait) {
+    int argc = geng_argc();
+    char **argv = geng_argv();
+    int32_t count = argc > 1 ? argc - 1 : 0;
+    geng_array *args = geng_array_alloc(count, sizeof(void *), 0);
+    void **items = geng_array_items(args);
+    for (int32_t k = 0; k < count; k++) items[k] = bytes(argv[k + 1], strlen(argv[k + 1]));
+    geng_succeed(wait, geng_slot_P(args));
+    return (geng_cancel) {0};
+}
+
+/* Every variable in `environ`'s order, each a two-element array of its name
+ * and its value, split at the first `=` after the name's first byte, as
+ * Rust's `vars_os` does. An entry with no `=` there has no value and is left
+ * out, as Rust and Python leave it. */
+geng_cancel geng_os_env_variables(geng_wait *wait) {
+    int32_t count = 0;
+    for (char **e = environ; *e != NULL; e++) {
+        if (**e != 0 && strchr(*e + 1, '=') != NULL) count++;
+    }
+    geng_array *variables = geng_array_alloc(count, sizeof(void *), 0);
+    void **items = geng_array_items(variables);
+    int32_t k = 0;
+    for (char **e = environ; *e != NULL && k < count; e++) {
+        char *equals = **e == 0 ? NULL : strchr(*e + 1, '=');
+        if (equals == NULL) continue;
+        geng_array *pair = geng_array_alloc(2, sizeof(void *), 0);
+        void **two = geng_array_items(pair);
+        two[0] = bytes(*e, (size_t) (equals - *e));
+        two[1] = bytes(equals + 1, strlen(equals + 1));
+        items[k++] = pair;
+    }
+    geng_succeed(wait, geng_slot_P(variables));
+    return (geng_cancel) {0};
+}
+
+geng_cancel geng_os_env_setExitCode(int32_t code, geng_wait *wait) {
+    geng_set_exit_status(code);
+    geng_succeed(wait, geng_slot_U(0));
+    return (geng_cancel) {0};
+}
+
+/* Never answers: the program ends here. */
+geng_cancel geng_os_env_exitWithCode(int32_t code, geng_wait *wait) {
+    (void) wait;
+    geng_exit(code);
+}

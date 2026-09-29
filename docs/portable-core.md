@@ -374,7 +374,7 @@ end of the program. So:
 Exit status is `0` when `main` completes, and non-zero on a crash
 (`Debug.todo`, incomplete match, stack exhaustion). A program that wants a
 chosen non-zero status uses its runtime package's explicit exit (node's
-`exitWithCode`, `Os.Env.exit` on `os`); `core` has no exit, because the browser
+`exitWithCode`, `Os.Env.exitWithCode` on `os`, `m3-os.md` §OS18); `core` has no exit, because the browser
 has none.
 
 Rejected: `Inspect x => Task x {}` (prints an unstable format and picks an exit

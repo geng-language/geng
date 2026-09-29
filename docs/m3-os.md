@@ -707,3 +707,72 @@ order with `café`, and through the repair's maximal subparts. With `Raw` droppe
 not UTF-8 repaired on the way in, three rows fail: the exact round trip,
 `append` and `withExtension` keeping the bytes. The other `Raw` rows print
 text, which is the same either way.
+
+## OS18 · Step 3: `Os.Env` (D534)
+
+§OS13's third step, built 2026-09-29: `packages/os/src/Os/Env.geng` and its
+rows in `src/Ext/geng_os_env.c`. `accept/os-env` is `node-process`'s twin,
+and `accept/os-exit` is `interop/platform-exit`'s. The `Os` module is gone:
+D509's stopgap `setExitCode` is `Os.Env.setExitCode`, as §NA27 said it would
+move, and `accept/os-exit-status` and `bench/native-self` call it there.
+
+**The surface is `Beam`'s**, which is `Node`'s without the platform, the
+architecture and the streams (§OS9), with the bytes beside the text as D528
+asks:
+
+| value | type | as |
+|---|---|---|
+| `getEnvironment` | `Task x { args : Array String, argsAsBytes : Array Bytes }` | `Node.getEnvironment`, `@capability` (D258) |
+| `getEnvironmentVariables` | `Task x (Dict String String)` | `Node.getEnvironmentVariables` |
+| `getEnvironmentVariablesAsBytes` | `Task x (Array { name : Bytes, value : Bytes })` | Python's `os.environb`, Rust's `vars_os` |
+| `exit`, `exitWithCode` | `Task x a`, `Int -> Task x a` | `Node.exit`, `Node.exitWithCode` |
+| `setExitCode` | `Int -> Task x {}` | `Node.setExitCode` (D509) |
+
+**D534 · What `Os.Env` answers.** The rules the build settled:
+
+- **The arguments are those after the program's name**, as `Beam`'s are. The
+  text and the bytes are two arrays of the same length, and the text is
+  `Os.Internal.repair` of the bytes, so an argument is repaired by maximal
+  subparts as a path is (§OS17): `E2 82 !` is one U+FFFD and `!`.
+- **The bytes form of the variables is exact.** It is every entry of `environ`,
+  in its order, a name that appears twice appearing twice, split at the first
+  `=` after the entry's first byte, so `A=b=c` is `A` and `b=c`. An entry with
+  no `=` there is not a variable and is left out, as Rust's `vars_os` and
+  Python's `os.environb` leave it. So it is an array of pairs and not a
+  `Dict`: `Bytes` has no `Ord`, and a `Dict` would lose a duplicate.
+- **The text form is a `Dict` in which the first wins.** Where a name appears
+  twice, or two names repair to the same text, the value kept is the first in
+  the environment, which is the one C's `getenv` answers. `Node` and `Beam`
+  build theirs with `Dict.fromStringPairs`.
+- **Only the arguments are a capability.** `getEnvironment` is `@capability`
+  as `Node`'s and `Beam`'s are, and the variables are not, as theirs are not.
+- **The locale changes nothing.** The rows never call `setlocale` and read
+  `argv` and `environ` as bytes. The built `os-env` program, run by hand with
+  the case's arguments and variables under `LANG=C` and under `C.UTF-8`, wrote
+  the same output, the case's.
+- **`exitWithCode` is `geng_exit`**, which the runtime now has beside
+  `geng_set_exit_status`: `fflush` of stdio's two streams and `exit` with the
+  status, from the program's thread, as a crash ends the program with 1.
+  `Console` holds nothing (D532), so what it wrote is written already, and
+  `fflush` is for the runtime's own messages. Nothing still running is waited
+  for: not a timer, not a descriptor wait, and not `main`. Its argument stays
+  an `Int`, and §NA27's question is still open.
+
+**Not built of P8's row.** The working directory waits for step 4, where a
+`Path` first meets the file system. The platform and the architecture are not
+in `os` (§OS9).
+
+**How it is held.** `run.py` now runs a case's program with `case.json`'s
+`args` and `env`, a byte that is not UTF-8 written as a lone surrogate
+(`\udcff` for `FF`), as `beam.py` did for `interop/platform`. `accept/os-env`
+passes six arguments (`café`, `FF x`, `E2 82 !` and an empty one among them)
+and two variables (a value holding `=`, and EUC-KR's `B0 A1`), shows each as
+text and as bytes, checks `PATH` and that every name of the bytes form is in
+the text form, and ends with status 3. `accept/os-exit` sets 2, spawns a
+process that exits with 5 after 10 ms while `main` sleeps for a minute, and
+demands `before`, status 5 and nothing after the exit. Both pass on `geng-c`
+and `geng-c-gc`. With the arguments decoded strictly instead of repaired,
+`os-env` fails on the two that are not UTF-8, and with an `exitWithCode` that
+only sets the status, `os-exit` times out, since `main` sleeps on. Neither case holds
+the first-wins rule: `run.py` hands a program its environment from a Python
+`dict`, which cannot hold a name twice.

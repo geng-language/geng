@@ -1738,6 +1738,8 @@ asks for one with `bufio.Writer` and flushes it itself.
 
 ## NA27 · `Os.setExitCode`, a stopgap for a native program's status
 
+*It moved to `Os.Env.setExitCode` with §OS13's third step (`m3-os.md` §OS18).*
+
 Built 2026-09-28. Until today a native program could end with 0 (`main`
 completes) or 1 (a crash, or the stall), and nothing else: P8 puts a chosen
 status in the runtime's package (`Node.setExitCode`, `Beam.setExitCode`, and

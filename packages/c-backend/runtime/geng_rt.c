@@ -906,6 +906,12 @@ static int32_t exit_status;
 
 void geng_set_exit_status(int32_t status) { exit_status = status; }
 
+_Noreturn void geng_exit(int32_t status) {
+    fflush(stdout);
+    fflush(stderr);
+    exit(status);
+}
+
 static geng_task *main_ended(void *env, geng_slot value) {
     (void) env;
     main_done = 1;

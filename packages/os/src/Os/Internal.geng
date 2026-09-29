@@ -1,4 +1,4 @@
-module Os.Internal exposing (octets, slice, repair)
+module Os.Internal exposing (octets, repair, slice)
 
 {-| What `os`'s modules need of `Bytes` that `core` does not expose: a byte by
 its index, a slice, and a `String` that a program can print from bytes that
@@ -39,7 +39,6 @@ slice : Int -> Int -> Bytes -> Bytes
 slice start length bytes =
     Decode.decode (Decode.map2 (\_ taken -> taken) (Decode.bytes start) (Decode.bytes length)) bytes
         |> Maybe.withDefault Bytes.empty
-
 
 
 -- REPAIR
@@ -93,7 +92,7 @@ sequence lead =
         Just { length = 3, low = 0xA0, high = 0xBF, code = 0 }
 
     else if lead == 0xED then
-        Just { length = 3, low = 0x80, high = 0x9F, code = 0x0D }
+        Just { length = 3, low = 0x80, high = 0x9F, code = 0xD }
 
     else if lead >= 0xE1 && lead <= 0xEF then
         Just { length = 3, low = 0x80, high = 0xBF, code = lead - 0xE0 }
@@ -140,4 +139,4 @@ pushCode code text =
 
 replacement : Char
 replacement =
-    '\u{FFFD}'
+    '�'

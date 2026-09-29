@@ -1,19 +1,19 @@
 module Main exposing (main)
 
-{-| A native program ends with the status `Os.setExitCode` last set (§NA27).
+{-| A native program ends with the status `Os.Env.setExitCode` last set (§NA27).
 
 It is set twice, so the case says the last one wins, and a line is written
 after it, so the case says setting it does not end the program.
 -}
 
 import Console
-import Os
+import Os.Env
 import Task exposing (Task)
 
 
 main : Task Never {}
 main =
     Console.write "before\n"
-        |> Task.andThen (\_ -> Os.setExitCode 2)
-        |> Task.andThen (\_ -> Os.setExitCode 3)
+        |> Task.andThen (\_ -> Os.Env.setExitCode 2)
+        |> Task.andThen (\_ -> Os.Env.setExitCode 3)
         |> Task.andThen (\_ -> Console.write "after\n")

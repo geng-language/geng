@@ -1296,8 +1296,9 @@ class GengC(GengHaskell):
         return e
 
     def run_cmd(self, output: str) -> list[str]:
-        # Capped, as every built program's run is on this machine.
-        return ["sh", "-c", f"ulimit -v 4000000; exec ./{output}"]
+        # Capped, as every built program's run is on this machine. What a
+        # caller appends is the program's arguments, through the shell's "$@".
+        return ["sh", "-c", f'ulimit -v 4000000; exec ./{output} "$@"', "sh"]
 
     GATE = "-- EXTERNS DO NOT SERVE THE TARGET"
 
@@ -1392,6 +1393,14 @@ class Case:
         `init`, a `task` that needs a permission first, or `main`, a case whose
         subject is `main` itself and which declares its own."""
         return self.meta.get("shape", "pure")
+
+    def args(self) -> list[str]:
+        """The arguments the built program is run with (`case.json`'s
+        `args`), beside the variables its `env` adds. A byte that is not UTF-8
+        is written as a lone surrogate, `\\udcff` for `FF`, which Python's
+        file-system encoding turns back into the byte, as `interop/platform`
+        writes one on the BEAM."""
+        return [str(a) for a in self.meta.get("args", [])]
 
     @property
     def packages(self) -> dict[str, str]:
@@ -1780,7 +1789,7 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     # costs whatever it is allowed on every run of the corpus.
     hangs = recorded is not None and divergence_headers(recorded).get("hangs") == "yes"
     try:
-        run = ws.sh(ws.target.run_cmd("app"), HANG_SECONDS if hangs else timeout)
+        run = ws.sh(ws.target.run_cmd("app") + case.args(), HANG_SECONDS if hangs else timeout, case.meta.get("env"))
     except subprocess.TimeoutExpired:
         if hangs:
             return Result(case, ws.target.name, DIVERGES, divergence_reason(recorded))

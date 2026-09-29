@@ -1,0 +1,32 @@
+module Main exposing (main)
+
+{-| `Os.Env.exitWithCode` ends the program where it is called (§OS18).
+
+`main` sets the status to 2, spawns a process that exits with 5 after 10 ms,
+and then sleeps for a minute. So the case says the exit ends the program while
+`main` is still running rather than waiting for it, that its status wins over
+one set, and that nothing after it runs, in its own process or in `main`. The
+harness reads standard output through a pipe, so `before` is there only if it
+was written before the program ended.
+-}
+
+import Console
+import Os.Env
+import Process
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Console.write "before\n"
+        |> Task.andThen (\_ -> Os.Env.setExitCode 2)
+        |> Task.andThen
+            (\_ ->
+                Process.spawn
+                    (Process.sleep 10
+                        |> Task.andThen (\_ -> Os.Env.exitWithCode 5)
+                        |> Task.andThen (\_ -> Console.write "after the exit\n")
+                    )
+            )
+        |> Task.andThen (\_ -> Process.sleep 60000)
+        |> Task.andThen (\_ -> Console.write "main woke\n")

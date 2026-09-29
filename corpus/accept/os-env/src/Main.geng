@@ -1,0 +1,123 @@
+module Main exposing (main)
+
+{-| `Os.Env`, `node-process`'s twin on `os` (`m3-os.md` §OS11, §OS18).
+
+The harness runs the program with six arguments: two plain ones, `café`, the
+byte `FF` and then `x`, the bytes `E2 82` and then `!` (a character cut short,
+which is one maximal subpart), and an empty one. Each is shown as text, with
+U+FFFD written `<?>`, with its count of characters, and as its bytes, so a row
+says the text was repaired and the bytes were not.
+
+It sets two variables: one whose value holds `=`, which only the first `=`
+splits from its name, and one holding `B0 A1`, 가 in EUC-KR, which is not UTF-8.
+Each is read from the text form and from the bytes form. `PATH`, which every
+process the harness starts has, holds a directory, and every name of the bytes
+form is in the text form. Then the status is set to 3, and a line written after
+it says setting it does not end the program.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode exposing (Step(..))
+import Console
+import Dict
+import Os.Env
+import Task exposing (Task)
+import UInt8
+
+
+hex : Bytes -> String
+hex bytes =
+    let
+        digit n =
+            String.slice n (n + 1) "0123456789abcdef"
+
+        step state =
+            if state.left == 0 then
+                Decode.succeed (Done state.found)
+
+            else
+                Decode.map
+                    (\byte ->
+                        let
+                            n =
+                                UInt8.toInt byte
+                        in
+                        Loop { left = state.left - 1, found = Array.pushLast (digit (n // 16) ++ digit (modBy 16 n)) state.found }
+                    )
+                    Decode.unsignedInt8
+    in
+    Decode.decode (Decode.loop { left = Bytes.length bytes, found = [] } step) bytes
+        |> Maybe.withDefault [ "?" ]
+        |> String.join " "
+        |> (\text -> "[" ++ text ++ "]")
+
+
+shown : String -> String
+shown text =
+    "\"" ++ String.replace "\u{FFFD}" "<?>" text ++ "\""
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Array.map2
+                    (\text bytes -> shown text ++ " (" ++ String.fromInt (String.count text) ++ ") " ++ hex bytes)
+                    env.args
+                    env.argsAsBytes
+                    |> Array.indexedMap (\i row -> "arg " ++ String.fromInt i ++ " = " ++ row ++ "\n")
+                    |> String.join ""
+                    |> (\text -> "args: " ++ String.fromInt (Array.length env.args) ++ "\n" ++ text)
+                    |> Console.write
+            )
+        |> Task.andThen (\_ -> Task.map2 (\text bytes -> { text = text, bytes = bytes }) Os.Env.getEnvironmentVariables Os.Env.getEnvironmentVariablesAsBytes)
+        |> Task.andThen
+            (\vars ->
+                let
+                    asText name =
+                        when Dict.get name vars.text is
+                            Just value ->
+                                shown value
+
+                            Nothing ->
+                                "absent"
+
+                    asBytes name =
+                        vars.bytes
+                            |> Array.keepIf (\variable -> Bytes.toString variable.name == Just name)
+                            |> Array.map (\variable -> hex variable.value)
+                            |> String.join ", "
+
+                    pathHasDirectory =
+                        when Dict.get "PATH" vars.text is
+                            Just path ->
+                                String.contains "/" path
+
+                            Nothing ->
+                                False
+
+                    everyName =
+                        Array.all
+                            (\variable ->
+                                when Bytes.toString variable.name is
+                                    Just name ->
+                                        Dict.member name vars.text
+
+                                    Nothing ->
+                                        True
+                            )
+                            vars.bytes
+                in
+                [ "GENG_OS_PROBE = " ++ asText "GENG_OS_PROBE" ++ " " ++ asBytes "GENG_OS_PROBE"
+                , "GENG_OS_EUC_KR = " ++ asText "GENG_OS_EUC_KR" ++ " " ++ asBytes "GENG_OS_EUC_KR"
+                , "GENG_OS_ABSENT = " ++ asText "GENG_OS_ABSENT" ++ " [" ++ asBytes "GENG_OS_ABSENT" ++ "]"
+                , "PATH holds a directory: " ++ (if pathHasDirectory then "True" else "False")
+                , "every name is in the text form: " ++ (if everyName then "True" else "False")
+                ]
+                    |> Array.map (\line -> line ++ "\n")
+                    |> String.join ""
+                    |> Console.write
+            )
+        |> Task.andThen (\_ -> Os.Env.setExitCode 3)
+        |> Task.andThen (\_ -> Console.write "status set\n")
