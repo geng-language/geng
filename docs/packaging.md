@@ -372,6 +372,12 @@ each package built and `[[read]]` for each version read and passed over, each
 with its repository and commit or its path; it is written only when its text
 changes, and a build with it and a warm cache runs no git.*
 
+*Amended by D519 (`m3-native.md` §NA34), 2026-09-28: an application lists
+the `runtimes` it can be built for rather than choosing one `target` and
+`runtime`. `[runtime.R]` tables give each runtime its own source directories
+and dependencies, one `geng.lock` resolves them all, and `--runtime`,
+`GENG_RUNTIME` or a single listed runtime chooses the build. Not yet built.*
+
 Where the packages in `[dependencies]` come from is K9.
 
 ## K9 · Where packages come from — **DECIDED (D78)**

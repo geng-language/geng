@@ -1868,6 +1868,9 @@ in each prints the same line, through `node` in one and the executable in the
 other. K8's `--target` flag, which "overrides the manifest for the one build",
 is not built, and cannot be only a flag: the runtime and the platform
 dependency change with the target. In the register.
+*Decided 2026-09-28 as D519 (§NA34): the manifest lists the runtimes an
+application can be built for, with per-runtime source directories and
+dependencies, and the build chooses one.*
 
 ## NA29 · Survey: `#line`, so that gdb, perf and coverage see Geng
 
@@ -2430,6 +2433,11 @@ moves no golden already pinned.
    a backend can mutate, the first case being a compiler-inserted `Dict`
    transient for a loop, and this survey is to compare the two.*
 
+*Gilbert's answers, 2026-09-28: question 1 yes, question 2 off with the
+premise tested (a debug build of Boehm that collects at every allocation, run
+over the corpus), question 3 yes, and question 4 waits for its survey. The
+first three are to be built in that order.*
+
 The macro half's last §NA14 item, `gren-format` over the 1.3 MB `geng fmt
 --check` measures on JavaScript, needs files and a directory walk from `os`,
 and waits for step 9.
@@ -2543,3 +2551,95 @@ two objects), 200,000 inserts allocate about 16 MB a round, where
 5. **Other patterns D518 admits:** a record updated field by field in a loop,
    and `Array.set` on a dead array without the explicit transient. List them
    from the same programs, and do not build any of them yet.
+
+## NA34 · One application, several runtimes (D519)
+
+Decided 2026-09-28, answering what §NA28 left open. Nothing is built.
+
+Gilbert's premise: many applications will build for all or most platforms, so
+an application's manifest should say what it *can* be built for. What it *is*
+built for is the choice of the person building it. K8 had the opposite: an
+application *chooses* one `target` and one `runtime`, and `--target`
+"overrides the manifest for the one build". A package's manifest already
+works the way the premise asks: it declares the most general runtime it works
+on (K3).
+
+The choice decided three things, and each needs another home:
+
+1. **The platform package.** An application that uses files depends on `node`
+   on JavaScript and `os` natively. They are different packages with
+   different APIs.
+2. **The lock.** `geng.lock` was resolved for one dependency set.
+3. **What a build with no flags does.**
+
+`bench/native-self` is the case as it stands: one source tree, and three
+generated project directories whose manifests differ only in `runtime`,
+`target` and the platform dependency.
+
+### D519 · An application lists the runtimes it can be built for, and the build chooses one
+
+```toml
+[application]
+geng     = "0.6.0 <= v < 0.7.0"
+runtimes = ["node", "os", "beam"]
+
+[dependencies]                        # every one must work on every runtime listed
+"github.com/acme/argparse" = "2.0.0 <= v < 3.0.0"
+
+[runtime.node]
+source-directories = ["src", "src-node"]
+dependencies = { "github.com/geng-language/node" = "6.1.3 <= v < 7.0.0" }
+
+[runtime.os]
+source-directories = ["src", "src-os"]
+dependencies = { "github.com/geng-language/os" = "0.1.0 <= v < 0.2.0" }
+```
+
+- **The list names runtimes, and each runtime implies its target:** `node` and
+  `browser` → js, `os` → native, `beam` → beam. It names runtimes rather than
+  targets because `browser` and `node` are both js but make different
+  applications. The list replaces `runtime` and `target` in `[application]`.
+- **Code that differs between platforms lives in each runtime's source
+  directories.** It is never conditional compilation. For example,
+  `src-node/Platform.geng` and `src-os/Platform.geng` expose one module, each
+  written against its own platform package, and `src/` imports `Platform`.
+  Each variant is type-checked whole when it is built for its runtime.
+  `[runtime.R]`'s `source-directories` replaces the top-level key for that
+  runtime (it does not add to it), so the whole search path is written in one
+  place. A program on `core` alone needs no `[runtime.R]` table.
+- **The list is declared and checked, not derived.** It could be derived from
+  the dependencies, but a derived list shrinks without anyone noticing when a
+  node-only dependency is added, which is K3's argument for declaring a
+  package's `runtime`. Resolution fails, naming the package, when a
+  top-level dependency does not work on some listed runtime, or when a
+  runtime's own dependency does not work on that runtime.
+- **One `geng.lock` for all listed runtimes.** Every runtime is resolved at
+  once, and a package that only some runtimes use is marked with them. This is
+  how Cargo treats target-specific dependencies, and it means that building
+  for another runtime never rewrites the lock.
+- **The build chooses.** `geng make --runtime os` (`--target native` where it
+  names one listed runtime), and `geng run` and `geng test` likewise. With no
+  flag:
+  - one listed runtime is that one;
+  - otherwise `GENG_RUNTIME` in the environment is the person's default;
+  - otherwise the build refuses and lists the runtimes.
+
+  The manifest never holds a preference.
+- **Each runtime builds into its own place.** `.gren/<runtime>/…` holds its
+  program and its cache, so building one runtime does not throw another's
+  away.
+- **A one-runtime manifest is `runtimes = ["os"]`.** `runtime` and `target`
+  are retired from `[application]`, with no migration (the language has no
+  users). Every manifest the harness and the benchmarks write moves with the
+  build.
+
+### NA34.1 · Later: a platform package that is itself portable
+
+Most of the difference between `src-node` and `src-os` would be files, the
+environment and processes, which `node` and `os` expose as different APIs.
+P5 already shapes `os`'s API to be portable. With `js` rows over node and
+`erlang` rows on the BEAM, `os` would serve all three, and most applications
+would need no `[runtime.R]` table. That needs `os` to be something `node` and
+`beam` sit below in D24's hierarchy, either by `os` itself widening or by a
+level above all three, which amends D24. It is not decided here, and D519
+stands either way.

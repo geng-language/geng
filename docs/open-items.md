@@ -6317,6 +6317,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       builds for `js` and `native` both. Two manifests over one source tree
       work today (measured); K8's `--target` is not built and would have to
       carry the runtime and the platform dependency with it. Gilbert to decide.
+      *Decided 2026-09-28 as D519 (§NA34): `runtimes = [...]` lists what can
+      be built, `[runtime.R]` tables carry each runtime's source directories
+      and dependencies, one lock resolves them all, and `--runtime`,
+      `GENG_RUNTIME` or a single listed runtime chooses. To build.*
 - [x] **§NA16 step 6's first part: the runtime.** *Built 2026-09-27
       (§NA24): §E18's scheduler in C, `TaskOp`, `core`'s ten `c` rows, Boehm
       and D489's thread; `geng-c` compiles every case under UBSan and runs it,
