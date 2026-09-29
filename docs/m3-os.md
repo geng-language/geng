@@ -626,3 +626,84 @@ a wait is registered, which this step's first draft was, hangs
 would block, holding the scheduler. A parent that makes the descriptor
 non-blocking is rare, and D532 chose that. Parking the writer on a
 `geng_io_wait` is possible now, if a program shows the need.
+
+## OS17 · Step 2: `Os.Path` over bytes (D533)
+
+§OS13's second step, built 2026-09-29: `packages/os/src/Os/Path.geng`, pure
+Geng, and `Os.Internal`, which is not exposed and holds what `os` needs of
+`Bytes` that `core` does not give: a byte by its index, a slice, and the
+repair to text. `accept/os-path` is `node-filepath`'s twin, and runs on
+`geng-c` and `geng-c-gc`.
+
+**D533 · What a `Path` is.** D528 said bytes; these are the rules that were
+left to the build.
+
+- **Exact at the edges, plain in between.** `toBytes (fromBytes b) == b` for
+  every `b`, and `fromString` keeps its text, trailing separator and all. A
+  path that `parent`, `append`, `withExtension` or `relativeTo` makes is
+  written plainly: its components joined by one separator, after one for the
+  root. Rust's `parent` keeps the prefix as written; nothing in §OS3's census
+  depends on that, and keeping it costs an offset array on every path.
+- **Components.** Repeated separators, a `.` and a trailing separator are not
+  components. **`..` is one, and nothing resolves it**, because when `a` is a
+  link to `x/y`, `a/..` is `x`: node's `fromPosixString` normalizes
+  `a/../b` to `b`, which is wrong for that tree. This is Rust's
+  `components()`, except that a leading `./` is dropped as well, so `./a`
+  equals `a`.
+- **Equality and order are the components'** (P6's "platform-defined"). On
+  Linux, a component compares by its bytes, so `a` and `A` differ (P9). Absolute
+  paths come first, then component by component, a prefix first. Comparing
+  components rather than the whole byte string puts a directory just before
+  what it holds: `a`, `a/b`, `a-b`, where the bytes would give `a-b` before
+  `a/b`.
+- **`append child base`** takes the child as relative to the base even when it
+  is absolute, as node's `append` does and Rust's and Python's `join` do not:
+  a name read from outside cannot reach out of the directory it is appended
+  to by starting with `/`. It can still name `..`.
+- **Text is repaired by maximal subparts.** `toString`, `filename` and
+  `extension` give U+FFFD for each maximal subpart of a sequence that is not
+  UTF-8 (Unicode §3.9, WHATWG's decoder, JavaScript's `TextDecoder`), so
+  `E2 82` is one U+FFFD and `ED A0 80` three. `geng/beam`'s `text` gives one
+  per byte; see the register.
+- **The surface** is §OS3's: `fromString`, `toString`, `fromBytes`, `toBytes`,
+  `isAbsolute`, `components`, `filename` (with its extension, Rust's
+  `file_name`), `extension`, `parent`, `append`, `withExtension` and
+  `relativeTo` (Rust's `strip_prefix`). P6's `join` is `append`, node's name.
+  There is no Win32 parse: a path is in the platform's syntax (§OS3).
+
+**Two representations.** A first version held every path as its bytes and
+split them with `Bytes.Decode`, one `unsignedInt8` at a time, since `core`
+exposes no other way to read a byte. `bench/os-survey/path.py` measures
+100,000 paths of 40 bytes, natively against the same work on node's
+`FileSystem.Path`, best of seven, where each step includes building the
+string (the `strings` row):
+
+| | strings | `fromString` | `filename`, `extension` | `parent` | `append` |
+|---|---:|---:|---:|---:|---:|
+| bytes through `Bytes.Decode` | 17 ms | 955 ms | 563 ms | 1,401 ms | 1,199 ms |
+| bytes, with a UTF-8 path split as a `String` | 17 ms | 129 ms | 104 ms | 143 ms | 115 ms |
+| **`Text` and `Raw` (built)** | 18 ms | **74 ms** | **64 ms** | **90 ms** | **75 ms** |
+| node, `FileSystem.Path` | 16 ms | 74 ms | 67 ms | 91 ms | 59 ms |
+
+The first was 9.5 µs a parse, most of it Boehm allocating the decoder's
+state for each byte. So a `Path` is one of two variants. `Text` is a path that
+is UTF-8, which is almost every path, held as its `String` and its
+components as `String`s, and it does all its work with `String`'s primitives.
+A code point order is UTF-8's byte order, so ordering by `String` is ordering by
+bytes. `Raw` is one that is not, with its bytes and its components as `Bytes`,
+and only it walks bytes. The two are never equal: a separator is never part of
+a longer UTF-8 character, so some component of a `Raw` path is not UTF-8.
+`toBytes` of a `Text` path encodes it again, which a row does once before a
+call. What is left of node's lead on `append` is the `String.join` that writes
+the plain form.
+
+**How it is held.** `accept/os-path` has 48 rows: node-filepath's POSIX rows,
+where they differ on purpose (a leading `./`, `..`, the trailing separator),
+the parent chain to the root, `append` with a trailing separator, an absolute
+child, an empty side and `..`, `withExtension` on a dot file and on `..`,
+`relativeTo` on a longer name and on itself, equality over separators, case
+and `..`, the order above, and a `Raw` path through every function, in a mixed
+order with `café`, and through the repair's maximal subparts. With `Raw` dropped and bytes that are
+not UTF-8 repaired on the way in, three rows fail: the exact round trip,
+`append` and `withExtension` keeping the bytes. The other `Raw` rows print
+text, which is the same either way.

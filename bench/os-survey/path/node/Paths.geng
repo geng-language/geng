@@ -1,0 +1,95 @@
+module Paths exposing (main)
+
+{-| What `Os.Path` costs (m3-os.md §OS17): 100,000 paths of 40 bytes, each
+made from a `String`, asked its file name and extension, its parent, and one
+appended to it. This is `node`'s `FileSystem.Path` for `os/Paths.geng`.
+-}
+
+import Console
+import Int64
+import FileSystem.Path as Path exposing (Path)
+import Task exposing (Task)
+import Time
+
+
+count : Int
+count =
+    100000
+
+
+name : Int -> String
+name i =
+    "/usr/include/linux/netfilter/xt_" ++ String.fromInt i ++ ".h"
+
+
+strings : Int -> Int -> Int
+strings i acc =
+    if i == count then acc else strings (i + 1) (acc + String.count (name i))
+
+
+parse : Int -> Int -> Int
+parse i acc =
+    if i == count then acc else parse (i + 1) (acc + Array.length (Path.fromPosixString (name i)).directory)
+
+
+ask : Int -> Int -> Int
+ask i acc =
+    if i == count then
+        acc
+
+    else
+        let
+            path =
+                Path.fromPosixString (name i)
+        in
+        ask (i + 1) (acc + String.count path.filename + String.count path.extension)
+
+
+up : Int -> Int -> Int
+up i acc =
+    if i == count then
+        acc
+
+    else
+        when Path.parentPath (Path.fromPosixString (name i)) is
+            Just parent ->
+                up (i + 1) (acc + Array.length parent.directory)
+
+            Nothing ->
+                up (i + 1) acc
+
+
+join : Path -> Int -> Int -> Int
+join base i acc =
+    if i == count then
+        acc
+
+    else
+        join base (i + 1) (acc + Array.length (base |> Path.append (Path.fromPosixString ("xt_" ++ String.fromInt i ++ ".h"))).directory)
+
+
+timed : String -> (Int -> Int) -> Task Never {}
+timed label run =
+    Time.now
+        |> Task.andThen
+            (\start ->
+                let
+                    answer =
+                        run 0
+                in
+                Time.now
+                    |> Task.andThen
+                        (\end ->
+                            Console.write
+                                (label ++ "\t" ++ String.fromInt (Int64.toInt (Time.posixToMillis end - Time.posixToMillis start)) ++ " ms\t" ++ String.fromInt answer ++ "\n")
+                        )
+            )
+
+
+main : Task Never {}
+main =
+    timed "strings" (strings 0)
+        |> Task.andThen (\_ -> timed "fromString" (parse 0))
+        |> Task.andThen (\_ -> timed "filename+extension" (ask 0))
+        |> Task.andThen (\_ -> timed "parent" (up 0))
+        |> Task.andThen (\_ -> timed "append" (join (Path.fromPosixString "/usr/include/linux/netfilter") 0))

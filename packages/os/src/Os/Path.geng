@@ -1,0 +1,560 @@
+module Os.Path exposing
+    ( Path
+    , fromString, toString, fromBytes, toBytes
+    , isAbsolute, components, filename, extension, parent
+    , append, withExtension, relativeTo
+    )
+
+{-| Where a file or a directory is, in the platform's own terms (geng-lang
+`portable-core.md` P6, `m3-os.md` D528 and §OS17).
+
+A `Path` is the bytes the platform names a file with. On Linux a file name is a
+byte string with no encoding, so a path read from a directory listing is always
+one that opens, whatever its bytes, and [`toBytes`](#toBytes) answers exactly
+what [`fromBytes`](#fromBytes) was given. [`toString`](#toString) is for
+printing.
+
+Two paths are equal when they name the same file by their text: they are both
+absolute or both relative, and have the same [`components`](#components).
+Repeated separators, a `.` and a trailing separator do not change a path's
+components, and `..` is one. Letters compare by their bytes, so on Linux `a`
+and `A` are two paths. Paths are ordered absolute ones first, then component by
+component, each by its bytes, so a directory sorts just before what it holds.
+
+    Path.fromString "src//Main.geng" == Path.fromString "./src/Main.geng"
+    Path.fromString "a/../b" /= Path.fromString "b"
+
+`..` is not resolved, because that is not a question of text: when `a` is a
+link to `x/y`, `a/..` is `x`, not the working directory.
+
+A path that [`parent`](#parent), [`append`](#append),
+[`withExtension`](#withExtension) or [`relativeTo`](#relativeTo) makes is
+written plainly: its components joined by one separator, after one for the
+root.
+
+@docs Path
+
+## Bytes and text
+
+@docs fromString, toString, fromBytes, toBytes
+
+## What a path says
+
+@docs isAbsolute, components, filename, extension, parent
+
+## Other paths
+
+@docs append, withExtension, relativeTo
+
+-}
+
+import Bytes exposing (Bytes)
+import Inspect exposing (Inspect)
+import Os.Internal as Internal
+
+
+{-| A path: whether it is absolute, its components, and what it was made from.
+
+A path that is UTF-8, which is almost every path, is `Text`, and does its work
+with `String`'s primitives. Only one that is not is `Raw`, and walks its bytes
+one at a time (§OS17). A `Text` and a `Raw` path are never equal, because a
+separator is never part of a longer UTF-8 character, so some component of the
+`Raw` one is not UTF-8. Code point order is UTF-8's byte order, so `compare`
+agrees between the two.
+-}
+type Path
+    = Text { absolute : Bool, names : Array String, text : String }
+    | Raw { absolute : Bool, names : Array Bytes, bytes : Bytes }
+
+
+instance Eq Path where
+    eq a b =
+        when { a = a, b = b } is
+            { a = Text x, b = Text y } ->
+                x.absolute == y.absolute && x.names == y.names
+
+            { a = Raw x, b = Raw y } ->
+                x.absolute == y.absolute && x.names == y.names
+
+            _ ->
+                False
+
+
+instance Ord Path where
+    compare a b =
+        if isAbsolute a == isAbsolute b then
+            when { a = a, b = b } is
+                { a = Text x, b = Text y } ->
+                    compare x.names y.names
+
+                _ ->
+                    compare (Array.map Internal.octets (rawNames a)) (Array.map Internal.octets (rawNames b))
+
+        else if isAbsolute a then
+            LT
+
+        else
+            GT
+
+
+instance Inspect Path where
+    inspect path =
+        Inspect.ctor "Path" [ inspect (toString path) ]
+
+    inspectAnnotation _ =
+        Inspect.none
+
+
+
+-- BYTES AND TEXT
+
+
+{-| A path from its bytes, exactly.
+-}
+fromBytes : Bytes -> Path
+fromBytes bytes =
+    when Bytes.toString bytes is
+        Just text ->
+            fromString text
+
+        Nothing ->
+            fromOctets bytes
+
+
+{-| The bytes a path is. This is what the platform is handed.
+-}
+toBytes : Path -> Bytes
+toBytes path =
+    when path is
+        Text { text } ->
+            Bytes.fromString text
+
+        Raw { bytes } ->
+            bytes
+
+
+{-| A path from text, which is its UTF-8.
+-}
+fromString : String -> Path
+fromString text =
+    Text
+        { absolute = String.startsWith "/" text
+        , names = String.split "/" text |> Array.keepIf (\piece -> piece /= "" && piece /= ".")
+        , text = text
+        }
+
+
+{-| A path as text, for printing. Bytes that are not UTF-8 become U+FFFD, so
+two paths can print the same and be different, and a path made again from what
+this answers may not be the one it was made from. [`toBytes`](#toBytes) is the
+exact form.
+-}
+toString : Path -> String
+toString path =
+    when path is
+        Text { text } ->
+            text
+
+        Raw { bytes } ->
+            Internal.repair bytes
+
+
+
+-- WHAT A PATH SAYS
+
+
+{-| Whether a path starts at the root, `/`, rather than at the working
+directory.
+-}
+isAbsolute : Path -> Bool
+isAbsolute path =
+    when path is
+        Text { absolute } ->
+            absolute
+
+        Raw { absolute } ->
+            absolute
+
+
+{-| The names a path goes through, in order, each as a relative path of one
+component. The root is not one of them; [`isAbsolute`](#isAbsolute) says
+whether there is one.
+
+    Path.components (Path.fromString "/usr//lib/./x.so")
+        -- [ "usr", "lib", "x.so" ]
+-}
+components : Path -> Array Path
+components path =
+    when path is
+        Text { names } ->
+            Array.map (\name -> Text { absolute = False, names = [ name ], text = name }) names
+
+        Raw { names } ->
+            Array.map (\name -> Raw { absolute = False, names = [ name ], bytes = name }) names
+
+
+{-| The last component, with its extension, as text. Empty when there is none,
+as for `/`, and when the last component is `..`.
+-}
+filename : Path -> String
+filename path =
+    when lastName path is
+        Just (TextName name) ->
+            name
+
+        Just (RawName name) ->
+            Internal.repair name
+
+        Nothing ->
+            ""
+
+
+{-| What follows the last `.` in the file name, as text. Empty when there is no
+`.`, and when the only one starts the name, as in `.profile`.
+
+    Path.extension (Path.fromString "a/b.tar.gz") == "gz"
+-}
+extension : Path -> String
+extension path =
+    when lastName path is
+        Just (TextName name) ->
+            when textDot name is
+                Just index ->
+                    String.dropFirst (index + 1) name
+
+                Nothing ->
+                    ""
+
+        Just (RawName name) ->
+            let
+                octets =
+                    Internal.octets name
+
+                count =
+                    Array.length octets
+            in
+            when lastDot octets (count - 1) is
+                Just index ->
+                    Internal.repair (Internal.slice (index + 1) (count - index - 1) name)
+
+                Nothing ->
+                    ""
+
+        Nothing ->
+            ""
+
+
+{-| The path without its last component, or `Nothing` when it has none. The
+parent of a relative path of one component is the empty path, which is the
+working directory.
+
+    Path.parent (Path.fromString "/usr/lib/") -- Just "/usr"
+    Path.parent (Path.fromString "/usr") -- Just "/"
+    Path.parent (Path.fromString "/") -- Nothing
+-}
+parent : Path -> Maybe Path
+parent path =
+    when path is
+        Text { absolute, names } ->
+            if Array.isEmpty names then
+                Nothing
+
+            else
+                Just (textPath absolute (Array.dropLast 1 names))
+
+        Raw { absolute, names } ->
+            if Array.isEmpty names then
+                Nothing
+
+            else
+                Just (rawPath absolute (Array.dropLast 1 names))
+
+
+
+-- OTHER PATHS
+
+
+{-| The first path inside the second, so that it reads in a pipeline:
+
+    Path.fromString "/home/me" |> Path.append (Path.fromString "notes.txt")
+        -- "/home/me/notes.txt"
+
+The first path is always taken as relative to the second. An absolute one does
+not replace it, as it would in Rust or Python: `node`'s `append` did not, and a
+name read from outside a program cannot reach out of the directory it is
+appended to by starting with `/`. It can still name `..`.
+-}
+append : Path -> Path -> Path
+append child base =
+    when { child = child, base = base } is
+        { child = Text c, base = Text b } ->
+            textPath b.absolute (b.names ++ c.names)
+
+        _ ->
+            rawPath (isAbsolute base) (rawNames base ++ rawNames child)
+
+
+{-| The path with its file name's extension replaced by this one, or removed by
+`""`. A path with no file name is answered as it is.
+
+    Path.withExtension "tmp" (Path.fromString "out/Main.js") -- "out/Main.tmp"
+-}
+withExtension : String -> Path -> Path
+withExtension newExtension path =
+    let
+        suffix =
+            if newExtension == "" then
+                ""
+
+            else
+                "." ++ newExtension
+    in
+    when { last = lastName path, path = path } is
+        { last = Just (TextName name), path = Text { absolute, names } } ->
+            let
+                stem =
+                    when textDot name is
+                        Just index ->
+                            String.takeFirst index name
+
+                        Nothing ->
+                            name
+            in
+            textPath absolute (Array.dropLast 1 names |> Array.pushLast (stem ++ suffix))
+
+        { last = Just (RawName name), path = Raw { absolute, names } } ->
+            let
+                octets =
+                    Internal.octets name
+
+                stem =
+                    when lastDot octets (Array.length octets - 1) is
+                        Just index ->
+                            Internal.slice 0 index name
+
+                        Nothing ->
+                            name
+            in
+            rawPath absolute (Array.dropLast 1 names |> Array.pushLast (Bytes.flatten [ stem, Bytes.fromString suffix ]))
+
+        _ ->
+            path
+
+
+{-| The second path as seen from the first: what follows the first's
+components, when it starts with all of them. `Nothing` when it does not, and
+when one path is absolute and the other is not.
+
+    Path.fromString "/src/Os/Path.geng"
+        |> Path.relativeTo (Path.fromString "/src")
+        -- Just "Os/Path.geng"
+
+It compares components, as `==` does, and so does not resolve `..` either.
+-}
+relativeTo : Path -> Path -> Maybe Path
+relativeTo base path =
+    if isAbsolute base /= isAbsolute path then
+        Nothing
+
+    else
+        when { base = base, path = path } is
+            { base = Text b, path = Text p } ->
+                if Array.takeFirst (Array.length b.names) p.names == b.names then
+                    Just (textPath False (Array.dropFirst (Array.length b.names) p.names))
+
+                else
+                    Nothing
+
+            _ ->
+                let
+                    baseNames =
+                        rawNames base
+
+                    names =
+                        rawNames path
+                in
+                if Array.takeFirst (Array.length baseNames) names == baseNames then
+                    Just (rawPath False (Array.dropFirst (Array.length baseNames) names))
+
+                else
+                    Nothing
+
+
+
+-- PARTS
+
+
+{-| A path written plainly from its components.
+-}
+textPath : Bool -> Array String -> Path
+textPath absolute names =
+    Text
+        { absolute = absolute
+        , names = names
+        , text =
+            if absolute then
+                "/" ++ String.join "/" names
+
+            else
+                String.join "/" names
+        }
+
+
+{-| A path that is not UTF-8 written plainly from its components. One that is
+UTF-8 after all, because `parent` or `relativeTo` left out the component that
+was not, becomes `Text`.
+-}
+rawPath : Bool -> Array Bytes -> Path
+rawPath absolute names =
+    let
+        separated =
+            Array.foldl
+                (\name joined ->
+                    if Array.isEmpty joined then
+                        [ name ]
+
+                    else
+                        joined ++ [ separatorBytes, name ]
+                )
+                []
+                names
+    in
+    fromBytes
+        (Bytes.flatten
+            (if absolute then
+                Array.pushFirst separatorBytes separated
+
+             else
+                separated
+            )
+        )
+
+
+rawNames : Path -> Array Bytes
+rawNames path =
+    when path is
+        Text { names } ->
+            Array.map Bytes.fromString names
+
+        Raw { names } ->
+            names
+
+
+separator : Int
+separator =
+    0x2F
+
+
+separatorBytes : Bytes
+separatorBytes =
+    Bytes.fromString "/"
+
+
+dot : Int
+dot =
+    0x2E
+
+
+{-| A path that is not UTF-8, split a byte at a time.
+-}
+fromOctets : Bytes -> Path
+fromOctets bytes =
+    let
+        octets =
+            Internal.octets bytes
+    in
+    Raw
+        { absolute = Array.first octets == Just separator
+        , names =
+            segments octets 0 0 []
+                |> Array.keepIf (\segment -> segment.length > 0 && not (isDot octets segment))
+                |> Array.map (\segment -> Internal.slice segment.start segment.length bytes)
+        , bytes = bytes
+        }
+
+
+{-| The runs of bytes between separators, empty ones included.
+-}
+segments : Array Int -> Int -> Int -> Array { start : Int, length : Int } -> Array { start : Int, length : Int }
+segments octets start index found =
+    when Array.get index octets is
+        Nothing ->
+            Array.pushLast { start = start, length = index - start } found
+
+        Just byte ->
+            if byte == separator then
+                segments octets (index + 1) (index + 1) (Array.pushLast { start = start, length = index - start } found)
+
+            else
+                segments octets start (index + 1) found
+
+
+isDot : Array Int -> { start : Int, length : Int } -> Bool
+isDot octets segment =
+    segment.length == 1 && Array.get segment.start octets == Just dot
+
+
+type Name
+    = TextName String
+    | RawName Bytes
+
+
+{-| The last component, unless it is `..`, which names a directory by where it
+is and so has no file name.
+-}
+lastName : Path -> Maybe Name
+lastName path =
+    when path is
+        Text { names } ->
+            when Array.last names is
+                Just ".." ->
+                    Nothing
+
+                Just name ->
+                    Just (TextName name)
+
+                Nothing ->
+                    Nothing
+
+        Raw { names } ->
+            -- `..` is UTF-8, so it is never the component of a `Raw` path that
+            -- is not; but it can be its last one.
+            when Array.last names is
+                Just name ->
+                    if name == Bytes.fromString ".." then
+                        Nothing
+
+                    else
+                        Just (RawName name)
+
+                Nothing ->
+                    Nothing
+
+
+{-| Where a file name's extension starts: its last `.`, unless that is its first
+character.
+-}
+textDot : String -> Maybe Int
+textDot name =
+    when String.lastIndexOf "." name is
+        Just index ->
+            if index > 0 then
+                Just index
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+lastDot : Array Int -> Int -> Maybe Int
+lastDot octets index =
+    if index <= 0 then
+        Nothing
+
+    else if Array.get index octets == Just dot then
+        Just index
+
+    else
+        lastDot octets (index - 1)

@@ -1,0 +1,135 @@
+module Case exposing (results)
+
+{-| `Os.Path`, `node-filepath`'s twin on `os` (`m3-os.md` §OS11, §OS17).
+
+The first rows are `node-filepath`'s POSIX rows, where `os` differs from
+`node` on purpose: a leading `./` and a `.` are not components, a trailing
+separator stays in the bytes, and `..` is a component rather than something a
+parse removes. A row shows whether the path is absolute, its components
+separated by `,`, its file name and its extension, separated by `|`.
+
+Then the rest of the surface: `parent` to the root, `append`, `withExtension`,
+`relativeTo`, equality and order (P9: on Linux, case matters), and a name that
+is not UTF-8, which round-trips through `toBytes` exactly and prints with
+U+FFFD, shown here as `<?>`.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import Os.Path as Path exposing (Path)
+import UInt8
+
+
+parts : Path -> String
+parts path =
+    [ if Path.isAbsolute path then "/" else ""
+    , String.join "," (Array.map Path.toString (Path.components path))
+    , Path.filename path
+    , Path.extension path
+    ]
+        |> String.join "|"
+        |> String.replace "\u{FFFD}" "<?>"
+
+
+show : Path -> String
+show path =
+    "\"" ++ String.replace "\u{FFFD}" "<?>" (Path.toString path) ++ "\""
+
+
+showMaybe : Maybe Path -> String
+showMaybe maybe =
+    when maybe is
+        Just path ->
+            "Just " ++ show path
+
+        Nothing ->
+            "Nothing"
+
+
+p : String -> Path
+p =
+    Path.fromString
+
+
+fromOctets : Array Int -> Bytes
+fromOctets octets =
+    Encode.encode (Encode.sequence (Array.map (\octet -> Encode.unsignedInt8 (UInt8.fromInt octet)) octets))
+
+
+latin1Cafe : Bytes
+latin1Cafe =
+    fromOctets [ 0x63, 0x61, 0x66, 0xE9 ]
+
+
+{-| `/dé/x.té/`, with each `é` its Latin-1 byte. -}
+latin1Deep : Path
+latin1Deep =
+    Path.fromBytes (fromOctets [ 0x2F, 0x64, 0xE9, 0x2F, 0x78, 0x2E, 0x74, 0xE9, 0x2F ])
+
+
+parents : Path -> Array String -> Array String
+parents path found =
+    when Path.parent path is
+        Just up ->
+            parents up (Array.pushLast (show up) found)
+
+        Nothing ->
+            found
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "absolute", value = parts (p "/home/me/file.md") }
+    , { name = "leading ./", value = parts (p "./a/b.txt") }
+    , { name = "empty", value = parts (p "") }
+    , { name = ".. kept, a dot file", value = parts (p "a/../b/.hidden") }
+    , { name = "two extensions", value = parts (p "/x/y.tar.gz") }
+    , { name = "a trailing dot", value = parts (p "notes.") }
+    , { name = "repeated separators, dots, trailing separator", value = parts (p "//a//./b/.") }
+    , { name = "the root", value = parts (p "/") }
+    , { name = "trailing separator, as text", value = show (p "dir/") }
+    , { name = "exact text", value = show (p "//a//./b/") }
+    , { name = "parents of /usr/lib/x.so/", value = String.join " " (parents (p "/usr/lib/x.so/") []) }
+    , { name = "parents of a//b", value = String.join " " (parents (p "a//b") []) }
+    , { name = "parent of ./a", value = showMaybe (Path.parent (p "./a")) }
+    , { name = "parent of a/..", value = showMaybe (Path.parent (p "a/..")) }
+    , { name = "parent of empty", value = showMaybe (Path.parent (p "")) }
+    , { name = "append", value = show (p "/a/b" |> Path.append (p "c.d")) }
+    , { name = "append onto a trailing separator", value = show (p "dir/" |> Path.append (p "x")) }
+    , { name = "append an absolute path", value = show (p "/a" |> Path.append (p "//c/d")) }
+    , { name = "append onto empty", value = show (p "" |> Path.append (p "c")) }
+    , { name = "append empty", value = show (p "/a/" |> Path.append (p "")) }
+    , { name = "append ..", value = show (p "a" |> Path.append (p "../b")) }
+    , { name = "withExtension", value = show (Path.withExtension "md" (p "a/b.txt")) }
+    , { name = "withExtension empty", value = show (Path.withExtension "" (p "a/b.tar.gz")) }
+    , { name = "withExtension of a dot file", value = show (Path.withExtension "x" (p ".hidden")) }
+    , { name = "withExtension of a trailing separator", value = show (Path.withExtension "x" (p "a/b/")) }
+    , { name = "withExtension of ..", value = show (Path.withExtension "x" (p "a/..")) }
+    , { name = "relativeTo, inside", value = showMaybe (p "/a/b/c/d.e" |> Path.relativeTo (p "/a/b/")) }
+    , { name = "relativeTo, a longer name", value = showMaybe (p "/a/bc" |> Path.relativeTo (p "/a/b")) }
+    , { name = "relativeTo, one relative", value = showMaybe (p "a/b" |> Path.relativeTo (p "/a")) }
+    , { name = "relativeTo, itself", value = showMaybe (p "./a/b" |> Path.relativeTo (p "a//b")) }
+    , { name = "equal: separators, dots", value = boolText (p "a/b" == p "./a//./b/") }
+    , { name = "equal: case", value = boolText (p "a/b" == p "a/B") }
+    , { name = "equal: .. unresolved", value = boolText (p "a/../b" == p "b") }
+    , { name = "equal: absolute and relative", value = boolText (p "/a" == p "a") }
+    , { name = "order", value = String.join " " (Array.map show (Array.sort [ p "b", p "a-b", p "/z", p "a/b", p "a", p "/a", p "B", p "a/.." ])) }
+    , { name = "not UTF-8", value = parts (Path.fromBytes latin1Cafe) }
+    , { name = "not UTF-8, as text", value = show (Path.fromBytes latin1Cafe) }
+    , { name = "not UTF-8, bytes", value = boolText (Path.toBytes (Path.fromBytes latin1Cafe) == latin1Cafe) }
+    , { name = "not UTF-8, against café", value = boolText (Path.fromBytes latin1Cafe == p "café") }
+    , { name = "not UTF-8, appended", value = boolText (Path.toBytes (p "/d" |> Path.append (Path.fromBytes latin1Cafe)) == Bytes.flatten [ Bytes.fromString "/d/", latin1Cafe ]) }
+    , { name = "not UTF-8, deeper", value = parts latin1Deep }
+    , { name = "not UTF-8, parents", value = String.join " " (parents latin1Deep []) }
+    , { name = "not UTF-8, withExtension", value = show (Path.withExtension "md" latin1Deep) }
+    , { name = "not UTF-8, withExtension keeps the bytes", value = boolText (Path.toBytes (Path.withExtension "" latin1Deep) == fromOctets [ 0x2F, 0x64, 0xE9, 0x2F, 0x78 ]) }
+    , { name = "not UTF-8, relativeTo", value = showMaybe (latin1Deep |> Path.relativeTo (Path.fromBytes (fromOctets [ 0x2F, 0x64, 0xE9 ]))) }
+    , { name = "not UTF-8, order", value = String.join " " (Array.map show (Array.sort [ Path.fromBytes latin1Cafe, p "cag", p "café", p "cafe" ])) }
+    , { name = "maximal subparts", value = show (Path.fromBytes (fromOctets [ 0x61, 0xE2, 0x82, 0x62, 0xF0, 0x80, 0xFF, 0xED, 0xA0, 0x80, 0xF4, 0x90, 0x80, 0x80, 0xC3, 0xA9 ])) }
+    , { name = "inspect", value = inspect (p "/a b") }
+    ]
+
+
+boolText : Bool -> String
+boolText b =
+    if b then "True" else "False"

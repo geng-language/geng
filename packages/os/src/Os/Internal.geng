@@ -1,0 +1,143 @@
+module Os.Internal exposing (octets, slice, repair)
+
+{-| What `os`'s modules need of `Bytes` that `core` does not expose: a byte by
+its index, a slice, and a `String` that a program can print from bytes that
+may not be UTF-8 (geng-lang `m3-os.md` §OS17). Not exposed.
+-}
+
+import Array.Builder
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode exposing (Step(..))
+import UInt8
+
+
+{-| Every byte, in order, as an `Int` from 0 to 255.
+-}
+octets : Bytes -> Array Int
+octets bytes =
+    let
+        count =
+            Bytes.length bytes
+
+        step state =
+            if state.index == count then
+                Decode.succeed (Done (Array.Builder.toArray state.found))
+
+            else
+                Decode.map
+                    (\byte -> Loop { index = state.index + 1, found = Array.Builder.pushLast (UInt8.toInt byte) state.found })
+                    Decode.unsignedInt8
+    in
+    Decode.decode (Decode.loop { index = 0, found = Array.Builder.empty count } step) bytes
+        |> Maybe.withDefault []
+
+
+{-| The `length` bytes from `start`. A `Bytes` is a view, so this copies
+nothing.
+-}
+slice : Int -> Int -> Bytes -> Bytes
+slice start length bytes =
+    Decode.decode (Decode.map2 (\_ taken -> taken) (Decode.bytes start) (Decode.bytes length)) bytes
+        |> Maybe.withDefault Bytes.empty
+
+
+
+-- REPAIR
+
+
+{-| The bytes as UTF-8, with U+FFFD for each maximal subpart of a sequence that
+is not UTF-8: Unicode's recommended practice (§3.9, "U+FFFD Substitution of
+Maximal Subparts"), and what WHATWG's decoder and so JavaScript's `TextDecoder`
+do. A lead byte and the continuation bytes that could still have been one
+character are one U+FFFD, so `E2 82` is one and `ED A0 80`, a surrogate, is
+three.
+-}
+repair : Bytes -> String
+repair bytes =
+    when Bytes.toString bytes is
+        Just text ->
+            text
+
+        Nothing ->
+            repairFrom (octets bytes) 0 ""
+
+
+repairFrom : Array Int -> Int -> String -> String
+repairFrom bytes index text =
+    when Array.get index bytes is
+        Nothing ->
+            text
+
+        Just lead ->
+            if lead < 0x80 then
+                repairFrom bytes (index + 1) (pushCode lead text)
+
+            else
+                when sequence lead is
+                    Nothing ->
+                        repairFrom bytes (index + 1) (String.pushLast replacement text)
+
+                    Just { length, low, high, code } ->
+                        continue bytes index length 1 low high code text
+
+
+{-| What a lead byte starts: how many bytes the character takes, the range the
+second byte must fall in (Unicode's Table 3-7), and the lead's bits.
+-}
+sequence : Int -> Maybe { length : Int, low : Int, high : Int, code : Int }
+sequence lead =
+    if lead >= 0xC2 && lead <= 0xDF then
+        Just { length = 2, low = 0x80, high = 0xBF, code = lead - 0xC0 }
+
+    else if lead == 0xE0 then
+        Just { length = 3, low = 0xA0, high = 0xBF, code = 0 }
+
+    else if lead == 0xED then
+        Just { length = 3, low = 0x80, high = 0x9F, code = 0x0D }
+
+    else if lead >= 0xE1 && lead <= 0xEF then
+        Just { length = 3, low = 0x80, high = 0xBF, code = lead - 0xE0 }
+
+    else if lead == 0xF0 then
+        Just { length = 4, low = 0x90, high = 0xBF, code = 0 }
+
+    else if lead >= 0xF1 && lead <= 0xF3 then
+        Just { length = 4, low = 0x80, high = 0xBF, code = lead - 0xF0 }
+
+    else if lead == 0xF4 then
+        Just { length = 4, low = 0x80, high = 0x8F, code = 4 }
+
+    else
+        Nothing
+
+
+{-| The `taken`th byte of the character at `start`. One that is out of range
+ends the maximal subpart before it, which becomes one U+FFFD, and the repair
+goes on from the byte that did not fit.
+-}
+continue : Array Int -> Int -> Int -> Int -> Int -> Int -> Int -> String -> String
+continue bytes start length taken low high code text =
+    if taken == length then
+        repairFrom bytes (start + length) (pushCode code text)
+
+    else
+        when Array.get (start + taken) bytes is
+            Just byte ->
+                if byte >= low && byte <= high then
+                    continue bytes start length (taken + 1) 0x80 0xBF (code * 64 + byte - 0x80) text
+
+                else
+                    repairFrom bytes (start + taken) (String.pushLast replacement text)
+
+            Nothing ->
+                repairFrom bytes (start + taken) (String.pushLast replacement text)
+
+
+pushCode : Int -> String -> String
+pushCode code text =
+    String.pushLast (Maybe.withDefault replacement (Char.fromCode code)) text
+
+
+replacement : Char
+replacement =
+    '\u{FFFD}'

@@ -6318,6 +6318,23 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       Question 7, what `exit` does with what `Console` buffered (§NA26),
       is open and blocks §OS13's third step.*
       *Question 7 answered the same day as D532: `Console` is unbuffered.*
+      *§OS13 step 1 built as §OS16 (the loop's `poll`, `argc`/`argv`), step 2
+      as §OS17 (`Os.Path`, D533).*
+- [ ] **Two repairs of bytes that are not UTF-8** (`m3-os.md` §OS17, D533).
+      `Os.Path` gives one U+FFFD for each maximal subpart, as JavaScript's
+      `TextDecoder` does; `geng/beam`'s `text` gives one for each byte, so
+      `E2 82` is one U+FFFD on `os` and two on the BEAM. §OS13's third step
+      repairs arguments and variables and should use `Os.Internal.repair`;
+      whether `geng/beam` changes to match, or the repair moves to `core`,
+      is open.
+- [ ] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
+      natively a decoder allocates its state for each byte: splitting a
+      40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by
+      working on `String` whenever a path is UTF-8, and only a path that is
+      not walks its bytes. A program that parses bytes has no such way round.
+      `Bytes.get` and `Bytes.slice` over the existing `bytes_get_u8` and
+      `Decode.bytes`, or a decoder the native backend does not allocate for,
+      are the two ways out. Not decided.
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker
