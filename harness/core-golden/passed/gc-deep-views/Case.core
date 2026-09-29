@@ -1,0 +1,401 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Bytes
+  4 Dict
+  5 Maybe
+  6 String
+
+churn : (Basics.Int -> Basics.Int)
+churn =
+  \n ->
+    app
+      Dict.foldl
+      \$0, v, s ->
+        prim i32_add
+          s
+          v
+      0i32
+      let
+        $n8 =
+          app
+            Array.range
+            1i32
+            n
+      in
+        app
+          Array.foldlHelp
+          \i, d ->
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      i
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            i
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          i
+
+              $n2 =
+                prim str_append
+                  "key "
+                  $n1
+            in
+              let
+                $m1 =
+                  app
+                    Dict.setHelp$s373c4baf
+                    $n2
+                    i
+                    d
+              in
+                join
+                  $j2 =
+                    case
+                      $m1
+                    of
+                      $n7 ->
+                        $n7
+
+                in
+                  case
+                    $m1
+                  of
+                    (Dict.RBNode_gren_builtin#0 $m3) ->
+                      case
+                        $m3
+                      of
+                        { color = $m4, key = $m5, left = $m6, right = $m7, value = $m8 } ->
+                          case
+                            $m4
+                          of
+                            Dict.Red#0 ->
+                              case
+                                $m1
+                              of
+                                (Dict.RBNode_gren_builtin#0 { key = $n3, left = $n4, right = $n5, value = $n6 }) ->
+                                  Dict.RBNode_gren_builtin#0
+                                    record
+                                      .color =
+                                        Dict.Black#1
+                                      .key =
+                                        $n3
+                                      .left =
+                                        $n4
+                                      .right =
+                                        $n5
+                                      .value =
+                                        $n6
+
+                            _ ->
+                              jump $j2
+
+
+                    _ ->
+                      jump $j2
+
+          Dict.RBEmpty_gren_builtin#1
+          $n8
+          0i32
+          prim arr_length
+            $n8
+
+numbers : (Basics.Int -> String.String)
+numbers =
+  \n ->
+    app
+      String.join
+      ","
+      let
+        $n0 =
+          String.fromInt
+      in
+        let
+          $n1 =
+            app
+              Array.range
+              0i32
+              prim i32_sub
+                n
+                1i32
+        in
+          let
+            $n2 =
+              prim arr_length
+                $n1
+          in
+            let
+              $n3 =
+                app
+                  Array.mapHelp
+                  $n0
+                  $n1
+                  0i32
+                  $n2
+                  prim tr_new
+                    $n2
+            in
+              prim tr_to_array
+                $n3
+
+bytesView : (Basics.Int -> Bytes.Bytes)
+bytesView =
+  \n ->
+    let
+      $n2 =
+        Bytes.empty
+    in
+      let
+        $n0 =
+          app
+            Bytes.fromString
+            app
+              Case.numbers
+              n
+        $n1 =
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \$0, b ->
+                b
+              app
+                Bytes.Decode.bytes
+                40000i32
+              app
+                Bytes.Decode.bytes
+                24i32
+        $n3 =
+          app
+            $n1
+            $n0
+      in
+        case
+          $n3
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n3
+            of
+              (Maybe.Just#0 $n4) ->
+                $n4
+
+          Maybe.Nothing#1 ->
+            $n2
+
+
+stringViews : (Basics.Int -> { dropped : String.String, slice : String.String, split : Array.Array String.String })
+stringViews =
+  \n ->
+    let
+      big =
+        app
+          Case.numbers
+          n
+    in
+      let
+        pieces =
+          app
+            String.split
+            ","
+            big
+      in
+        record
+          .dropped =
+            app
+              String.slice
+              48870i32
+              prim str_length
+                big
+              big
+          .slice =
+            app
+              String.slice
+              40000i32
+              40024i32
+              big
+          .split =
+            let
+              $n4 =
+                prim arr_length
+                  pieces
+            in
+              let
+                $n5 =
+                  app
+                    Array.keepIfHelp
+                    \s ->
+                      let
+                        $n0 =
+                          prim str_end
+                            s
+                        $n1 =
+                          prim str_end
+                            "000"
+                        $n2 =
+                          prim i32_sub
+                            $n0
+                            $n1
+                      in
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n2
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              Basics.False#1
+                            Basics.False#1 ->
+                              let
+                                $n3 =
+                                  prim str_find_last
+                                    s
+                                    "000"
+                                    $n2
+                              in
+                                prim i32_eq
+                                  $n3
+                                  $n2
+
+                    pieces
+                    0i32
+                    $n4
+                    prim tr_new
+                      $n4
+              in
+                prim tr_to_array
+                  $n5
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    bytes =
+      app
+        Case.bytesView
+        10000i32
+  in
+    let
+      churned =
+        app
+          Case.churn
+          20000i32
+    in
+      let
+        views =
+          app
+            Case.stringViews
+            10000i32
+      in
+        array
+          record
+            .name =
+              "churned"
+            .value =
+              let
+                $m0 =
+                  prim i32_lt
+                    churned
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n0 =
+                        app
+                          String.intDigits
+                          churned
+                    in
+                      prim str_append
+                        "-"
+                        $n0
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        churned
+
+          record
+            .name =
+              "split, every thousandth"
+            .value =
+              app
+                String.join
+                " "
+                access .split
+                  views
+          record
+            .name =
+              "slice 40000 40024"
+            .value =
+              access .slice
+                views
+          record
+            .name =
+              "dropFirst 48870"
+            .value =
+              access .dropped
+                views
+          record
+            .name =
+              "bytes 40000 to 40024"
+            .value =
+              let
+                $n1 =
+                  let
+                    $m1 =
+                      prim str_utf8_valid
+                        bytes
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        Maybe.Just#0
+                          prim str_from_utf8
+                            bytes
+                      Basics.False#1 ->
+                        Maybe.Nothing#1
+
+              in
+                case
+                  $n1
+                of
+                  (Maybe.Just#0 _) ->
+                    case
+                      $n1
+                    of
+                      (Maybe.Just#0 $n2) ->
+                        $n2
+
+                  Maybe.Nothing#1 ->
+                    "(not UTF-8)"
+
+

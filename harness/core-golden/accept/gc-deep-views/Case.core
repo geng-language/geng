@@ -1,0 +1,193 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+churn : (Basics.Int -> Basics.Int)
+churn =
+  \n ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.range
+          1i32
+          n
+        app
+          Array.foldl
+          \i, d ->
+            app
+              witapp
+                Dict.set
+                String.$i$Ord$String
+              app
+                String.$i$Appendable$String$append
+                "key "
+                app
+                  String.fromInt
+                  i
+              i
+              d
+          Dict.empty
+      app
+        Dict.foldl
+        \$0, v, s ->
+          app
+            Basics.$i$Num$Int$add
+            s
+            v
+        0i32
+
+numbers : (Basics.Int -> String.String)
+numbers =
+  \n ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.range
+          0i32
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+        app
+          Array.map
+          String.fromInt
+      app
+        String.join
+        ","
+
+bytesView : (Basics.Int -> Bytes.Bytes)
+bytesView =
+  \n ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Bytes.fromString
+          app
+            Case.numbers
+            n
+        app
+          Bytes.Decode.decode
+          app
+            Bytes.Decode.map2
+            \$0, b ->
+              b
+            app
+              Bytes.Decode.bytes
+              40000i32
+            app
+              Bytes.Decode.bytes
+              24i32
+      app
+        Maybe.withDefault
+        Bytes.empty
+
+stringViews : (Basics.Int -> { dropped : String.String, slice : String.String, split : Array.Array String.String })
+stringViews =
+  \n ->
+    let
+      big =
+        app
+          Case.numbers
+          n
+    in
+      let
+        pieces =
+          app
+            String.split
+            ","
+            big
+      in
+        record
+          .dropped =
+            app
+              String.dropFirst
+              48870i32
+              big
+          .slice =
+            app
+              String.slice
+              40000i32
+              40024i32
+              big
+          .split =
+            app
+              Array.keepIf
+              \s ->
+                app
+                  String.endsWith
+                  "000"
+                  s
+              pieces
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    bytes =
+      app
+        Case.bytesView
+        10000i32
+  in
+    let
+      churned =
+        app
+          Case.churn
+          20000i32
+    in
+      let
+        views =
+          app
+            Case.stringViews
+            10000i32
+      in
+        array
+          record
+            .name =
+              "churned"
+            .value =
+              app
+                String.fromInt
+                churned
+          record
+            .name =
+              "split, every thousandth"
+            .value =
+              app
+                String.join
+                " "
+                access .split
+                  views
+          record
+            .name =
+              "slice 40000 40024"
+            .value =
+              access .slice
+                views
+          record
+            .name =
+              "dropFirst 48870"
+            .value =
+              access .dropped
+                views
+          record
+            .name =
+              "bytes 40000 to 40024"
+            .value =
+              app
+                Basics.apR
+                app
+                  Bytes.toString
+                  bytes
+                app
+                  Maybe.withDefault
+                  "(not UTF-8)"
+

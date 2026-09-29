@@ -1,0 +1,77 @@
+module Case exposing (results)
+
+{-| A slice keeps what it was cut from (D521).
+
+`docs/m3-native.md` §NA36. A `String` or `Bytes` slice is a view natively:
+its data pointer points into the value it was cut from, anywhere in it. With
+Boehm's interior pointers off, only a pointer into an object's first 4 KB
+keeps it, so a view more than 4 KB in has to hold the block some other way.
+Here each view is cut from a value about 50 KB long that nothing holds
+afterwards, and `churn` allocates enough to collect the heap many times
+before the views are read.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Dict
+
+
+{-| `"0,1,2,…,9999"`: 48,889 bytes, every number at a different offset. -}
+numbers : Int -> String
+numbers n =
+    Array.range 0 (n - 1)
+        |> Array.map String.fromInt
+        |> String.join ","
+
+
+{-| Views into a string that is gone when this returns. -}
+stringViews : Int -> { split : Array String, slice : String, dropped : String }
+stringViews n =
+    let
+        big =
+            numbers n
+
+        pieces =
+            String.split "," big
+    in
+    { split = Array.keepIf (\s -> String.endsWith "000" s) pieces
+    , slice = String.slice 40000 40024 big
+    , dropped = String.dropFirst 48870 big
+    }
+
+
+{-| A `Bytes` view 40,000 bytes into a value that is gone when this returns. -}
+bytesView : Int -> Bytes
+bytesView n =
+    Bytes.fromString (numbers n)
+        |> Decode.decode (Decode.map2 (\_ b -> b) (Decode.bytes 40000) (Decode.bytes 24))
+        |> Maybe.withDefault Bytes.empty
+
+
+{-| Allocates: a dictionary of `n` string keys, built and summed. -}
+churn : Int -> Int
+churn n =
+    Array.range 1 n
+        |> Array.foldl (\i d -> Dict.set ("key " ++ String.fromInt i) i d) Dict.empty
+        |> Dict.foldl (\_ v s -> s + v) 0
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        views =
+            stringViews 10000
+
+        bytes =
+            bytesView 10000
+
+        churned =
+            churn 20000
+    in
+    [ { name = "churned", value = String.fromInt churned }
+    , { name = "split, every thousandth", value = String.join " " views.split }
+    , { name = "slice 40000 40024", value = views.slice }
+    , { name = "dropFirst 48870", value = views.dropped }
+    , { name = "bytes 40000 to 40024", value = Bytes.toString bytes |> Maybe.withDefault "(not UTF-8)" }
+    ]

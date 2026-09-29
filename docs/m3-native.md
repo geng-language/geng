@@ -2682,3 +2682,94 @@ All ten gates pass (4,162 s); `run`'s `geng-c` is 190 cases as before. `beam`
 failed once beside the other nine, on `interop/otp-state-machine`'s "a named
 timeout beat while armed", a line about timers, and passed alone (745 s).
 D520 changes nothing the BEAM runs.
+
+## NA36 · Interior pointers off (D521)
+
+Built 2026-09-28, §NA32.7 question 2 as Gilbert answered it: off, with the
+premise tested.
+
+### What the premise missed
+
+§NA32.4 turned interior pointers off, registered every displacement below
+4 KB, and found every program still answered right. It asked whether emitted C
+ever keeps an object only through a pointer past its first 4 KB. The runtime
+does: **a `String` or `Bytes` slice is a view** (`geng_bytes_view`, §NA23),
+whose `data` is `of->data + from`, anywhere in the block it was cut from.
+When that block is otherwise dropped and the slice is more than 4 KB in,
+Boehm frees the bytes the slice still reads. None of §NA32's programs cut a
+slice that deep and then dropped its source. `accept/gc-deep-views` does: it
+cuts views 40,000 bytes into a 48,889-byte string and a `Bytes` of the same
+length, drops both, and allocates a 20,000-key `Dict`. With interior pointers
+off and nothing else changed, **it fails on plain `geng-c`**: the `Bytes`
+view reads `(not UTF-8)`, and under the stress switch below it reads spaces.
+
+Boehm's own rule narrows where to look (`gc.h`, `GC_register_displacement`):
+a pointer on a stack or in a register keeps any object it points into, with
+interior pointers off or on. So what matters is only what the heap holds: a
+struct field pointing deep into another object. In the runtime that is a
+view's `data`, and nothing else. `str_append`'s in-place result points into a
+buffer that its `buffer` field also holds by its start, and an array, a
+transient, a closure and a task hold their objects by their starts.
+
+### D521 · Interior pointers off, and a view holds its block
+
+- `geng_main` calls `GC_set_all_interior_pointers(0)` before `GC_INIT` and
+  registers every displacement from 1 to 4,095 after it, as §NA32.4 measured.
+  Boehm no longer adds a byte to every object.
+- `geng_bytes` has a fifth field, `block`. A view sets it to a pointer into the
+  first 4 KB of the block its bytes are in: its source's `block`, or its
+  source's `buffer`, or else its source's `data`, which for a string made by
+  `geng_bytes_new` is 32 bytes into its own header, and for a row's separately
+  allocated bytes is the start of them. Everything else leaves it `NULL`,
+  including a literal, which `Geng.C.Print` now writes with a fifth
+  initializer. The struct is 32 bytes where it was 24, which costs nothing:
+  Boehm's allocation granule is 16 bytes, so 24 was already 32.
+- **The stress switch.** Built with `-DGENG_GC_STRESS=N`, `geng_alloc` and
+  `geng_alloc_atomic` call `GC_gcollect` before every Nth allocation, so an
+  object held only by a pointer Boehm does not recognise is freed and its
+  memory given to a later allocation. No debug build of Boehm is needed.
+  `accept/gc-deep-views` takes 0.1 s at N = 10,000, 1.0 s at 1,000 and 9.3 s
+  at 100, and does not finish at 1.
+
+### How it is held
+
+- **`geng-c-gc`**, a new `run.py` target: `geng-c` at N = 1,000. With the
+  fix, the whole corpus passes under it but for `accept/json-deep`, which
+  timed out: its 100,000-level document is live throughout, so collecting
+  every thousand allocations makes it quadratic. It is skipped by name in the
+  target (`Target.skipped`). The corpus was not run under stress before the
+  fix, so whether anything besides the views depended on interior pointers
+  is answered only by the run after it: nothing did.
+- `gc-deep-views` fails on `geng-c` itself without the `block` field (tried),
+  so the premise is held on both targets, not only under stress. It passes on
+  every other target but `geng-hs-nopasses` and `geng-hs-spec`, where it is a
+  recorded divergence: its 10,000-element arrays exhaust JavaScript's stack
+  without the tail-call pass, as `array-eq-large` and `json-deep` do.
+- `run`: `geng-c` passes 191 (190 and the new case), and `geng-c-gc` 190 with
+  32 skips, `json-deep` the one more. `core-golden` moves only by the new
+  case and its line in `mono/deps.sha256`, and the wire reports only by its
+  module (246 where there were 245). All ten gates pass (4,366 s; `run`,
+  `core-golden` and `fmt` failed only for the new case, its missing goldens
+  and its divergence on the two targets without tail calls, and pass after:
+  `core-golden` and `fmt` 1,561 s, the case on every target).
+- The self-compile's C is 11,478,099 bytes where it was 11,472,981, the
+  literals' fifth initializer, and the same from every column.
+
+What it does not hold: a pointer more than 4 KB into an object, stored in the
+heap by C that the corpus does not reach. A `c` row that keeps such a pointer
+is the row's defect, and `ffi.md`'s rules for rows should say so when a
+package outside this tree writes one.
+
+Measured the day it was built, beside D520 (§NA35):
+
+| | D520 | D521 | node |
+|---|---:|---:|---:|
+| `map_sum`, ms a round, clang | 200.2 | 151.8 | 66.4 |
+| `map_sum`, gcc | 204.7 | 153.9 | |
+| `word_count`, clang | 219.2 | 172.3 | 122.9 |
+| `word_count`, gcc | 176.7 | 150.5 | |
+| self-compile, `compile`, clang (ms) | 5,583 | 5,302 | 4,725 |
+| self-compile, gcc | 5,516 | 5,079 | |
+| `MapSum`'s resident set, whole run | 97 MB | 79 MB | 229 MB |
+
+`map_sum` is 2.3× node and `word_count` 1.4×; the self-compile is 1.1×.

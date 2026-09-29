@@ -465,6 +465,12 @@ class Target:
         """
         return None
 
+    def skipped(self, case: "Case") -> str | None:
+        """Why this target does not run a case at all, as the reason to skip
+        it; `None` for every case but the few a target names. Only
+        `geng-c-gc` names one (D521)."""
+        return None
+
     def unrun(self) -> str | None:
         """Why a build that succeeded is not run, as the reason to skip the
         case; `None` for a target that runs what it builds.
@@ -1304,6 +1310,41 @@ class GengC(GengHaskell):
         return "no c row: " + "; ".join(rows)
 
 
+class GengCGc(GengC):
+    """`geng-c` with the heap collected every thousand allocations (D521).
+
+    `docs/m3-native.md` §NA36. The runtime built with `-DGENG_GC_STRESS=1000`
+    calls `GC_gcollect` before every thousandth allocation, so an object that
+    only a pointer Boehm does not recognise holds is freed and its memory handed
+    to a later allocation, and the output shows it. Every allocation would be
+    stricter and does not finish: `accept/gc-deep-views` takes 0.1 s at 10,000,
+    1.0 s at 1,000, 9.3 s at 100 and more than the timeout at 1. With interior pointers off,
+    that is a pointer in the heap more than 4 KB into its object, which a
+    `String` or `Bytes` view is unless it holds its block
+    (`accept/gc-deep-views`). A stack or a register keeps any object it
+    points into, so the question is only what the heap holds.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-c-gc"
+        self.description = "geng-c with the heap collected every thousand allocations (-DGENG_GC_STRESS=1000)"
+
+    # A case whose live heap grows to megabytes, which collecting every
+    # thousand allocations makes quadratic: it does not finish in the timeout.
+    SLOW = {
+        "accept/json-deep": "a 100,000-level document is live throughout, and collecting it every thousand allocations does not finish",
+    }
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CFLAGS"] += " -DGENG_GC_STRESS=1000"
+        return e
+
+    def skipped(self, case: "Case") -> str | None:
+        return self.SLOW.get(f"{case.kind}/{case.name}")
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
@@ -1317,6 +1358,7 @@ TARGETS: dict[str, Target] = {
         GengStaged(),
         GengBeam(),
         GengC(),
+        GengCGc(),
     ]
 }
 
@@ -1704,6 +1746,9 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
 
 
 def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
+    skipped = ws.target.skipped(case)
+    if skipped is not None:
+        return Result(case, ws.target.name, SKIP, skipped)
     try:
         built = ws.compile(case.entry_module, "app", timeout)
     except subprocess.TimeoutExpired:

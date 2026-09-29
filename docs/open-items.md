@@ -6269,6 +6269,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Question 1 built 2026-09-28 as D520 (§NA35): a free-space divisor of
       1, and the self-compile is 1.1× node where it was 1.7×. Question 2 is
       answered (off, with the premise tested) and is to be built.*
+      *Question 2 built 2026-09-28 as D521 (§NA36): off, a view holds its
+      block, and `geng-c-gc` runs the corpus with a collection every
+      thousand allocations. The premise failed as §NA32.4 left it: a
+      `String` or `Bytes` slice deep into a dropped value lost its bytes.*
 - [ ] **Flat constructors in `Low`** (§NA32.5, §NA32.7 question 3): D443's
       rule natively, a `Dict` node one allocation where it is two. Leaning
       yes; Gilbert to decide.

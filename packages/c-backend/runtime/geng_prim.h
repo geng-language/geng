@@ -269,6 +269,7 @@ static inline geng_bytes *geng_bytes_new(int32_t length) {
     it->pad = 0;
     it->data = (uint8_t *) (it + 1);
     it->buffer = NULL;
+    it->block = NULL;
     return it;
 }
 
@@ -278,6 +279,7 @@ static inline geng_bytes *geng_bytes_view(geng_bytes *of, int32_t from, int32_t 
     it->pad = 0;
     it->data = of->data + from;
     it->buffer = NULL;
+    it->block = of->block ? of->block : of->buffer ? (void *) of->buffer : (void *) of->data;
     return it;
 }
 

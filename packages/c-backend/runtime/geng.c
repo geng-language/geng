@@ -1,7 +1,7 @@
 /* The runtime's memory, its crash and its entry (docs/m3-native.md §NA24).
  *
- * D488: Boehm behind `geng_alloc` and its atomic twin, with interior pointers
- * on (its default) and marking serial. D520: a free-space divisor of 1, so the
+ * D488: Boehm behind `geng_alloc` and its atomic twin, marking serial; D521:
+ * interior pointers off, with every displacement below 4 KB registered. D520: a free-space divisor of 1, so the
  * heap grows to about twice the live data before it collects, where Boehm's
  * default of 3 collected MapSum 327 times (§NA32.4); GC_FREE_SPACE_DIVISOR in
  * the environment still sets it.
@@ -27,19 +27,39 @@
 #include <string.h>
 #include <unistd.h>
 
-/* MEMORY */
+/* MEMORY
+ *
+ * Built with -DGENG_GC_STRESS=N, every Nth allocation collects the heap first,
+ * so an object that only a pointer Boehm does not recognise holds is freed and
+ * its memory given to a later allocation, which run.py's geng-c-gc holds the
+ * corpus to at N = 1000 (D521). */
+
+#ifdef GENG_GC_STRESS
+static unsigned long geng_allocations;
+#define GENG_STRESS() do { if (++geng_allocations % (GENG_GC_STRESS) == 0) GC_gcollect(); } while (0)
+#else
+#define GENG_STRESS() ((void) 0)
+#endif
 
 void *geng_alloc(size_t bytes) {
+    GENG_STRESS();
     void *it = GC_MALLOC(bytes);
     if (it == NULL) geng_crash("out of memory");
     return it;
 }
 
 void *geng_alloc_atomic(size_t bytes) {
+    GENG_STRESS();
     void *it = GC_MALLOC_ATOMIC(bytes);
     if (it == NULL) geng_crash("out of memory");
     return it;
 }
+
+/* D521: with interior pointers off, a pointer in the heap keeps an object only
+ * where it points into the object's first 4 KB, and Boehm adds no byte to the
+ * end of every object for a pointer one past it. A pointer on a stack or in a
+ * register keeps any object it points into, which Boehm always allows. */
+#define GENG_DISPLACEMENTS 4096
 
 /* THE PROGRAM'S THREAD (D489) */
 
@@ -100,7 +120,9 @@ int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
     GC_set_markers_count(1);
     /* Before GC_INIT, which reads GC_FREE_SPACE_DIVISOR over it. */
     GC_set_free_space_divisor(1);
+    GC_set_all_interior_pointers(0);
     GC_INIT();
+    for (size_t n = 1; n < GENG_DISPLACEMENTS; n++) GC_register_displacement(n);
     geng_program program = {entry, argc, argv, 0};
     pthread_attr_t attr;
     pthread_attr_init(&attr);

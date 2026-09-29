@@ -74,6 +74,11 @@ typedef struct geng_bytes {
      * string's end when nothing else has, as the BEAM appends to a binary
      * (§NA24), so a run of appends to one accumulator is amortized O(1). */
     geng_buffer *buffer;
+    /* For a view, a pointer into the first 4 KB of the block its bytes are
+     * in, or NULL where `data` or `buffer` already is one. `data` may be
+     * anywhere in that block, and with interior pointers off (D521) a pointer
+     * in the heap more than 4 KB into an object does not keep it. */
+    void *block;
 } geng_bytes;
 
 static inline int geng_string_equal(void *a, void *b) {
