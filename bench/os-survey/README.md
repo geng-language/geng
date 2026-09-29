@@ -8,6 +8,7 @@ question the survey asks, and the section it answers is in its header.
 | `census.py` | what the tree's `.geng` files use of `node`'s platform modules and `Stream`, by value and by project (`-v` lists the projects) | OS2 |
 | `fsops.c`, `fsops.js` | a `stat`, and a walk that lists, stats and reads a tree, in place and through a worker thread natively, and with node's `Sync` and callback APIs | OS4 |
 | `coldread.c` | one whole-file read, cold (its pages dropped with `posix_fadvise`) and cached | OS4 |
+| `console.py`, `console/` | 100,000 `Console.write` calls natively and on node, to `/dev/null`, a file and a pipe: stdio's buffer against `write(2)` (D532), by running it with each version of `core`'s rows | OS15 |
 | `spawn.c`, `spawn.js` | starting `/bin/true` and waiting for it with a heap held: `fork`+`execve` and `posix_spawn`, and node's `spawn` and `spawnSync` | OS5 |
 
 Build the C with `gcc -O2 -o <out> <file>.c -lpthread` (with

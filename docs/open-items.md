@@ -6317,6 +6317,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Decided 2026-09-29 as D526–D531 (§OS14): questions 1–6 as leaned.
       Question 7, what `exit` does with what `Console` buffered (§NA26),
       is open and blocks §OS13's third step.*
+      *Question 7 answered the same day as D532: `Console` is unbuffered.*
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker
@@ -6368,16 +6369,21 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       million deep** (D489's floor and crash, settled with the corpus). The
       guard is measured (§NA24) but not yet a corpus case, and D489 says the
       message's text is settled with those cases.
+      *The twin is built (`accept/os-stack-crash`, D532), with the text as it
+      stands. The ten-million-deep floor is not.*
 - [ ] **`Debug.log` on native** reaches a kernel reference (`Gren.Kernel.Debug.log`)
       that `Low` refuses; no native case calls it yet (the logging cases need
       `node`). `geng_debug_log` is in the runtime for it.
-- [ ] **A stack crash on native loses what `Console.write` buffered**
+- [x] **A stack crash on native loses what `Console.write` buffered**
       (§NA26). `core`'s `c` rows write through stdio where §NA6 said
       `write(2)`, and D489's fault handler ends with `_exit(1)`, which does not
       flush: to a file or pipe, `main-crash-exit-status`'s line is lost, to a
       terminal it is kept. Measured 2026-09-28. Not decided: `write(2)`, line
       buffering, or a buffer of the runtime's own the handler can write out.
       Settled with D489's floor and crash cases.
+      *Built 2026-09-29 as D532 (`m3-os.md` §OS15): `Console` is `write(2)`,
+      and `accept/os-stack-crash` holds it through a pipe. 100,000 short
+      lines take 95–145 ms where stdio took 52–57 (node 191–249).*
 - [ ] **`Os.setExitCode` takes an `Int` or a `UInt8`** (§NA27, D509). Built
       2026-09-28 as a stopgap with `Int`, node's and the BEAM's type, which a
       POSIX parent sees mod 256 (Go's `os.Exit` does the same, measured). To

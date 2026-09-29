@@ -1,0 +1,43 @@
+module Main exposing (main)
+
+{-| `main-crash-exit-status` natively: a line is written, and then the
+program runs out of stack (D489).
+
+The harness reads standard output through a pipe, which is where stdio's
+buffer lost the line: D489's fault handler ends the program with `_exit`, which
+flushes nothing (§NA26). `Console` writes with `write(2)` since D532, so the
+line is in the pipe before the recursion starts.
+
+The recursion does its work after the call returns, and that work is a call
+into the runtime, so no C compiler can turn it into a loop. `1 + deeper (n + 1)`,
+node's case's, is a loop at `-O2`. The branch that ends it is never taken
+before the stack runs out, which is well short of the 2^31 calls `n` would need
+to go negative, but without it clang refuses the function
+(`-Winfinite-recursion`, D490's `-Werror`).
+-}
+
+import Array exposing (Array)
+import Console
+import Task exposing (Task)
+
+
+deeper : Int -> Array Int
+deeper n =
+    if n < 0 then
+        []
+
+    else
+        Array.pushLast n (deeper (n + 1))
+
+
+main : Task Never {}
+main =
+    Console.write "before the crash\n"
+        |> Task.map
+            (\_ ->
+                if Array.length (deeper 0) > 0 then
+                    {}
+
+                else
+                    {}
+            )

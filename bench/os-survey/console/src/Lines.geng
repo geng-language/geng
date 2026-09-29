@@ -1,0 +1,21 @@
+module Lines exposing (main)
+
+{-| 100,000 `Console.write` calls of one short line each (m3-os.md §OS15). -}
+
+import Console
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    loop 0
+
+
+loop : Int -> Task Never {}
+loop n =
+    if n >= 100000 then
+        Task.succeed {}
+
+    else
+        Console.write ("line " ++ String.fromInt n ++ " of the output\n")
+            |> Task.andThen (\_ -> loop (n + 1))

@@ -490,7 +490,7 @@ And the cases the documents have owed since M1b:
 Gilbert took the leanings on §OS12's first six questions. The seventh had no
 leaning and stays open: what an `exit` that ends the program at once does with
 what `Console` buffered is §NA26's question, and it has to be answered before
-§OS13's third step builds `exit`.
+§OS13's third step builds `exit`. *Answered the same day as D532 (§OS15): `Console` is unbuffered.*
 
 - **D526 · `os`'s API is the portable one.** It is written to P5 and P6, and
   sized by §OS2's census rather than by `node`'s surface. Every value is
@@ -524,3 +524,50 @@ what `Console` buffered is §NA26's question, and it has to be answered before
 - **D531 · A process starts with `posix_spawn`.** Its cost does not grow with
   the heap (§OS5), and nothing runs between `fork` and `exec` in a program with
   Boehm's threads.
+
+## OS15 · `Console` is unbuffered (D532)
+
+Gilbert, 2026-09-29, answering §OS12's seventh question: make `Console`
+unbuffered. The fault is §NA26's. D489's handler ends a program that ran out of
+stack with `_exit`, which flushes nothing, so when standard output was a file
+or a pipe, whatever `Console.write` had put in stdio's buffer was lost with the
+program.
+
+**D532 · `Console.write` and `writeErr` are `write(2)` to descriptor 1 or 2,
+until every byte is taken.** What §NA6 said and §NA24 did not build. A write
+interrupted by a signal is retried. A write that would block, because a parent
+that shares the descriptor made it non-blocking, waits in `poll(2)` until the
+descriptor can take more. Any other failure drops the rest, since `Console`
+cannot fail. The task completes once the bytes are in the file, the pipe or the
+terminal, so `exit` has nothing to flush, and neither has the fault handler.
+This is Go's `os.Stdout` (§NA26). A program that wants a buffer builds its
+text first and writes it once.
+
+The rows are `core`'s `src/Ext/geng_core_console.c`. `writeErr` no longer
+flushes standard output first, since nothing holds it. The runtime's own
+messages (the stall, a crash, `Debug.log`, `Log`'s lines) still go through
+stdio's `stderr`, which C leaves unbuffered, and still `fflush(stdout)` first,
+which is now a no-op for anything `Console` wrote.
+
+**How it is held.** `accept/os-stack-crash` is `main-crash-exit-status`'s
+native twin, owed since §NA24. It writes a line and then recurses until the
+stack runs out, and demands the line, status 1 and D489's message as the first
+line of standard error. The harness reads standard output through a pipe. With
+the stdio rows the case fails on both `geng-c` and `geng-c-gc`: the output is
+empty. Node's case recurses with `1 + deeper (n + 1)`, which clang makes a loop
+at `-O2`. The twin pushes onto an array after the call returns, which no C
+compiler can turn into a loop, and has a base case that is never reached,
+because without one clang refuses the function (`-Winfinite-recursion`).
+
+**Measured** with `bench/os-survey/console.py`: `console/src/Lines.geng`
+writes 100,000 lines, 2.5 MB, one `Console.write` each, best of seven:
+
+| | `/dev/null` | a file | a pipe |
+|---|---:|---:|---:|
+| native, stdio's buffer (before) | 52 ms | 57 ms | 52 ms |
+| native, `write(2)` (D532) | 95 ms | 145 ms | 133 ms |
+| node | 191 ms | 249 ms | 216 ms |
+
+So a system call per write costs 0.4 to 0.9 µs, which is up to 2.5× the
+buffered time for a program that does nothing but write short lines. That is
+still faster than node, which writes to a file or a pipe on every call as well.

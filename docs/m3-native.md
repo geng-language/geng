@@ -1728,7 +1728,8 @@ call is a system call per `Console.write`, where the buffer is one per 4 KiB.
 buffered, which still loses a partial line; or a buffer of the runtime's own
 that the fault handler can hand to `write(2)`, since that is async-signal-safe
 where `fflush` is not. To be settled with D489's corpus cases, which are what
-would hold it.
+would hold it. *Settled 2026-09-29 as D532 (`m3-os.md` §OS15): `write(2)`, held by
+`accept/os-stack-crash`.*
 
 Go is a data point (measured 2026-09-28, go 1.27.1): its `os.Stdout` is an
 unbuffered file, so each `fmt.Print` is a `write(2)`, and text printed just
