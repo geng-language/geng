@@ -6398,11 +6398,27 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Next, at Gilbert's word (2026-09-30), after the byte `Path` landed.*
       *Built 2026-09-30 (§BA10): a loop, not a fold. It moved `parent` 118 →
       112 and nothing else past noise, so the record was not the cost.*
-- [ ] **A byte `Path` parses 10–20% slower than `Text` did**
+- [x] **A byte `Path` parses 10–20% slower than `Text` did**
       (`m3-bytes-access.md` §BA10): 83 ms per 100,000 against 74, about 16 ns
       a byte where a `get` loop reads one in 0.2. `perf` says allocation;
       which allocation `String.split` did not make is not found. Level with
       node on every row but `append`. Revisit if a program shows it.
+      *Found and fixed 2026-09-30 (§BA11): `Bytes.get` was not inlined. With
+      D542 and D543 a byte `Path` is faster than `Text` on every row.*
+- [ ] **The inliner does not open `Array.get`** (`m3-bytes-access.md`
+      §BA11, §BA11.1): its negative-index rule puts it past `sizeLimit`, 24
+      nodes, so natively and on the BEAM every `Array.get` in a loop is a call
+      answering an allocated `Just`. `Bytes.get` met the same and dropped the
+      rule (D543). **The next task, at Gilbert's word (2026-09-30), surveyed
+      first**: call sites in loops, the four benchmarks with it inlined by
+      hand, and the ways (a larger limit, not counting a cold branch, inlining
+      the hot branch only, `Array.get` split in `core`).
+- [ ] **A family of sized reads** (D542, §BA11): `bytes_get_u8` answers
+      `UInt8` now; `u16`, `u32`, `f32` and `f64` with a byte order would each
+      be one table row and one call on every backend (`getUint32(o, le)`,
+      `<<X:32/little>>`, a load and a swap). They wait for a profile that shows
+      fixed-width reads hot; §BA5's decoding is varints, which they would not
+      touch.
 - [ ] **`Bytes.indexOf` and `Bytes.fromArray`** (D540, `m3-bytes-access.md`
       §BA3): not built. `indexOf` in Geng took node's path split from 116 to
       80 ms and moved nothing else; as a primitive it would be `memchr`,

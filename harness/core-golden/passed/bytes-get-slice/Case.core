@@ -21,40 +21,58 @@ octets =
       $t0 =
         \bytes, index, found ->
           let
-            $m0 =
-              app
-                Bytes.get
-                index
-                bytes
-          in
-            case
-              $m0
-            of
-              (Maybe.Just#0 _) ->
+            $m1 =
+              let
+                $m0 =
+                  prim i32_lt
+                    index
+                    0i32
+              in
                 case
                   $m0
                 of
-                  (Maybe.Just#0 byte) ->
-                    jump $t0
-                      bytes
-                      prim i32_add
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    let
+                      $n0 =
+                        prim bytes_length
+                          bytes
+                    in
+                      prim i32_lt
                         index
-                        1i32
-                      let
-                        $n0 =
-                          prim u8_to_i32
-                            byte
-                      in
-                        let
-                          $n1 =
-                            array
-                              $n0
-                        in
-                          prim arr_append
-                            found
-                            $n1
+                        $n0
 
-              Maybe.Nothing#1 ->
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    prim bytes_get_u8
+                      bytes
+                      index
+                in
+                  jump $t0
+                    bytes
+                    prim i32_add
+                      index
+                      1i32
+                    let
+                      $n4 =
+                        prim u8_to_i32
+                          $n3
+                    in
+                      let
+                        $n5 =
+                          array
+                            $n4
+                      in
+                        prim arr_append
+                          found
+                          $n5
+              Basics.False#1 ->
                 found
 
     in
@@ -321,90 +339,188 @@ results =
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              0i32
-              Case.six
+            let
+              $n4 =
+                Case.six
+            in
+              let
+                $n6 =
+                  prim bytes_length
+                    $n4
+              in
+                let
+                  $m1 =
+                    prim i32_lt
+                      0i32
+                      $n6
+                in
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim bytes_get_u8
+                          $n4
+                          0i32
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
       record
         .name =
           "get 5"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              5i32
-              Case.six
+            let
+              $n7 =
+                Case.six
+            in
+              let
+                $n9 =
+                  prim bytes_length
+                    $n7
+              in
+                let
+                  $m2 =
+                    prim i32_lt
+                      5i32
+                      $n9
+                in
+                  case
+                    $m2
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim bytes_get_u8
+                          $n7
+                          5i32
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
       record
         .name =
           "get 6"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              6i32
-              Case.six
+            let
+              $n10 =
+                Case.six
+            in
+              let
+                $n12 =
+                  prim bytes_length
+                    $n10
+              in
+                let
+                  $m3 =
+                    prim i32_lt
+                      6i32
+                      $n12
+                in
+                  case
+                    $m3
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim bytes_get_u8
+                          $n10
+                          6i32
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
       record
         .name =
           "get 4, above 127"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              4i32
-              Case.six
+            let
+              $n13 =
+                Case.six
+            in
+              let
+                $n15 =
+                  prim bytes_length
+                    $n13
+              in
+                let
+                  $m4 =
+                    prim i32_lt
+                      4i32
+                      $n15
+                in
+                  case
+                    $m4
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim bytes_get_u8
+                          $n13
+                          4i32
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
       record
         .name =
           "get -1"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              -1i32
-              Case.six
+            Maybe.Nothing#1
       record
         .name =
           "get -6"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              -6i32
-              Case.six
+            Maybe.Nothing#1
       record
         .name =
           "get -7"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              -7i32
-              Case.six
+            Maybe.Nothing#1
       record
         .name =
           "get 0 of empty"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              0i32
-              Bytes.empty
+            let
+              $n22 =
+                Bytes.empty
+            in
+              let
+                $n24 =
+                  prim bytes_length
+                    $n22
+              in
+                let
+                  $m5 =
+                    prim i32_lt
+                      0i32
+                      $n24
+                in
+                  case
+                    $m5
+                  of
+                    Basics.True#0 ->
+                      Maybe.Just#0
+                        prim bytes_get_u8
+                          $n22
+                          0i32
+                    Basics.False#1 ->
+                      Maybe.Nothing#1
+
       record
         .name =
           "get -1 of empty"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              -1i32
-              Bytes.empty
+            Maybe.Nothing#1
       record
         .name =
           "slice 1 4"
@@ -419,42 +535,42 @@ results =
           app
             Case.ints
             let
-              $n4 =
+              $n27 =
                 Case.six
             in
               let
-                $n5 =
+                $n28 =
                   prim bytes_length
-                    $n4
+                    $n27
               in
                 let
-                  $n6 =
+                  $n29 =
                     app
                       Bytes.sliceBound
                       -1i32
-                      $n5
+                      $n28
                 in
                   let
-                    $n7 =
+                    $n30 =
                       app
                         Bytes.sliceBound
                         0i32
-                        $n5
+                        $n28
                   in
                     let
-                      $m1 =
+                      $m6 =
                         prim i32_lt
-                          $n7
-                          $n6
+                          $n30
+                          $n29
                     in
                       case
-                        $m1
+                        $m6
                       of
                         Basics.True#0 ->
                           prim bytes_slice
-                            $n4
-                            $n7
-                            $n6
+                            $n27
+                            $n30
+                            $n29
                         Basics.False#1 ->
                           Bytes.empty
 
@@ -465,42 +581,42 @@ results =
           app
             Case.ints
             let
-              $n8 =
+              $n31 =
                 Case.six
             in
               let
-                $n9 =
+                $n32 =
                   prim bytes_length
-                    $n8
+                    $n31
               in
                 let
-                  $n10 =
+                  $n33 =
                     app
                       Bytes.sliceBound
                       99i32
-                      $n9
+                      $n32
                 in
                   let
-                    $n11 =
+                    $n34 =
                       app
                         Bytes.sliceBound
                         -2i32
-                        $n9
+                        $n32
                   in
                     let
-                      $m2 =
+                      $m7 =
                         prim i32_lt
-                          $n11
-                          $n10
+                          $n34
+                          $n33
                     in
                       case
-                        $m2
+                        $m7
                       of
                         Basics.True#0 ->
                           prim bytes_slice
-                            $n8
-                            $n11
-                            $n10
+                            $n31
+                            $n34
+                            $n33
                         Basics.False#1 ->
                           Bytes.empty
 
@@ -511,42 +627,42 @@ results =
           app
             Case.ints
             let
-              $n12 =
+              $n35 =
                 Case.six
             in
               let
-                $n13 =
+                $n36 =
                   prim bytes_length
-                    $n12
+                    $n35
               in
                 let
-                  $n14 =
+                  $n37 =
                     app
                       Bytes.sliceBound
                       2i32
-                      $n13
+                      $n36
                 in
                   let
-                    $n15 =
+                    $n38 =
                       app
                         Bytes.sliceBound
                         -99i32
-                        $n13
+                        $n36
                   in
                     let
-                      $m3 =
+                      $m8 =
                         prim i32_lt
-                          $n15
-                          $n14
+                          $n38
+                          $n37
                     in
                       case
-                        $m3
+                        $m8
                       of
                         Basics.True#0 ->
                           prim bytes_slice
-                            $n12
-                            $n15
-                            $n14
+                            $n35
+                            $n38
+                            $n37
                         Basics.False#1 ->
                           Bytes.empty
 
@@ -557,42 +673,42 @@ results =
           app
             Case.ints
             let
-              $n16 =
+              $n39 =
                 Case.six
             in
               let
-                $n17 =
+                $n40 =
                   prim bytes_length
-                    $n16
+                    $n39
               in
                 let
-                  $n18 =
+                  $n41 =
                     app
                       Bytes.sliceBound
                       2i32
-                      $n17
+                      $n40
                 in
                   let
-                    $n19 =
+                    $n42 =
                       app
                         Bytes.sliceBound
                         4i32
-                        $n17
+                        $n40
                   in
                     let
-                      $m4 =
+                      $m9 =
                         prim i32_lt
-                          $n19
-                          $n18
+                          $n42
+                          $n41
                     in
                       case
-                        $m4
+                        $m9
                       of
                         Basics.True#0 ->
                           prim bytes_slice
-                            $n16
-                            $n19
-                            $n18
+                            $n39
+                            $n42
+                            $n41
                         Basics.False#1 ->
                           Bytes.empty
 
@@ -603,42 +719,42 @@ results =
           app
             Case.ints
             let
-              $n20 =
+              $n43 =
                 Case.six
             in
               let
-                $n21 =
+                $n44 =
                   prim bytes_length
-                    $n20
+                    $n43
               in
                 let
-                  $n22 =
+                  $n45 =
                     app
                       Bytes.sliceBound
                       3i32
-                      $n21
+                      $n44
                 in
                   let
-                    $n23 =
+                    $n46 =
                       app
                         Bytes.sliceBound
                         3i32
-                        $n21
+                        $n44
                   in
                     let
-                      $m5 =
+                      $m10 =
                         prim i32_lt
-                          $n23
-                          $n22
+                          $n46
+                          $n45
                     in
                       case
-                        $m5
+                        $m10
                       of
                         Basics.True#0 ->
                           prim bytes_slice
-                            $n20
-                            $n23
-                            $n22
+                            $n43
+                            $n46
+                            $n45
                         Basics.False#1 ->
                           Bytes.empty
 
@@ -649,42 +765,42 @@ results =
           app
             Case.ints
             let
-              $n24 =
+              $n47 =
                 Bytes.empty
             in
               let
-                $n25 =
+                $n48 =
                   prim bytes_length
-                    $n24
+                    $n47
               in
                 let
-                  $n26 =
+                  $n49 =
                     app
                       Bytes.sliceBound
                       1i32
-                      $n25
+                      $n48
                 in
                   let
-                    $n27 =
+                    $n50 =
                       app
                         Bytes.sliceBound
                         0i32
-                        $n25
+                        $n48
                   in
                     let
-                      $m6 =
+                      $m11 =
                         prim i32_lt
-                          $n27
-                          $n26
+                          $n50
+                          $n49
                     in
                       case
-                        $m6
+                        $m11
                       of
                         Basics.True#0 ->
                           prim bytes_slice
-                            $n24
-                            $n27
-                            $n26
+                            $n47
+                            $n50
+                            $n49
                         Basics.False#1 ->
                           Bytes.empty
 
@@ -693,35 +809,35 @@ results =
           "length of slice 1 4"
         .value =
           let
-            $n28 =
+            $n51 =
               app
                 Bytes.length
                 middle
           in
             let
-              $m7 =
+              $m12 =
                 prim i32_lt
-                  $n28
+                  $n51
                   0i32
             in
               case
-                $m7
+                $m12
               of
                 Basics.True#0 ->
                   let
-                    $n29 =
+                    $n52 =
                       app
                         String.intDigits
-                        $n28
+                        $n51
                   in
                     prim str_append
                       "-"
-                      $n29
+                      $n52
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n28
+                      $n51
 
       record
         .name =
@@ -729,20 +845,35 @@ results =
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              3i32
-              middle
+            let
+              $n54 =
+                prim bytes_length
+                  middle
+            in
+              let
+                $m13 =
+                  prim i32_lt
+                    3i32
+                    $n54
+              in
+                case
+                  $m13
+                of
+                  Basics.True#0 ->
+                    Maybe.Just#0
+                      prim bytes_get_u8
+                        middle
+                        3i32
+                  Basics.False#1 ->
+                    Maybe.Nothing#1
+
       record
         .name =
           "get -1 of slice 1 4"
         .value =
           app
             Case.show
-            app
-              Bytes.get
-              -1i32
-              middle
+            Maybe.Nothing#1
       record
         .name =
           "slice 1 99 of slice 1 4"
@@ -750,38 +881,38 @@ results =
           app
             Case.ints
             let
-              $n30 =
+              $n56 =
                 prim bytes_length
                   middle
             in
               let
-                $n31 =
+                $n57 =
                   app
                     Bytes.sliceBound
                     99i32
-                    $n30
+                    $n56
               in
                 let
-                  $n32 =
+                  $n58 =
                     app
                       Bytes.sliceBound
                       1i32
-                      $n30
+                      $n56
                 in
                   let
-                    $m8 =
+                    $m14 =
                       prim i32_lt
-                        $n32
-                        $n31
+                        $n58
+                        $n57
                   in
                     case
-                      $m8
+                      $m14
                     of
                       Basics.True#0 ->
                         prim bytes_slice
                           middle
-                          $n32
-                          $n31
+                          $n58
+                          $n57
                       Basics.False#1 ->
                         Bytes.empty
 
@@ -792,38 +923,38 @@ results =
           app
             Case.ints
             let
-              $n33 =
+              $n59 =
                 prim bytes_length
                   middle
             in
               let
-                $n34 =
+                $n60 =
                   app
                     Bytes.sliceBound
                     99i32
-                    $n33
+                    $n59
               in
                 let
-                  $n35 =
+                  $n61 =
                     app
                       Bytes.sliceBound
                       -1i32
-                      $n33
+                      $n59
                 in
                   let
-                    $m9 =
+                    $m15 =
                       prim i32_lt
-                        $n35
-                        $n34
+                        $n61
+                        $n60
                   in
                     case
-                      $m9
+                      $m15
                     of
                       Basics.True#0 ->
                         prim bytes_slice
                           middle
-                          $n35
-                          $n34
+                          $n61
+                          $n60
                       Basics.False#1 ->
                         Bytes.empty
 
@@ -832,7 +963,7 @@ results =
           "four unsignedInt8 over slice 1 4"
         .value =
           let
-            $n36 =
+            $n62 =
               app
                 Bytes.Decode.decode
                 app
@@ -846,14 +977,14 @@ results =
                 middle
           in
             case
-              $n36
+              $n62
             of
               (Maybe.Just#0 _) ->
                 case
-                  $n36
+                  $n62
                 of
-                  (Maybe.Just#0 $n37) ->
-                    $n37
+                  (Maybe.Just#0 $n63) ->
+                    $n63
 
               Maybe.Nothing#1 ->
                 "Nothing"
@@ -863,47 +994,47 @@ results =
           "slice 1 4 equals its bytes"
         .value =
           let
-            $m13 =
+            $m19 =
               app
                 Bytes.$i$Eq$Bytes$eq
                 middle
                 let
-                  $n39 =
+                  $n65 =
                     array
                       20i32
                       30i32
                       128i32
-                  $n40 =
+                  $n66 =
                     prim arr_length
-                      $n39
-                  $n41 =
+                      $n65
+                  $n67 =
                     app
                       Array.mapHelp
                       \n ->
                         let
-                          $n38 =
+                          $n64 =
                             let
-                              $m12 =
+                              $m18 =
                                 prim i32_lt
                                   n
                                   0i32
                             in
                               case
-                                $m12
+                                $m18
                               of
                                 Basics.True#0 ->
                                   0i32
                                 Basics.False#1 ->
                                   let
-                                    $m11 =
+                                    $m17 =
                                       let
-                                        $m10 =
+                                        $m16 =
                                           prim i32_lt
                                             n
                                             255i32
                                       in
                                         case
-                                          $m10
+                                          $m16
                                         of
                                           Basics.True#0 ->
                                             Basics.False#1
@@ -914,7 +1045,7 @@ results =
 
                                   in
                                     case
-                                      $m11
+                                      $m17
                                     of
                                       Basics.True#0 ->
                                         255i32
@@ -926,54 +1057,54 @@ results =
                         in
                           Bytes.Encode.U8#3
                             prim u8_to_i32
-                              $n38
-                      $n39
+                              $n64
+                      $n65
                       0i32
-                      $n40
+                      $n66
                       prim tr_new
-                        $n40
-                  $n42 =
+                        $n66
+                  $n68 =
                     prim tr_to_array
-                      $n41
-                  $n43 =
+                      $n67
+                  $n69 =
                     Bytes.Encode.Seq#8
                       record
                         .items =
-                          $n42
+                          $n68
                         .width =
                           app
                             Bytes.Encode.getLengths
                             0i32
-                            $n42
+                            $n68
                 in
                   let
-                    $n47 =
+                    $n73 =
                       app
                         Bytes.Encode.write
-                        $n43
+                        $n69
                         let
-                          $n46 =
+                          $n72 =
                             case
-                              $n43
+                              $n69
                             of
                               (Bytes.Encode.Seq#8 _) ->
                                 case
-                                  $n43
+                                  $n69
                                 of
-                                  (Bytes.Encode.Seq#8 { width = $n44 }) ->
-                                    $n44
+                                  (Bytes.Encode.Seq#8 { width = $n70 }) ->
+                                    $n70
 
 
                         in
                           prim bt_new
-                            $n46
+                            $n72
                         0i32
                   in
                     prim bt_to_bytes
-                      $n47
+                      $n73
           in
             case
-              $m13
+              $m19
             of
               Basics.True#0 ->
                 "yes"
@@ -985,66 +1116,66 @@ results =
           "café cut inside é"
         .value =
           let
-            $n48 =
+            $n74 =
               app
                 Bytes.fromString
                 "café"
-            $n49 =
+            $n75 =
               prim bytes_length
-                $n48
-            $n50 =
+                $n74
+            $n76 =
               app
                 Bytes.sliceBound
                 4i32
-                $n49
-            $n51 =
+                $n75
+            $n77 =
               app
                 Bytes.sliceBound
                 0i32
-                $n49
-            $n52 =
+                $n75
+            $n78 =
               let
-                $m14 =
+                $m20 =
                   prim i32_lt
-                    $n51
-                    $n50
+                    $n77
+                    $n76
               in
                 case
-                  $m14
+                  $m20
                 of
                   Basics.True#0 ->
                     prim bytes_slice
-                      $n48
-                      $n51
-                      $n50
+                      $n74
+                      $n77
+                      $n76
                   Basics.False#1 ->
                     Bytes.empty
 
           in
             let
-              $m16 =
+              $m22 =
                 let
-                  $m15 =
+                  $m21 =
                     prim str_utf8_valid
-                      $n52
+                      $n78
                 in
                   case
-                    $m15
+                    $m21
                   of
                     Basics.True#0 ->
                       Maybe.Just#0
                         prim str_from_utf8
-                          $n52
+                          $n78
                     Basics.False#1 ->
                       Maybe.Nothing#1
 
             in
               case
-                $m16
+                $m22
               of
                 (Maybe.Just#0 _) ->
                   case
-                    $m16
+                    $m22
                   of
                     (Maybe.Just#0 text) ->
                       prim str_append

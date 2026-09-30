@@ -1,7 +1,7 @@
 module Access exposing (main)
 
 {-| Reading bytes one at a time, through `Bytes.Decode` as `core` allows
-today, against `Bytes.get` and `Bytes.slice` over the `bytes_get_u8` and
+today, against `Bytes.get` and `Bytes.slice` (D537) over the `bytes_get_u8` and
 `bytes_slice` primitives every backend already has (the bytes-access survey).
 Three workloads: the sum of a MiB, 200,000 varints as protobuf and the Core
 wire format read them, and 100,000 paths split at `/` as `Os.Path` splits
@@ -116,7 +116,7 @@ sumGetFrom : Bytes -> Int -> Int -> Int
 sumGetFrom bytes index total =
     when Bytes.get index bytes is
         Just b ->
-            sumGetFrom bytes (index + 1) (total + b)
+            sumGetFrom bytes (index + 1) (total + UInt8.toInt b)
 
         Nothing ->
             total
@@ -200,8 +200,11 @@ varintsGetFrom bytes index check =
 varintAt : Bytes -> Int -> Int -> Int -> Maybe { value : Int, next : Int }
 varintAt bytes index shift value =
     when Bytes.get index bytes is
-        Just byte ->
+        Just raw ->
             let
+                byte =
+                    UInt8.toInt raw
+
                 v =
                     Bitwise.or value (Bitwise.shiftLeftBy shift (Bitwise.and byte 0x7F))
             in
@@ -285,7 +288,7 @@ splitGetFrom bytes start index found =
             Array.pushLast (Bytes.slice start index bytes) found
 
         Just byte ->
-            if byte == 47 then
+            if UInt8.toInt byte == 47 then
                 splitGetFrom bytes (index + 1) (index + 1) (Array.pushLast (Bytes.slice start index bytes) found)
 
             else
@@ -302,7 +305,7 @@ countRuns bytes index found =
         Just byte ->
             countRuns bytes
                 (index + 1)
-                (if byte == 47 then
+                (if UInt8.toInt byte == 47 then
                     found + 1
 
                  else

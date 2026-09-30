@@ -103,7 +103,7 @@ PRIMS(DEF1, DEF2)
     Y1(arr_length, arr_length, A, I32) Y2(arr_get, arr_get_I4, A, I32, I32) Y3(arr_set, arr_set_I4, A, I32, I32, A) \
     Y3(arr_insert, arr_insert_I4, A, I32, I32, A) Y2(arr_remove, arr_remove, A, I32, A) \
     Y3(arr_slice, arr_slice, A, I32, I32, A) Y2(arr_append, arr_append, A, A, A) \
-    Y1(bytes_length, bytes_length, S, I32) Y2(bytes_get_u8, bytes_get_u8, S, I32, I32) \
+    Y1(bytes_length, bytes_length, S, I32) Y2(bytes_get_u8, bytes_get_u8, S, I32, U8) \
     Y3(bytes_slice, bytes_slice, S, I32, I32, S) Y2(bytes_eq, bytes_eq, S, S, B)
 
 #define HDEF1(n, c, A, R) static void call_##n(val *a, val *o) { o->F_##R = geng_prim_##c(a[0].F_##A); }

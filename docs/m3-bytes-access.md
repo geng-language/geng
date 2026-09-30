@@ -300,3 +300,87 @@ most of the difference. What is left, 10–20% on every row against `Text`, is
 still allocation by `perf`, about 16 ns a byte where `bench/bytes-access`'s
 sum reads one in 0.2; which allocation `Text`'s `String.split` did not make was
 not found. A byte path is level with node on every row but `append`.
+
+## BA11 · `get` has to inline: `bytes_get_u8` answers `UInt8` (D542), and `get` has no negative index (D543)
+
+Found 2026-09-30 while cutting `prototype.patch` down after §BA10: with
+`core`'s `get` in place of the prototype's, the native sum of 16 MiB took
+118 ms where the prototype's took 4. The native inliner opens a body of at
+most 24 Core nodes (`Core.Pass.Inline.sizeLimit`), and `get` as D538 and D539
+built it was over: it is not inlined, and every byte read in a loop is a call
+answering a `Just` Boehm allocates. The prototype, with no negative index and
+no conversion to `UInt8`, was under. That was also §BA10's allocation that
+"was not found".
+
+Two things were over the limit, and the post-pass Core of each form says how:
+
+- **The conversion.** `bytes_get_u8` answered `Int`, as `m1b-narrow-int.md`'s
+  question 2 had kept it, so `get` wrapped it in `i32_to_u8`.
+- **The negative index.** Turning a negative index into one from the end is
+  a `let` and a `case`, about eight nodes. **`Array.get` has the same rule and
+  is not inlined natively either**: `bench/bytes-access`'s `runs` loop calls
+  `g_core__Array__get_dkI` for every element, so every native `Array.get` in a
+  loop allocates a `Just`. (An earlier search for that call used a pattern that
+  missed it, and said the opposite; it was wrong.)
+
+Folding the two range checks into one unsigned comparison (`u32_lt` over
+`i32_as_u32`) did not bring the negative rule under the limit.
+
+- **D542 · `bytes_get_u8` answers `UInt8`**, the type its name says, in the
+  compiler's primitive table (`Canonicalize.Prim`), `geng_prim.h` (`int8_t`,
+  the native shape of a `UInt8`) and `c-prim-diff`. `Bytes.Decode` widens
+  each byte with `u8_to_i32` where `word16` and `word32` assemble, and
+  `unsignedInt8` takes it as it is. This reverses `m1b-narrow-int.md`'s
+  question 2. It is the first of a family of sized reads, `u16`, `u32`, `f32`
+  and `f64` with a byte order, one table row each as D232 said, whose wider
+  members wait for a profile that shows fixed-width reads hot; §BA5's
+  decoding is varints, which are read a byte at a time whatever the table has.
+  Gilbert's decision, 2026-09-30.
+- **D543 · `Bytes.get` answers `Nothing` for a negative index**, amending
+  D539 for `get`; `slice` keeps `Array`'s rule, since it is not called a
+  byte at a time. Gilbert's decision, 2026-09-30, of three ways: this, the
+  inliner taught to open such a `get` (and so `Array.get`), or both. Both:
+  this now, and the inliner is the next task, surveyed first.
+
+With both, `get` inlines in every loop of `bench/bytes-access` and of
+`Os.Path`. Best of seven, ms:
+
+| `bench/bytes-access` | native | node | BEAM |
+|---|---:|---:|---:|
+| the sum of 16 MiB, `get` | 4 | 164 | 270 |
+| 200,000 varints, `get` | 3 | 10 | 34 |
+| 100,000 paths split, `get` and `slice` | 27 | 126 | 201 |
+
+| `bench/os-survey/path.py`, per 100,000 | `fromString` | `filename`, `extension` | `parent` | `append` |
+|---|---:|---:|---:|---:|
+| `Text` and `Raw` (§OS17) | 74 | 64 | 90 | 75 |
+| bytes, `get` as D539 had it (§BA10) | 83 | 72 | 109 | 85 |
+| **bytes, `get` as D542 and D543 have it** | **52** | **40** | **76** | **74** |
+| node, `FileSystem.Path` | 75 | 72 | 98 | 60 |
+
+**A byte `Path` is now faster than `Text` was on every row**, and than node
+on every row but `append`.
+
+### BA11.1 · The next task: the inliner and a guard that counts from the end
+
+For the next session, surveyed before anything is built, as Gilbert asked:
+
+- **The question.** `Array.get`, and any small function with a cold branch
+  in front of a hot one, is over `sizeLimit` and is not inlined natively or on
+  the BEAM (JavaScript has no inliner, D487). How much does that cost real
+  programs, and what is the cheapest way for the inliner to open it?
+- **What to measure first.** How many native call sites of `Array.get` there
+  are in the corpus and the benchmarks, and how many sit in loops;
+  `map_sum`, `word_count`, the self-compile and `geng fmt` natively with
+  `Array.get` inlined by hand against today (§NA32, §OS21), and the BEAM's
+  `bench/languages` the same way.
+- **The ways to compare.** A larger `sizeLimit` (every program's code size
+  and compile time move, and the goldens with them); not counting a branch
+  whose body is a call or a constant; inlining only the hot branch and
+  leaving the cold one a call (a split `Array.get` as §BA11 split nothing);
+  or `Array.get` rewritten in `core` as `Bytes.get` was, which D543 declined
+  for `Array`.
+- **Where it is.** `Core.Pass.Inline` (`sizeLimit` 24, `copyLimit` 8, and
+  `size`), D442 (the inliner, measured for the BEAM), D487 (off on
+  JavaScript), and `harness/core-golden`'s `passed/` and `mono/`, which pin
+  what it makes.

@@ -1,61 +1,21 @@
 diff --git a/src/Bytes.geng b/src/Bytes.geng
-index 019f448..324d7f0 100644
+index da2d790..d13035d 100644
 --- a/src/Bytes.geng
 +++ b/src/Bytes.geng
-@@ -11,6 +11,10 @@ module Bytes exposing
-   , toString
+@@ -14,6 +14,7 @@ module Bytes exposing
    --
-   , flatten
-+  --
-+  , get
-+  , slice
+   , get
+   , slice
 +  , indexOf
    )
  
  
-@@ -33,7 +37,7 @@ module Bytes exposing
- import Array exposing (Array)
- import Basics exposing (..)
- import Inspect exposing (Inspect)
--import Maybe exposing (Maybe)
-+import Maybe exposing (Maybe(..))
- import String exposing (String)
- import Task exposing (Task)
- import Bytes.Transient exposing (Transient)
-@@ -110,6 +114,54 @@ instance Inspect Bytes where
-         Inspect.none
+@@ -173,6 +174,26 @@ sliceBound index count =
+     min count index
  
  
-+{-| PROTOTYPE (geng-lang bytes-access survey): the byte at an index, or
-+`Nothing` outside the bytes.
-+-}
-+get : Int -> Bytes -> Maybe Int
-+get index bytes =
-+  if index >= 0 && index < primLength bytes then
-+    Just (primGetU8 bytes index)
-+
-+  else
-+    Nothing
-+
-+
-+{-| PROTOTYPE: the bytes from `start` up to `end`, each clamped to the bytes.
-+-}
-+slice : Int -> Int -> Bytes -> Bytes
-+slice start end bytes =
-+  let
-+    count =
-+      primLength bytes
-+
-+    from =
-+      clamp 0 count start
-+
-+    to =
-+      clamp from count end
-+  in
-+  primSlice bytes from to
-+
-+
-+{-| PROTOTYPE: where the byte first occurs at or after `from`.
++{-| PROTOTYPE (geng-lang bytes-access survey, D540): where the byte first
++occurs at or after `from`.
 +-}
 +indexOf : Int -> Int -> Bytes -> Maybe Int
 +indexOf byte from bytes =
@@ -67,7 +27,7 @@ index 019f448..324d7f0 100644
 +  if index >= count then
 +    Nothing
 +
-+  else if primGetU8 bytes index == byte then
++  else if primU8ToI32 (primGetU8 bytes index) == byte then
 +    Just index
 +
 +  else
@@ -76,12 +36,4 @@ index 019f448..324d7f0 100644
 +
  toArray : Bytes -> Array Int
  toArray bytes =
-     Array.initialize (primLength bytes) 0 (primGetU8 bytes)
-@@ -299,3 +351,7 @@ primLength : Bytes -> Int
- 
- @prim("bytes_get_u8")
- primGetU8 : Bytes -> Int -> Int
-+
-+
-+@prim("bytes_slice")
-+primSlice : Bytes -> Int -> Int -> Bytes
+     Array.initialize (primLength bytes) 0 (\index -> primU8ToI32 (primGetU8 bytes index))

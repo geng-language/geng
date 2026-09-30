@@ -530,7 +530,7 @@ GENG_FOLD(P, void *)
  * handed over as it is by `bt_to_bytes`, as JavaScript's `DataView` is. */
 
 static inline int32_t geng_prim_bytes_length(void *b) { return ((geng_bytes *) b)->length; }
-static inline int32_t geng_prim_bytes_get_u8(void *b, int32_t i) { return ((geng_bytes *) b)->data[i]; }
+static inline int8_t geng_prim_bytes_get_u8(void *b, int32_t i) { return (int8_t) ((geng_bytes *) b)->data[i]; }
 static inline void *geng_prim_bytes_slice(void *b, int32_t from, int32_t to) { return geng_bytes_view(b, from, to); }
 static inline int32_t geng_prim_bytes_eq(void *a, void *b) { return GENG_BOOL(geng_string_equal(a, b)); }
 
