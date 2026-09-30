@@ -57,6 +57,7 @@ root.
 
 -}
 
+import Array.Builder
 import Bytes exposing (Bytes)
 import Inspect exposing (Inspect)
 import Os.Internal as Internal
@@ -104,7 +105,7 @@ fromBytes : Bytes -> Path
 fromBytes bytes =
     Path
         { absolute = Bytes.get 0 bytes == Just separator
-        , names = split bytes 0 0 []
+        , names = split bytes 0 0 (Array.Builder.empty 8)
         , bytes = bytes
         }
 
@@ -333,9 +334,9 @@ dotDot =
 
 
 {-| The components from `index` on: the runs between separators, less the
-empty ones and `.`.
+empty ones and `.`, gathered in a builder so that each is added in place.
 -}
-split : Bytes -> Int -> Int -> Array Bytes -> Array Bytes
+split : Bytes -> Int -> Int -> Array.Builder.Builder Bytes -> Array Bytes
 split bytes start index found =
     when Bytes.get index bytes is
         Just byte ->
@@ -346,16 +347,16 @@ split bytes start index found =
                 split bytes start (index + 1) found
 
         Nothing ->
-            keep bytes start index found
+            Array.Builder.toArray (keep bytes start index found)
 
 
-keep : Bytes -> Int -> Int -> Array Bytes -> Array Bytes
+keep : Bytes -> Int -> Int -> Array.Builder.Builder Bytes -> Array.Builder.Builder Bytes
 keep bytes start end found =
     if start == end || (end - start == 1 && Bytes.get start bytes == Just dot) then
         found
 
     else
-        Array.pushLast (Bytes.slice start end bytes) found
+        Array.Builder.pushLast (Bytes.slice start end bytes) found
 
 
 {-| The last component, unless it is `..`, which names a directory by where it

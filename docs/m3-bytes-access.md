@@ -268,3 +268,35 @@ A `flatten` that threads its offset without a record is a `core` change of its
 own, registered.
 
 *Gilbert, 2026-09-30: land the byte `Path` as it is, and fix `flatten` next.*
+
+## BA10 · `flatten` without a record, and what it moved
+
+Built 2026-09-30, at Gilbert's word after §BA9 (`core` 36aea6b; all ten gates pass,
+4,824 s). `Bytes.flatten` copies each
+piece in with a loop, `flattenFrom`, whose transient and offset are two
+arguments, where its fold built a `{ t, offset }` record a piece. The piece is
+read with `arr_get`, declared in `Bytes` as `Array.Builder` declares it. The
+goldens that moved are `core.Bytes`'s hashes and the link counts of the three
+cases that reach `flatten` (`bytes-flatten-slices`, `core-stream`,
+`prim-coverage`): two bindings more, two fields fewer.
+
+A second profile of `path.py` then put 43% of the whole run, inclusive, under
+`fromBytes`, which every row pays, `parent` and `append` included, since each
+parses first. Its `split` grew the component array with `Array.pushLast`, a
+copy a component; it gathers them in an `Array.Builder` now. ms per 100,000,
+best of seven:
+
+| | `fromString` | `filename`, `extension` | `parent` | `append` |
+|---|---:|---:|---:|---:|
+| `Text` and `Raw` (§OS17) | 74 | 64 | 90 | 75 |
+| bytes alone, as §BA9 landed it | 84 | 71 | 118 | 89 |
+| with `flatten` as a loop | 87 | 74 | 112 | 83 |
+| and `split` into a builder | **83** | **72** | **109** | **85** |
+| node | 80 | 78 | 106 | 64 |
+
+So the two together take `parent` from 118 to 109, and move the other rows no
+more than a run's noise. **§BA9's diagnosis was wrong**: the record was not
+most of the difference. What is left, 10–20% on every row against `Text`, is
+still allocation by `perf`, about 16 ns a byte where `bench/bytes-access`'s
+sum reads one in 0.2; which allocation `Text`'s `String.split` did not make was
+not found. A byte path is level with node on every row but `append`.

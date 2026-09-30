@@ -6390,12 +6390,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and `Bytes.slice`, `Array`'s rule for a negative index, and `Os.Path`
       as bytes alone. The §BA5 finding is to be revisited with Gilbert, not
       left here.*
-- [ ] **`Bytes.flatten` allocates a record a piece** (`m3-bytes-access.md`
+- [x] **`Bytes.flatten` allocates a record a piece** (`m3-bytes-access.md`
       §BA9): its fold carries `{ t, offset }`, a Boehm allocation a piece
       natively, and it is most of why a byte `Path`'s `parent` is 118 ms per
       100,000 where `Text`'s `String.join` gave 90. Threading the offset
       through a helper, or a primitive, is the way out. Measured 2026-09-30.
       *Next, at Gilbert's word (2026-09-30), after the byte `Path` landed.*
+      *Built 2026-09-30 (§BA10): a loop, not a fold. It moved `parent` 118 →
+      112 and nothing else past noise, so the record was not the cost.*
+- [ ] **A byte `Path` parses 10–20% slower than `Text` did**
+      (`m3-bytes-access.md` §BA10): 83 ms per 100,000 against 74, about 16 ns
+      a byte where a `get` loop reads one in 0.2. `perf` says allocation;
+      which allocation `String.split` did not make is not found. Level with
+      node on every row but `append`. Revisit if a program shows it.
 - [ ] **`Bytes.indexOf` and `Bytes.fromArray`** (D540, `m3-bytes-access.md`
       §BA3): not built. `indexOf` in Geng took node's path split from 116 to
       80 ms and moved nothing else; as a primitive it would be `memchr`,
