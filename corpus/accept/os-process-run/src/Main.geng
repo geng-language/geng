@@ -1,0 +1,95 @@
+module Main exposing (main)
+
+{-| `Os.Process.run`, `node-childprocess`'s twin on `os` (`m3-os.md` §OS11,
+§OS20).
+
+The rows go where node's go, with the shell asked for by name where node's
+case asked for it by option, since `os` has none (D536): a success, a program
+that exits with 3, one that is not there, a shell, a working directory, a
+merged and a replaced environment, and the two limits, where the run fails
+with -1 as the fork's `node` does.
+
+Then what only `os` answers: a working directory that is not there, named in
+the error rather than the program; a replaced `PATH` that the program is
+looked for in; arguments that no shell reads; standard input that is empty,
+so `cat` ends; and 300,000 bytes to standard error before 300,000 to standard
+output, which only ends when both pipes are read at once, since a pipe holds
+64 KiB and a child blocked on one never closes the other.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Dict
+import Os.Error
+import Os.Path as Path
+import Os.Process as Process exposing (FailedRun(..), RunDuration(..))
+import Task exposing (Task)
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+describe : Task FailedRun Process.SuccessfulRun -> Task Never String
+describe task =
+    task
+        |> Task.map (\ok -> "ok, stdout " ++ String.trim (text ok.stdout) ++ ", stderr " ++ String.trim (text ok.stderr))
+        |> Task.onError
+            (\failure ->
+                Task.succeed
+                    (when failure is
+                        ProgramError e ->
+                            "program error, exit " ++ String.fromInt e.exitCode ++ ", stdout " ++ String.trim (text e.stdout) ++ ", stderr " ++ String.trim (text e.stderr)
+
+                        InitError e ->
+                            "init error "
+                                ++ Os.Error.kindToString e.kind
+                                ++ " in "
+                                ++ e.operation
+                                ++ " at "
+                                ++ (e.path |> Maybe.map Path.toString |> Maybe.withDefault "nothing")
+                    )
+            )
+
+
+main : Task Never {}
+main =
+    Process.initialize
+        |> Task.andThen rows
+
+
+rows : Process.Permission -> Task Never {}
+rows permission =
+    let
+        defaults =
+            Process.defaultRunOptions
+
+        row name program arguments options =
+            describe (Process.run permission program arguments options)
+                |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
+
+        sizes name program arguments =
+            Process.run permission program arguments defaults
+                |> Task.map (\ok -> "stdout " ++ String.fromInt (Bytes.length ok.stdout) ++ " bytes, stderr " ++ String.fromInt (Bytes.length ok.stderr) ++ " bytes")
+                |> Task.onError (\_ -> Task.succeed "failed")
+                |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
+    in
+    [ row "success" "echo" [ "hi" ] defaults
+    , row "exit 3" "sh" [ "-c", "echo out; echo err >&2; exit 3" ] defaults
+    , row "not there" "no-such-program-geng" [] defaults
+    , row "a shell" "sh" [ "-c", "echo a && echo b" ] defaults
+    , row "a working directory" "pwd" [] { defaults | workingDirectory = Just (Path.fromString "/") }
+    , row "merged environment" "sh" [ "-c", "echo $GENG_CASE_A" ] { defaults | environmentVariables = Process.MergeWithEnvironmentVariables (Dict.singleton "GENG_CASE_A" "merged") }
+    , row "replaced environment" "sh" [ "-c", "echo $GENG_CASE_B-$HOME" ] { defaults | environmentVariables = Process.ReplaceEnvironmentVariables (Dict.singleton "GENG_CASE_B" "replaced") }
+    , row "run duration" "sleep" [ "5" ] { defaults | runDuration = Milliseconds 100 }
+    , row "output limit" "echo" [ "more than four bytes" ] { defaults | maximumBytesWrittenToStreams = 4 }
+    , row "a working directory that is not there" "pwd" [] { defaults | workingDirectory = Just (Path.fromString "/no-such-directory-geng") }
+    , row "a working directory that is a file" "pwd" [] { defaults | workingDirectory = Just (Path.fromString "/etc/passwd") }
+    , row "looked for in the PATH given" "echo" [ "x" ] { defaults | environmentVariables = Process.ReplaceEnvironmentVariables (Dict.singleton "PATH" "/no-such-directory-geng") }
+    , row "arguments no shell reads" "printf" [ "%s|", "two words", "$HOME", "*" ] defaults
+    , row "standard input is empty" "cat" [] defaults
+    , sizes "both outputs at once" "sh" [ "-c", "head -c 300000 /dev/zero >&2; head -c 300000 /dev/zero" ]
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})

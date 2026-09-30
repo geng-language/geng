@@ -1,0 +1,528 @@
+module Os.Process exposing
+    ( Child
+    , Connection(..)
+    , EnvironmentVariables(..)
+    , FailedRun(..)
+    , Permission
+    , Pipes
+    , RunDuration(..)
+    , RunOptions
+    , SpawnOptions
+    , SuccessfulRun
+    , defaultRunOptions
+    , defaultSpawnOptions
+    , initialize
+    , kill
+    , pipes
+    , run
+    , spawn
+    , waitForExit
+    )
+
+{-| Other programs, run to their end or started beside this one (geng-lang
+`portable-core.md` P5, `m3-os.md` §OS20).
+
+A program is named as a shell would find it: a name with no `/` in it is
+looked for in the directories of `PATH`, and one with a `/` is a path. No shell
+reads the arguments, so a space, a `*` or a `$` in one is passed on as it is.
+A program that wants a shell runs one, such as `sh` with `-c`, whose syntax is
+the platform's.
+
+Starting a program costs the same however much memory this one holds.
+
+@docs Permission, initialize
+
+## Running a program to its end
+
+@docs run, RunOptions, defaultRunOptions, EnvironmentVariables, RunDuration, SuccessfulRun, FailedRun
+
+## Starting a program beside this one
+
+@docs spawn, SpawnOptions, defaultSpawnOptions, Connection, Child, pipes, Pipes, waitForExit, kill
+
+-}
+
+import Bytes exposing (Bytes)
+import Dict exposing (Dict)
+import Extern
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Internal
+import Os.Internal.Handle as Handle
+import Os.Internal.Row as Row
+import Os.Path as Path exposing (Path)
+import Process
+import Task exposing (Task)
+
+
+{-| The right to start other programs.
+-}
+type Permission
+    = Permission
+
+
+{-| The `Permission`. Only the application may call this, not a package it
+depends on (D258), as `ChildProcess.initialize` on `node`.
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+
+
+-- OPTIONS
+
+
+{-| The environment variables a program is started with: this program's, this
+program's with some added or replaced, or only the ones given.
+
+When the given variables include `PATH`, the program is looked for in its
+directories; otherwise in this program's `PATH`.
+-}
+type EnvironmentVariables
+    = InheritEnvironmentVariables
+    | MergeWithEnvironmentVariables (Dict String String)
+    | ReplaceEnvironmentVariables (Dict String String)
+
+
+{-| How long a program may run before it is asked to end, as
+[`kill`](#kill) asks.
+-}
+type RunDuration
+    = NoLimit
+    | Milliseconds Int
+
+
+-- RUN
+
+
+{-| How to [`run`](#run) a program.
+
+  - `workingDirectory` is the directory it runs in, this program's when
+    `Nothing`. A name with a `/` in it, such as `./build.sh`, is found from
+    there.
+  - `maximumBytesWrittenToStreams` is how many bytes each of its two outputs
+    may hold. A program that writes more is asked to end, and the run fails
+    with what it wrote up to the limit.
+  - `runDuration` is how long it may run.
+
+-}
+type alias RunOptions =
+    { workingDirectory : Maybe Path
+    , environmentVariables : EnvironmentVariables
+    , maximumBytesWrittenToStreams : Int
+    , runDuration : RunDuration
+    }
+
+
+{-| This program's directory and variables, a mebibyte of each output, and no
+limit on time.
+-}
+defaultRunOptions : RunOptions
+defaultRunOptions =
+    { workingDirectory = Nothing
+    , environmentVariables = InheritEnvironmentVariables
+    , maximumBytesWrittenToStreams = 1024 * 1024
+    , runDuration = NoLimit
+    }
+
+
+{-| What a program that ended with status 0 wrote to its standard output and
+its standard error.
+-}
+type alias SuccessfulRun =
+    { stdout : Bytes
+    , stderr : Bytes
+    }
+
+
+{-| Why a run failed.
+
+  - `InitError`: the program could not be started, or its output could not be
+    read. The error's path is the program's, or the working directory's when
+    that was the trouble.
+  - `ProgramError`: it started, and ended with a status that is not 0, or
+    wrote past its limit. `exitCode` is -1 when it did not end with a status of
+    its own: a signal ended it, it ran past its `runDuration`, or its output
+    was cut at the limit.
+
+-}
+type FailedRun
+    = InitError Error
+    | ProgramError
+        { exitCode : Int
+        , stdout : Bytes
+        , stderr : Bytes
+        }
+
+
+{-| Run a program with these arguments, and wait for it to end. Its standard
+input is empty, and what it writes to its standard output and its standard
+error is the answer.
+
+    run permission "git" [ "status", "--short" ] defaultRunOptions
+
+-}
+run : Permission -> String -> Array String -> RunOptions -> Task FailedRun SuccessfulRun
+run _ program arguments options =
+    start "run" program arguments options.workingDirectory options.environmentVariables captured
+        |> Task.mapError InitError
+        |> Task.andThen
+            (\(Child child) ->
+                when child.pipes is
+                    Just io ->
+                        Task.finally (closePipes io) (collect options child.handle io)
+
+                    Nothing ->
+                        Task.succeed { stdout = Bytes.empty, stderr = Bytes.empty }
+            )
+
+
+collect : RunOptions -> Extern.Handle -> Pipes -> Task FailedRun SuccessfulRun
+collect options child io =
+    let
+        stop =
+            killExtern child
+
+        limit =
+            max 0 options.maximumBytesWrittenToStreams
+    in
+    startTimer options.runDuration child
+        |> Task.andThen
+            (\timer ->
+                Task.concurrent
+                    [ readUpTo limit stop io.output
+                    , readUpTo limit stop io.error
+                    ]
+                    |> Task.mapError InitError
+                    |> Task.andThen
+                        (\outputs ->
+                            waitExtern child
+                                |> Task.andThen (\code -> stopTimer timer |> Task.map (\_ -> code))
+                                |> Task.andThen (\code -> answer code outputs)
+                        )
+            )
+
+
+answer : Int -> Array { bytes : Bytes, over : Bool } -> Task FailedRun SuccessfulRun
+answer code outputs =
+    let
+        output n =
+            Array.get n outputs |> Maybe.withDefault { bytes = Bytes.empty, over = False }
+
+        stdout =
+            output 0
+
+        stderr =
+            output 1
+    in
+    if stdout.over || stderr.over then
+        Task.fail (ProgramError { exitCode = -1, stdout = stdout.bytes, stderr = stderr.bytes })
+
+    else if code /= 0 then
+        Task.fail (ProgramError { exitCode = code, stdout = stdout.bytes, stderr = stderr.bytes })
+
+    else
+        Task.succeed { stdout = stdout.bytes, stderr = stderr.bytes }
+
+
+{-| Everything a pipe gives until its end, or the first `limit` bytes of it,
+once `stop` has asked the program to end, when it gives more.
+-}
+readUpTo : Int -> Task Error {} -> File.Handle -> Task Error { bytes : Bytes, over : Bool }
+readUpTo limit stop handle =
+    let
+        step pieces count =
+            File.read handle
+                |> Task.andThen
+                    (\piece ->
+                        if Bytes.isEmpty piece then
+                            Task.succeed { bytes = Bytes.flatten pieces, over = False }
+
+                        else if count + Bytes.length piece > limit then
+                            stop
+                                |> Task.map
+                                    (\_ ->
+                                        { bytes = Os.Internal.slice 0 limit (Bytes.flatten (Array.pushLast piece pieces))
+                                        , over = True
+                                        }
+                                    )
+
+                        else
+                            step (Array.pushLast piece pieces) (count + Bytes.length piece)
+                    )
+    in
+    step [] 0
+
+
+closePipes : Pipes -> Task Never {}
+closePipes io =
+    [ io.input, io.output, io.error ]
+        |> Array.map (\handle -> File.close handle |> Task.onError (\_ -> Task.succeed {}))
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+{-| A process of this program's that asks the child to end once its duration
+has passed, or none.
+-}
+startTimer : RunDuration -> Extern.Handle -> Task x (Maybe Process.Id)
+startTimer duration child =
+    when duration is
+        NoLimit ->
+            Task.succeed Nothing
+
+        Milliseconds ms ->
+            Process.spawn (Process.sleep (toFloat (max 0 ms)) |> Task.andThen (\_ -> killExtern child))
+                |> Task.map Just
+
+
+stopTimer : Maybe Process.Id -> Task x {}
+stopTimer timer =
+    when timer is
+        Just id ->
+            Process.kill id
+
+        Nothing ->
+            Task.succeed {}
+
+
+-- SPAWN
+
+
+{-| How to [`spawn`](#spawn) a program: [`RunOptions`](#RunOptions)'s
+directory, variables and duration, and how it is connected to this one.
+-}
+type alias SpawnOptions =
+    { workingDirectory : Maybe Path
+    , environmentVariables : EnvironmentVariables
+    , runDuration : RunDuration
+    , connection : Connection
+    }
+
+
+{-| This program's directory and variables, no limit on time, and the
+connection given.
+-}
+defaultSpawnOptions : Connection -> SpawnOptions
+defaultSpawnOptions connection =
+    { workingDirectory = Nothing
+    , environmentVariables = InheritEnvironmentVariables
+    , runDuration = NoLimit
+    , connection = connection
+    }
+
+
+{-| What a started program's standard input, output and error are.
+
+  - `Integrated`: this program's own. What it writes is written where this
+    program's output goes, and it reads what this program would.
+  - `External`: pipes to this program, which [`pipes`](#pipes) gives.
+  - `Ignored`: nothing to read and nowhere to write, as `/dev/null` is.
+
+A started program does not keep this one running: when this program's `main`
+completes, the program ends, and a child that is still running goes on alone.
+
+-}
+type Connection
+    = Integrated
+    | External
+    | Ignored
+
+
+{-| A program that was started, running or ended.
+-}
+type Child
+    = Child
+        { handle : Extern.Handle
+        , pipes : Maybe Pipes
+        }
+
+
+{-| The pipes to an `External` child, as [`Os.File`](Os.File) handles: this
+program writes the child's standard input to `input`, and reads its standard
+output from `output` and its standard error from `error`, in pieces.
+
+A child reads its input until `input` is closed, so a program that has written
+all of it closes it. Each is this program's to [`close`](Os.File#close), and
+stays open, holding a descriptor, until it is.
+
+-}
+type alias Pipes =
+    { input : File.Handle
+    , output : File.Handle
+    , error : File.Handle
+    }
+
+
+{-| Start a program with these arguments, and answer as soon as it has
+started. Its end is [`waitForExit`](#waitForExit)'s.
+
+    spawn permission "cat" [] (defaultSpawnOptions External)
+
+A program that could not be started fails with an error whose path is the
+program's, or the working directory's when that was the trouble.
+
+-}
+spawn : Permission -> String -> Array String -> SpawnOptions -> Task Error Child
+spawn _ program arguments options =
+    let
+        connection =
+            when options.connection is
+                Integrated ->
+                    integrated
+
+                External ->
+                    external
+
+                Ignored ->
+                    ignored
+    in
+    start "spawn" program arguments options.workingDirectory options.environmentVariables connection
+        |> Task.andThen
+            (\(Child child) ->
+                startTimer options.runDuration child.handle
+                    |> Task.map (\_ -> Child child)
+            )
+
+
+{-| The pipes of a child started with `External`, and `Nothing` for any other
+connection.
+-}
+pipes : Child -> Maybe Pipes
+pipes (Child child) =
+    child.pipes
+
+
+{-| Wait for a child to end, and answer its exit status. A child that has
+ended answers at once, and waiting twice answers the same.
+
+A child that did not end with a status of its own, because a signal ended it
+or it ran past its `runDuration`, answers -1.
+
+Until a child's end has been waited for, the platform keeps a record of it.
+
+-}
+waitForExit : Child -> Task x Int
+waitForExit (Child child) =
+    waitExtern child.handle
+
+
+{-| Ask a child to end: on Linux, `SIGTERM`, which a program can catch and
+take its time over. A child that has ended is left alone.
+-}
+kill : Child -> Task x {}
+kill (Child child) =
+    killExtern child.handle
+
+
+-- STARTING
+
+
+integrated : Int
+integrated =
+    0
+
+
+external : Int
+external =
+    1
+
+
+ignored : Int
+ignored =
+    2
+
+
+{-| Standard input empty, and the two outputs piped: `run`'s. -}
+captured : Int
+captured =
+    3
+
+
+start : String -> String -> Array String -> Maybe Path -> EnvironmentVariables -> Int -> Task Error Child
+start operation program arguments workingDirectory environmentVariables connection =
+    let
+        variables =
+            when environmentVariables is
+                InheritEnvironmentVariables ->
+                    { mode = 0, given = Dict.empty }
+
+                MergeWithEnvironmentVariables given ->
+                    { mode = 1, given = given }
+
+                ReplaceEnvironmentVariables given ->
+                    { mode = 2, given = given }
+
+        names =
+            Dict.keys variables.given |> Array.map Bytes.fromString
+
+        values =
+            Dict.values variables.given |> Array.map Bytes.fromString
+
+        programPath =
+            Path.fromString program
+
+        spawned hasDirectory directory =
+            spawnExtern
+                (Bytes.fromString program)
+                (Array.map Bytes.fromString arguments)
+                hasDirectory
+                directory
+                variables.mode
+                names
+                values
+                connection
+                |> Task.andThen toChild
+    in
+    when workingDirectory is
+        Just directory ->
+            spawned 1 (Path.toBytes directory)
+                |> Row.attemptBetween operation programPath directory
+
+        Nothing ->
+            spawned 0 Bytes.empty
+                |> Row.attempt operation (Just programPath)
+
+
+{-| The child and its three pipes, as the row answers them: the child alone
+when it has none. The row never answers none, and that fails as a row's bug
+does, with `Other`.
+-}
+toChild : Array Extern.Handle -> Task Int Child
+toChild handles =
+    let
+        pipe n =
+            Array.get n handles
+                |> Maybe.map (\handle -> Handle.Handle { path = Nothing, handle = handle })
+    in
+    when Array.get 0 handles is
+        Just handle ->
+            Task.succeed
+                (Child
+                    { handle = handle
+                    , pipes =
+                        Maybe.map3 (\input output error -> { input = input, output = output, error = error })
+                            (pipe 1)
+                            (pipe 2)
+                            (pipe 3)
+                    }
+                )
+
+        Nothing ->
+            Task.fail -2
+
+
+-- EXTERNS
+
+
+@extern(c, "geng_os_process_spawn")
+spawnExtern : Bytes -> Array Bytes -> Int -> Bytes -> Int -> Array Bytes -> Array Bytes -> Int -> Task Int (Array Extern.Handle)
+
+
+@extern(c, "geng_os_process_wait")
+waitExtern : Extern.Handle -> Task x Int
+
+
+@extern(c, "geng_os_process_kill")
+killExtern : Extern.Handle -> Task x {}

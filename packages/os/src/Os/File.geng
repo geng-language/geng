@@ -30,10 +30,11 @@ module Os.File exposing
 {-| Files, by their path and through a handle (geng-lang `portable-core.md`
 P5, `m3-os.md` §OS19).
 
-Each call is made in place: while the platform reads a regular file, nothing
-else in the program runs (D527). For a file on a local disk that is well under
-a millisecond; a whole file of a hundred megabytes not yet in memory takes tens
-of them.
+Each call on a file is made in place: while the platform reads a regular file,
+nothing else in the program runs (D527). For a file on a local disk that is
+well under a millisecond; a whole file of a hundred megabytes not yet in memory
+takes tens of them. A read or a write on a pipe to a child waits instead, and
+the rest of the program runs meanwhile.
 
 Every call that touches the file system takes a [`Permission`](#Permission),
 which only the application can get (D258). The same one serves
@@ -51,7 +52,7 @@ which only the application can get (D258). The same one serves
 
 ## Handles
 
-A handle is an open file, read and written in pieces. [`withHandle`](#withHandle)
+A handle is an open file, or a pipe to a child, read and written in pieces. [`withHandle`](#withHandle)
 closes it however the task that uses it ends, and is the way to use one; a
 handle [`open`](#open) gave is the program's to [`close`](#close).
 
@@ -63,6 +64,7 @@ import Bytes exposing (Bytes)
 import Extern
 import Int64
 import Os.Error exposing (Error)
+import Os.Internal.Handle as Internal
 import Os.Internal.Row as Row
 import Os.Path as Path exposing (Path)
 import Task exposing (Task)
@@ -240,11 +242,12 @@ toKind n =
 -- HANDLES
 
 
-{-| An open file. It is not a number the platform gave, and after
-[`close`](#close) every call on it fails, whatever the program opens next.
+{-| An open file, or a pipe to a child that [`Os.Process`](Os.Process) started.
+It is not a number the platform gave, and after [`close`](#close) every call on
+it fails, whatever the program opens next.
 -}
-type Handle
-    = Handle { path : Path, handle : Extern.Handle }
+type alias Handle =
+    Internal.Handle
 
 
 {-| What a handle may do: read, write, or both, and for writing, what to do
@@ -300,7 +303,7 @@ open _ access path =
                     { access = 2, creation = creationCode creation }
     in
     openExtern (Path.toBytes path) codes.access codes.creation
-        |> Task.map (\handle -> Handle { path = path, handle = handle })
+        |> Task.map (\handle -> Internal.Handle { path = Just path, handle = handle })
         |> Row.attempt "open" (Just path)
 
 
@@ -318,19 +321,26 @@ withHandle permission access path use =
 
 {-| The next piece of the file, from where the handle is, and moves the handle
 past it. A piece is at most 65,536 bytes, and there are none at the end.
+
+On a pipe, the next piece is what the child has written since, waiting until it
+writes something or closes its end, which is the end. The rest of the program
+runs meanwhile.
 -}
 read : Handle -> Task Error Bytes
-read (Handle h) =
+read (Internal.Handle h) =
     readExtern h.handle
-        |> Row.attempt "read" (Just h.path)
+        |> Row.attempt "read" h.path
 
 
 {-| Write every byte at where the handle is, and move it past them.
+
+On a pipe, this waits while the pipe is full, and the rest of the program runs
+meanwhile. A pipe whose child has closed its end fails with `Other`.
 -}
 write : Bytes -> Handle -> Task Error {}
-write bytes (Handle h) =
+write bytes (Internal.Handle h) =
     writeExtern h.handle bytes
-        |> Row.attempt "write" (Just h.path)
+        |> Row.attempt "write" h.path
 
 
 {-| Where [`seek`](#seek) moves a handle to: so many bytes from the start,
@@ -346,7 +356,7 @@ type Position
 Moving past the end is allowed, and a write there leaves zeros between.
 -}
 seek : Position -> Handle -> Task Error Int64
-seek position (Handle h) =
+seek position (Internal.Handle h) =
     let
         at =
             when position is
@@ -360,34 +370,34 @@ seek position (Handle h) =
                     { whence = 2, offset = n }
     in
     seekExtern h.handle at.whence at.offset
-        |> Row.attempt "seek" (Just h.path)
+        |> Row.attempt "seek" h.path
 
 
 {-| Make the file so many bytes long, cutting it or adding zeros. The handle
 does not move.
 -}
 setLength : Int64 -> Handle -> Task Error {}
-setLength length (Handle h) =
+setLength length (Internal.Handle h) =
     setLengthExtern h.handle length
-        |> Row.attempt "setLength" (Just h.path)
+        |> Row.attempt "setLength" h.path
 
 
 {-| The metadata of the file a handle has open.
 -}
 handleMetadata : Handle -> Task Error Metadata
-handleMetadata (Handle h) =
+handleMetadata (Internal.Handle h) =
     handleMetadataExtern h.handle
         |> Task.map toMetadata
-        |> Row.attempt "handleMetadata" (Just h.path)
+        |> Row.attempt "handleMetadata" h.path
 
 
 {-| Close a handle. It is closed even when this fails, and a second close
 fails.
 -}
 close : Handle -> Task Error {}
-close (Handle h) =
+close (Internal.Handle h) =
     closeExtern h.handle
-        |> Row.attempt "close" (Just h.path)
+        |> Row.attempt "close" h.path
 
 
 -- EXTERNS

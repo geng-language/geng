@@ -1,5 +1,6 @@
-/* What `os`'s rows share (geng-lang docs/m3-os.md §OS19): making a `Bytes`,
- * making a C string of a path's bytes, and failing with `errno`.
+/* What `os`'s rows share (geng-lang docs/m3-os.md §OS19, §OS20): making a
+ * `Bytes`, making a C string of a path's bytes, a handle, and failing with
+ * `errno`.
  *
  * A row the platform refuses fails with the code, an `Int`, and nothing else,
  * and `Os.Internal.Row` makes the `Os.Error.Error` of it through
@@ -49,6 +50,23 @@ static inline char *geng_os_cpath(void *path) {
     if (n > 0) memcpy(s, p->data, n);
     s[n] = 0;
     return s;
+}
+
+/* An open file or pipe, which `Os.File.Handle` wraps as an `Extern.Handle`.
+ * `fd` is -1 once it is closed. `pipe` is 1 for a pipe to a child
+ * (`Os.Process`, §OS20), whose descriptor is non-blocking: a read or a write
+ * that would block waits in the scheduler's `poll` (D527), and a write to a
+ * pipe nobody reads fails with `EPIPE` instead of ending the program. */
+typedef struct geng_os_handle {
+    int fd;
+    int pipe;
+} geng_os_handle;
+
+static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
+    geng_os_handle *h = geng_alloc_atomic(sizeof *h);
+    h->fd = fd;
+    h->pipe = pipe;
+    return h;
 }
 
 static inline geng_cancel geng_os_fail(geng_wait *wait, int code) {

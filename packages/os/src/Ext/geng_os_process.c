@@ -1,0 +1,342 @@
+/* `Os.Process`'s rows (geng-lang docs/m3-os.md §OS20): D193's convention in C.
+ *
+ * A child starts with `pidfd_spawn` (D531: `posix_spawn`, which copies no page
+ * tables and runs nothing between `fork` and `exec`), which also answers a
+ * pidfd, so the child is named by a descriptor and never by a number the
+ * kernel could give to another process once it is reaped. Its exit is a wait
+ * on the pidfd in the scheduler's `poll` (D527), and `waitid(P_PIDFD)` reaps
+ * it. A glibc older than 2.39 has no `pidfd_spawn`, and there the child starts
+ * with `posix_spawn` and its pidfd is `pidfd_open`'s, which is safe because
+ * nothing else reaps it.
+ *
+ * The program is looked up as execvp(3) looks it up, before the spawn and in
+ * the parent, in the `PATH` the options give the child, or else the
+ * program's own. A working directory is opened before the spawn, so a failure
+ * about it is told apart from one about the program: its code has
+ * `GENG_OS_SECOND` added.
+ *
+ * A pipe's own end is non-blocking and, like every descriptor `os` opens,
+ * closed on exec, so a second child does not hold the first one's pipes open.
+ * The child's signal mask is emptied and `SIGPIPE` set back to its default. */
+
+#define _GNU_SOURCE
+
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "geng_os.h"
+
+#ifndef P_PIDFD
+#define P_PIDFD 3
+#endif
+
+#if defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 39)) && !defined(GENG_OS_NO_PIDFD_SPAWN)
+#define HAVE_PIDFD_SPAWN 1
+#endif
+
+extern char **environ;
+
+/* `Os.Process.Connection`'s constructors, and `run`'s own: standard input
+ * from `/dev/null` and the two outputs piped. */
+enum { INTEGRATED, EXTERNAL, IGNORED, CAPTURED };
+
+/* A child: its pidfd until it is reaped, and then its exit code, which is -1
+ * when a signal ended it. */
+typedef struct geng_os_child {
+    int pidfd;
+    int exited;
+    int32_t code;
+} geng_os_child;
+
+/* ARRAYS OF BYTES */
+
+static char *c_string(geng_bytes *b) {
+    char *s = geng_alloc_atomic((size_t) b->length + 1);
+    if (b->length > 0) memcpy(s, b->data, (size_t) b->length);
+    s[b->length] = 0;
+    return s;
+}
+
+static int holds_nul(geng_bytes *b) { return b->length > 0 && memchr(b->data, 0, (size_t) b->length) != NULL; }
+
+/* The name part of an `environ` entry, up to its first `=` after the first
+ * byte, as `Os.Env` splits one. */
+static size_t name_length(const char *entry) {
+    const char *equals = entry[0] == 0 ? NULL : strchr(entry + 1, '=');
+    return equals == NULL ? strlen(entry) : (size_t) (equals - entry);
+}
+
+static int given_has(geng_bytes **names, int32_t count, const char *entry) {
+    size_t n = name_length(entry);
+    for (int32_t k = 0; k < count; k++)
+        if ((size_t) names[k]->length == n && memcmp(names[k]->data, entry, n) == 0) return 1;
+    return 0;
+}
+
+/* The child's environment. `mode` is `EnvironmentVariables`'s constructor: 0
+ * the program's own, 1 the program's with the given ones added or replacing,
+ * 2 only the given ones. NULL when a name or a value holds a NUL or a name an
+ * `=`. */
+static char **environment(int32_t mode, geng_array *names_array, geng_array *values_array) {
+    if (mode == 0) return environ;
+    int32_t count = geng_array_length(names_array);
+    geng_bytes **names = geng_array_items(names_array);
+    geng_bytes **values = geng_array_items(values_array);
+    int32_t kept = 0;
+    if (mode == 1)
+        for (char **e = environ; *e != NULL; e++) kept++;
+    char **env = geng_alloc((size_t) (kept + count + 1) * sizeof *env);
+    int32_t at = 0;
+    if (mode == 1)
+        for (char **e = environ; *e != NULL; e++)
+            if (!given_has(names, count, *e)) env[at++] = *e;
+    for (int32_t k = 0; k < count; k++) {
+        geng_bytes *name = names[k], *value = values[k];
+        if (name->length == 0 || holds_nul(name) || memchr(name->data + 1, '=', (size_t) name->length - 1) != NULL ||
+            holds_nul(value))
+            return NULL;
+        char *entry = geng_alloc_atomic((size_t) name->length + (size_t) value->length + 2);
+        memcpy(entry, name->data, (size_t) name->length);
+        entry[name->length] = '=';
+        if (value->length > 0) memcpy(entry + name->length + 1, value->data, (size_t) value->length);
+        entry[name->length + 1 + value->length] = 0;
+        env[at++] = entry;
+    }
+    env[at] = NULL;
+    return env;
+}
+
+/* LOOKING A PROGRAM UP */
+
+/* The `PATH` the program is looked up in: the child's when the options gave
+ * one, as Rust's `Command` looks it up, or else the program's own, or else
+ * execvp(3)'s default. */
+static const char *search_path(int32_t mode, char **env) {
+    if (mode != 0)
+        for (char **e = env; *e != NULL; e++)
+            if (strncmp(*e, "PATH=", 5) == 0) return *e + 5;
+    const char *own = getenv("PATH");
+    return own != NULL ? own : "/bin:/usr/bin";
+}
+
+/* The file `program` names: itself when it holds a `/`, and otherwise the
+ * first regular file that can be executed in a directory of `path`, an empty
+ * entry being the working directory, as execvp(3) has it. Sets `*code` and
+ * answers NULL when there is none: `EACCES` when one was found that cannot be
+ * executed, `ENOENT` otherwise. */
+static char *look_up(const char *program, const char *path, int *code) {
+    if (program[0] == 0) {
+        *code = ENOENT;
+        return NULL;
+    }
+    if (strchr(program, '/') != NULL) return (char *) program;
+    size_t n = strlen(program);
+    int denied = 0;
+    for (const char *dir = path;; dir++) {
+        const char *end = strchrnul(dir, ':');
+        size_t d = (size_t) (end - dir);
+        char *candidate = geng_alloc_atomic(d + n + 2);
+        if (d == 0) {
+            memcpy(candidate, program, n + 1);
+        } else {
+            memcpy(candidate, dir, d);
+            candidate[d] = '/';
+            memcpy(candidate + d + 1, program, n + 1);
+        }
+        struct stat st;
+        if (stat(candidate, &st) == 0 && S_ISREG(st.st_mode)) {
+            if (access(candidate, X_OK) == 0) return candidate;
+            denied = 1;
+        }
+        if (*end == 0) break;
+        dir = end;
+    }
+    *code = denied ? EACCES : ENOENT;
+    return NULL;
+}
+
+/* SPAWN */
+
+static void close_all(int *fds, int count) {
+    for (int k = 0; k < count; k++)
+        if (fds[k] >= 0) close(fds[k]);
+}
+
+/* Start `program` with `args`, and answer an array: the child, and for
+ * `EXTERNAL` and `CAPTURED` the handles of its standard input (none for
+ * `CAPTURED`), output and error. `cwd` is the working directory's bytes when
+ * `has_cwd` is 1. `mode`, `names` and `values` are `environment`'s. */
+geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, void *cwd, int32_t mode, void *names,
+                                  void *values, int32_t connection, geng_wait *wait) {
+    GENG_OS_CPATH(name, program, wait);
+    int32_t argc = geng_array_length(args);
+    geng_bytes **arg = geng_array_items(args);
+    char **argv = geng_alloc((size_t) (argc + 2) * sizeof *argv);
+    argv[0] = name;
+    for (int32_t k = 0; k < argc; k++) {
+        if (holds_nul(arg[k])) return geng_os_fail(wait, EINVAL);
+        argv[k + 1] = c_string(arg[k]);
+    }
+    argv[argc + 1] = NULL;
+    char **env = environment(mode, names, values);
+    if (env == NULL) return geng_os_fail(wait, EINVAL);
+    int code = 0;
+    char *file = look_up(name, search_path(mode, env), &code);
+    if (file == NULL) return geng_os_fail(wait, code);
+
+    /* Every descriptor the spawn needs: the working directory, and the
+     * three pipes, each as [child's end, own end]. */
+    int fds[7] = {-1, -1, -1, -1, -1, -1, -1};
+    int *dir = &fds[0], *in = &fds[1], *out = &fds[3], *err = &fds[5];
+    if (has_cwd) {
+        char *d = geng_os_cpath(cwd);
+        if (d == NULL) return geng_os_fail(wait, GENG_OS_NUL_IN_PATH + GENG_OS_SECOND);
+        do *dir = open(d, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        while (*dir < 0 && errno == EINTR);
+        if (*dir < 0) return geng_os_fail(wait, errno + GENG_OS_SECOND);
+    }
+    int piped = connection == EXTERNAL || connection == CAPTURED;
+    if (piped) {
+        int p[2];
+        if (connection == EXTERNAL) {
+            if (pipe2(p, O_CLOEXEC) < 0) goto failed;
+            in[0] = p[0], in[1] = p[1];
+        }
+        if (pipe2(p, O_CLOEXEC) < 0) goto failed;
+        out[0] = p[1], out[1] = p[0];
+        if (pipe2(p, O_CLOEXEC) < 0) goto failed;
+        err[0] = p[1], err[1] = p[0];
+    }
+
+    posix_spawn_file_actions_t actions;
+    posix_spawn_file_actions_init(&actions);
+    if (*dir >= 0) posix_spawn_file_actions_addfchdir_np(&actions, *dir);
+    if (connection == IGNORED || connection == CAPTURED)
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+    if (connection == IGNORED) {
+        posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
+        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0);
+    }
+    if (connection == EXTERNAL) posix_spawn_file_actions_adddup2(&actions, in[0], 0);
+    if (piped) {
+        posix_spawn_file_actions_adddup2(&actions, out[0], 1);
+        posix_spawn_file_actions_adddup2(&actions, err[0], 2);
+    }
+    posix_spawnattr_t attributes;
+    posix_spawnattr_init(&attributes);
+    sigset_t none, pipe_only;
+    sigemptyset(&none);
+    sigemptyset(&pipe_only);
+    sigaddset(&pipe_only, SIGPIPE);
+    posix_spawnattr_setsigmask(&attributes, &none);
+    posix_spawnattr_setsigdefault(&attributes, &pipe_only);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+
+    int pidfd = -1;
+#ifdef HAVE_PIDFD_SPAWN
+    code = pidfd_spawn(&pidfd, file, &actions, &attributes, argv, env);
+#else
+    pid_t pid;
+    code = posix_spawn(&pid, file, &actions, &attributes, argv, env);
+    if (code == 0) {
+        pidfd = (int) syscall(SYS_pidfd_open, pid, 0);
+        if (pidfd < 0) code = errno;
+    }
+#endif
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attributes);
+    if (code != 0) {
+        close_all(fds, 7);
+        return geng_os_fail(wait, code);
+    }
+
+    if (*dir >= 0) close(*dir);
+    geng_os_child *child = geng_alloc_atomic(sizeof *child);
+    *child = (geng_os_child) {.pidfd = pidfd, .exited = 0, .code = 0};
+    geng_array *answer = geng_array_alloc(piped ? 4 : 1, sizeof(void *), 0);
+    void **items = geng_array_items(answer);
+    items[0] = child;
+    if (piped) {
+        int *ends[3] = {in, out, err};
+        for (int k = 0; k < 3; k++) {
+            int *end = ends[k];
+            if (end[0] >= 0) close(end[0]);
+            if (end[1] >= 0) fcntl(end[1], F_SETFL, fcntl(end[1], F_GETFL) | O_NONBLOCK);
+            items[k + 1] = geng_os_handle_new(end[1], 1);
+        }
+    }
+    return geng_os_succeed(wait, geng_slot_P(answer));
+
+failed:
+    code = errno;
+    close_all(fds, 7);
+    return geng_os_fail(wait, code);
+}
+
+/* EXIT */
+
+/* Reap the child if it has exited: 1 when it has, with its code kept. A
+ * child that `waitid` cannot find, which is how it is when the program was
+ * started with `SIGCHLD` ignored and the kernel reaped it, has exited with
+ * no code of its own. */
+static int reap(geng_os_child *child) {
+    if (child->exited) return 1;
+    siginfo_t info;
+    memset(&info, 0, sizeof info);
+    int r;
+    do r = waitid(P_PIDFD, (id_t) child->pidfd, &info, WEXITED | WNOHANG);
+    while (r < 0 && errno == EINTR);
+    if (r == 0 && info.si_pid == 0) return 0;
+    child->exited = 1;
+    child->code = r == 0 && info.si_code == CLD_EXITED ? info.si_status : -1;
+    close(child->pidfd);
+    child->pidfd = -1;
+    return 1;
+}
+
+typedef struct exit_wait {
+    geng_os_child *child;
+    geng_wait *wait;
+    geng_io *io;
+} exit_wait;
+
+static geng_task *exit_stop(void *env) {
+    exit_wait *w = env;
+    if (w->io != NULL) geng_io_cancel(w->io);
+    w->io = NULL;
+    return NULL;
+}
+
+static void exit_ready(void *env, short revents) {
+    (void) revents;
+    exit_wait *w = env;
+    w->io = NULL;
+    if (reap(w->child)) geng_succeed(w->wait, geng_slot_I4(w->child->code));
+    else w->io = geng_io_wait(w->child->pidfd, POLLIN, exit_ready, w);
+}
+
+/* The child's exit code, once it has exited: at once when it has, and the
+ * same code however many times it is asked. */
+geng_cancel geng_os_process_wait(void *handle, geng_wait *wait) {
+    geng_os_child *child = handle;
+    if (reap(child)) return geng_os_succeed(wait, geng_slot_I4(child->code));
+    exit_wait *w = geng_alloc(sizeof *w);
+    *w = (exit_wait) {.child = child, .wait = wait};
+    w->io = geng_io_wait(child->pidfd, POLLIN, exit_ready, w);
+    return (geng_cancel) {exit_stop, w};
+}
+
+/* `SIGTERM`, as node's `kill` sends by default, through the pidfd. A child
+ * that has exited is left alone, reaped or not. */
+geng_cancel geng_os_process_kill(void *handle, geng_wait *wait) {
+    geng_os_child *child = handle;
+    if (!child->exited) syscall(SYS_pidfd_send_signal, child->pidfd, SIGTERM, NULL, 0);
+    return geng_os_succeed(wait, geng_slot_U(0));
+}

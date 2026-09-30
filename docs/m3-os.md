@@ -920,3 +920,142 @@ permissions, ownership and watching, which no program in the census uses
 `accept/os-non-utf8-name`, which would record node's `ENOENT` as a divergence.
 A FIFO or a device opened with `Os.File` blocks the scheduler in `open` and
 `read`, since every call here runs in place; see the register.
+
+## OS20 · Step 5: `Os.Process` (D536)
+
+§OS13's fifth step, built 2026-09-29: `packages/os/src/Os/Process.geng` and its
+rows in `src/Ext/geng_os_process.c`, with `Os.File`'s `read` and `write`
+taught to wait on a pipe. `accept/os-process-run` is `node-childprocess`'s twin,
+and `accept/os-process-spawn` is `node-childprocess-spawn`'s.
+
+**The surface** is `ChildProcess`'s, which §OS2's census found used as `run`
+(13 sites), `spawn` (14), `waitForExit` (8), `streams` (4) and `kill` (2), with
+node's names kept where the meaning is kept, so that a port changes what
+changed and nothing else. D526's check against node and Erlang, with the
+Erlang calls marked † run on this machine's OTP 27:
+
+| value | node | Erlang |
+|---|---|---|
+| `run` | `child_process.execFile` with `encoding: "buffer"`, `maxBuffer` and `timeout` | `open_port({spawn_executable, os:find_executable(P)}, [{args, A}, {cd, D}, {env, E}, exit_status, binary])` †, which answers standard output and the status. It has no option for standard error apart: `stderr_to_stdout` merges it and `{stderr, _}` is `badopt` †. A row would give the child a temporary file for it |
+| `spawn` | `child_process.spawn` with `stdio` `"inherit"`, `"pipe"` or `"ignore"` | the same `open_port`, `nouse_stdio` for `Integrated`; `erlang:port_info(Port, os_pid)` † names the child |
+| `pipes`, and `Os.File.read`, `write` and `close` on one | the child's `stdin`, `stdout` and `stderr` streams | `port_command` and `{Port, {data, D}}`. A port closes its input only by closing itself (`port_close`), after which nothing it writes is read, so writing to `cat` and then reading what it wrote back needs a second port or a file |
+| `waitForExit` | the `exit` event, a code or a signal | `{Port, {exit_status, S}}` † |
+| `kill` | `subprocess.kill()`, `SIGTERM` | none: OTP has no call to signal another process, so a row runs `kill` on the port's `os_pid` |
+
+`run` is written in Geng over `spawn`, the pipes, `waitForExit`, `kill` and a
+`Process.sleep`, so a platform needs rows for the four and not for `run`.
+
+**D536 · What `Os.Process` answers.** The rules the build settled:
+
+- **No shell.** node's `Shell` option is gone, and with it `DefaultShell`,
+  which joins the program and its arguments with spaces and hands the line to
+  `/bin/sh`, so that an argument holding a space is two. What a shell accepts
+  is the platform's (P5 rule 3), and a program that wants one runs it:
+  `run permission "sh" [ "-c", line ]`. In §OS2's census the CLI's `git`,
+  C compiler, `erl` and `escript` calls and `gren-coverage-node` ask for
+  `NoShell`, the last three with a comment saying why. The rest take node's
+  default without using a shell's syntax: `gren-format`'s test support (`ln
+  -s` and the app under test), two test runners, and `geng run`'s `node
+  <path>`, each passing a program and its arguments apart, which the shell
+  splits again on a space.
+- **A program is found as execvp(3) finds it**: a name with a `/` is a path,
+  and one without is looked for in each directory of `PATH`, the first regular
+  file that can be executed winning and `EACCES` answering when only files that
+  cannot be were found. The lookup happens in the parent, before the spawn, in
+  the `PATH` the options give the child when they give one, and otherwise in
+  the program's own, as Rust's `Command` has it. `posix_spawnp` would search
+  only the parent's.
+- **The program and its arguments are `String`s**, as the census uses them.
+  D528's bytes are what a program is handed; handing bytes on is registered.
+- **A failure to start is an `Os.Error`**, `InitError` for `run`, whose path is
+  the program's, or the working directory's when that was the trouble: the
+  row opens the directory before the spawn and has the child change to it by
+  its descriptor, so a missing directory is `NotFound` naming the directory.
+  node answers `ENOENT` naming the program for both (checked).
+- **`run`'s standard input is empty** (`/dev/null`). node's `execFile` gives
+  the child a pipe that nothing writes and nothing closes, so `cat` under it
+  waits until its `timeout` kills it (checked: 1,503 ms under a 1,500 ms
+  limit).
+- **`run` reads both outputs at once**, since a child blocked on a full pipe
+  never closes the other, and holds each to `maximumBytesWrittenToStreams`, as
+  node's `maxBuffer` is per output. A child past the limit is sent `SIGTERM`,
+  its output is cut at the limit, and the run fails with `exitCode` -1
+  whatever its status, as the fork's `node` answers (§H16). Past its
+  `runDuration` a child is sent `SIGTERM` by a `Process.spawn`ed timer, and
+  the -1 is the signal's; a child that catches it and exits with 0 has
+  succeeded, where node reports the timeout whatever the child did.
+- **A child is its pidfd.** `pidfd_spawn` (glibc 2.39) starts it and answers
+  the descriptor, and a glibc without it uses `posix_spawn` and `pidfd_open`.
+  `waitForExit` waits on the pidfd in the scheduler's `poll` (D527) and reaps
+  with `waitid(P_PIDFD)`, keeping the code, so waiting twice answers the
+  same. A signal's end is -1. `kill` is `pidfd_send_signal` with `SIGTERM`,
+  node's default, and does nothing once the child has been reaped. No pid is
+  ever used, so a signal cannot reach a process that was given the number
+  after the child was reaped.
+- **`Connection` is `Integrated`, `External` or `Ignored`.** node's `Detached`
+  is `Ignored` that does not keep node's event loop alive. On `os` nothing but
+  `main` keeps a program alive (§OS16), and a child is never killed with its
+  parent, so the two would be the same.
+- **A pipe is an `Os.File.Handle`** (D529), so `Pipes` is `{ input, output,
+  error }` of handles, `Os.File.Handle` is now an alias of the type in
+  `Os.Internal.Handle`, and a handle's path is a `Maybe`. The parent's end is
+  non-blocking, and every end is close-on-exec, so a second child does not
+  hold the first one's pipes open. `read` and `write` on any handle now wait
+  in `poll` on `EAGAIN` rather than answering at once, and the wait is what a
+  cancel stops. A write to a pipe whose reader has gone fails with `EPIPE`,
+  `Other`: the row blocks `SIGPIPE` around the write and takes the signal the
+  write raised, so it never ends the program. The handles are the program's
+  to close.
+- **The child starts with an empty signal mask and `SIGPIPE` at its
+  default**, as Rust's `Command` starts one.
+
+**How it is held.** Both cases pass on `geng-c` and `geng-c-gc`, and on
+`geng-c` through the `posix_spawn` and `pidfd_open` path as well, with the
+glibc test forced off.
+
+- `accept/os-process-run` has node's nine rows, with `sh -c` asked for by name
+  where node's case asked for a shell by option, and then a working directory
+  that is not there and one that is a file, each named in the error, a
+  replaced `PATH` that the program is looked for in, arguments holding a
+  space, a `$` and a `*` that reach `printf` as they are, `cat` ending on its
+  empty input, and 300,000 bytes to standard error before 300,000 to standard
+  output.
+- `accept/os-process-spawn` has node's seven rows, with the pipes read and
+  written in pieces, and then a working directory that is a file; a read of
+  a pipe raced against a 50 ms sleep while `sh` writes after 300 ms, which
+  the sleep wins; `cat` ending when its input is closed while a `sleep`
+  started after it runs on; a write to a child that has ended; and an
+  `Integrated` child's line between two of the program's own.
+
+Each row that guards a rule was checked by breaking the rule:
+
+| broken | what fails |
+|---|---|
+| the parent's end of a pipe left blocking | `os-process-run` times out, both outputs being read by one blocked call; `os-process-spawn`'s race says `the read won with late` |
+| the outputs read one after the other (`Task.sequence`) | `os-process-run` times out on the 300,000 bytes |
+| the parent's ends made inheritable after the spawn | `cat still running after three seconds` |
+| `SIGPIPE` not blocked around the write | `os-process-spawn` ends with signal 13 |
+| the program looked for only in the parent's `PATH` | `looked for in the PATH given: ok, stdout x` |
+
+**Measured** with `bench/os-survey/spawn.py`: `spawn` of `/bin/true` and
+`waitForExit`, and `run` of it, a thousand times each, while the program holds
+a heap of 10 MiB or 1 GiB, written in Geng on `os` (`spawn/os`) and on node's
+`ChildProcess` (`spawn/node`). Best of five, with §OS5's C beside them:
+
+| | heap 10 MiB | heap 1 GiB |
+|---|---:|---:|
+| `os`, native: `spawn` and `waitForExit` | 0.58 ms | **0.60 ms** |
+| `os`, native: `run` | 0.59 ms | **0.60 ms** |
+| node's `ChildProcess.spawn` and `waitForExit` | 1.87 ms | 35.1 ms |
+| node's `ChildProcess.run` | 2.09 ms | 35.2 ms |
+| §OS5's C, `posix_spawn` | 0.60 ms | 0.60 ms |
+
+So a child costs what `posix_spawn` costs in C, at any heap, and `run`'s pipes
+and its Geng over `spawn` add nothing that shows. At 1 GiB node's `fork` makes
+it 58× slower.
+
+**Not built.** Standard input as a handle, which D529 lists and nothing in the
+census but `PackageBump`'s yes-or-no reads. Arguments and variables handed on
+as bytes. A `Stream` over a pipe (D529). A child that nobody waits for stays a
+zombie until the program ends, and its pidfd stays open; node reaps every
+child on `SIGCHLD`. See the register.

@@ -1,0 +1,78 @@
+module Spawn exposing (main)
+
+{-| What starting a program costs through `Os.Process` (m3-os.md §OS20), with
+a heap held, as `spawn.c` measures it: `spawn` of `/bin/true` and waiting for
+it, and `run` of it, which pipes its two outputs, each so many times. The
+first argument is the heap in MiB, the second the count.
+`node/Spawn.geng` is the same on `node`'s `ChildProcess`.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Int64
+import Os.Env
+import Os.Process as Process exposing (Connection(..))
+import Task exposing (Task)
+import Time
+
+
+repeat : Int -> Task x {} -> Task x {}
+repeat n task =
+    if n <= 0 then
+        Task.succeed {}
+
+    else
+        task |> Task.andThen (\_ -> repeat (n - 1) task)
+
+
+timed : String -> Int -> Int -> Task x {} -> Task x {}
+timed name mib n task =
+    Time.now
+        |> Task.andThen
+            (\begin ->
+                repeat n task
+                    |> Task.andThen (\_ -> Time.now)
+                    |> Task.andThen
+                        (\end ->
+                            let
+                                ms =
+                                    Int64.toInt (Time.posixToMillis end - Time.posixToMillis begin)
+                            in
+                            Console.write (name ++ "\theap " ++ String.fromInt mib ++ " MiB\t" ++ String.fromInt (ms * 1000 // max 1 n) ++ " us/child\n")
+                        )
+            )
+
+
+main : Task Never {}
+main =
+    Task.map2 (\env cp -> { env = env, cp = cp }) Os.Env.getEnvironment Process.initialize
+        |> Task.andThen
+            (\start ->
+                let
+                    arg k =
+                        Array.get k start.env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 0
+
+                    mib =
+                        arg 0
+
+                    n =
+                        arg 1
+
+                    heap =
+                        Array.initialize mib 0 (\k -> Bytes.fromString (String.repeat (1024 * 1024) (String.fromInt (modBy 10 k))))
+
+                    spawnOne =
+                        Process.spawn start.cp "/bin/true" [] (Process.defaultSpawnOptions Ignored)
+                            |> Task.andThen Process.waitForExit
+                            |> Task.map (\_ -> {})
+                            |> Task.onError (\_ -> Task.succeed {})
+
+                    runOne =
+                        Process.run start.cp "/bin/true" [] Process.defaultRunOptions
+                            |> Task.map (\_ -> {})
+                            |> Task.onError (\_ -> Task.succeed {})
+                in
+                timed "spawn" mib n spawnOne
+                    |> Task.andThen (\_ -> timed "run" mib n runOne)
+                    |> Task.andThen (\_ -> Console.write ("held\t" ++ String.fromInt (Array.foldl (\b acc -> acc + Bytes.length b) 0 heap) ++ " bytes\n"))
+            )

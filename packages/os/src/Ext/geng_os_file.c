@@ -1,7 +1,9 @@
-/* `Os.File`'s rows (geng-lang docs/m3-os.md §OS19): D193's convention in C,
- * each answering at once. A regular file's call runs in place, on the
- * scheduler's thread (D527), and a read or a write interrupted by a signal is
- * made again (D530). A failure is the call's `errno` (`geng_os.h`); one about
+/* `Os.File`'s rows (geng-lang docs/m3-os.md §OS19): D193's convention in C.
+ * A regular file's call runs in place, on the scheduler's thread, and answers
+ * at once (D527); a read or a write on a pipe to a child (§OS20) that would
+ * block waits in the scheduler's `poll` instead, and the wait is what its
+ * cancel stops. A read or a write interrupted by a signal is made again
+ * (D530). A failure is the call's `errno` (`geng_os.h`); one about
  * the second of two paths has `GENG_OS_SECOND` added.
  *
  * A handle is a `geng_os_handle`, which `Os.File.Handle` wraps as an
@@ -13,6 +15,9 @@
 
 #include <fcntl.h>
 #include <limits.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -24,10 +29,6 @@
 #define CHUNK 65536
 
 static uint8_t chunk[CHUNK];
-
-typedef struct geng_os_handle {
-    int fd;
-} geng_os_handle;
 
 /* `Os.File.Kind`'s constructors, in order. */
 enum { KIND_FILE, KIND_DIRECTORY, KIND_LINK, KIND_OTHER };
@@ -216,24 +217,104 @@ geng_cancel geng_os_file_open(void *path, int32_t access, int32_t creation, geng
     }
     int fd = open_path(p, flags, 0666);
     if (fd < 0) return geng_os_fail(wait, errno);
-    geng_os_handle *h = geng_alloc_atomic(sizeof *h);
-    h->fd = fd;
-    return geng_os_succeed(wait, geng_slot_P(h));
+    return geng_os_succeed(wait, geng_slot_P(geng_os_handle_new(fd, 0)));
+}
+
+/* A read or a write on a pipe that is waiting for the descriptor: what it
+ * answers, how far a write has got, and the wait in `poll`, which the
+ * process's cancel stops. */
+typedef struct pending {
+    geng_os_handle *handle;
+    geng_bytes *bytes;
+    size_t done;
+    geng_wait *wait;
+    geng_io *io;
+} pending;
+
+static geng_task *pending_stop(void *env) {
+    pending *p = env;
+    if (p->io != NULL) geng_io_cancel(p->io);
+    p->io = NULL;
+    return NULL;
+}
+
+/* The next piece, answered, or 0 when the pipe has nothing yet. */
+static int try_read(pending *p) {
+    ssize_t n = read_some(p->handle->fd, chunk, CHUNK);
+    if (n < 0 && errno == EAGAIN) return 0;
+    if (n < 0) geng_os_fail(p->wait, errno);
+    else geng_os_succeed(p->wait, geng_slot_P(geng_os_bytes(chunk, (size_t) n)));
+    return 1;
+}
+
+static void read_ready(void *env, short revents) {
+    (void) revents;
+    pending *p = env;
+    p->io = NULL;
+    if (!try_read(p)) p->io = geng_io_wait(p->handle->fd, POLLIN, read_ready, p);
 }
 
 /* The next piece, at most `CHUNK` bytes, and none at the end. */
 geng_cancel geng_os_file_read(void *handle, geng_wait *wait) {
-    geng_os_handle *h = handle;
-    ssize_t n = read_some(h->fd, chunk, CHUNK);
-    if (n < 0) return geng_os_fail(wait, errno);
-    return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(chunk, (size_t) n)));
+    pending *p = geng_alloc(sizeof *p);
+    *p = (pending) {.handle = handle, .wait = wait};
+    if (try_read(p)) return (geng_cancel) {0};
+    p->io = geng_io_wait(p->handle->fd, POLLIN, read_ready, p);
+    return (geng_cancel) {pending_stop, p};
+}
+
+/* write(2) on a pipe with `SIGPIPE` blocked, so that a pipe whose reader has
+ * gone fails with `EPIPE` and does not end the program; the signal the write
+ * raised is taken, unless one was waiting already. */
+static ssize_t write_pipe(int fd, const uint8_t *data, size_t n) {
+    sigset_t pipe_only, before, waiting;
+    sigemptyset(&pipe_only);
+    sigaddset(&pipe_only, SIGPIPE);
+    sigpending(&waiting);
+    int was_waiting = sigismember(&waiting, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe_only, &before);
+    ssize_t written = write(fd, data, n);
+    if (written < 0 && errno == EPIPE && !was_waiting) {
+        struct timespec none = {0, 0};
+        while (sigtimedwait(&pipe_only, NULL, &none) < 0 && errno == EINTR) {}
+        errno = EPIPE;
+    }
+    int saved = errno;
+    pthread_sigmask(SIG_SETMASK, &before, NULL);
+    errno = saved;
+    return written;
+}
+
+/* Every byte left, answered, or 0 when the pipe is full. */
+static int try_write(pending *p) {
+    size_t length = (size_t) p->bytes->length;
+    while (p->done < length) {
+        ssize_t n = p->handle->pipe ? write_pipe(p->handle->fd, p->bytes->data + p->done, length - p->done)
+                                    : write(p->handle->fd, p->bytes->data + p->done, length - p->done);
+        if (n >= 0) p->done += (size_t) n;
+        else if (errno == EAGAIN) return 0;
+        else if (errno != EINTR) {
+            geng_os_fail(p->wait, errno);
+            return 1;
+        }
+    }
+    geng_os_succeed(p->wait, geng_slot_U(0));
+    return 1;
+}
+
+static void write_ready(void *env, short revents) {
+    (void) revents;
+    pending *p = env;
+    p->io = NULL;
+    if (!try_write(p)) p->io = geng_io_wait(p->handle->fd, POLLOUT, write_ready, p);
 }
 
 geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
-    geng_os_handle *h = handle;
-    geng_bytes *b = bytes;
-    if (write_all(h->fd, b->data, (size_t) b->length) < 0) return geng_os_fail(wait, errno);
-    return geng_os_succeed(wait, geng_slot_U(0));
+    pending *p = geng_alloc(sizeof *p);
+    *p = (pending) {.handle = handle, .bytes = bytes, .wait = wait};
+    if (try_write(p)) return (geng_cancel) {0};
+    p->io = geng_io_wait(p->handle->fd, POLLOUT, write_ready, p);
+    return (geng_cancel) {pending_stop, p};
 }
 
 /* `whence` is `Os.File.Position`'s constructor: from the start, from where

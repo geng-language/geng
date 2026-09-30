@@ -6323,6 +6323,35 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Step 3 built as §OS18 (`Os.Env`, D534); `Os.setExitCode` moved there.*
       *Step 4 built as §OS19 (`Os.File`, `Os.Directory`, `Os.Error`, D535),
       with `accept/os-filesystem`, `os-no-file-leak` and `os-non-utf8-name`.*
+      *Step 5 built as §OS20 (`Os.Process`, D536), with
+      `accept/os-process-run` and `os-process-spawn`. Step 6, `gren-format`
+      natively, is what is left.*
+- [ ] **A child nobody waits for stays a zombie** (`m3-os.md` §OS20): `os`
+      reaps a child only in `waitForExit`, so one that is spawned and never
+      waited for keeps its process-table entry and its pidfd until the
+      program ends. node reaps every child on `SIGCHLD`. A long-running
+      program that spawns and forgets would run out of descriptors. A wait
+      registered at spawn that reaps and keeps the code would fix it, but a
+      registered wait is also what keeps the scheduler from reporting a
+      stall, so it has to be one the stall rule does not count.
+- [ ] **Handing bytes to a child** (§OS20, D536): `Os.Process` takes the
+      program, its arguments and its variables as `String`s, so a `Raw`
+      path (D533) cannot be passed as an argument without its repair.
+      Nothing in the census passes one. A second `run`/`spawn` taking
+      `Bytes`, or an argument type with both, is the way; not decided.
+- [ ] **Standard input as an `Os.File.Handle`** (D529, §OS20): not built.
+      `PackageBump`'s yes-or-no and `bench/json/fast` read it on node.
+- [ ] **`Os.Process` on the BEAM** (§OS20's table): `open_port` has no
+      separate standard error, closes its input only by closing itself,
+      and OTP has no call to signal a process, so an `erlang` row set needs
+      a temporary file for standard error and `kill` run on the `os_pid`.
+      Registered for when `os` gains `erlang` rows (D526).
+- [ ] **`run` waits for its pipes' end, not its child's** (§OS20): a child
+      that leaves a grandchild holding standard output (`sh -c "sleep 100
+      &"`) keeps `run` waiting after it exits, and past a `runDuration`,
+      whose `SIGTERM` reaches only the child. node's `execFile` waits the
+      same way. A process group per child and a signal to the group is the
+      way out; not built.
 - [ ] **Two repairs of bytes that are not UTF-8** (`m3-os.md` §OS17, D533).
       `Os.Path` gives one U+FFFD for each maximal subpart, as JavaScript's
       `TextDecoder` does; `geng/beam`'s `text` gives one for each byte, so
@@ -6350,6 +6379,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Os.Process` makes waits in `poll` (D527); one found in the file
       system does not. `O_NONBLOCK` and a `geng_io_wait` on `EAGAIN` when
       `fstat` says it is not a regular file is the way out.*
+      *§OS20 builds half of it: `Os.File.read` and `write` wait in `poll` on
+      `EAGAIN` for any handle. What is left is `open` making a FIFO's
+      descriptor non-blocking.*
 - [ ] **A Geng walk of `/usr/include` on `os` is 1.6× C's** (`m3-os.md`
       §OS19): 85 ms against `fsops.c`'s 54, and 5.5× faster than node's
       `FileSystem` (470 ms). 78% of its samples are in the kernel, and it

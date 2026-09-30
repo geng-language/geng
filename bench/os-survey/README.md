@@ -12,6 +12,7 @@ question the survey asks, and the section it answers is in its header.
 | `path.py`, `path/` | 100,000 paths of 40 bytes through `Os.Path` natively and through `node`'s `FileSystem.Path` on node: parse, file name and extension, parent, append | OS17 |
 | `walk.py`, `walk/` | `fsops.c`'s walk (list, metadata following links, read every file) written in Geng through `Os.Directory` and `Os.File` natively and through `node`'s `FileSystem` on node, over each directory given | OS19 |
 | `spawn.c`, `spawn.js` | starting `/bin/true` and waiting for it with a heap held: `fork`+`execve` and `posix_spawn`, and node's `spawn` and `spawnSync` | OS5 |
+| `spawn.py`, `spawn/` | the same written in Geng through `Os.Process` natively and through `node`'s `ChildProcess` on node, with each heap given: `spawn` and `waitForExit`, and `run` | OS20 |
 
 Build the C with `gcc -O2 -o <out> <file>.c -lpthread` (with
 `NIX_HARDENING_ENABLE=""` under devbox), and run the JavaScript with devbox's

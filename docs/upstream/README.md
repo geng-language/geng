@@ -47,8 +47,8 @@ corpus entry changes colour on its own.
 | `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#161](https://github.com/gren-lang/core/issues/161) |
 | `core-json-encode-object-drops-proto.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#162](https://github.com/gren-lang/core/issues/162) |
 | `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67) |
-| `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69) |
-| `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68) |
+| `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69), fixed on `main` 2026-09-29 (`ed5be11`), not yet released |
+| `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68), fixed on `main` 2026-09-29 (`ed5be11`), not yet released |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70), open — held back as a breaking change |
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72), fixed on `main` 2026-09-27, not yet released |
 | `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix; follow-up [comment](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409) posted 2026-09-28; fixed on `main` 2026-09-29 (`58e0688`), not yet released |
@@ -209,6 +209,9 @@ does not exist, spawned without a shell, still ends the Gren program. Neither
 has a corpus entry, because stock's `spawn` is a `Cmd` and the fork's is a
 `Task`, so no case source compiles on both. The fork's `spawn` passes the
 arguments apart and fails its task with a `SpawnError` instead.
+Both were closed on 2026-09-29 by upstream's `ed5be11`, which does the same in
+the kernel file the fork has replaced, and so is not taken
+(`scripts/upstream-seen.tsv`).
 
 The `FileSystem.Lock` report is the first against `gren-lang/compiler-node`. It
 came from rewriting `Lock` from a TEA component into `withLock`, a task
