@@ -1059,3 +1059,82 @@ census but `PackageBump`'s yes-or-no reads. Arguments and variables handed on
 as bytes. A `Stream` over a pipe (D529). A child that nobody waits for stays a
 zombie until the program ends, and its pidfd stays open; node reaps every
 child on `SIGCHLD`. See the register.
+
+## OS21 · Step 6: `geng fmt --check` natively
+
+§OS13's last step, built 2026-09-30: `bench/native-fmt/`, the last of
+`m3-native.md` §NA14's macro half and the fourth program of D525's memory
+survey. Nothing in `packages/os` moved. The formatter is the first real
+program to run natively over `os`: `gren-format-lib` and `compiler-common`'s
+parser, both `runtime = "any"` packages that built natively unchanged, and a
+directory walk and file reads.
+
+**What it runs.** `src/Fmt.geng` is what the fork's `Terminal.Format` does to
+a file, with its `Path`s taken out: parse, render, parse again, compare the two
+trees, render again and hold the two renderings to a fixed point, then ask
+whether the first rendering and a newline are the file's bytes.
+`native/Main.geng` walks each directory it is given as `geng fmt` walks one
+(no dotted directory, no `node_modules` or `gren_packages`, a capitalized
+`.geng` file) with `Os.Directory.list`, reads the files with
+`Os.File.readFile`, and times `Fmt.check` by its own clock. `node/Main.geng`
+does the same over `FileSystem`. Both sort what the walk found, since node's
+`listDirectory` answers in the directory's order and `os`'s in `Path`'s.
+
+**How it is held.** As `bench/native-self` is held, and not as a gate:
+`run.py` stops unless the three drivers print the same thing and the front
+end's own `geng fmt --check` lists the same unformatted files. The input is
+`core`'s and the compiler's `src/`, the two directories §JS7's "1.3 MB of
+`core` and the compiler's own source" names; §JS7 did not record its 74 files,
+and the directories hold 75 today, 1,351,687 bytes. **59 of the 75 are not
+formatted**, by the front end and by both drivers alike: the fmt gate asks
+only checks 1 to 3 of `core`'s source (§T24), which do not include whether it
+is formatted, and its sixth check covers this repository's own files, not the
+vendored checkouts. The work is the same either way, since
+`--check` formats every file in full before it compares.
+
+**Measured** with `./run.py --runs 5`, best of five, in a 4 GB scope. `format`
+is the driver's own clock after the reads; `whole` is the wall time:
+
+| | native, clang | native, gcc | node, the same driver | the front end's `geng fmt --check` |
+|---|---:|---:|---:|---:|
+| `format`, ms | **3,692** | 3,793 | 4,205 | |
+| whole run, ms | **3,718** | 3,834 | 4,286 | 4,389 |
+| user CPU, ms | 3,589 | 3,707 | 6,840 | 6,603 |
+| peak RSS, MB | **47** | 47 | 190 | 216 |
+
+So the formatter natively is **0.87× node's whole run, at 0.52× its CPU and a
+quarter of its memory**. What the whole run adds to `format`,
+starting, walking and reading 75 files, is 26 ms natively and 81 ms on node.
+The front end's column is about 100 ms more than the driver on node: it
+starts the whole compiler's bundle.
+
+**Where the time goes.** `perf` over the clang build: **66% is `libgc`**.
+Grouped by symbol, allocating (`GC_malloc_kind` alone 19%, with `GC_malloc`,
+both PLT stubs, the thread-local lookup and `geng_alloc`) is about 37%,
+marking 20%, sweeping 13%, and the program 19%; the rest is `memset`,
+`memmove` and the loader. `GC_PRINT_STATS=1`: **590 collections**, 1,033 ms
+together, over **7.75 GB allocated**, while the live data never passed
+7.3 MB and the heap grew to 41 MB. This is the other end from `map_sum`
+(§NA38.1), where a 22 MB tree is live and marking it is the cost: here nearly
+everything dies young, and the cost is allocating it and sweeping it. node's
+`--trace-gc` over the same run: 1,258 scavenges, 630 ms, and 6
+mark-compacts, 20 ms.
+
+For D525's arms that says: a nursery with inline bump allocation (§NA38.2) is
+aimed at exactly this program's 37% and 13%, and there is little old data for
+it to promote; reuse under reference counting would find few values held once
+and rebuilt, since the formatter builds new trees rather than updating old
+ones; D518's transient has no loop over a `Dict` to fire on. The survey
+measures all three.
+
+Parallel marking (§NA38.1, in the register), from the environment on the same
+binary, best of three: one marker 3.71 s wall and 3.57 s CPU, `GC_MARKERS=2`
+3.47 s and 3.80 s, `GC_MARKERS=4` 3.29 s and 3.95 s. It helps less than on
+`map_sum`, since marking is a smaller share here.
+
+**`bench/native-self` runs over `os` too.** Its native driver had four C rows
+of its own for the environment, a listing and two file calls, "until `os` has
+them" (§NA32.2). They are gone: it reads `SELF_IN` and `SELF_OUT` with
+`Os.Env.getEnvironmentVariables` and the stage with `Os.Directory.list` and
+`Os.File`, and writes the same C as node's driver: 11.50 MB from a stage
+that has grown to 85 files since §NA32.2.

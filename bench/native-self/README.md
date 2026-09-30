@@ -7,7 +7,7 @@ directory, linked, lowered and printed as C.
 | directory | what |
 |---|---|
 | `src/` | `Compile`, shared by both drivers |
-| `native/` | the driver as a native application, with four rows of its own in `Ext/geng_self.c` for files and the environment, until `os` has them |
+| `native/` | the driver as a native application, over `os` |
 | `node/` | the same driver on node, through `FileSystem` |
 
 `./run.py [--runs N]` builds the native driver's passed stage (77 files, the C

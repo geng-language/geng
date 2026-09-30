@@ -1,0 +1,66 @@
+module Main exposing (main)
+
+{-| `Fmt` on node, through `FileSystem`, as `native/Main.geng` does it
+natively over `os`.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Fmt
+import Node
+import Task exposing (Task)
+import Time
+
+
+main : Task Never {}
+main =
+    Task.await Node.getEnvironment <| \env ->
+    Task.await FileSystem.initialize <| \fs ->
+        run fs (Array.dropFirst 2 env.args)
+            |> Task.onError
+                (\problem ->
+                    Console.writeErr (problem ++ "\n")
+                        |> Task.andThen (\_ -> Node.exitWithCode 1)
+                )
+
+
+run : FileSystem.Permission -> Array String -> Task String {}
+run fs directories =
+    Task.await (directories |> Array.map (\directory -> walk fs (Path.fromPosixString directory)) |> Task.sequence |> Task.mapError FileSystem.errorToString) <| \found ->
+    Task.await (found |> Array.flatten |> Array.sortBy Path.toPosixString |> Array.map (read fs) |> Task.sequence) <| \files ->
+    Task.await Time.now <| \before ->
+        when Fmt.check files is
+            Err problem ->
+                Task.fail problem
+
+            Ok outcome ->
+                Task.await Time.now <| \after ->
+                    Console.write (Fmt.report before after outcome)
+
+
+walk : FileSystem.Permission -> Path -> Task FileSystem.Error (Array Path)
+walk fs directory =
+    Task.await (FileSystem.listDirectory fs directory) <| \entries ->
+        let
+            files =
+                entries
+                    |> Array.keepIf (\entry -> entry.entityType == FileSystem.File && Fmt.isSourceName entry.path.filename entry.path.extension)
+                    |> Array.map (\entry -> Path.prepend directory entry.path)
+
+            subdirectories =
+                entries
+                    |> Array.keepIf (\entry -> entry.entityType == FileSystem.Directory && Fmt.isWalkableDirectory entry.path.filename)
+                    |> Array.map (\entry -> walk fs (Path.prepend directory entry.path))
+        in
+        subdirectories
+            |> Task.sequence
+            |> Task.map (\deeper -> files ++ Array.flatten deeper)
+
+
+read : FileSystem.Permission -> Path -> Task String { name : String, data : Bytes }
+read fs path =
+    FileSystem.readFile fs path
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\data -> { name = Path.toPosixString path, data = data })

@@ -6294,6 +6294,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       as built Boehm marks on one thread. Could be set in `geng_main` as D520
       set the divisor. `word_count` and the self-compile not measured; not
       decided.
+      *`geng fmt` natively (`m3-os.md` §OS21), 2026-09-30: 3.71 s wall one
+      marker, 3.29 s with four, at 3.95 s of CPU where it was 3.57.*
 - [ ] **`interop/otp-state-machine`'s timer line fails under load.** "a
       named timeout beat while armed" read `false` in `beam` twice on
       2026-09-28, each time with all ten gates running at once (D520's run and
@@ -6309,9 +6311,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       unshared. Survey first (§NA33.2): whether the analysis fires, a
       hand-written prototype, and the tag word's cost; compare it with the
       reference-counting survey above.
-- [ ] **`gren-format` natively** (§NA14's last macro item) waits for step
+- [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
-- [ ] **The `os` package** (§NA16 step 9): surveyed 2026-09-29
+      *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt
+      --check`'s work over `core`'s and the compiler's sources, 3,718 ms
+      natively against 4,286 on node and 4,389 for the front end, at 47 MB
+      against 190.*
+- [x] **The `os` package** (§NA16 step 9): surveyed 2026-09-29
       (`m3-os.md`), with seven questions for Gilbert (§OS12) and the build
       order after them (§OS13). Nothing built.
       *Decided 2026-09-29 as D526–D531 (§OS14): questions 1–6 as leaned.
@@ -6326,6 +6332,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Step 5 built as §OS20 (`Os.Process`, D536), with
       `accept/os-process-run` and `os-process-spawn`. Step 6, `gren-format`
       natively, is what is left.*
+      *Step 6 built as §OS21 (`bench/native-fmt`); `bench/native-self`'s
+      driver moved onto `os` with it. §OS13 is done.*
 - [ ] **A child nobody waits for stays a zombie** (`m3-os.md` §OS20): `os`
       reaps a child only in `waitForExit`, so one that is spawned and never
       waited for keeps its process-table entry and its pidfd until the

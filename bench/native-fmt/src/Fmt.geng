@@ -1,0 +1,156 @@
+module Fmt exposing (Outcome, check, isSourceName, isWalkableDirectory, report)
+
+{-| What both drivers run (`docs/m3-native.md` §NA14's macro half, `m3-os.md`
+§OS13 step 6): `geng fmt --check` over files already read, as the fork's
+`Terminal.Format` does it. Each file is parsed, rendered, parsed again,
+compared with the first tree, rendered again and held to a fixed point, and
+is formatted when the first rendering and a newline are its bytes. `native/`
+runs it as a native executable over `os` and `node/` on node, over the same
+files.
+-}
+
+import Bytes exposing (Bytes)
+import Char
+import Compiler.Ast.Compare as AstCompare
+import Compiler.Ast.Source as Src
+import Compiler.Parse.Context as Context
+import Compiler.Parse.Module as PM
+import Formatter.Logical exposing (makeLogicalPrintingTree)
+import Formatter.Render exposing (renderRoot)
+import Int64
+import String.Parser.Advanced as Parser
+import Time
+
+
+type alias Outcome =
+    { files : Int
+    , bytes : Int
+    , unformatted : Array String
+    }
+
+
+{-| Every file, in the order given, as `--check` answers it, or the first
+file the formatter could not answer for.
+-}
+check : Array { name : String, data : Bytes } -> Result String Outcome
+check files =
+    Array.foldl
+        (\file result ->
+            Result.andThen
+                (\outcome ->
+                    checkOne file
+                        |> Result.map
+                            (\formatted ->
+                                { files = outcome.files + 1
+                                , bytes = outcome.bytes + Bytes.length file.data
+                                , unformatted =
+                                    if formatted then
+                                        outcome.unformatted
+
+                                    else
+                                        Array.pushLast file.name outcome.unformatted
+                                }
+                            )
+                )
+                result
+        )
+        (Ok { files = 0, bytes = 0, unformatted = [] })
+        files
+
+
+checkOne : { name : String, data : Bytes } -> Result String Bool
+checkOne { name, data } =
+    when Bytes.toString data is
+        Nothing ->
+            Err (name ++ ": not UTF-8")
+
+        Just raw ->
+            formatSource (String.replace "\r\n" "\n" raw)
+                |> Result.mapError (\problem -> name ++ ": " ++ problem)
+                |> Result.map (\pretty -> pretty ++ "\n" == raw)
+
+
+parseModule : String -> Result String { ast : Src.Module, payload : Context.Context }
+parseModule source =
+    let
+        parser =
+            Parser.succeed (\ast payload -> { ast = ast, payload = payload })
+                |> Parser.keep PM.parser
+                |> Parser.keep Parser.getPayload
+    in
+    Parser.run parser Context.empty source
+        |> Result.mapError (PM.errorsToString source)
+
+
+renderModule : Src.Module -> Context.Context -> Result String String
+renderModule module_ context =
+    makeLogicalPrintingTree module_ context
+        |> Result.andThen renderRoot
+
+
+formatSource : String -> Result String String
+formatSource source =
+    Result.andThen
+        (\first ->
+            Result.andThen
+                (\pretty1 ->
+                    parseModule pretty1
+                        |> Result.mapError (\problem -> "reparse: " ++ problem)
+                        |> Result.andThen
+                            (\second ->
+                                AstCompare.compareModules first.ast second.ast
+                                    |> Result.andThen (\_ -> renderModule second.ast second.payload)
+                                    |> Result.andThen
+                                        (\pretty2 ->
+                                            if pretty1 == pretty2 then
+                                                Ok pretty1
+
+                                            else
+                                                Err "not idempotent"
+                                        )
+                            )
+                )
+                (renderModule first.ast first.payload)
+        )
+        (parseModule source)
+
+
+{-| `Terminal.Format`'s walk: not into a dotted directory, `node_modules` or
+`gren_packages`.
+-}
+isWalkableDirectory : String -> Bool
+isWalkableDirectory name =
+    not (String.startsWith "." name)
+        && name /= "node_modules"
+        && name /= "gren_packages"
+
+
+{-| A walked `.geng` file whose name is capitalized, as a module's is. -}
+isSourceName : String -> String -> Bool
+isSourceName filename extension =
+    extension == "geng"
+        && (when String.popFirst filename is
+                Just { first } ->
+                    Char.isUpper first
+
+                Nothing ->
+                    False
+           )
+
+
+{-| What a driver prints: the milliseconds between the two times, which are
+taken after the files are read, then the files, their bytes, and the ones
+`--check` would rewrite, one to a line.
+-}
+report : Time.Posix -> Time.Posix -> Outcome -> String
+report before after outcome =
+    "format "
+        ++ String.fromInt (Int64.toInt (Time.inMilliseconds (Time.diff before after)))
+        ++ " ms, "
+        ++ String.fromInt outcome.files
+        ++ " files, "
+        ++ String.fromInt outcome.bytes
+        ++ " bytes, "
+        ++ String.fromInt (Array.length outcome.unformatted)
+        ++ " unformatted\n"
+        ++ String.join "" (Array.map (\name -> name ++ "\n") outcome.unformatted)

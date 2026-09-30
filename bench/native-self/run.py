@@ -3,8 +3,8 @@
 
 `src/Compile.geng` is what `geng make` hands `packages/c-backend` for a
 `native` build: a stage directory's files, linked, lowered and printed as C.
-`native/Main.geng` runs it as a native executable, through rows of its own for
-the files (`native/Ext/geng_self.c`), and `node/Main.geng` runs it on node.
+`native/Main.geng` runs it as a native executable over `os`, and
+`node/Main.geng` runs it on node.
 The stage both read is the native driver's own passed stage, so the program
 compiled is the C backend and the program compiling it is the C backend.
 
@@ -53,8 +53,6 @@ def project(name: str, driver: str, target: run.Target) -> Path:
     shutil.rmtree(where, ignore_errors=True)
     shutil.copytree(HERE / "src", where / "src")
     shutil.copyfile(HERE / driver / "Main.geng", where / "src" / "Main.geng")
-    if (HERE / driver / "Ext").is_dir():
-        shutil.copytree(HERE / driver / "Ext", where / "src" / "Ext")
     target.write_manifest(where, PACKAGES)
     return where
 

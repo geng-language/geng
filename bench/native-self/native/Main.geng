@@ -1,51 +1,38 @@
 module Main exposing (main)
 
-{-| `Compile` as a native executable: the stage directory `SELF_IN` names, to
-the C file `SELF_OUT` names. The four rows are `Ext/geng_self.c`'s, since the
-`os` package has no files yet (§NA16 step 9).
+{-| `Compile` as a native executable over `os`: the stage directory `SELF_IN`
+names, to the C file `SELF_OUT` names.
 -}
 
 import Bytes exposing (Bytes)
 import Compile
 import Console
+import Dict
+import Os.Directory as Directory
 import Os.Env
+import Os.Error
+import Os.File as File
+import Os.Path as Path
 import Task exposing (Task)
 import Time
 
 
-@extern(c, "geng_self_env")
-getEnv : String -> Task x String
-
-
-{-| The directory's entries, one to a line. -}
-@extern(c, "geng_self_list")
-listDirectory : String -> Task String String
-
-
-@extern(c, "geng_self_read")
-readFile : String -> Task String Bytes
-
-
-@extern(c, "geng_self_write")
-writeFile : String -> String -> Task String {}
-
-
 main : Task Never {}
 main =
-    run
-        |> Task.onError
-            (\problem ->
-                Console.writeErr (problem ++ "\n")
-                    |> Task.andThen (\_ -> Os.Env.setExitCode 1)
-            )
+    Task.await Os.Env.getEnvironmentVariables <| \vars ->
+    Task.await File.initialize <| \fs ->
+        run fs (Dict.get "SELF_IN" vars |> Maybe.withDefault "") (Dict.get "SELF_OUT" vars |> Maybe.withDefault "")
+            |> Task.onError
+                (\problem ->
+                    Console.writeErr (problem ++ "\n")
+                        |> Task.andThen (\_ -> Os.Env.setExitCode 1)
+                )
 
 
-run : Task String {}
-run =
-    Task.await (getEnv "SELF_IN") <| \from ->
-    Task.await (getEnv "SELF_OUT") <| \to ->
-    Task.await (listDirectory from) <| \names ->
-    Task.await (names |> String.split "\n" |> Array.keepIf Compile.isCore |> Array.sort |> Array.map (read from) |> Task.sequence) <| \files ->
+run : File.Permission -> String -> String -> Task String {}
+run fs from to =
+    Task.await (Directory.list fs (Path.fromString from) |> Task.mapError Os.Error.toString) <| \entries ->
+    Task.await (entries |> Array.map (\entry -> Path.filename entry.path) |> Array.keepIf Compile.isCore |> Array.sort |> Array.map (read fs from) |> Task.sequence) <| \files ->
     Task.await Time.now <| \before ->
         when Compile.compile files is
             Err problem ->
@@ -53,11 +40,12 @@ run =
 
             Ok text ->
                 Task.await Time.now <| \after ->
-                Task.await (writeFile to text) <| \_ ->
+                Task.await (File.writeFile fs (Bytes.fromString text) (Path.fromString to) |> Task.mapError Os.Error.toString) <| \_ ->
                     Console.write (Compile.report before after text)
 
 
-read : String -> String -> Task String { name : String, data : Bytes }
-read directory name =
-    readFile (directory ++ "/" ++ name)
+read : File.Permission -> String -> String -> Task String { name : String, data : Bytes }
+read fs directory name =
+    File.readFile fs (Path.append (Path.fromString name) (Path.fromString directory))
+        |> Task.mapError Os.Error.toString
         |> Task.map (\data -> { name = name, data = data })

@@ -678,9 +678,11 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
 7. **`c` rows** for a package's externs, and the three cases that need them.
    *Built 2026-09-28 (§NA31, D515–D517).*
 8. **The benchmark** (§NA14), and the backend compiling itself. *Built
-   2026-09-28 (§NA32): both halves but `gren-format`, which waits for step 9.*
+   2026-09-28 (§NA32): both halves but `gren-format`, which waits for step 9.
+   `gren-format` built 2026-09-30 (`m3-os.md` §OS21).*
 9. **`os`**, a survey first. *Surveyed 2026-09-29 in `m3-os.md`, with its
-   questions for Gilbert in §OS12.*
+   questions for Gilbert in §OS12. Built 2026-09-29 and 30 (`m3-os.md`
+   §OS16–§OS21), the last step `gren-format` natively (§OS21).*
 10. **The embedding ABI**, a survey first, with D19 on a host's thread
     prototyped before anything is built on it.
 
@@ -2446,7 +2448,8 @@ first three are to be built in that order.*
 
 The macro half's last §NA14 item, `gren-format` over the 1.3 MB `geng fmt
 --check` measures on JavaScript, needs files and a directory walk from `os`,
-and waits for step 9.
+and waits for step 9. *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md`
+§OS21): 3.72 s natively against 4.29 s on node, at a quarter of the memory.*
 
 ## NA33 · Updating in place where a backend can mutate (D518)
 
@@ -3009,7 +3012,9 @@ not for one loop the analysis can be tuned to:
 - **`geng fmt` over a tree of Geng**, the formatter's own work of parsing,
   building and laying out, over §NA14's 1.3 MB. It needs `os`'s files and a
   directory walk (step 9). If the survey comes first, a driver with rows of its
-  own for files, as `bench/native-self/native/` has, will do.
+  own for files, as `bench/native-self/native/` has, will do. *Built as
+  `bench/native-fmt` over `os` (`m3-os.md` §OS21): 7.75 GB allocated with at
+  most 7.3 MB live, where `map_sum`'s cost is a large live tree.*
 - **More as they are found**, each one added for a pattern the others lack: a
   `Dict` whose old versions are kept (an undo history), one shared between
   closures, `Array` work, and a long-running process whose live data stays
