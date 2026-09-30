@@ -1,0 +1,91 @@
+module Walk exposing (main)
+
+{-| What `Os.File` and `Os.Directory` cost (m3-os.md §OS19): `fsops.c`'s walk
+through them. Every directory under the argument is listed, every entry whose
+name does not start with `.` is asked its metadata, following links, and every
+file is read whole. `node/Walk.geng` is the same on `node`'s `FileSystem`.
+-}
+
+import Bytes
+import Console
+import Int64
+import Os.Directory
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File exposing (Kind(..))
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+import Time
+
+
+type alias Count =
+    { dirs : Int, files : Int, bytes : Int }
+
+
+walk : File.Permission -> Path -> Count -> Task Error Count
+walk fs dir count =
+    Os.Directory.list fs dir
+        |> Task.andThen
+            (Array.foldl
+                (\entry task ->
+                    if String.startsWith "." (Path.filename entry.path) then
+                        task
+
+                    else
+                        task
+                            |> Task.andThen
+                                (\acc ->
+                                    File.metadata fs entry.path
+                                        |> Task.andThen
+                                            (\m ->
+                                                when m.kind is
+                                                    Directory ->
+                                                        walk fs entry.path acc
+
+                                                    File ->
+                                                        File.readFile fs entry.path
+                                                            |> Task.map (\bytes -> { acc | files = acc.files + 1, bytes = acc.bytes + Bytes.length bytes })
+
+                                                    _ ->
+                                                        Task.succeed acc
+                                            )
+                                )
+                )
+                (Task.succeed { count | dirs = count.dirs + 1 })
+            )
+
+
+main : Task Never {}
+main =
+    Task.map2 (\env fs -> { env = env, fs = fs }) Os.Env.getEnvironment File.initialize
+        |> Task.andThen
+            (\start ->
+                let
+                    root =
+                        Array.first start.env.args |> Maybe.withDefault "." |> Path.fromString
+                in
+                Time.now
+                    |> Task.andThen
+                        (\begin ->
+                            walk start.fs root { dirs = 0, files = 0, bytes = 0 }
+                                |> Task.andThen
+                                    (\count ->
+                                        Time.now
+                                            |> Task.andThen
+                                                (\end ->
+                                                    Console.write
+                                                        ("walk\t"
+                                                            ++ String.fromInt (Int64.toInt (Time.posixToMillis end - Time.posixToMillis begin))
+                                                            ++ " ms\t"
+                                                            ++ String.fromInt count.dirs
+                                                            ++ " dirs "
+                                                            ++ String.fromInt count.files
+                                                            ++ " files "
+                                                            ++ String.fromInt count.bytes
+                                                            ++ " bytes\n"
+                                                        )
+                                                )
+                                    )
+                                |> Task.onError (\error -> Console.writeErr (Os.Error.toString error ++ "\n"))
+                        )
+            )

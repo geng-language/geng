@@ -1,0 +1,101 @@
+module Os.Error exposing
+    ( Error
+    , ErrorKind(..)
+    , kindToString
+    , toString
+    )
+
+{-| What went wrong when a program asked the operating system for something
+(geng-lang `portable-core.md` P5, `m3-os.md` D530 and §OS19).
+
+An error says what kind of failure it was, which call failed and on which path,
+and the platform's own words for it. A program branches on the kind, which is
+the same on every platform, and prints the rest.
+
+@docs Error, ErrorKind, toString, kindToString
+
+-}
+
+import Os.Path as Path exposing (Path)
+
+
+{-| A failure: its kind, the call that failed, the path it was about if there
+was one, and the platform's message.
+
+`detail` is for people. It is the platform's text, differs between platforms
+and between versions of one, and a program should not branch on it.
+-}
+type alias Error =
+    { kind : ErrorKind
+    , operation : String
+    , path : Maybe Path
+    , detail : String
+    }
+
+
+{-| The kinds of failure a program can tell apart, after Rust's
+`std::io::ErrorKind` (P5).
+
+A call that has to wait for a pipe or a child waits, and one the platform
+interrupted is made again, so no kind says "not ready" or "interrupted" (D530).
+Anything the other kinds do not name is `Other`, with the platform's message in
+the error's `detail`.
+-}
+type ErrorKind
+    = NotFound
+    | PermissionDenied
+    | AlreadyExists
+    | NotADirectory
+    | IsADirectory
+    | DirectoryNotEmpty
+    | StorageFull
+    | InvalidPath
+    | Other
+
+
+{-| An error as one line: the call, the path, and the platform's message.
+
+    readFile /home/me/notes.txt: No such file or directory
+
+-}
+toString : Error -> String
+toString error =
+    when error.path is
+        Just path ->
+            error.operation ++ " " ++ Path.toString path ++ ": " ++ error.detail
+
+        Nothing ->
+            error.operation ++ ": " ++ error.detail
+
+
+{-| A kind's name, as it is written in [`ErrorKind`](#ErrorKind).
+-}
+kindToString : ErrorKind -> String
+kindToString kind =
+    when kind is
+        NotFound ->
+            "NotFound"
+
+        PermissionDenied ->
+            "PermissionDenied"
+
+        AlreadyExists ->
+            "AlreadyExists"
+
+        NotADirectory ->
+            "NotADirectory"
+
+        IsADirectory ->
+            "IsADirectory"
+
+        DirectoryNotEmpty ->
+            "DirectoryNotEmpty"
+
+        StorageFull ->
+            "StorageFull"
+
+        InvalidPath ->
+            "InvalidPath"
+
+        Other ->
+            "Other"

@@ -1,0 +1,93 @@
+module Walk exposing (main)
+
+{-| What `Os.File` and `Os.Directory` cost (m3-os.md §OS19): `fsops.c`'s walk
+through them. Every directory under the argument is listed, every entry whose
+name does not start with `.` is asked its metadata, following links, and every
+file is read whole. This is `node`'s `FileSystem` for `os/Walk.geng`.
+-}
+
+import Bytes
+import Console
+import FileSystem exposing (EntityType(..), Error)
+import FileSystem.Path as Path exposing (Path)
+import Int64
+import Node
+import Task exposing (Task)
+import Time
+
+
+type alias Count =
+    { dirs : Int, files : Int, bytes : Int }
+
+
+walk : FileSystem.Permission -> Path -> Count -> Task Error Count
+walk fs dir count =
+    FileSystem.listDirectory fs dir
+        |> Task.andThen
+            (Array.foldl
+                (\entry task ->
+                    let
+                        path =
+                            Path.append entry.path dir
+                    in
+                    if String.startsWith "." (Path.filenameWithExtension entry.path) then
+                        task
+
+                    else
+                        task
+                            |> Task.andThen
+                                (\acc ->
+                                    FileSystem.metadata fs { resolveLink = True } path
+                                        |> Task.andThen
+                                            (\m ->
+                                                when m.entityType is
+                                                    Directory ->
+                                                        walk fs path acc
+
+                                                    File ->
+                                                        FileSystem.readFile fs path
+                                                            |> Task.map (\bytes -> { acc | files = acc.files + 1, bytes = acc.bytes + Bytes.length bytes })
+
+                                                    _ ->
+                                                        Task.succeed acc
+                                            )
+                                )
+                )
+                (Task.succeed { count | dirs = count.dirs + 1 })
+            )
+
+
+main : Task Never {}
+main =
+    Task.map2 (\env fs -> { env = env, fs = fs }) Node.getEnvironment FileSystem.initialize
+        |> Task.andThen
+            (\start ->
+                let
+                    root =
+                        Array.get 2 start.env.args |> Maybe.withDefault "." |> Path.fromPosixString
+                in
+                Time.now
+                    |> Task.andThen
+                        (\begin ->
+                            walk start.fs root { dirs = 0, files = 0, bytes = 0 }
+                                |> Task.andThen
+                                    (\count ->
+                                        Time.now
+                                            |> Task.andThen
+                                                (\end ->
+                                                    Console.write
+                                                        ("walk\t"
+                                                            ++ String.fromInt (Int64.toInt (Time.posixToMillis end - Time.posixToMillis begin))
+                                                            ++ " ms\t"
+                                                            ++ String.fromInt count.dirs
+                                                            ++ " dirs "
+                                                            ++ String.fromInt count.files
+                                                            ++ " files "
+                                                            ++ String.fromInt count.bytes
+                                                            ++ " bytes\n"
+                                                        )
+                                                )
+                                    )
+                                |> Task.onError (\error -> Console.writeErr (FileSystem.errorToString error ++ "\n"))
+                        )
+            )

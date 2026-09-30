@@ -776,3 +776,147 @@ and `geng-c-gc`. With the arguments decoded strictly instead of repaired,
 only sets the status, `os-exit` times out, since `main` sleeps on. Neither case holds
 the first-wins rule: `run.py` hands a program its environment from a Python
 `dict`, which cannot hold a name twice.
+
+## OS19 · Step 4: `Os.File` and `Os.Directory` (D535)
+
+§OS13's fourth step, built 2026-09-29: `packages/os/src/Os/File.geng`,
+`Os/Directory.geng` and `Os/Error.geng`, with their rows in `src/Ext/`
+(`geng_os_file.c`, `geng_os_directory.c`, `geng_os_error.c`, and `geng_os.h`,
+which they share). `Os.Env` gains the working directory and the home
+directory, which §OS18 left for this step. The twins are `accept/os-filesystem`
+for `node-filesystem` and `node-filehandle-metadata` together,
+`accept/os-no-file-leak` for §N9.8's `reject/no-file-leak`, and
+`accept/os-non-utf8-name` for §OS6's first row. §N9.8 filed the leak case under
+`reject/`, but a program that runs and prints is an accept case.
+
+**The surface**, sized by §OS2's census: every value a program in the tree uses
+of `FileSystem`, with the handle calls P5 lists and without links, ownership,
+times and watching, which only the corpus uses. D526 asks for each value to be
+checked against a `node` call and an Erlang call before it lands. Each is
+below, and the Erlang calls marked † were run on this machine's OTP 27:
+
+| value | node | Erlang |
+|---|---|---|
+| `File.readFile`, `writeFile`, `appendFile` | `fs.readFile`, `writeFile`, `appendFile` with a `Buffer` path | `file:read_file`, `file:write_file` (with `[append]`) |
+| `File.copy` | `fs.copyFile` | `file:copy`, and `file:change_mode` for the permissions |
+| `File.move` | `fs.rename` | `file:rename` |
+| `File.remove` | `fs.unlink` | `file:delete` |
+| `File.exists` | `fs.stat`, `ENOENT` and `ENOTDIR` answering `False` | `file:read_file_info`, `enoent` and `enotdir` answering `false` |
+| `File.realPath` | `fs.realpath` with `{ encoding: "buffer" }` | none: OTP has no `realpath`, so a row walks the path with `file:read_link_info` and `file:read_link_all` |
+| `File.metadata`, `linkMetadata` | `fs.stat`, `fs.lstat` | `file:read_file_info`, `file:read_link_info`, with `{time, posix}` |
+| `File.open` | `fs.open` with numeric flags | `file:open` with `[raw, binary]`, `exclusive` for `ExpectMissing`; `ExpectExisting` for writing has no flag, and is a `read_file_info` before the open, which races |
+| `File.read`, `write` | `fs.read` and `fs.write` at a position the row keeps, since node has no `seek` | `file:read(Fd, 65536)`, `eof` answering none; `file:write` |
+| `File.seek` | the row's own position | `file:position` |
+| `File.setLength` | `fs.ftruncate` | `file:position` to the length, `file:truncate`, and back, since `truncate` cuts where the device is |
+| `File.handleMetadata` | `fs.fstat` | `file:read_file_info` on the device † |
+| `File.close` | `fs.close` | `file:close` |
+| `Directory.create`, `createAll` | `fs.mkdir`, with `{ recursive: true }` | `file:make_dir`, `filelib:ensure_path` † |
+| `Directory.list` | `fs.readdir` with `{ withFileTypes: true, encoding: "buffer" }` | `file:list_dir_all` †, which gives a name that is not UTF-8 as a binary, and `file:read_link_info` for each kind |
+| `Directory.remove`, `removeAll` | `fs.rmdir`, `fs.rm` with `{ recursive: true }` | `file:del_dir`, `file:del_dir_r` † |
+| `Directory.temporary`, `makeTemporary` | `os.tmpdir()`, `fs.mkdtemp` | `os:getenv("TMPDIR")`; OTP has no `mkdtemp`, so a row makes a random name until `file:make_dir` does not answer `eexist`, and sets mode 0700 |
+| `Env.workingDirectory`, `homeDirectory` | `process.cwd()`, which is a `String`, so a directory that is not UTF-8 loses its bytes; `os.homedir()` | `file:get_cwd`, `os:getenv("HOME")` |
+
+**D535 · What `Os.File` and `Os.Directory` answer.** The rules the build
+settled:
+
+- **An error is its kind, the call, the path and the platform's words.** A
+  row the platform refuses fails with `errno` and nothing else, because a Geng
+  record's layout is the backend's and a row does not build one.
+  `Os.Internal.Row` asks two more rows for the code's kind, mapped in C as
+  §OS8's table has it without D530's two, and for `strerror`'s text, and
+  builds the `Error` with the call's name as `operation` and the path it was
+  handed. A call with two paths says which one: `copy` adds `2^20` to a code
+  about its second path. `rename(2)` does not say, so a failed `move` names
+  `from`, as node's does. A path holding a NUL, which no C call can take, is
+  `InvalidPath` (the row's own code, -1). `EINVAL` is `Other`: §OS8 put it
+  under `InvalidPath` "on a path", and no row here can tell whether it was.
+- **One `Permission` serves both modules.** It is `Os.File.Permission`, minted
+  by `@capability Os.File.initialize` (D258), and `Os.Directory` takes it, as
+  node's `FileSystem.Permission` serves `FileHandle` (§OS9).
+- **A listing answers paths, in order.** `Directory.list` gives each entry's
+  path, the directory's with the name appended, as Rust's `read_dir` does.
+  node's `listDirectory` gives the bare name (found writing `walk/node`, whose
+  first draft failed with `ENOENT`). `.` and `..` are left out, the entries are
+  sorted by their bytes, which is `Os.Path`'s order for one component, so a
+  listing is the same on every run and every file system, and each carries its
+  `Kind` from the entry's `d_type`. A link is `Link` whatever it leads to. A
+  file system that does not fill `d_type` gets an `lstat`.
+- **`Kind` is `File | Directory | Link | Other`.** Sockets, devices and pipes
+  are `Other`, which is what P5's rule 3 leaves of node's six. `Metadata` is
+  the kind, the size as an `Int64` (P5 rule 5), and the times of the last
+  change and the last read, to the millisecond. It has no creation time, which
+  nothing in the census reads and Linux gives only through `statx`, and no
+  owner or device, which are P5's `linux` package's.
+- **`exists` is `False` for `ENOENT` and `ENOTDIR`**: nothing is at
+  `a.txt/x` when `a.txt` is a file. Any other failure is an error, since the
+  answer is not known. This is Rust's `try_exists` with `ENOTDIR` added, and
+  node's `checkAccess []` answered as a `Bool`, which is how 16 sites use it.
+- **`createAll` succeeds when the directory is there**, as `mkdir -p` and
+  Rust's `create_dir_all` do; a file where a directory should be is
+  `AlreadyExists` at the end and `NotADirectory` on the way. **`removeAll`**
+  removes a file, a link or a tree, depth first, never following a link
+  (`nftw` with `FTW_PHYS`), and nothing there is `NotFound`, as Rust's
+  `remove_dir_all` and not as `rm -f`.
+- **A handle is opaque, and a closed one cannot reach a descriptor.** A
+  `Handle` wraps an `Extern.Handle` over a C struct holding the descriptor
+  (P5 rule 1), and `close` sets it to -1, so a handle used after `close` fails
+  with `EBADF`, `Other`, and never reads a file that a later `open` was given
+  the same number for. `close` gives the descriptor up even when close(2)
+  fails, as Linux does. `open` takes an `Access`, `ForRead`, `ForWrite` or
+  `ForReadAndWrite`, and for writing a `Creation`, node's four under clearer
+  names. `withHandle` is `Task.bracket` over `open` and `close` (D57), and is
+  the way to use a handle.
+- **`read` answers the next piece**, at most 65,536 bytes, and none at the
+  end (D529). `readFile` reads the whole file into one block sized by `fstat`
+  and grows it when the size was wrong, as `/proc`'s are. The contents are in
+  a block Boehm does not scan (`geng_alloc_atomic`).
+- **The temporary directory is `TMPDIR`, or `/tmp`**, as Rust's `temp_dir`
+  answers. `makeTemporary prefix` is mkdtemp(3) there, mode 0700. **The home
+  directory is `HOME`, or the password database**, as Rust's `home_dir` is.
+  Both are in `Os.Env`, as P5's table has the working directory there.
+
+**How it is held.** All three cases pass on `geng-c` and `geng-c-gc`.
+
+- `accept/os-filesystem` goes where `node-filesystem` goes, `metadata` of an
+  open handle included, printing kinds where node prints codes (§OS8), and then
+  through each kind a file call can meet: `AlreadyExists` from `create` and
+  from an `open` that expects no file, `NotADirectory` from `createAll` through
+  a file and from listing one, `IsADirectory` from reading and from unlinking a
+  directory, `DirectoryNotEmpty`, `NotFound` naming the second of `copy`'s
+  paths, `InvalidPath` for a NUL, and `Other` for a handle used after `close`
+  and closed twice.
+- `accept/os-no-file-leak` runs under a limit of 64 descriptors, which
+  `case.json`'s new `open-files` sets with `ulimit -n` (this machine allows a
+  million). It opens a file a thousand times through `withHandle` with a body
+  that reads and then fails, and then opens it with `open` alone and closes
+  nothing until an open fails. With a `withHandle` that closes only after a
+  body that succeeded, the output is `61 bodies failed, then Other in open`.
+- `accept/os-non-utf8-name` makes `café`, the Latin-1 bytes `caf E9` and a
+  directory `d E9` through paths made from bytes, lists the directory, and
+  reads each file and lists the directory by the path the listing gave, then
+  moves the Latin-1 file to another name that is not UTF-8 and reads it there.
+  With the listing's names repaired on the way in, node's behaviour, it stops
+  at the second entry with `NotFound in readFile`.
+
+**Measured** with `bench/os-survey/walk.py`: `fsops.c`'s walk, which lists
+every directory, asks the metadata of every entry, following links, and reads
+every file, written in Geng on `os` (`walk/os`) and on node's `FileSystem`
+(`walk/node`). Best of five, with the survey's C figures from §OS4 beside them:
+
+| tree | `os`, native | node's `FileSystem` | C in place (§OS4) | node callback (§OS4) |
+|---|---:|---:|---:|---:|
+| the compiler's `src/` (3 directories, 25 files) | 1 ms | 6 ms | 0.2 ms | 1.5 ms |
+| `/usr/include` (298 directories, 7,576 files, 83 MB) | **85 ms** | **470 ms** | 54 ms | 400 ms |
+
+So the Geng walk is 5.5× node's, and 1.6× the C that reads every file into
+one buffer it reuses. `perf` puts 78% of the Geng walk's samples in the kernel,
+whose symbols this machine does not show, so what the kernel does with the
+extra time was not measured. The walk allocates a new block for each of the
+7,576 files, 83 MB in all, where `fsops.c` allocates nothing.
+
+**Not built.** Links (`softLink`, `readLink`, `hardLink`), `changeTimes`,
+permissions, ownership and watching, which no program in the census uses
+(§OS2). A `Stream` over a handle (D529). A node twin of
+`accept/os-non-utf8-name`, which would record node's `ENOENT` as a divergence.
+A FIFO or a device opened with `Os.File` blocks the scheduler in `open` and
+`read`, since every call here runs in place; see the register.

@@ -1,0 +1,127 @@
+module Main exposing (main)
+
+{-| `Os.File.withHandle` closes its file when the body fails
+(`concurrency-native.md` §N9.8, `m1b-bracket.md`, `m3-os.md` §OS19).
+
+The harness runs the program allowed 64 open files at once (`case.json`'s
+`open-files`). It opens one file a thousand times through `withHandle`, and each
+time the body reads it and then fails, so a `withHandle` that did not close on
+failure would run out of descriptors within the first 64. Then it opens the
+same file a thousand times with `open` alone and closes none until one fails,
+which has to happen before the end: that says the limit was there to be hit.
+-}
+
+import Bytes
+import Console
+import Os.Directory
+import Os.Error exposing (Error, ErrorKind(..))
+import Os.File as File exposing (Access(..))
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+
+
+bodyFailure : Error
+bodyFailure =
+    { kind = Other, operation = "the body", path = Nothing, detail = "it failed on purpose" }
+
+
+{-| How many of `n` tries ended with the body's own failure, and the first
+other error, if one came.
+-}
+throughWithHandle : File.Permission -> Path -> Int -> Int -> Task x { bodies : Int, other : Maybe Error }
+throughWithHandle fs file n bodies =
+    if n == 0 then
+        Task.succeed { bodies = bodies, other = Nothing }
+
+    else
+        File.withHandle fs ForRead file (\handle -> File.read handle |> Task.andThen (\_ -> Task.fail bodyFailure))
+            |> Task.map (\_ -> Nothing)
+            |> Task.onError (\error -> Task.succeed (Just error))
+            |> Task.andThen
+                (\result ->
+                    when result is
+                        Just error ->
+                            if error.operation == "the body" then
+                                throughWithHandle fs file (n - 1) (bodies + 1)
+
+                            else
+                                Task.succeed { bodies = bodies, other = Just error }
+
+                        Nothing ->
+                            throughWithHandle fs file (n - 1) bodies
+                )
+
+
+{-| Open `n` times and close nothing: the handles that opened before one
+failed, and the failure.
+-}
+leaking : File.Permission -> Path -> Int -> Array File.Handle -> Task x { opened : Array File.Handle, failure : Maybe Error }
+leaking fs file n opened =
+    if n == 0 then
+        Task.succeed { opened = opened, failure = Nothing }
+
+    else
+        File.open fs ForRead file
+            |> Task.map Ok
+            |> Task.onError (\error -> Task.succeed (Err error))
+            |> Task.andThen
+                (\result ->
+                    when result is
+                        Ok handle ->
+                            leaking fs file (n - 1) (Array.pushLast handle opened)
+
+                        Err error ->
+                            Task.succeed { opened = opened, failure = Just error }
+                )
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Os.Directory.makeTemporary fs "geng-leak-"
+                    |> Task.andThen
+                        (\dir ->
+                            let
+                                file =
+                                    Path.append (Path.fromString "f.txt") dir
+                            in
+                            File.writeFile fs (Bytes.fromString "x") file
+                                |> Task.andThen (\_ -> throughWithHandle fs file 1000 0)
+                                |> Task.andThen
+                                    (\first ->
+                                        Console.write
+                                            ("withHandle: "
+                                                ++ String.fromInt first.bodies
+                                                ++ " bodies failed"
+                                                ++ (when first.other is
+                                                        Just error ->
+                                                            ", then " ++ Os.Error.kindToString error.kind ++ " in " ++ error.operation
+
+                                                        Nothing ->
+                                                            ", and nothing else did"
+                                                   )
+                                                ++ "\n"
+                                            )
+                                            |> Task.andThen (\_ -> leaking fs file 1000 [])
+                                    )
+                                |> Task.andThen
+                                    (\second ->
+                                        Console.write
+                                            ("open alone: "
+                                                ++ (when second.failure is
+                                                        Just error ->
+                                                            "fewer than 64 opened, then " ++ Os.Error.kindToString error.kind ++ " in " ++ error.operation ++ ": " ++ (if Array.length second.opened < 64 then "True" else "False")
+
+                                                        Nothing ->
+                                                            "all 1000 opened, so the limit was not there"
+                                                   )
+                                                ++ "\n"
+                                            )
+                                            |> Task.andThen (\_ -> Task.sequence (Array.map File.close second.opened))
+                                    )
+                                |> Task.andThen (\_ -> Os.Directory.removeAll fs dir)
+                        )
+                    |> Task.onError (\error -> Console.write (Os.Error.toString error ++ "\n"))
+            )

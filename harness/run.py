@@ -1402,6 +1402,16 @@ class Case:
         writes one on the BEAM."""
         return [str(a) for a in self.meta.get("args", [])]
 
+    def limited(self, cmd: list[str]) -> list[str]:
+        """The command, under `case.json`'s `open-files`: the most descriptors
+        the program may hold at once, as `ulimit -n` sets it, so that a leak
+        shows in a thousand opens rather than in this machine's million
+        (`accept/os-no-file-leak`, `m3-os.md` §OS19)."""
+        limit = self.meta.get("open-files")
+        if limit is None:
+            return cmd
+        return ["sh", "-c", f'ulimit -n {int(limit)}; exec "$@"', "sh", *cmd]
+
     @property
     def packages(self) -> dict[str, str]:
         """Packages the case holds beside its source, by name: a directory
@@ -1789,7 +1799,7 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     # costs whatever it is allowed on every run of the corpus.
     hangs = recorded is not None and divergence_headers(recorded).get("hangs") == "yes"
     try:
-        run = ws.sh(ws.target.run_cmd("app") + case.args(), HANG_SECONDS if hangs else timeout, case.meta.get("env"))
+        run = ws.sh(case.limited(ws.target.run_cmd("app") + case.args()), HANG_SECONDS if hangs else timeout, case.meta.get("env"))
     except subprocess.TimeoutExpired:
         if hangs:
             return Result(case, ws.target.name, DIVERGES, divergence_reason(recorded))

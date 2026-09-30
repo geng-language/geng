@@ -338,7 +338,8 @@ which both of these do.
 - The native scheduler's version of all of this at M3, where clause 4 is
   unreachable until there is cancellation, and where §N7.4 is the constraint
   that keeps adding it cheap.
-- `reject/no-file-leak`, and the `os` file API it is about.
+- `reject/no-file-leak`, and the `os` file API it is about. *Written at M3 as
+  `accept/os-no-file-leak` (`m3-os.md` §OS19).*
 
 ---
 
@@ -589,7 +590,8 @@ scope did not get to reimplement it.
   load-bearing. Registered; M3's.
 - A kill racing a settle in the same scope (§E12). Registered.
 - `Console.write` in `core`, which deletes D105's parameter (P1).
-- `reject/no-file-leak`, and the `os` file API it is about.
+- `reject/no-file-leak`, and the `os` file API it is about. *Written at M3 as
+  `accept/os-no-file-leak` (`m3-os.md` §OS19).*
 
 ## E18 · The scheduler's mechanism, as a specification — **D350**
 

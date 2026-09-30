@@ -10,6 +10,7 @@ question the survey asks, and the section it answers is in its header.
 | `coldread.c` | one whole-file read, cold (its pages dropped with `posix_fadvise`) and cached | OS4 |
 | `console.py`, `console/` | 100,000 `Console.write` calls natively and on node, to `/dev/null`, a file and a pipe: stdio's buffer against `write(2)` (D532), by running it with each version of `core`'s rows | OS15 |
 | `path.py`, `path/` | 100,000 paths of 40 bytes through `Os.Path` natively and through `node`'s `FileSystem.Path` on node: parse, file name and extension, parent, append | OS17 |
+| `walk.py`, `walk/` | `fsops.c`'s walk (list, metadata following links, read every file) written in Geng through `Os.Directory` and `Os.File` natively and through `node`'s `FileSystem` on node, over each directory given | OS19 |
 | `spawn.c`, `spawn.js` | starting `/bin/true` and waiting for it with a heap held: `fork`+`execve` and `posix_spawn`, and node's `spawn` and `spawnSync` | OS5 |
 
 Build the C with `gcc -O2 -o <out> <file>.c -lpthread` (with

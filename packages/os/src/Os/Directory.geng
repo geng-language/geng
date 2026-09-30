@@ -1,0 +1,162 @@
+module Os.Directory exposing
+    ( create
+    , createAll
+    , list
+    , makeTemporary
+    , remove
+    , removeAll
+    , temporary
+    )
+
+{-| Directories: making them, reading what they hold, and removing them
+(geng-lang `portable-core.md` P5, `m3-os.md` §OS19).
+
+Each call is made in place, as [`Os.File`](Os.File)'s are, and takes the same
+[`Permission`](Os.File#Permission).
+
+@docs create, createAll, list, remove, removeAll, temporary, makeTemporary
+
+-}
+
+import Bytes exposing (Bytes)
+import Os.Error exposing (Error)
+import Os.File as File exposing (Kind(..), Permission)
+import Os.Internal
+import Os.Internal.Row as Row
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+
+
+{-| Make a directory. The one it is in must be there, and nothing may be at
+the path yet.
+-}
+create : Permission -> Path -> Task Error {}
+create _ path =
+    createExtern (Path.toBytes path)
+        |> Row.attempt "create" (Just path)
+
+
+{-| Make a directory and every directory on the way to it that is not there.
+One that is there already is left as it is, so this succeeds when the whole
+path is there. A file where a directory should be is an error.
+-}
+createAll : Permission -> Path -> Task Error {}
+createAll _ path =
+    createAllExtern (Path.toBytes path)
+        |> Row.attempt "createAll" (Just path)
+
+
+{-| What a directory holds, without `.` and `..`: each entry's path, which is
+the directory's with the entry's name appended, and what it is. A link is a
+`Link`, whatever it leads to.
+
+The entries are in `Path`'s order, which for names in one directory is the
+order of their bytes, so a listing is the same on every run.
+-}
+list : Permission -> Path -> Task Error (Array { path : Path, kind : Kind })
+list _ path =
+    listExtern (Path.toBytes path)
+        |> Task.map
+            (\answer ->
+                let
+                    count =
+                        Array.length answer - 1
+
+                    kinds =
+                        Array.get count answer
+                            |> Maybe.map Os.Internal.octets
+                            |> Maybe.withDefault []
+                in
+                Array.map2
+                    (\name kind -> { path = Path.append (Path.fromBytes name) path, kind = toKind kind })
+                    (Array.slice 0 count answer)
+                    kinds
+            )
+        |> Row.attempt "list" (Just path)
+
+
+toKind : Int -> Kind
+toKind n =
+    when n is
+        0 ->
+            File
+
+        1 ->
+            Directory
+
+        2 ->
+            Link
+
+        _ ->
+            Other
+
+
+{-| Remove a directory, which must be empty.
+-}
+remove : Permission -> Path -> Task Error {}
+remove _ path =
+    removeExtern (Path.toBytes path)
+        |> Row.attempt "remove" (Just path)
+
+
+{-| Remove what is at a path, and when it is a directory, everything in it
+first. A link is removed, and what it leads to is not. Nothing being there is
+an error, `NotFound`.
+
+What could be removed before a failure stays removed.
+-}
+removeAll : Permission -> Path -> Task Error {}
+removeAll _ path =
+    removeAllExtern (Path.toBytes path)
+        |> Row.attempt "removeAll" (Just path)
+
+
+{-| The directory temporary files go in. On Linux that is `TMPDIR` when it is
+set, and `/tmp` when it is not.
+-}
+temporary : Task x Path
+temporary =
+    temporaryExtern
+        |> Task.map Path.fromBytes
+
+
+{-| Make a new, empty directory in [`temporary`](#temporary), named the prefix
+and characters chosen so that it is new, and answer its path. Only the program's
+user may enter it.
+-}
+makeTemporary : Permission -> String -> Task Error Path
+makeTemporary _ prefix =
+    makeTemporaryExtern (Bytes.fromString prefix)
+        |> Task.map Path.fromBytes
+        |> Row.attempt "makeTemporary" (Just (Path.fromString prefix))
+
+
+-- EXTERNS
+
+
+@extern(c, "geng_os_directory_create")
+createExtern : Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_directory_createAll")
+createAllExtern : Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_directory_list")
+listExtern : Bytes -> Task Int (Array Bytes)
+
+
+@extern(c, "geng_os_directory_remove")
+removeExtern : Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_directory_removeAll")
+removeAllExtern : Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_directory_temporary")
+temporaryExtern : Task x Bytes
+
+
+@extern(c, "geng_os_directory_makeTemporary")
+makeTemporaryExtern : Bytes -> Task Int Bytes

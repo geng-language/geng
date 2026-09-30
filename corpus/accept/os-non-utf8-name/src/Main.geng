@@ -1,0 +1,130 @@
+module Main exposing (main)
+
+{-| A file name that is not UTF-8, `m3-os.md` §OS6's first row, on `os`
+(§OS11, §OS19).
+
+In a new directory the program makes `café` in UTF-8, the Latin-1 bytes
+`caf E9`, and a directory `d E9` holding `x`, each through a path made from its
+bytes. Then it lists the directory and reads every file by the path the listing
+gave. Node's `listDirectory` repairs `caf E9` to `caf�` and reading that fails
+with `ENOENT`; here the listing gives back the bytes and the read finds the
+file. A name is shown as text, with U+FFFD written `<?>`, and as its bytes.
+
+Then the Latin-1 file is moved to another name that is not UTF-8, the new name
+is read, and the directory that is not UTF-8 is listed and removed.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode exposing (Step(..))
+import Bytes.Encode as Encode
+import Console
+import Os.Directory
+import Os.Error exposing (Error)
+import Os.File as File exposing (Kind(..))
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+import UInt8
+
+
+fromOctets : Array Int -> Bytes
+fromOctets octets =
+    Encode.encode (Encode.sequence (Array.map (\octet -> Encode.unsignedInt8 (UInt8.fromInt octet)) octets))
+
+
+hex : Bytes -> String
+hex bytes =
+    let
+        digit n =
+            String.slice n (n + 1) "0123456789abcdef"
+
+        step state =
+            if state.left == 0 then
+                Decode.succeed (Done state.found)
+
+            else
+                Decode.map
+                    (\byte ->
+                        let
+                            n =
+                                UInt8.toInt byte
+                        in
+                        Loop { left = state.left - 1, found = Array.pushLast (digit (n // 16) ++ digit (modBy 16 n)) state.found }
+                    )
+                    Decode.unsignedInt8
+    in
+    Decode.decode (Decode.loop { left = Bytes.length bytes, found = [] } step) bytes
+        |> Maybe.withDefault [ "?" ]
+        |> String.join " "
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Os.Directory.makeTemporary fs "geng-names-"
+                    |> Task.andThen (\dir -> run fs dir |> Task.andThen (\_ -> Os.Directory.removeAll fs dir))
+                    |> Task.onError (\error -> Console.write ("failed: " ++ Os.Error.kindToString error.kind ++ " in " ++ error.operation ++ "\n"))
+            )
+
+
+run : File.Permission -> Path -> Task Error {}
+run fs dir =
+    let
+        at bytes =
+            Path.append (Path.fromBytes bytes) dir
+
+        latin1 =
+            fromOctets [ 0x63, 0x61, 0x66, 0xE9 ]
+
+        moved =
+            fromOctets [ 0x6D, 0xF6, 0x76, 0x65, 0x64 ]
+
+        directory =
+            fromOctets [ 0x64, 0xE9 ]
+
+        name path =
+            Path.relativeTo dir path |> Maybe.withDefault path
+
+        show path =
+            "\"" ++ String.replace "\u{FFFD}" "<?>" (Path.toString (name path)) ++ "\" [" ++ hex (Path.toBytes (name path)) ++ "]"
+
+        line s =
+            Console.write (s ++ "\n")
+
+        entry e =
+            when e.kind is
+                File ->
+                    File.readFile fs e.path
+                        |> Task.andThen (\contents -> line (show e.path ++ " file: " ++ text contents))
+
+                Directory ->
+                    Os.Directory.list fs e.path
+                        |> Task.andThen (\inside -> line (show e.path ++ " directory: " ++ String.join ", " (Array.map (\i -> Path.toString (Path.relativeTo e.path i.path |> Maybe.withDefault i.path)) inside)))
+
+                _ ->
+                    line (show e.path ++ " other")
+    in
+    File.writeFile fs (Bytes.fromString "utf-8") (Path.append (Path.fromString "café") dir)
+        |> Task.andThen (\_ -> File.writeFile fs (Bytes.fromString "latin-1") (at latin1))
+        |> Task.andThen (\_ -> Os.Directory.createAll fs (Path.append (Path.fromString "x") (at directory)))
+        |> Task.andThen (\_ -> Os.Directory.list fs dir)
+        |> Task.andThen
+            (\entries ->
+                line ("listed: " ++ String.fromInt (Array.length entries))
+                    |> Task.andThen (\_ -> Task.sequence (Array.map entry entries))
+                    |> Task.andThen (\_ -> line ("the Latin-1 path listed is the one written: " ++ (if Array.any (\e -> e.path == at latin1) entries then "True" else "False")))
+            )
+        |> Task.andThen (\_ -> File.move fs { from = at latin1, to = at moved })
+        |> Task.andThen (\_ -> File.readFile fs (at moved))
+        |> Task.andThen (\contents -> line ("moved to " ++ show (at moved) ++ ": " ++ text contents))
+        |> Task.andThen (\_ -> File.exists fs (at latin1))
+        |> Task.andThen (\there -> line ("the old name is there: " ++ (if there then "True" else "False")))
+        |> Task.andThen (\_ -> Os.Directory.removeAll fs (at directory))
+        |> Task.andThen (\_ -> Os.Directory.list fs dir)
+        |> Task.andThen (\entries -> line ("left: " ++ String.join ", " (Array.map (\e -> show e.path) entries)))

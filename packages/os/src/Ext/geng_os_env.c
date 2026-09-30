@@ -1,24 +1,18 @@
 /* `Os.Env`'s rows (geng-lang docs/m3-os.md §OS18): D193's convention in C, as
  * `core`'s are, answering at once with nothing to cancel. The arguments and
  * the variables are handed over as the bytes the kernel gave, and `Os.Env`
- * repairs them to `String`s (D528). */
+ * repairs them to `String`s (D528). The working directory and the home
+ * directory are §OS19's, and fail as `Os.File`'s rows do (`geng_os.h`). */
 
-#include <string.h>
+#define _GNU_SOURCE
 
-#include "geng.h"
+#include <pwd.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+#include "geng_os.h"
 
 extern char **environ;
-
-static geng_bytes *bytes(const char *s, size_t n) {
-    geng_bytes *b = geng_alloc(sizeof *b + n);
-    b->length = (int32_t) n;
-    b->pad = 0;
-    b->data = (uint8_t *) (b + 1);
-    b->buffer = NULL;
-    b->block = NULL;
-    memcpy(b->data, s, n);
-    return b;
-}
 
 /* The arguments after the program's name. */
 geng_cancel geng_os_env_args(geng_wait *wait) {
@@ -27,7 +21,7 @@ geng_cancel geng_os_env_args(geng_wait *wait) {
     int32_t count = argc > 1 ? argc - 1 : 0;
     geng_array *args = geng_array_alloc(count, sizeof(void *), 0);
     void **items = geng_array_items(args);
-    for (int32_t k = 0; k < count; k++) items[k] = bytes(argv[k + 1], strlen(argv[k + 1]));
+    for (int32_t k = 0; k < count; k++) items[k] = geng_os_bytes(argv[k + 1], strlen(argv[k + 1]));
     geng_succeed(wait, geng_slot_P(args));
     return (geng_cancel) {0};
 }
@@ -49,8 +43,8 @@ geng_cancel geng_os_env_variables(geng_wait *wait) {
         if (equals == NULL) continue;
         geng_array *pair = geng_array_alloc(2, sizeof(void *), 0);
         void **two = geng_array_items(pair);
-        two[0] = bytes(*e, (size_t) (equals - *e));
-        two[1] = bytes(equals + 1, strlen(equals + 1));
+        two[0] = geng_os_bytes(*e, (size_t) (equals - *e));
+        two[1] = geng_os_bytes(equals + 1, strlen(equals + 1));
         items[k++] = pair;
     }
     geng_succeed(wait, geng_slot_P(variables));
@@ -67,4 +61,29 @@ geng_cancel geng_os_env_setExitCode(int32_t code, geng_wait *wait) {
 geng_cancel geng_os_env_exitWithCode(int32_t code, geng_wait *wait) {
     (void) wait;
     geng_exit(code);
+}
+
+/* getcwd(3), with a buffer that grows until the path fits. Fails with the
+ * code when the working directory has been removed (`ENOENT`) or cannot be
+ * read (`EACCES`). */
+geng_cancel geng_os_env_workingDirectory(geng_wait *wait) {
+    for (size_t size = 256;; size *= 2) {
+        char *buffer = geng_alloc_atomic(size);
+        if (getcwd(buffer, size) != NULL) return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(buffer, strlen(buffer))));
+        if (errno != ERANGE) return geng_os_fail(wait, errno);
+    }
+}
+
+/* `HOME` when it is set and not empty, as Rust's `env::home_dir` and
+ * Python's `expanduser` answer on Linux, and otherwise the user's entry in
+ * the password database. Fails with `ENOENT` when neither says. */
+geng_cancel geng_os_env_homeDirectory(geng_wait *wait) {
+    const char *home = getenv("HOME");
+    if (home != NULL && home[0] != 0) return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(home, strlen(home))));
+    struct passwd entry;
+    struct passwd *found = NULL;
+    char buffer[4096];
+    int code = getpwuid_r(getuid(), &entry, buffer, sizeof buffer, &found);
+    if (found == NULL || found->pw_dir == NULL || found->pw_dir[0] == 0) return geng_os_fail(wait, code != 0 ? code : ENOENT);
+    return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(found->pw_dir, strlen(found->pw_dir))));
 }

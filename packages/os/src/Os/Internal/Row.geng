@@ -1,0 +1,106 @@
+module Os.Internal.Row exposing (attempt, attemptBetween)
+
+{-| How `os`'s modules make an [`Error`](Os.Error#Error) of a row's failure
+(geng-lang `m3-os.md` §OS19). Not exposed.
+
+A row that the platform refuses fails with the platform's own code, which on
+Linux is `errno`, and nothing else: a Geng record's layout is the backend's, so
+a row does not build one. The platform's rows then answer the code's kind and
+its message, and this builds the error with the call's name and path, which
+only the Geng side knows.
+-}
+
+import Bytes exposing (Bytes)
+import Os.Error exposing (Error, ErrorKind(..))
+import Os.Internal
+import Os.Path exposing (Path)
+import Task exposing (Task)
+
+
+{-| Run a row, and make its failure an `Error` about `operation` on `path`.
+-}
+attempt : String -> Maybe Path -> Task Int a -> Task Error a
+attempt operation path task =
+    task
+        |> Task.onError (failWith operation path)
+
+
+{-| Run a row that is handed two paths, and make its failure an `Error` about
+the one the row says it was about: its code has `second` added when that is the
+second (`geng_os.h`'s `GENG_OS_SECOND`).
+-}
+attemptBetween : String -> Path -> Path -> Task Int a -> Task Error a
+attemptBetween operation first other task =
+    task
+        |> Task.onError
+            (\code ->
+                if code >= second // 2 then
+                    failWith operation (Just other) (code - second)
+
+                else
+                    failWith operation (Just first) code
+            )
+
+
+second : Int
+second =
+    1048576
+
+
+failWith : String -> Maybe Path -> Int -> Task Error a
+failWith operation path code =
+    Task.map2
+        (\kind detail ->
+            { kind = kindOf kind
+            , operation = operation
+            , path = path
+            , detail = Os.Internal.repair detail
+            }
+        )
+        (kindExtern code)
+        (detailExtern code)
+        |> Task.andThen Task.fail
+
+
+{-| `ErrorKind`'s constructors in the order `geng_os_error_kind` numbers them.
+-}
+kindOf : Int -> ErrorKind
+kindOf n =
+    when n is
+        0 ->
+            NotFound
+
+        1 ->
+            PermissionDenied
+
+        2 ->
+            AlreadyExists
+
+        3 ->
+            NotADirectory
+
+        4 ->
+            IsADirectory
+
+        5 ->
+            DirectoryNotEmpty
+
+        6 ->
+            StorageFull
+
+        7 ->
+            InvalidPath
+
+        _ ->
+            Other
+
+
+-- EXTERNS
+
+
+@extern(c, "geng_os_error_kind")
+kindExtern : Int -> Task x Int
+
+
+@extern(c, "geng_os_error_detail")
+detailExtern : Int -> Task x Bytes

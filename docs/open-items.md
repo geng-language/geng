@@ -6321,6 +6321,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *§OS13 step 1 built as §OS16 (the loop's `poll`, `argc`/`argv`), step 2
       as §OS17 (`Os.Path`, D533).*
       *Step 3 built as §OS18 (`Os.Env`, D534); `Os.setExitCode` moved there.*
+      *Step 4 built as §OS19 (`Os.File`, `Os.Directory`, `Os.Error`, D535),
+      with `accept/os-filesystem`, `os-no-file-leak` and `os-non-utf8-name`.*
 - [ ] **Two repairs of bytes that are not UTF-8** (`m3-os.md` §OS17, D533).
       `Os.Path` gives one U+FFFD for each maximal subpart, as JavaScript's
       `TextDecoder` does; `geng/beam`'s `text` gives one for each byte, so
@@ -6342,6 +6344,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       100 MB, and indefinitely on a stalled network filesystem. A worker
       thread is the way out, at 7 µs a call where in place is 1.1. Revisit
       when a program shows the latency.
+      *§OS19 adds a case: a FIFO or a device opened with `Os.File.open`
+      blocks the scheduler in `open` and in every `read`, for as long as no
+      writer comes, since `Os.File` makes every call in place. A pipe
+      `Os.Process` makes waits in `poll` (D527); one found in the file
+      system does not. `O_NONBLOCK` and a `geng_io_wait` on `EAGAIN` when
+      `fstat` says it is not a regular file is the way out.*
+- [ ] **A Geng walk of `/usr/include` on `os` is 1.6× C's** (`m3-os.md`
+      §OS19): 85 ms against `fsops.c`'s 54, and 5.5× faster than node's
+      `FileSystem` (470 ms). 78% of its samples are in the kernel, and it
+      allocates a block for each of 7,576 files where the C reuses one
+      buffer. Not looked at further.
 - [ ] **gcc is 1.5× clang on `split` and `word_count`, and 2× on `fib`**
       (§NA32.1). Not looked at.
 - [ ] **Allocating inline from Boehm's free lists** (§NA32.4): 7% on

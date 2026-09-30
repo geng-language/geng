@@ -1,0 +1,231 @@
+module Main exposing (main)
+
+{-| `Os.File` and `Os.Directory`, `node-filesystem`'s and
+`node-filehandle-metadata`'s twin on `os` (`m3-os.md` §OS11, §OS19).
+
+Everything happens in a new directory under `Os.Directory.temporary`, and
+nothing printed depends on where that is: a row shows file contents, names
+relative to the directory, sizes, kinds, and for a failure its kind, the call
+and the path it names, relative to the directory. `node`'s case prints the
+platform's code (`ENOENT`); this one prints the portable kind (§OS8).
+
+The rows go where node's go, and then through each kind a file call can meet
+here: `AlreadyExists` from `create` and from `open` that expects no file,
+`IsADirectory` from reading and unlinking a directory, `NotADirectory` from
+listing a file, `DirectoryNotEmpty`, `NotFound` about the second of `copy`'s
+paths, and `InvalidPath` for a NUL. A handle is read and written in pieces,
+moved with `seek` and cut with `setLength`, and fails after `close` with
+`Other`, since the platform's `EBADF` is a program's bug and has no kind.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Int64
+import Os.Directory
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File exposing (Access(..), Creation(..), Kind(..), Position(..))
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+kind : Kind -> String
+kind k =
+    when k is
+        File ->
+            "file"
+
+        Directory ->
+            "directory"
+
+        Link ->
+            "link"
+
+        Other ->
+            "other"
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Os.Directory.makeTemporary fs "geng-case-"
+                    |> Task.map (steps fs)
+                    |> Task.onError (\error -> Task.succeed (Console.write ("no temporary directory: " ++ Os.Error.toString error ++ "\n")))
+                    |> Task.andThen (\task -> task)
+            )
+
+
+steps : File.Permission -> Path -> Task Never {}
+steps fs dir =
+    let
+        at name =
+            Path.append (Path.fromString name) dir
+
+        -- A path as the case shows it: relative to the directory, with a NUL
+        -- written so that the expected output is text.
+        shown path =
+            (when Path.relativeTo dir path is
+                Just relative ->
+                    Path.toString relative
+
+                Nothing ->
+                    Path.toString path
+            )
+                |> String.replace "\u{0000}" "<NUL>"
+
+        failure : Error -> String
+        failure error =
+            "failed "
+                ++ Os.Error.kindToString error.kind
+                ++ " in "
+                ++ error.operation
+                ++ (when error.path is
+                        Just path ->
+                            " at " ++ shown path
+
+                        Nothing ->
+                            ""
+                   )
+
+        row : String -> Task Error String -> Task Never {}
+        row name task =
+            task
+                |> Task.onError (\error -> Task.succeed (failure error))
+                |> Task.andThen (\answer -> Console.write (name ++ ": " ++ answer ++ "\n"))
+
+        yesNo b =
+            if b then
+                "True"
+
+            else
+                "False"
+
+        int n =
+            Int64.fromInt n
+    in
+    row "write then read"
+        (File.writeFile fs (Bytes.fromString "hello") (at "a.txt")
+            |> Task.andThen (\_ -> File.readFile fs (at "a.txt"))
+            |> Task.map text
+        )
+        |> Task.andThen
+            (\_ ->
+                row "append"
+                    (File.appendFile fs (Bytes.fromString " world") (at "a.txt")
+                        |> Task.andThen (\_ -> File.readFile fs (at "a.txt"))
+                        |> Task.map text
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                row "metadata"
+                    (File.metadata fs (at "a.txt")
+                        |> Task.map (\m -> kind m.kind ++ ", 11 bytes: " ++ yesNo (m.size == int 11))
+                    )
+            )
+        |> Task.andThen (\_ -> row "exists" (File.exists fs (at "a.txt") |> Task.map yesNo))
+        |> Task.andThen (\_ -> row "exists, missing" (File.exists fs (at "missing.txt") |> Task.map yesNo))
+        |> Task.andThen (\_ -> row "exists, under a file" (File.exists fs (at "a.txt/x") |> Task.map yesNo))
+        |> Task.andThen
+            (\_ ->
+                row "make directories"
+                    (Os.Directory.createAll fs (at "sub/x/y")
+                        |> Task.andThen (\_ -> Os.Directory.createAll fs (at "sub/x/y"))
+                        |> Task.andThen (\_ -> File.metadata fs (at "sub/x/y"))
+                        |> Task.map (\m -> kind m.kind)
+                    )
+            )
+        |> Task.andThen (\_ -> row "make one that is there" (Os.Directory.create fs (at "sub") |> Task.map (\_ -> "made")))
+        |> Task.andThen (\_ -> row "make all through a file" (Os.Directory.createAll fs (at "a.txt/z") |> Task.map (\_ -> "made")))
+        |> Task.andThen
+            (\_ ->
+                row "list"
+                    (Os.Directory.list fs dir
+                        |> Task.map (Array.map (\e -> shown e.path ++ " " ++ kind e.kind) >> String.join ", ")
+                    )
+            )
+        |> Task.andThen (\_ -> row "list a file" (Os.Directory.list fs (at "a.txt") |> Task.map (\_ -> "listed")))
+        |> Task.andThen (\_ -> row "move" (File.move fs { from = at "a.txt", to = at "b.txt" } |> Task.andThen (\_ -> File.readFile fs (at "b.txt")) |> Task.map text))
+        |> Task.andThen (\_ -> row "read what moved" (File.readFile fs (at "a.txt") |> Task.map text))
+        |> Task.andThen (\_ -> row "copy" (File.copy fs { from = at "b.txt", to = at "c.txt" } |> Task.andThen (\_ -> File.readFile fs (at "c.txt")) |> Task.map text))
+        |> Task.andThen (\_ -> row "copy from nothing" (File.copy fs { from = at "missing.txt", to = at "d.txt" } |> Task.map (\_ -> "copied")))
+        |> Task.andThen (\_ -> row "copy to nowhere" (File.copy fs { from = at "b.txt", to = at "nowhere/d.txt" } |> Task.map (\_ -> "copied")))
+        |> Task.andThen
+            (\_ ->
+                row "real path"
+                    (Task.map2 (\real base -> Path.relativeTo base real |> Maybe.map Path.toString |> Maybe.withDefault "<outside>")
+                        (File.realPath fs (at "sub/x/../x/./y"))
+                        (File.realPath fs dir)
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                row "a handle"
+                    (File.open fs (ForReadAndWrite ExpectExisting) (at "b.txt")
+                        |> Task.andThen
+                            (\handle ->
+                                File.seek (FromStart (int 6)) handle
+                                    |> Task.andThen (\_ -> File.write (Bytes.fromString "WORLD") handle)
+                                    |> Task.andThen (\_ -> File.seek (FromStart (int 0)) handle)
+                                    |> Task.andThen (\_ -> File.read handle)
+                                    |> Task.andThen
+                                        (\first ->
+                                            File.read handle
+                                                |> Task.map (\rest -> text first ++ " then " ++ yesNo (Bytes.length rest == 0) ++ " at the end")
+                                        )
+                                    |> Task.andThen
+                                        (\answer ->
+                                            File.setLength (int 5) handle
+                                                |> Task.andThen (\_ -> File.seek (FromEnd (int 0)) handle)
+                                                |> Task.andThen (\end -> File.seek (FromCurrent (int -5)) handle |> Task.map (\start -> { end = end, start = start }))
+                                                |> Task.andThen (\r -> File.read handle |> Task.map (\bytes -> answer ++ ", cut to " ++ text bytes ++ ", end at 5: " ++ yesNo (r.end == int 5) ++ ", back at 0: " ++ yesNo (r.start == int 0)))
+                                        )
+                                    |> Task.andThen
+                                        (\answer ->
+                                            File.handleMetadata handle
+                                                |> Task.map (\m -> answer ++ ", metadata " ++ kind m.kind ++ " of 5 bytes: " ++ yesNo (m.size == int 5))
+                                        )
+                                    |> Task.andThen (\answer -> File.close handle |> Task.map (\_ -> answer))
+                                    |> Task.andThen
+                                        (\answer ->
+                                            File.read handle
+                                                |> Task.map (\_ -> answer ++ ", read after close worked")
+                                                |> Task.onError (\e -> Task.succeed (answer ++ ", read after close " ++ failure e))
+                                        )
+                                    |> Task.andThen
+                                        (\answer ->
+                                            File.close handle
+                                                |> Task.map (\_ -> answer ++ ", closed twice")
+                                                |> Task.onError (\e -> Task.succeed (answer ++ ", close again " ++ failure e))
+                                        )
+                            )
+                    )
+            )
+        |> Task.andThen (\_ -> row "open one that is there, expecting none" (File.open fs (ForWrite ExpectMissing) (at "b.txt") |> Task.map (\_ -> "opened")))
+        |> Task.andThen (\_ -> row "open one that is not there, expecting one" (File.open fs (ForWrite ExpectExisting) (at "e.txt") |> Task.map (\_ -> "opened")))
+        |> Task.andThen
+            (\_ ->
+                row "a handle made or emptied"
+                    (File.withHandle fs (ForWrite CreateOrEmpty) (at "c.txt") (File.write (Bytes.fromString "new"))
+                        |> Task.andThen (\_ -> File.withHandle fs (ForWrite CreateIfMissing) (at "f.txt") (File.write (Bytes.fromString "made")))
+                        |> Task.andThen (\_ -> Task.map2 (\c f -> text c ++ " and " ++ text f) (File.readFile fs (at "c.txt")) (File.readFile fs (at "f.txt")))
+                    )
+            )
+        |> Task.andThen (\_ -> row "read a directory" (File.readFile fs (at "sub") |> Task.map text))
+        |> Task.andThen (\_ -> row "remove a directory as a file" (File.remove fs (at "sub") |> Task.map (\_ -> "removed")))
+        |> Task.andThen (\_ -> row "remove a directory that holds one" (Os.Directory.remove fs (at "sub") |> Task.map (\_ -> "removed")))
+        |> Task.andThen (\_ -> row "remove a file" (File.remove fs (at "f.txt") |> Task.andThen (\_ -> File.exists fs (at "f.txt")) |> Task.map yesNo))
+        |> Task.andThen (\_ -> row "remove all" (Os.Directory.removeAll fs (at "sub") |> Task.andThen (\_ -> File.exists fs (at "sub")) |> Task.map yesNo))
+        |> Task.andThen (\_ -> row "remove all, missing" (Os.Directory.removeAll fs (at "sub") |> Task.map (\_ -> "removed")))
+        |> Task.andThen (\_ -> row "a NUL in a path" (File.readFile fs (at "a\u{0000}b") |> Task.map text))
+        |> Task.andThen (\_ -> row "working directory" (Os.Env.workingDirectory |> Task.map (Path.isAbsolute >> yesNo)))
+        |> Task.andThen (\_ -> row "temporary directory" (Os.Directory.temporary |> Task.map (Path.isAbsolute >> yesNo)))
+        |> Task.andThen (\_ -> row "clean up" (Os.Directory.removeAll fs dir |> Task.andThen (\_ -> File.exists fs dir) |> Task.map yesNo))
+        |> Task.andThen (\_ -> row "a temporary directory under nothing" (Os.Directory.makeTemporary fs "no-such-directory-geng/x" |> Task.map (\_ -> "made")))

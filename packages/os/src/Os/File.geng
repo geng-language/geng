@@ -1,0 +1,453 @@
+module Os.File exposing
+    ( Access(..)
+    , Creation(..)
+    , Handle
+    , Kind(..)
+    , Metadata
+    , Permission
+    , Position(..)
+    , appendFile
+    , close
+    , copy
+    , exists
+    , handleMetadata
+    , initialize
+    , linkMetadata
+    , metadata
+    , move
+    , open
+    , read
+    , readFile
+    , realPath
+    , remove
+    , seek
+    , setLength
+    , withHandle
+    , write
+    , writeFile
+    )
+
+{-| Files, by their path and through a handle (geng-lang `portable-core.md`
+P5, `m3-os.md` §OS19).
+
+Each call is made in place: while the platform reads a regular file, nothing
+else in the program runs (D527). For a file on a local disk that is well under
+a millisecond; a whole file of a hundred megabytes not yet in memory takes tens
+of them.
+
+Every call that touches the file system takes a [`Permission`](#Permission),
+which only the application can get (D258). The same one serves
+[`Os.Directory`](Os.Directory).
+
+@docs Permission, initialize
+
+## Whole files
+
+@docs readFile, writeFile, appendFile, copy, move, remove, exists, realPath
+
+## Metadata
+
+@docs Metadata, Kind, metadata, linkMetadata
+
+## Handles
+
+A handle is an open file, read and written in pieces. [`withHandle`](#withHandle)
+closes it however the task that uses it ends, and is the way to use one; a
+handle [`open`](#open) gave is the program's to [`close`](#close).
+
+@docs Handle, Access, Creation, open, withHandle, read, write, Position, seek, setLength, handleMetadata, close
+
+-}
+
+import Bytes exposing (Bytes)
+import Extern
+import Int64
+import Os.Error exposing (Error)
+import Os.Internal.Row as Row
+import Os.Path as Path exposing (Path)
+import Task exposing (Task)
+import Time
+
+
+{-| The right to read and change files and directories.
+-}
+type Permission
+    = Permission
+
+
+{-| The `Permission`. Only the application may call this, not a package it
+depends on (D258), as `FileSystem.initialize` on `node`.
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+
+
+-- WHOLE FILES
+
+
+{-| Everything a file holds.
+-}
+readFile : Permission -> Path -> Task Error Bytes
+readFile _ path =
+    readFileExtern (Path.toBytes path)
+        |> Row.attempt "readFile" (Just path)
+
+
+{-| Make a file hold these bytes and nothing else, making it if there is none.
+-}
+writeFile : Permission -> Bytes -> Path -> Task Error {}
+writeFile _ bytes path =
+    writeFileExtern (Path.toBytes path) bytes 0
+        |> Row.attempt "writeFile" (Just path)
+
+
+{-| Add these bytes to the end of a file, making it if there is none.
+-}
+appendFile : Permission -> Bytes -> Path -> Task Error {}
+appendFile _ bytes path =
+    writeFileExtern (Path.toBytes path) bytes 1
+        |> Row.attempt "appendFile" (Just path)
+
+
+{-| Make `to` hold what `from` holds, making it if there is none. A file that
+is made has `from`'s permissions. The error is about whichever of the two the
+platform could not read or write.
+-}
+copy : Permission -> { from : Path, to : Path } -> Task Error {}
+copy _ { from, to } =
+    copyExtern (Path.toBytes from) (Path.toBytes to)
+        |> Row.attemptBetween "copy" from to
+
+
+{-| Give a file or a directory another path, replacing a file already there.
+The platform does not say which path a failure was about, and the error names
+`from`.
+
+Both paths must be on one file system, as they are for a file moved within a
+directory; a move to another one fails with the kind `Other`.
+-}
+move : Permission -> { from : Path, to : Path } -> Task Error {}
+move _ { from, to } =
+    moveExtern (Path.toBytes from) (Path.toBytes to)
+        |> Row.attempt "move" (Just from)
+
+
+{-| Remove a file, or a link without what it leads to. A directory is
+[`Os.Directory.remove`](Os.Directory#remove)'s.
+-}
+remove : Permission -> Path -> Task Error {}
+remove _ path =
+    removeExtern (Path.toBytes path)
+        |> Row.attempt "remove" (Just path)
+
+
+{-| Whether there is anything at a path, following links.
+
+`False` when nothing is there, and also when a directory on the way is a file,
+since nothing can be there either. Any other failure, such as a directory on
+the way that cannot be searched, is an error, since the answer is not known.
+-}
+exists : Permission -> Path -> Task Error Bool
+exists _ path =
+    existsExtern (Path.toBytes path)
+        |> Task.map (\found -> found == 1)
+        |> Row.attempt "exists" (Just path)
+
+
+{-| The absolute path a path leads to, with every link, `.` and `..` resolved.
+The file must exist.
+-}
+realPath : Permission -> Path -> Task Error Path
+realPath _ path =
+    realPathExtern (Path.toBytes path)
+        |> Task.map Path.fromBytes
+        |> Row.attempt "realPath" (Just path)
+
+
+-- METADATA
+
+
+{-| What a file is, how many bytes it holds, and when it was last changed and
+last read, to the millisecond. A directory's size is the platform's.
+-}
+type alias Metadata =
+    { kind : Kind
+    , size : Int64
+    , modified : Time.Posix
+    , accessed : Time.Posix
+    }
+
+
+{-| What is at a path. `Other` is what the platform has besides, such as a
+device or a pipe.
+-}
+type Kind
+    = File
+    | Directory
+    | Link
+    | Other
+
+
+{-| A file's metadata, following links: what one leads to, never `Link`.
+-}
+metadata : Permission -> Path -> Task Error Metadata
+metadata _ path =
+    metadataExtern (Path.toBytes path) 1
+        |> Task.map toMetadata
+        |> Row.attempt "metadata" (Just path)
+
+
+{-| A file's metadata, and a link's own where the path is a link.
+-}
+linkMetadata : Permission -> Path -> Task Error Metadata
+linkMetadata _ path =
+    metadataExtern (Path.toBytes path) 0
+        |> Task.map toMetadata
+        |> Row.attempt "linkMetadata" (Just path)
+
+
+toMetadata : Array Int64 -> Metadata
+toMetadata fields =
+    let
+        field n =
+            Array.get n fields |> Maybe.withDefault (Int64.fromInt 0)
+    in
+    { kind = toKind (Int64.toInt (field 0))
+    , size = field 1
+    , modified = Time.millisToPosix (field 2)
+    , accessed = Time.millisToPosix (field 3)
+    }
+
+
+toKind : Int -> Kind
+toKind n =
+    when n is
+        0 ->
+            File
+
+        1 ->
+            Directory
+
+        2 ->
+            Link
+
+        _ ->
+            Other
+
+
+-- HANDLES
+
+
+{-| An open file. It is not a number the platform gave, and after
+[`close`](#close) every call on it fails, whatever the program opens next.
+-}
+type Handle
+    = Handle { path : Path, handle : Extern.Handle }
+
+
+{-| What a handle may do: read, write, or both, and for writing, what to do
+about a file that is there or is not.
+-}
+type Access
+    = ForRead
+    | ForWrite Creation
+    | ForReadAndWrite Creation
+
+
+{-| For a handle that writes: whether the file must be there, is made if it is
+not, is made or emptied, or must not be there yet. A file that is made can be
+read and written by everyone the platform's defaults allow.
+-}
+type Creation
+    = ExpectExisting
+    | CreateIfMissing
+    | CreateOrEmpty
+    | ExpectMissing
+
+
+{-| Open a file. A handle this gives is open until [`close`](#close) closes it,
+whatever the program does meanwhile; [`withHandle`](#withHandle) is the way to
+make sure it does.
+-}
+open : Permission -> Access -> Path -> Task Error Handle
+open _ access path =
+    let
+        creationCode creation =
+            when creation is
+                ExpectExisting ->
+                    0
+
+                CreateIfMissing ->
+                    1
+
+                CreateOrEmpty ->
+                    2
+
+                ExpectMissing ->
+                    3
+
+        codes =
+            when access is
+                ForRead ->
+                    { access = 0, creation = 0 }
+
+                ForWrite creation ->
+                    { access = 1, creation = creationCode creation }
+
+                ForReadAndWrite creation ->
+                    { access = 2, creation = creationCode creation }
+    in
+    openExtern (Path.toBytes path) codes.access codes.creation
+        |> Task.map (\handle -> Handle { path = path, handle = handle })
+        |> Row.attempt "open" (Just path)
+
+
+{-| Open a file, use the handle, and close it, whether the use succeeded or
+failed (D57): a program that fails in the middle of a file does not leave it
+open. A failure to close it is not reported.
+-}
+withHandle : Permission -> Access -> Path -> (Handle -> Task Error a) -> Task Error a
+withHandle permission access path use =
+    Task.bracket
+        (open permission access path)
+        (\handle -> close handle |> Task.onError (\_ -> Task.succeed {}))
+        use
+
+
+{-| The next piece of the file, from where the handle is, and moves the handle
+past it. A piece is at most 65,536 bytes, and there are none at the end.
+-}
+read : Handle -> Task Error Bytes
+read (Handle h) =
+    readExtern h.handle
+        |> Row.attempt "read" (Just h.path)
+
+
+{-| Write every byte at where the handle is, and move it past them.
+-}
+write : Bytes -> Handle -> Task Error {}
+write bytes (Handle h) =
+    writeExtern h.handle bytes
+        |> Row.attempt "write" (Just h.path)
+
+
+{-| Where [`seek`](#seek) moves a handle to: so many bytes from the start,
+from where it is, or from the end.
+-}
+type Position
+    = FromStart Int64
+    | FromCurrent Int64
+    | FromEnd Int64
+
+
+{-| Move the handle, and answer where it is now, counted from the start.
+Moving past the end is allowed, and a write there leaves zeros between.
+-}
+seek : Position -> Handle -> Task Error Int64
+seek position (Handle h) =
+    let
+        at =
+            when position is
+                FromStart n ->
+                    { whence = 0, offset = n }
+
+                FromCurrent n ->
+                    { whence = 1, offset = n }
+
+                FromEnd n ->
+                    { whence = 2, offset = n }
+    in
+    seekExtern h.handle at.whence at.offset
+        |> Row.attempt "seek" (Just h.path)
+
+
+{-| Make the file so many bytes long, cutting it or adding zeros. The handle
+does not move.
+-}
+setLength : Int64 -> Handle -> Task Error {}
+setLength length (Handle h) =
+    setLengthExtern h.handle length
+        |> Row.attempt "setLength" (Just h.path)
+
+
+{-| The metadata of the file a handle has open.
+-}
+handleMetadata : Handle -> Task Error Metadata
+handleMetadata (Handle h) =
+    handleMetadataExtern h.handle
+        |> Task.map toMetadata
+        |> Row.attempt "handleMetadata" (Just h.path)
+
+
+{-| Close a handle. It is closed even when this fails, and a second close
+fails.
+-}
+close : Handle -> Task Error {}
+close (Handle h) =
+    closeExtern h.handle
+        |> Row.attempt "close" (Just h.path)
+
+
+-- EXTERNS
+
+
+@extern(c, "geng_os_file_readFile")
+readFileExtern : Bytes -> Task Int Bytes
+
+
+@extern(c, "geng_os_file_writeFile")
+writeFileExtern : Bytes -> Bytes -> Int -> Task Int {}
+
+
+@extern(c, "geng_os_file_copy")
+copyExtern : Bytes -> Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_file_move")
+moveExtern : Bytes -> Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_file_remove")
+removeExtern : Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_file_exists")
+existsExtern : Bytes -> Task Int Int
+
+
+@extern(c, "geng_os_file_realPath")
+realPathExtern : Bytes -> Task Int Bytes
+
+
+@extern(c, "geng_os_file_metadata")
+metadataExtern : Bytes -> Int -> Task Int (Array Int64)
+
+
+@extern(c, "geng_os_file_open")
+openExtern : Bytes -> Int -> Int -> Task Int Extern.Handle
+
+
+@extern(c, "geng_os_file_read")
+readExtern : Extern.Handle -> Task Int Bytes
+
+
+@extern(c, "geng_os_file_write")
+writeExtern : Extern.Handle -> Bytes -> Task Int {}
+
+
+@extern(c, "geng_os_file_seek")
+seekExtern : Extern.Handle -> Int -> Int64 -> Task Int Int64
+
+
+@extern(c, "geng_os_file_setLength")
+setLengthExtern : Extern.Handle -> Int64 -> Task Int {}
+
+
+@extern(c, "geng_os_file_handleMetadata")
+handleMetadataExtern : Extern.Handle -> Task Int (Array Int64)
+
+
+@extern(c, "geng_os_file_close")
+closeExtern : Extern.Handle -> Task Int {}

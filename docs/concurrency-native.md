@@ -470,8 +470,10 @@ At M1b, for `bracket`:
 - ~~`corpus/accept/bracket-nested`~~ — nested brackets release innermost-first.
   **Written**, on the failure path, the success path, and with a handler caught
   between two brackets.
-- `corpus/reject/no-file-leak` — an `os` program whose body fails closes its
-  file, on every backend. Needs `os` and a file API, so M3.
+- ~~`corpus/reject/no-file-leak`~~ — an `os` program whose body fails closes its
+  file, on every backend. Needs `os` and a file API, so M3. **Written** at M3
+  as `accept/os-no-file-leak`, since it is a program that runs: a thousand
+  failing bodies under a limit of 64 open files (`m3-os.md` §OS19).
 
 With the concurrency package:
 
