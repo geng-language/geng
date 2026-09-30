@@ -162,7 +162,7 @@ SUITES = [
     Suite(
         "node-child-process",
         "vendor/gren-lang/node/integration-tests/child-process",
-        [Run("Main", {"passed": 3, "failed": 0}, output="bin/app", script="test/requests.mjs")],
+        [Run("Main", {"passed": 6, "failed": 0}, output="bin/app", script="test/requests.mjs")],
         kind="node-test",
     ),
     Suite(

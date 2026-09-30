@@ -46,7 +46,7 @@ corpus entry changes colour on its own.
 | `core-json-decode-int-accepts-infinity.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#160](https://github.com/gren-lang/core/issues/160) |
 | `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#161](https://github.com/gren-lang/core/issues/161) |
 | `core-json-encode-object-drops-proto.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#162](https://github.com/gren-lang/core/issues/162) |
-| `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67) |
+| `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67), fixed on `main` 2026-09-30 (`ecd384b`), not yet released |
 | `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69), fixed on `main` 2026-09-29 (`ed5be11`), not yet released |
 | `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68), fixed on `main` 2026-09-29 (`ed5be11`), not yet released |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70), open — held back as a breaking change |
