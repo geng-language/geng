@@ -1,0 +1,87 @@
+module Case exposing (results)
+
+{-| `Bytes.get` and `Bytes.slice` (D537–D539, `docs/m3-bytes-access.md`).
+
+`get` answers a byte as a `UInt8`, above 127 included, and `Nothing` outside
+the bytes. Both count a negative index from the end, as `Array.get` and
+`Array.slice` do, and a slice is clamped to the bytes, is empty when it is
+impossible, and is bounded to itself for every later read: `get`, a second
+`slice`, a decoder and `length` all see the slice and not what it was cut
+from.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+import UInt8
+
+
+{-| `[10, 20, 30, 128, 200, 255]`. -}
+six : Bytes
+six =
+    Encode.encode (Encode.sequence (Array.map (\n -> Encode.unsignedInt8 (UInt8.fromInt n)) [ 10, 20, 30, 128, 200, 255 ]))
+
+
+ints : Bytes -> String
+ints bytes =
+    "[" ++ String.join ", " (Array.map String.fromInt (octets bytes 0 [])) ++ "]"
+
+
+octets : Bytes -> Int -> Array Int -> Array Int
+octets bytes index found =
+    when Bytes.get index bytes is
+        Just byte ->
+            octets bytes (index + 1) (Array.pushLast (UInt8.toInt byte) found)
+
+        Nothing ->
+            found
+
+
+show : Maybe UInt8 -> String
+show result =
+    when result is
+        Just b ->
+            "Just " ++ String.fromInt (UInt8.toInt b)
+
+        Nothing ->
+            "Nothing"
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        middle =
+            Bytes.slice 1 4 six
+    in
+    [ { name = "the bytes", value = ints six }
+    , { name = "get 0", value = show (Bytes.get 0 six) }
+    , { name = "get 5", value = show (Bytes.get 5 six) }
+    , { name = "get 6", value = show (Bytes.get 6 six) }
+    , { name = "get 4, above 127", value = show (Bytes.get 4 six) }
+    , { name = "get -1", value = show (Bytes.get -1 six) }
+    , { name = "get -6", value = show (Bytes.get -6 six) }
+    , { name = "get -7", value = show (Bytes.get -7 six) }
+    , { name = "get 0 of empty", value = show (Bytes.get 0 Bytes.empty) }
+    , { name = "get -1 of empty", value = show (Bytes.get -1 Bytes.empty) }
+    , { name = "slice 1 4", value = ints middle }
+    , { name = "slice 0 -1", value = ints (Bytes.slice 0 -1 six) }
+    , { name = "slice -2 99", value = ints (Bytes.slice -2 99 six) }
+    , { name = "slice -99 2", value = ints (Bytes.slice -99 2 six) }
+    , { name = "slice 4 2, impossible", value = ints (Bytes.slice 4 2 six) }
+    , { name = "slice 3 3", value = ints (Bytes.slice 3 3 six) }
+    , { name = "slice 0 1 of empty", value = ints (Bytes.slice 0 1 Bytes.empty) }
+    , { name = "length of slice 1 4", value = String.fromInt (Bytes.length middle) }
+    , { name = "get 3 of slice 1 4", value = show (Bytes.get 3 middle) }
+    , { name = "get -1 of slice 1 4", value = show (Bytes.get -1 middle) }
+    , { name = "slice 1 99 of slice 1 4", value = ints (Bytes.slice 1 99 middle) }
+    , { name = "slice -1 99 of slice 1 4", value = ints (Bytes.slice -1 99 middle) }
+    , { name = "four unsignedInt8 over slice 1 4", value = Decode.decode (Decode.map4 (\_ _ _ _ -> "read") Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8) middle |> Maybe.withDefault "Nothing" }
+    , { name = "slice 1 4 equals its bytes", value = if middle == Encode.encode (Encode.sequence (Array.map (\n -> Encode.unsignedInt8 (UInt8.fromInt n)) [ 20, 30, 128 ])) then "yes" else "no" }
+    , { name = "café cut inside é", value = when Bytes.toString (Bytes.slice 0 4 (Bytes.fromString "café")) is
+                                              Just text ->
+                                                  "Just " ++ text
+
+                                              Nothing ->
+                                                  "Nothing" }
+    , { name = "the bytes are unchanged", value = ints six }
+    ]

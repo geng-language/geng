@@ -219,3 +219,52 @@ come back to rather than left in the register.
 - **Question 6's findings are to be revisited**, not only registered: a
   `Maybe` a byte on node and `&&` emitted as a function (§BA4), and the
   self-compile's 45% in decoding (§BA5).
+
+## BA9 · D537–D541 built
+
+Built 2026-09-30, §BA7's three steps together (`core` c728f5b). All ten gates
+pass (5,354 s); `beam` failed under the full load on two timing rows, the
+register's `otp-state-machine` flake and `probe-app-stop`, and passed alone
+(844 s).
+
+**`core`** (`src/Bytes.geng`): `get : Int -> Bytes -> Maybe UInt8` and
+`slice : Int -> Int -> Bytes -> Bytes`, over `bytes_get_u8`, `bytes_slice`
+and `i32_to_u8`, with `Array`'s `sliceBound` for a negative index. No
+primitive and no backend moved. `accept/bytes-get-slice` holds them on every
+Geng target (stock Gren skips it by `sized-numeric-types`): a byte above 127,
+both ends from either side, the empty `Bytes`, impossible and empty slices,
+and a slice bounded to itself for `get`, a second `slice`, a decoder, `length`
+and `==`. The only goldens that moved are `core.Bytes`'s hashes in the three
+`deps.sha256`, and a new `Bytes.Decode` copy for the new case in
+`mono/deps.sha256`; no other case's Core changed.
+
+**`os`**: `Os.Path` is one constructor, `Path { absolute, names : Array Bytes,
+bytes }`. `fromString` is `fromBytes` of the text's UTF-8; `toString`,
+`filename` and `extension` repair on the way out; `Ord` compares components a
+byte at a time through `get`, since `Bytes` has no `Ord` (D233). The
+module is 433 lines where it was 565. `Os.Internal` loses `slice` for `Bytes.slice`, and `octets`, and
+so `repair`, read through `get`; no `os` module imports `Bytes.Decode` now.
+`Process.run`'s output limit slices with `Bytes.slice`. All ten `os-*` cases
+pass on `geng-c` and `geng-c-gc`, and with `fromBytes` repairing its input
+`accept/os-path` fails the same three rows §OS17's mutation did.
+
+**Measured** with `bench/os-survey/path.py`, best of seven, ms per 100,000,
+against §OS17's `Text` row:
+
+| | strings | `fromString` | `filename`, `extension` | `parent` | `append` |
+|---|---:|---:|---:|---:|---:|
+| `Text` and `Raw` (§OS17) | 18 | 74 | 64 | 90 | 75 |
+| **bytes alone** | 17 | 84 | 71 | 118 | 89 |
+| node, `FileSystem.Path` | 16 | 72 | 71 | 95 | 59 |
+
+Parsing and asking are 10–14% slower than `Text` and level with node.
+Writing a path back out, which `parent` and `append` do, is 19–31% slower.
+`perf` puts the difference in allocation: `Bytes.flatten` folds with a
+`{ t, offset }` record a piece, which natively is a Boehm allocation each,
+where `Text` joined with `String.join`, one primitive. Building the pieces
+with one `Array.initialize` instead of two `pushLast`s a component moved
+nothing measurable (120 → 118, 97 → 89 is within a run's noise on `append`).
+A `flatten` that threads its offset without a record is a `core` change of its
+own, registered.
+
+*Gilbert, 2026-09-30: land the byte `Path` as it is, and fix `flatten` next.*

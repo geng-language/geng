@@ -6303,6 +6303,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       named timeout against a wait, and the full gate load stretches the
       wait. Not looked at: the fix is a margin the case can give, or a wait
       for an event rather than a time.
+      *2026-09-30, D537–D541's run: it failed again under all ten gates, and
+      beside it `interop/probe-app-stop`, whose "busy's callers" row read
+      `slow <<"slow done">>, quick <<"quick done">>` where `{exit,shutdown}`
+      was expected, the callers having finished before the stop reached them.
+      Neither case reads `Bytes` or `os`.*
 - [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
       family of optimisations natively and on JavaScript, never on the BEAM
       and never a complexity contract. The first case is a `Dict` threaded
@@ -6385,6 +6390,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and `Bytes.slice`, `Array`'s rule for a negative index, and `Os.Path`
       as bytes alone. The §BA5 finding is to be revisited with Gilbert, not
       left here.*
+- [ ] **`Bytes.flatten` allocates a record a piece** (`m3-bytes-access.md`
+      §BA9): its fold carries `{ t, offset }`, a Boehm allocation a piece
+      natively, and it is most of why a byte `Path`'s `parent` is 118 ms per
+      100,000 where `Text`'s `String.join` gave 90. Threading the offset
+      through a helper, or a primitive, is the way out. Measured 2026-09-30.
+      *Next, at Gilbert's word (2026-09-30), after the byte `Path` landed.*
 - [ ] **`Bytes.indexOf` and `Bytes.fromArray`** (D540, `m3-bytes-access.md`
       §BA3): not built. `indexOf` in Geng took node's path split from 116 to
       80 ms and moved nothing else; as a primitive it would be `memchr`,

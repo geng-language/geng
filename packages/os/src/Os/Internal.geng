@@ -1,13 +1,13 @@
-module Os.Internal exposing (octets, repair, slice)
+module Os.Internal exposing (octets, repair)
 
-{-| What `os`'s modules need of `Bytes` that `core` does not expose: a byte by
-its index, a slice, and a `String` that a program can print from bytes that
-may not be UTF-8 (geng-lang `m3-os.md` §OS17). Not exposed.
+{-| What `os`'s modules need of `Bytes` beyond `core`'s: every byte as an
+`Int`, and a `String` that a program can print from bytes that may not be
+UTF-8 (geng-lang `m3-os.md` §OS17). Both read through `Bytes.get`
+(`m3-bytes-access.md` D537). Not exposed.
 -}
 
 import Array.Builder
 import Bytes exposing (Bytes)
-import Bytes.Decode as Decode exposing (Step(..))
 import UInt8
 
 
@@ -15,30 +15,17 @@ import UInt8
 -}
 octets : Bytes -> Array Int
 octets bytes =
-    let
-        count =
-            Bytes.length bytes
-
-        step state =
-            if state.index == count then
-                Decode.succeed (Done (Array.Builder.toArray state.found))
-
-            else
-                Decode.map
-                    (\byte -> Loop { index = state.index + 1, found = Array.Builder.pushLast (UInt8.toInt byte) state.found })
-                    Decode.unsignedInt8
-    in
-    Decode.decode (Decode.loop { index = 0, found = Array.Builder.empty count } step) bytes
-        |> Maybe.withDefault []
+    octetsFrom bytes 0 (Array.Builder.empty (Bytes.length bytes))
 
 
-{-| The `length` bytes from `start`. A `Bytes` is a view, so this copies
-nothing.
--}
-slice : Int -> Int -> Bytes -> Bytes
-slice start length bytes =
-    Decode.decode (Decode.map2 (\_ taken -> taken) (Decode.bytes start) (Decode.bytes length)) bytes
-        |> Maybe.withDefault Bytes.empty
+octetsFrom : Bytes -> Int -> Array.Builder.Builder Int -> Array Int
+octetsFrom bytes index found =
+    when Bytes.get index bytes is
+        Just byte ->
+            octetsFrom bytes (index + 1) (Array.Builder.pushLast (UInt8.toInt byte) found)
+
+        Nothing ->
+            Array.Builder.toArray found
 
 
 -- REPAIR

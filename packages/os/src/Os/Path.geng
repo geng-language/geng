@@ -15,7 +15,7 @@ module Os.Path exposing
     )
 
 {-| Where a file or a directory is, in the platform's own terms (geng-lang
-`portable-core.md` P6, `m3-os.md` D528 and §OS17).
+`portable-core.md` P6, `m3-os.md` D528 and §OS17, `m3-bytes-access.md` D541).
 
 A `Path` is the bytes the platform names a file with. On Linux a file name is a
 byte string with no encoding, so a path read from a directory listing is always
@@ -23,7 +23,7 @@ one that opens, whatever its bytes, and [`toBytes`](#toBytes) answers exactly
 what [`fromBytes`](#fromBytes) was given. [`toString`](#toString) is for
 printing.
 
-Two paths are equal when they name the same file by their text: they are both
+Two paths are equal when they name the same file by their bytes: they are both
 absolute or both relative, and have the same [`components`](#components).
 Repeated separators, a `.` and a trailing separator do not change a path's
 components, and `..` is one. Letters compare by their bytes, so on Linux `a`
@@ -62,44 +62,25 @@ import Inspect exposing (Inspect)
 import Os.Internal as Internal
 
 
-{-| A path: whether it is absolute, its components, and what it was made from.
-
-A path that is UTF-8, which is almost every path, is `Text`, and does its work
-with `String`'s primitives. Only one that is not is `Raw`, and walks its bytes
-one at a time (§OS17). A `Text` and a `Raw` path are never equal, because a
-separator is never part of a longer UTF-8 character, so some component of the
-`Raw` one is not UTF-8. Code point order is UTF-8's byte order, so `compare`
-agrees between the two.
+{-| A path: whether it is absolute, its components, and the bytes it was made
+from. It is bytes alone, whatever they are; text is only what
+[`fromString`](#fromString) takes and [`toString`](#toString) gives (D541).
 -}
 type Path
-    = Text { absolute : Bool, names : Array String, text : String }
-    | Raw { absolute : Bool, names : Array Bytes, bytes : Bytes }
+    = Path { absolute : Bool, names : Array Bytes, bytes : Bytes }
 
 
 instance Eq Path where
-    eq a b =
-        when { a = a, b = b } is
-            { a = Text x, b = Text y } ->
-                x.absolute == y.absolute && x.names == y.names
-
-            { a = Raw x, b = Raw y } ->
-                x.absolute == y.absolute && x.names == y.names
-
-            _ ->
-                False
+    eq (Path a) (Path b) =
+        a.absolute == b.absolute && a.names == b.names
 
 
 instance Ord Path where
-    compare a b =
-        if isAbsolute a == isAbsolute b then
-            when { a = a, b = b } is
-                { a = Text x, b = Text y } ->
-                    compare x.names y.names
+    compare (Path a) (Path b) =
+        if a.absolute == b.absolute then
+            compareNames a.names b.names 0
 
-                _ ->
-                    compare (Array.map Internal.octets (rawNames a)) (Array.map Internal.octets (rawNames b))
-
-        else if isAbsolute a then
+        else if a.absolute then
             LT
 
         else
@@ -121,35 +102,25 @@ instance Inspect Path where
 -}
 fromBytes : Bytes -> Path
 fromBytes bytes =
-    when Bytes.toString bytes is
-        Just text ->
-            fromString text
-
-        Nothing ->
-            fromOctets bytes
+    Path
+        { absolute = Bytes.get 0 bytes == Just separator
+        , names = split bytes 0 0 []
+        , bytes = bytes
+        }
 
 
 {-| The bytes a path is. This is what the platform is handed.
 -}
 toBytes : Path -> Bytes
-toBytes path =
-    when path is
-        Text { text } ->
-            Bytes.fromString text
-
-        Raw { bytes } ->
-            bytes
+toBytes (Path { bytes }) =
+    bytes
 
 
 {-| A path from text, which is its UTF-8.
 -}
 fromString : String -> Path
 fromString text =
-    Text
-        { absolute = String.startsWith "/" text
-        , names = String.split "/" text |> Array.keepIf (\piece -> piece /= "" && piece /= ".")
-        , text = text
-        }
+    fromBytes (Bytes.fromString text)
 
 
 {-| A path as text, for printing. Bytes that are not UTF-8 become U+FFFD, so
@@ -158,13 +129,8 @@ this answers may not be the one it was made from. [`toBytes`](#toBytes) is the
 exact form.
 -}
 toString : Path -> String
-toString path =
-    when path is
-        Text { text } ->
-            text
-
-        Raw { bytes } ->
-            Internal.repair bytes
+toString (Path { bytes }) =
+    Internal.repair bytes
 
 
 -- WHAT A PATH SAYS
@@ -174,13 +140,8 @@ toString path =
 directory.
 -}
 isAbsolute : Path -> Bool
-isAbsolute path =
-    when path is
-        Text { absolute } ->
-            absolute
-
-        Raw { absolute } ->
-            absolute
+isAbsolute (Path { absolute }) =
+    absolute
 
 
 {-| The names a path goes through, in order, each as a relative path of one
@@ -191,13 +152,8 @@ whether there is one.
         -- [ "usr", "lib", "x.so" ]
 -}
 components : Path -> Array Path
-components path =
-    when path is
-        Text { names } ->
-            Array.map (\name -> Text { absolute = False, names = [ name ], text = name }) names
-
-        Raw { names } ->
-            Array.map (\name -> Raw { absolute = False, names = [ name ], bytes = name }) names
+components (Path { names }) =
+    Array.map (\name -> Path { absolute = False, names = [ name ], bytes = name }) names
 
 
 {-| The last component, with its extension, as text. Empty when there is none,
@@ -206,10 +162,7 @@ as for `/`, and when the last component is `..`.
 filename : Path -> String
 filename path =
     when lastName path is
-        Just (TextName name) ->
-            name
-
-        Just (RawName name) ->
+        Just name ->
             Internal.repair name
 
         Nothing ->
@@ -224,25 +177,10 @@ filename path =
 extension : Path -> String
 extension path =
     when lastName path is
-        Just (TextName name) ->
-            when textDot name is
+        Just name ->
+            when lastDot name (Bytes.length name - 1) is
                 Just index ->
-                    String.dropFirst (index + 1) name
-
-                Nothing ->
-                    ""
-
-        Just (RawName name) ->
-            let
-                octets =
-                    Internal.octets name
-
-                count =
-                    Array.length octets
-            in
-            when lastDot octets (count - 1) is
-                Just index ->
-                    Internal.repair (Internal.slice (index + 1) (count - index - 1) name)
+                    Internal.repair (Bytes.slice (index + 1) (Bytes.length name) name)
 
                 Nothing ->
                     ""
@@ -260,21 +198,12 @@ working directory.
     Path.parent (Path.fromString "/") -- Nothing
 -}
 parent : Path -> Maybe Path
-parent path =
-    when path is
-        Text { absolute, names } ->
-            if Array.isEmpty names then
-                Nothing
+parent (Path { absolute, names }) =
+    if Array.isEmpty names then
+        Nothing
 
-            else
-                Just (textPath absolute (Array.dropLast 1 names))
-
-        Raw { absolute, names } ->
-            if Array.isEmpty names then
-                Nothing
-
-            else
-                Just (rawPath absolute (Array.dropLast 1 names))
+    else
+        Just (plain absolute (Array.dropLast 1 names))
 
 
 -- OTHER PATHS
@@ -291,13 +220,8 @@ name read from outside a program cannot reach out of the directory it is
 appended to by starting with `/`. It can still name `..`.
 -}
 append : Path -> Path -> Path
-append child base =
-    when { child = child, base = base } is
-        { child = Text c, base = Text b } ->
-            textPath b.absolute (b.names ++ c.names)
-
-        _ ->
-            rawPath (isAbsolute base) (rawNames base ++ rawNames child)
+append (Path child) (Path base) =
+    plain base.absolute (base.names ++ child.names)
 
 
 {-| The path with its file name's extension replaced by this one, or removed by
@@ -306,44 +230,28 @@ append child base =
     Path.withExtension "tmp" (Path.fromString "out/Main.js") -- "out/Main.tmp"
 -}
 withExtension : String -> Path -> Path
-withExtension newExtension path =
-    let
-        suffix =
-            if newExtension == "" then
-                ""
-
-            else
-                "." ++ newExtension
-    in
-    when { last = lastName path, path = path } is
-        { last = Just (TextName name), path = Text { absolute, names } } ->
+withExtension newExtension ((Path { absolute, names }) as path) =
+    when lastName path is
+        Just name ->
             let
                 stem =
-                    when textDot name is
+                    when lastDot name (Bytes.length name - 1) is
                         Just index ->
-                            String.takeFirst index name
+                            Bytes.slice 0 index name
 
                         Nothing ->
                             name
+
+                suffix =
+                    if newExtension == "" then
+                        Bytes.empty
+
+                    else
+                        Bytes.fromString ("." ++ newExtension)
             in
-            textPath absolute (Array.dropLast 1 names |> Array.pushLast (stem ++ suffix))
+            plain absolute (Array.dropLast 1 names |> Array.pushLast (Bytes.flatten [ stem, suffix ]))
 
-        { last = Just (RawName name), path = Raw { absolute, names } } ->
-            let
-                octets =
-                    Internal.octets name
-
-                stem =
-                    when lastDot octets (Array.length octets - 1) is
-                        Just index ->
-                            Internal.slice 0 index name
-
-                        Nothing ->
-                            name
-            in
-            rawPath absolute (Array.dropLast 1 names |> Array.pushLast (Bytes.flatten [ stem, Bytes.fromString suffix ]))
-
-        _ ->
+        Nothing ->
             path
 
 
@@ -358,32 +266,15 @@ when one path is absolute and the other is not.
 It compares components, as `==` does, and so does not resolve `..` either.
 -}
 relativeTo : Path -> Path -> Maybe Path
-relativeTo base path =
-    if isAbsolute base /= isAbsolute path then
+relativeTo (Path base) (Path path) =
+    if base.absolute /= path.absolute then
         Nothing
 
+    else if Array.takeFirst (Array.length base.names) path.names == base.names then
+        Just (plain False (Array.dropFirst (Array.length base.names) path.names))
+
     else
-        when { base = base, path = path } is
-            { base = Text b, path = Text p } ->
-                if Array.takeFirst (Array.length b.names) p.names == b.names then
-                    Just (textPath False (Array.dropFirst (Array.length b.names) p.names))
-
-                else
-                    Nothing
-
-            _ ->
-                let
-                    baseNames =
-                        rawNames base
-
-                    names =
-                        rawNames path
-                in
-                if Array.takeFirst (Array.length baseNames) names == baseNames then
-                    Just (rawPath False (Array.dropFirst (Array.length baseNames) names))
-
-                else
-                    Nothing
+        Nothing
 
 
 -- PARTS
@@ -391,61 +282,37 @@ relativeTo base path =
 
 {-| A path written plainly from its components.
 -}
-textPath : Bool -> Array String -> Path
-textPath absolute names =
-    Text
-        { absolute = absolute
-        , names = names
-        , text =
+plain : Bool -> Array Bytes -> Path
+plain absolute names =
+    let
+        count =
+            Array.length names
+
+        root =
             if absolute then
-                "/" ++ String.join "/" names
+                1
 
             else
-                String.join "/" names
+                0
+
+        -- The root's separator if there is one, then each name, with a
+        -- separator between two: every piece at once, so that joining copies
+        -- each name once.
+        piece index =
+            if index < root || modBy 2 (index - root) == 1 then
+                separatorBytes
+
+            else
+                Array.get ((index - root) // 2) names |> Maybe.withDefault Bytes.empty
+    in
+    Path
+        { absolute = absolute
+        , names = names
+        , bytes = Bytes.flatten (Array.initialize (root + max 0 (2 * count - 1)) 0 piece)
         }
 
 
-{-| A path that is not UTF-8 written plainly from its components. One that is
-UTF-8 after all, because `parent` or `relativeTo` left out the component that
-was not, becomes `Text`.
--}
-rawPath : Bool -> Array Bytes -> Path
-rawPath absolute names =
-    let
-        separated =
-            Array.foldl
-                (\name joined ->
-                    if Array.isEmpty joined then
-                        [ name ]
-
-                    else
-                        joined ++ [ separatorBytes, name ]
-                )
-                []
-                names
-    in
-    fromBytes
-        (Bytes.flatten
-            (if absolute then
-                Array.pushFirst separatorBytes separated
-
-             else
-                separated
-            )
-        )
-
-
-rawNames : Path -> Array Bytes
-rawNames path =
-    when path is
-        Text { names } ->
-            Array.map Bytes.fromString names
-
-        Raw { names } ->
-            names
-
-
-separator : Int
+separator : UInt8
 separator =
     0x2F
 
@@ -455,111 +322,112 @@ separatorBytes =
     Bytes.fromString "/"
 
 
-dot : Int
+dot : UInt8
 dot =
     0x2E
 
 
-{-| A path that is not UTF-8, split a byte at a time.
+dotDot : Bytes
+dotDot =
+    Bytes.fromString ".."
+
+
+{-| The components from `index` on: the runs between separators, less the
+empty ones and `.`.
 -}
-fromOctets : Bytes -> Path
-fromOctets bytes =
-    let
-        octets =
-            Internal.octets bytes
-    in
-    Raw
-        { absolute = Array.first octets == Just separator
-        , names =
-            segments octets 0 0 []
-                |> Array.keepIf (\segment -> segment.length > 0 && not (isDot octets segment))
-                |> Array.map (\segment -> Internal.slice segment.start segment.length bytes)
-        , bytes = bytes
-        }
-
-
-{-| The runs of bytes between separators, empty ones included.
--}
-segments : Array Int -> Int -> Int -> Array { start : Int, length : Int } -> Array { start : Int, length : Int }
-segments octets start index found =
-    when Array.get index octets is
-        Nothing ->
-            Array.pushLast { start = start, length = index - start } found
-
+split : Bytes -> Int -> Int -> Array Bytes -> Array Bytes
+split bytes start index found =
+    when Bytes.get index bytes is
         Just byte ->
             if byte == separator then
-                segments octets (index + 1) (index + 1) (Array.pushLast { start = start, length = index - start } found)
+                split bytes (index + 1) (index + 1) (keep bytes start index found)
 
             else
-                segments octets start (index + 1) found
+                split bytes start (index + 1) found
+
+        Nothing ->
+            keep bytes start index found
 
 
-isDot : Array Int -> { start : Int, length : Int } -> Bool
-isDot octets segment =
-    segment.length == 1 && Array.get segment.start octets == Just dot
+keep : Bytes -> Int -> Int -> Array Bytes -> Array Bytes
+keep bytes start end found =
+    if start == end || (end - start == 1 && Bytes.get start bytes == Just dot) then
+        found
 
-
-type Name
-    = TextName String
-    | RawName Bytes
+    else
+        Array.pushLast (Bytes.slice start end bytes) found
 
 
 {-| The last component, unless it is `..`, which names a directory by where it
 is and so has no file name.
 -}
-lastName : Path -> Maybe Name
-lastName path =
-    when path is
-        Text { names } ->
-            when Array.last names is
-                Just ".." ->
-                    Nothing
-
-                Just name ->
-                    Just (TextName name)
-
-                Nothing ->
-                    Nothing
-
-        Raw { names } ->
-            -- `..` is UTF-8, so it is never the component of a `Raw` path that
-            -- is not; but it can be its last one.
-            when Array.last names is
-                Just name ->
-                    if name == Bytes.fromString ".." then
-                        Nothing
-
-                    else
-                        Just (RawName name)
-
-                Nothing ->
-                    Nothing
-
-
-{-| Where a file name's extension starts: its last `.`, unless that is its first
-character.
--}
-textDot : String -> Maybe Int
-textDot name =
-    when String.lastIndexOf "." name is
-        Just index ->
-            if index > 0 then
-                Just index
+lastName : Path -> Maybe Bytes
+lastName (Path { names }) =
+    when Array.last names is
+        Just name ->
+            if name == dotDot then
+                Nothing
 
             else
-                Nothing
+                Just name
 
         Nothing ->
             Nothing
 
 
-lastDot : Array Int -> Int -> Maybe Int
-lastDot octets index =
+{-| Where a file name's extension starts: its last `.`, unless that is its first
+byte.
+-}
+lastDot : Bytes -> Int -> Maybe Int
+lastDot name index =
     if index <= 0 then
         Nothing
 
-    else if Array.get index octets == Just dot then
+    else if Bytes.get index name == Just dot then
         Just index
 
     else
-        lastDot octets (index - 1)
+        lastDot name (index - 1)
+
+
+{-| Arrays of components in order, each by its bytes, a prefix first.
+-}
+compareNames : Array Bytes -> Array Bytes -> Int -> Order
+compareNames a b index =
+    when { a = Array.get index a, b = Array.get index b } is
+        { a = Just x, b = Just y } ->
+            when compareBytes x y 0 is
+                EQ ->
+                    compareNames a b (index + 1)
+
+                order ->
+                    order
+
+        { a = Nothing, b = Just _ } ->
+            LT
+
+        { a = Just _, b = Nothing } ->
+            GT
+
+        { a = Nothing, b = Nothing } ->
+            EQ
+
+
+compareBytes : Bytes -> Bytes -> Int -> Order
+compareBytes a b index =
+    when { a = Bytes.get index a, b = Bytes.get index b } is
+        { a = Just x, b = Just y } ->
+            if x == y then
+                compareBytes a b (index + 1)
+
+            else
+                compare x y
+
+        { a = Nothing, b = Just _ } ->
+            LT
+
+        { a = Just _, b = Nothing } ->
+            GT
+
+        { a = Nothing, b = Nothing } ->
+            EQ
