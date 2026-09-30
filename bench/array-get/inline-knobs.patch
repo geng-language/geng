@@ -1,0 +1,89 @@
+diff --git a/compiler/src/Core/Pass/Inline.hs b/compiler/src/Core/Pass/Inline.hs
+index 66f336c8..f1bee3ef 100644
+--- a/compiler/src/Core/Pass/Inline.hs
++++ b/compiler/src/Core/Pass/Inline.hs
+@@ -88,6 +88,9 @@ import Data.Name qualified as Name
+ import Data.Set (Set)
+ import Data.Set qualified as Set
+ import Gren.ModuleName qualified as ModuleName
++import Debug.Trace qualified as Trace
++import System.Environment qualified as Env
++import System.IO.Unsafe (unsafePerformIO)
+ 
+ -- KNOBS
+ 
+@@ -95,7 +98,34 @@ import Gren.ModuleName qualified as ModuleName
+ -- 11 and a specialized @Dict@ comparison a little more; a body this size costs
+ -- less to copy than the call it replaces costs to make.
+ sizeLimit :: Int
+-sizeLimit = 24
++sizeLimit = maybe 24 read surveySize
++
++-- SURVEY KNOBS (m3-bytes-access.md §BA11.1, not to be committed)
++surveySize :: Maybe String
++surveySize = unsafePerformIO (Env.lookupEnv "GENG_INLINE_SIZE")
++{-# NOINLINE surveySize #-}
++
++surveyForce :: [String]
++surveyForce = unsafePerformIO (maybe [] (words . map (\c -> if c == ',' then ' ' else c)) <$> Env.lookupEnv "GENG_INLINE_FORCE")
++{-# NOINLINE surveyForce #-}
++
++surveyFloat :: Bool
++surveyFloat = unsafePerformIO ((== Just "1") <$> Env.lookupEnv "GENG_INLINE_FLOAT")
++{-# NOINLINE surveyFloat #-}
++
++surveyReport :: Bool
++surveyReport = unsafePerformIO ((== Just "1") <$> Env.lookupEnv "GENG_INLINE_REPORT")
++{-# NOINLINE surveyReport #-}
++
++forced :: Core.QualName -> Bool
++forced (Core.QualName home name) =
++  let full = Name.toChars (ModuleName._module home) ++ "." ++ Name.toChars name
++      base = go full
++      go str = case str of
++        '$' : 'k' : _ -> ""
++        c : rest -> c : go rest
++        [] -> []
++   in full `elem` surveyForce || base `elem` surveyForce
+ 
+ -- | The largest branch case-of-case will copy into more than one leaf.
+ copyLimit :: Int
+@@ -137,7 +167,9 @@ run cores =
+         | otherwise =
+             case value of
+               Core.Expr (Core.ELam params body) tipe _
+-                | inlinable externs body && size body <= sizeLimit -> Just (Cand params body tipe)
++                | inlinable externs body && (size body <= sizeLimit || forced q) -> Just (Cand params body tipe)
++                | surveyReport && inlinable externs body ->
++                    Trace.trace ("INLINE-OVER " ++ show (size body) ++ " " ++ qn q) Nothing
+               _ -> Nothing
+       candidate q = Maybe.fromMaybe Nothing (Map.lookup q classified)
+       constants = Map.mapWithKey constantOf optimized
+@@ -151,6 +183,9 @@ run cores =
+       constant q = Maybe.fromMaybe Nothing (Map.lookup q constants)
+    in Map.mapWithKey (rebuild space optimized) cores
+ 
++qn :: Core.QualName -> String
++qn (Core.QualName home name) = Name.toChars (ModuleName._module home) ++ "." ++ Name.toChars name
++
+ data Cand = Cand
+   { _candParams :: [Core.Binder],
+     _candBody :: Core.Expr,
+@@ -666,6 +701,17 @@ caseOf ctx e scrut alts fallback =
+         markFired
+         return (Core.Expr crash (Core.typeOf e) (Core.spanOf e))
+     Nothing
++      | surveyFloat,
++        Core.ELet binds inner <- Core._exprValue scrut,
++        let names = Set.fromList (map (Core._binderName . Core._bindBinder) binds)
++            free =
++              Set.unions $
++                maybe Set.empty Refs.freeLocals fallback
++                  : [Set.difference (Refs.freeLocals b) (Refs.patternBinders p) | Core.Alt p b <- alts],
++        Set.null (Set.intersection names free) ->
++          do
++            markFired
++            simplify ctx (Core.Expr (Core.ELet binds (Core.Expr (Core.ECase inner alts fallback) (Core.typeOf e) (Core.spanOf e))) (Core.typeOf e) (Core.spanOf e))
+       | Just pushed <- caseOfCase e scrut alts fallback ->
+           do
+             markFired

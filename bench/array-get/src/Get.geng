@@ -1,0 +1,101 @@
+module Get exposing (main)
+
+{-| What a call to `Array.get` costs in a loop (m3-bytes-access.md §BA11.1).
+`Array.get` is 28 Core nodes, over the inliner's 24, so a loop that reads an
+array through it calls it and gets back a `Just` it allocates. Three
+workloads over a million `Int`s: the sum read through `get`, the same sum by
+`Array.foldl`, which reads no `Maybe` and is the floor, and a million binary
+searches, `get` as a real program uses it. Each is run `rounds` times and the
+best printed, with a check value every column must agree on.
+-}
+
+import Console
+import Int64
+import Task exposing (Task)
+import Time
+
+
+rounds : Int
+rounds =
+    7
+
+
+main : Task Never {}
+main =
+    let
+        million =
+            Array.initialize 1000000 0 (\i -> modBy 1000 (i * 7919))
+
+        sorted =
+            Array.initialize 1000000 0 (\i -> i * 3)
+    in
+    [ time "sum x16, get" (\_ -> Array.foldl (\_ n -> n + sumGet million 0 0) 0 (Array.repeat 16 {}))
+    , time "sum x16, foldl" (\_ -> Array.foldl (\_ n -> n + Array.foldl (+) 0 million) 0 (Array.repeat 16 {}))
+    , time "search x1M, get" (\_ -> Array.foldl (\i n -> n + search sorted (modBy 3000000 (i * 7919)) 0 (Array.length sorted)) 0 million)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+time : String -> ({} -> Int) -> Task x {}
+time name work =
+    let
+        once best left =
+            if left == 0 then
+                Task.succeed best
+
+            else
+                Task.await Time.now <| \before ->
+                    let
+                        check =
+                            work {}
+                    in
+                    Task.await Time.now <| \after ->
+                        let
+                            ms =
+                                Int64.toInt (Time.inMilliseconds (Time.diff before after))
+                        in
+                        once
+                            (if ms < best.ms then
+                                { ms = ms, check = check }
+
+                             else
+                                best
+                            )
+                            (left - 1)
+    in
+    once { ms = 1000000, check = 0 } rounds
+        |> Task.andThen (\best -> Console.write (name ++ "\t" ++ String.fromInt best.ms ++ " ms\t" ++ String.fromInt best.check ++ "\n"))
+
+
+sumGet : Array Int -> Int -> Int -> Int
+sumGet array index total =
+    when Array.get index array is
+        Nothing ->
+            total
+
+        Just n ->
+            sumGet array (index + 1) (total + n)
+
+
+{-| The index of the first element not below `key`, between `lo` and `hi`. -}
+search : Array Int -> Int -> Int -> Int -> Int
+search array key lo hi =
+    if lo < hi then
+        let
+            mid =
+                (lo + hi) // 2
+        in
+        when Array.get mid array is
+            Just n ->
+                if n < key then
+                    search array key (mid + 1) hi
+
+                else
+                    search array key lo mid
+
+            Nothing ->
+                lo
+
+    else
+        lo

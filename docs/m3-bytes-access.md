@@ -384,3 +384,133 @@ For the next session, surveyed before anything is built, as Gilbert asked:
   `size`), D442 (the inliner, measured for the BEAM), D487 (off on
   JavaScript), and `harness/core-golden`'s `passed/` and `mono/`, which pin
   what it makes.
+
+## BA12 · `Array.get` and the inliner, surveyed
+
+Surveyed 2026-09-30 as §BA11.1 asked, nothing built. The programs are
+`bench/array-get/`: `src/Get.geng`, and `inline-knobs.patch`, four environment
+variables the survey added to the fork's `Core.Pass.Inline` and did not
+commit (`README.md` there lists them). `count-calls.c` counts calls per
+function in a native program.
+
+### BA12.1 · Inlining `Array.get` alone buys nothing natively
+
+`Array.get` is 28 nodes. With it opened by force at every call, the native loop
+that sums a million `Int`s through it is exactly as slow as before, and the C
+says why: the body is inlined, and the `Just` is still built, stored in a
+variable and then matched. The `when` is a `case` of the call; once the call
+is inlined it is a `case` of `let len = …; actual = … in case …`, and
+case-of-case (§TT11.1) fires only on a scrutinee that is itself a `case`. The
+leaves under the `let`s, `Nothing` and `Just (arr_get …)`, are known, and
+nothing reaches them. `Bytes.get` inlined *and* lost its `Just` in §BA11
+because D543 left its body with no `let` in front.
+
+One more fold reaches them: **a `case` of a `let` is the `let` of the `case`**
+(`case (let bs in e) of alts` ⟹ `let bs in case e of alts`, when no name the
+`let` binds is free in the branches). The `let`'s bindings were evaluated
+before the branch was chosen either way, so nothing moves in time. It is
+`GENG_INLINE_FLOAT` in the patch. With both, `bench/array-get`, best of seven, ms:
+
+| | native sum ×16 | native search | BEAM sum ×16 | BEAM search |
+|---|---:|---:|---:|---:|
+| today | 98 | 156 | 237 | 555 |
+| `Array.get` opened | 99 | 151 | 160 | 368 |
+| the fold alone | 97 | 155 | 237 | 555 |
+| **opened, and the fold** | **6** | **20** | 159 | 360 |
+| `Array.foldl`, the floor | 17 | | 278 | |
+
+Natively the two together are 16× on the sum and 8× on the search, and the
+sum through `get` beats `foldl`; either alone is nothing. On the BEAM, opening
+`Array.get` is a third off both, the remote call's cost, and the fold adds
+nothing: a tuple is cheap there. node has no inliner (D487) and does not move
+(55 ms and about 100–160 on the search, which varied from run to run by more
+than any change here).
+
+### BA12.2 · Who calls `Array.get`
+
+The four programs of §BA11.1 barely do. `map_sum`, `word_count` and
+`split_count` (`bench/native-languages`) call it only inside `String.join`, once a join;
+the BEAM's `bench/languages` never calls it. Counted with `count-calls.c`
+over one run each:
+
+| program | calls, all functions | `Array.get` | the `Just`s it builds, of all allocations |
+|---|---:|---:|---:|
+| self-compile (`bench/native-self`) | 1,123 M | 1.1 M | under 1% |
+| `geng fmt --check` (`bench/native-fmt`) | 1,162 M | **19.2 M** (10.5 M at `Int`) | 19 M of 213 M, 9% |
+
+At the micro's (98 − 6) / 16 M ≈ 5.8 ns a call, `geng fmt` spends about
+110 ms of its 3.7 s in `Array.get`'s calls and `Just`s, and the self-compile
+about 6 ms. Measured, interleaved and against one input (the self-compile's
+stage made by today's compiler for every column, since a stage the
+changed inliner makes is itself 3–15% bigger), best and median of 15, ms:
+
+| | today | `Array.get` opened | opened, and the fold | node |
+|---|---:|---:|---:|---:|
+| `geng fmt`, best | 3,709 | 3,737 | **3,591** | 4,305 |
+| `geng fmt`, median | 3,802 | 3,854 | **3,673** | 4,388 |
+| self-compile, best | 5,428 | 5,514 | 5,400 | 5,216 |
+| self-compile, median | 5,618 | 5,626 | 5,615 | 5,322 |
+
+`geng fmt` is 3.2–3.4% faster, 118 ms, what the count predicted (a
+second run of 15, beside §BA12.3's limit of 28: 3,727 against 3,575 best,
+3,812 against 3,648 median); the
+self-compile does not move. In `perf` `Array.get` does not appear at all:
+clang inlines the `static` C function into its callers, and what is left is
+the `Just`, charged to Boehm.
+
+### BA12.3 · The ways §BA11.1 named
+
+- **A larger `sizeLimit`.** The candidates called somewhere and over 24
+  (`GENG_INLINE_REPORT`) cluster just above it: `Array.map2` and
+  `Bytes.sliceBound` at 25, `Char.isDigit`, `isLower`, `isUpper` and
+  `String.startsWith` at 27, `Array.get` and `Array.set` at 28, then a
+  scatter from 30 up. `Char.isLower` alone is called 0.75–0.9 M times in each
+  of the two programs. At 28, with the fold, `Array.get` is opened
+  everywhere (`count-calls.c` finds no call left in `geng fmt`, and 8 M fewer
+  allocations), and yet `geng fmt` is not faster: 3,721 ms best of 15 against
+  3,727 today, where opening `Array.get` alone is 3,575 in the same run. What
+  the limit opens beside it gives the gain back: `Char.isLower` inlined into
+  `Char.isAlphaNum` makes that one a call it was not (11 K calls to 726 K),
+  and the executables are 2–4% bigger. The self-compile is level either way.
+  Past 28 nothing measured gains: at 40 the self-compile's executable grows
+  7% (1.96 to 2.11 MB) and neither program is faster.
+- **Not counting a cold branch.** `Array.get` has none to discount: its
+  negative-index arm is `add len index`, a primitive, and its `Nothing` arms are one node
+  each. Discounting both still leaves 26.
+- **Inlining only the hot branch, or `Array.get` split in `core`** (the
+  negative index moved to a `getFromEnd` called from the cold arm, in a
+  worktree at `.harness-work/core-array-get-split`). Either way one leaf of
+  the inlined body is a call, whose answer is not known, and case-of-case
+  refuses a scrutinee with an unknown leaf, so the `Just` stays in the hot arm
+  too. It would need case-of-case to leave the outer `case` around that one
+  leaf (copying the branches, or a join point for them), which is a larger
+  change than either fold here.
+- **`Array.get` without the negative index**, as D543 did for `Bytes.get`:
+  declined by D543 for `Array`, and not needed if the first way is taken.
+
+**The fold is what every way needs.** Without it, opening `Array.get` by any
+means is the BEAM's third and nothing natively; with it, opening is the
+16×. It is general: any inlined body that starts with a `let` and ends in
+known constructors had the same wall, and 48 of `core-golden`'s 153 items
+move under it alone, each a `let $m0 = case …` and a `case $m0` becoming one
+`case`. With `Array.get` also opened 134 move, since `core`'s own modules call
+it and every case's dependency digest changes.
+
+### BA12.4 · For Gilbert
+
+1. **Add the fold to `Core.Pass.Inline`**: a `case` of a `let` is the `let`
+   of the `case`, when the branches name nothing the `let` binds. *Leaning:
+   yes.* It moves no measured program on its own, and it is what lets any
+   inlined `Maybe`-answering function lose its `Just`.
+2. **How `Array.get` gets opened**: `sizeLimit` 28, which takes `Array.set`,
+   `Char.isDigit`/`isLower`/`isUpper` and `String.startsWith` with it; or
+   something that names `Array.get` alone. *Leaning: name it.* §BA12.3 says
+   the limit at 28 is no gain on `geng fmt` where naming `Array.get` alone is
+   4%. The way to name one is `core`'s, as `@prim` is (`core.md` §615): an
+   annotation accepted only in `core` that makes a binding a candidate
+   whatever its size, put on `Array.get` and on nothing else until a count
+   like §BA12.2's shows another.
+3. **Measured again when built**: all ten gates, `bench/languages` on the
+   BEAM (D442's numbers were taken at 24), `bench/array-get`, and the two
+   programs above; the split in the third way above goes to the register, to
+   come with a function that needs it.

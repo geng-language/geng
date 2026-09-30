@@ -6413,6 +6413,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       first**: call sites in loops, the four benchmarks with it inlined by
       hand, and the ways (a larger limit, not counting a cold branch, inlining
       the hot branch only, `Array.get` split in `core`).
+      *Surveyed 2026-09-30 (§BA12): inlining it alone removes nothing
+      natively, since case-of-case cannot see through the `let`s at the top
+      of its body; a fold of a `case` of a `let` does, and the two together
+      are 16× on a `get` loop and 3–4% on `geng fmt` (19 M calls). A limit of
+      28 opens it too but gains nothing on `geng fmt`. Two questions out
+      (§BA12.4): the fold, and naming `Array.get` by a `core`-only
+      annotation.*
+- [ ] **Case-of-case gives up on a leaf it cannot see** (`m3-bytes-access.md`
+      §BA12.3): a function whose cold arm is a call (`Array.get` split into a
+      hot arm and a `getFromEnd`) keeps its `Just` in the hot arm too, since
+      every leaf must be a known value. Leaving the outer `case` around the
+      one unknown leaf (the branches copied, or a join point) would open that
+      shape. Revisit with a function that needs it.
 - [ ] **A family of sized reads** (D542, §BA11): `bytes_get_u8` answers
       `UInt8` now; `u16`, `u32`, `f32` and `f64` with a byte order would each
       be one table row and one call on every backend (`getUint32(o, le)`,
