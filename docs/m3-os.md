@@ -665,6 +665,12 @@ left to the build.
   UTF-8 (Unicode §3.9, WHATWG's decoder, JavaScript's `TextDecoder`), so
   `E2 82` is one U+FFFD and `ED A0 80` three. `geng/beam`'s `text` gives one
   per byte; see the register.
+- *Reviewed by Gilbert 2026-09-30, in part.* On the two representations below:
+  a `Path` is bytes, and `Text` exists only because `core` has no cheap way to
+  read a byte, so `Path` is to become bytes alone once `core` has one. First a
+  survey, `m3-bytes-access.md`, which finds `get` and `slice` 20× to 100×
+  `Bytes.Decode` on every backend and a byte `Path` level with `Text`
+  natively. The other rules here are not yet reviewed.
 - **The surface** is §OS3's: `fromString`, `toString`, `fromBytes`, `toBytes`,
   `isAbsolute`, `components`, `filename` (with its extension, Rust's
   `file_name`), `extension`, `parent`, `append`, `withExtension` and

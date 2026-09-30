@@ -6376,6 +6376,28 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Bytes.get` and `Bytes.slice` over the existing `bytes_get_u8` and
       `Decode.bytes`, or a decoder the native backend does not allocate for,
       are the two ways out. Not decided.
+      *Surveyed 2026-09-30 in `m3-bytes-access.md`, from Gilbert's review of
+      D533 (`Path` to be bytes alone): `get` is 20× to 100× `Decode` a byte on
+      every backend, and a byte path splits natively as fast as `String`.
+      Six questions for Gilbert (§BA6). The self-compile spends 45% decoding
+      its stage (§BA5), which is this item's second way out.*
+      *Decided 2026-09-30 as D537–D541 (§BA8): `Bytes.get` (`Maybe UInt8`)
+      and `Bytes.slice`, `Array`'s rule for a negative index, and `Os.Path`
+      as bytes alone. The §BA5 finding is to be revisited with Gilbert, not
+      left here.*
+- [ ] **`Bytes.indexOf` and `Bytes.fromArray`** (D540, `m3-bytes-access.md`
+      §BA3): not built. `indexOf` in Geng took node's path split from 116 to
+      80 ms and moved nothing else; as a primitive it would be `memchr`,
+      `Uint8Array.indexOf` and `binary:match`. `fromArray` has two sites in
+      the tree, each `Encode.sequence` of `unsignedInt8`s. Each comes with a
+      program that shows the need.
+- [ ] **A `Maybe` a byte on node** (`m3-bytes-access.md` §BA4): with no
+      inliner on JavaScript (D487), a function answering `Maybe` costs node a
+      `Just` a call, which V8 does not remove: 99.6 ms per 16 MiB against 7.1
+      for the read. With the inliner the `Just` goes (161 → 93 ms), and what
+      is left is `&&` emitted as a function called in place, `pre-m3-js.md`
+      §JS7's second way, not built.
+      *To be revisited with Gilbert (§BA8), not left here.*
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker
