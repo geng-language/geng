@@ -577,3 +577,64 @@ under its `let`s, made a path past Erlang's 255 characters. A name that long
 now has its path replaced by two 28-bit FNV-1a hashes of it after a `Q`, which
 no path contains; every name under the limit is as it was. The limit was
 always there; nothing before D544 nested deeply enough to reach it.
+
+## BA15 · Protobuf's reader on `get`: sizing it first (D549)
+
+Gilbert answered §BA5 on 2026-10-01: its first way, before D525.
+
+- **D549 · `core-wire`'s and `protobuf`'s byte-level reading moves to
+  `Bytes.get` and `Bytes.slice`** (§BA5's first way), ahead of D525's
+  survey.
+
+**What it is.** `Bytes.Decode` never says where it is, so nothing inside a
+`D.Decoder` can call `get`: `Protobuf.Wire.varintStep` and
+`Protobuf.Decode.fields` advance only through `D.unsignedInt8` and `D.bytes`.
+D549 is therefore not a change to the two loops but to the reader under them:
+`Protobuf.Decode`'s `Decoder` (opaque, so its API stays) reads from a cursor,
+the bytes and an offset, and answers the value and the offset after it; the
+decoding half of `Protobuf.Wire` with it, and `Geng.Core.Wire`'s header
+(`header`, `version`), which uses `Bytes.Decode` directly. `Geng.Core.V7`,
+generated over the API, does not change. An `Error`'s offset (D187), now found
+as "`back` bytes before where the decoder is", is the cursor itself.
+
+**How big it can be.** `bench/wire-decode` reads `bench/native-self`'s stage
+(85 files, 4,015,380 bytes) through five columns, each in a process of its
+own, natively under clang and on node, best of seven; every column's answer
+agrees across the two targets, and the two walkers agree with each other.
+
+| ms | native | node |
+|---|---:|---:|
+| `read`: `Geng.Core.Wire.read`, all the C backend does with a file | 2,818 | 4,450 |
+| `decode`: `Protobuf.Decode.decode` alone | 1,179 | 1,665 |
+| `decode-encode`: and `Protobuf.Encode.encode` of what was read, a file at a time | 2,294 | 3,823 |
+| `walk-decode`: every message and field, through `Bytes.Decode`, building nothing | 566 | 573 |
+| `walk-get`: the same through `get` and `slice` | 8 | 145 |
+
+The walkers go into a length-delimited field when `v7.proto` says it holds a
+message (`gen.py` writes the table as `src/Schema.geng`), read packed numbers
+one by one, and slice bytes and strings; what they add up is a count of fields
+and each varint's low bits, so that neither is dead code.
+
+What the table says:
+
+1. **Reading is 47% of the self-compile natively**: `read`'s 2.8 s of the 6.05
+   s `bench/native-self` gave in the same session (node 5.6 s). By
+   difference, `canonical`'s comparison, the header and building Core take
+   about 0.5 s of it; decoding 1.2 s; and **the re-encode the profile
+   compares against 1.1 s, as much as decoding** (2.2 s on node, more than
+   decoding). A `perf` profile of the self-compile gave the re-encode 14% and
+   `Bytes.Decode`'s steps 29%, which charged it less than this does; the
+   column is the measurement.
+2. **What D549 can take out is the stepping, about half of `decode`.**
+   `walk-decode` is `Bytes.Decode`'s cost for every byte and field with
+   nothing built, 566 ms natively; `walk-get` does the same work in 8. A
+   reader on a cursor keeps everything else `decode` does (the field table,
+   each `Field`'s `read`, the records `V7` builds, a `String` a name), so the
+   saving is at most about 560 ms natively, a tenth of the self-compile, and
+   about 430 ms on node, where a `get` still answers a `Just` a byte (§BA4).
+3. **The re-encode is untouched by D549**, and is as large. §BA16 will put
+   the ways to it to Gilbert; nothing is decided here.
+
+Building the reader is the next step, measured by `bench/wire-decode`'s
+`decode` and `read` columns and by `bench/native-self` and `bench/native-fmt`,
+with the `proto`, `wire`, `cache`, `suites` and `run` gates.

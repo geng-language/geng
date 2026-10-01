@@ -6409,6 +6409,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and `Bytes.slice`, `Array`'s rule for a negative index, and `Os.Path`
       as bytes alone. The §BA5 finding is to be revisited with Gilbert, not
       left here.*
+      *2026-10-01: Gilbert took §BA5's first way as D549 (§BA15), the
+      protobuf reader on `get` and `slice`, ahead of D525. Measured first
+      (`bench/wire-decode`): reading is 47% of the native self-compile, and
+      `Bytes.Decode`'s stepping, what D549 removes, about half of decoding
+      (566 ms of 1,179; 8 through `get`). The re-encode `canonical` compares
+      against costs as much as decoding and is not D549's (§BA16, to come).*
 - [x] **`Bytes.flatten` allocates a record a piece** (`m3-bytes-access.md`
       §BA9): its fold carries `{ t, offset }`, a Boehm allocation a piece
       natively, and it is most of why a byte `Path`'s `parent` is 118 ms per

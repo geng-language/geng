@@ -1,0 +1,45 @@
+module Run exposing (run)
+
+{-| One of `Walk`'s columns, `runs` times over the same files, and a line: its
+best time in milliseconds and its answer.
+-}
+
+import Bytes exposing (Bytes)
+import Int64
+import Task exposing (Task)
+import Time
+import Walk
+
+
+run : String -> Int -> Array { name : String, data : Bytes } -> Task String String
+run name runs files =
+    when Walk.column name files is
+        Nothing ->
+            Task.fail ("no column " ++ name ++ "; there are " ++ String.join ", " Walk.names)
+
+        Just c ->
+            Array.repeat runs {}
+                |> Array.map (\_ -> once files c)
+                |> Task.sequence
+                |> Task.map
+                    (\results ->
+                        let
+                            best =
+                                results |> Array.map .ms |> Array.minimum |> Maybe.withDefault 0
+
+                            answer =
+                                results |> Array.first |> Maybe.map .answer |> Maybe.withDefault 0
+                        in
+                        c.name ++ " " ++ String.fromInt best ++ " " ++ String.fromInt answer ++ "\n"
+                    )
+
+
+once : Array { name : String, data : Bytes } -> Walk.Column -> Task x { ms : Int, answer : Int }
+once files c =
+    Task.await Time.now <| \before ->
+    let
+        answer =
+            c.run files
+    in
+    Task.await Time.now <| \after ->
+        Task.succeed { ms = Int64.toInt (Time.inMilliseconds (Time.diff before after)), answer = answer }

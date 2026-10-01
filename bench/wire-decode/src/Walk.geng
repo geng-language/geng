@@ -1,0 +1,383 @@
+module Walk exposing (Column, column, names)
+
+{-| What reading a stage costs, column by column (`docs/m3-bytes-access.md`
+§BA15). Each column takes every file's bytes and answers a number, so that
+nothing it does is dead and the two walkers can be checked against each other.
+
+  - `read` is `Geng.Core.Wire.read`, what the C backend does with a file: the
+    header, `Protobuf.Decode.canonical`, and Core built from what was read.
+  - `decode` is `Protobuf.Decode.decode` alone, the reader without the profile.
+  - `decode-encode` is `decode` and then `Protobuf.Encode.encode` of what was
+    read, a file at a time as `canonical` does it, so that the profile's other
+    half is this column less `decode`.
+  - `walk-decode` goes into every message and over every field through
+    `Bytes.Decode`, as `Protobuf.Decode` steps, building nothing.
+  - `walk-get` does the same through `Bytes.get` and `Bytes.slice`: the floor
+    a reader on a cursor starts from.
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Bytes.Decode as D
+import Geng.Core.V7 as V7
+import Geng.Core.Wire as Wire
+import Protobuf.Decode
+import Protobuf.Encode
+import Schema
+import UInt8
+
+
+type alias Column =
+    { name : String
+    , run : Array { name : String, data : Bytes } -> Int
+    }
+
+
+names : Array String
+names =
+    [ "read", "decode", "decode-encode", "walk-decode", "walk-get" ]
+
+
+{-| The column of that name. Each runs in a process of its own, so that no
+column collects a heap another left behind.
+-}
+column : String -> Array { name : String, data : Bytes } -> Maybe Column
+column name files =
+    when name is
+        "read" ->
+            Just { name = name, run = sum read }
+
+        "decode" ->
+            Just { name = name, run = sum decode }
+
+        "decode-encode" ->
+            Just { name = name, run = sum decodeEncode }
+
+        "walk-decode" ->
+            Just { name = name, run = sum walkDecode }
+
+        "walk-get" ->
+            Just { name = name, run = sum walkGet }
+
+        _ ->
+            Nothing
+
+
+sum : ({ name : String, data : Bytes } -> Int) -> Array { name : String, data : Bytes } -> Int
+sum each files =
+    Array.foldl (\file acc -> acc + each file) 0 files
+
+
+isProgram : String -> Bool
+isProgram name =
+    name == "program.corepb"
+
+
+{-| Version 7 and both kinds are one byte each after the eight of the magic. -}
+headerSize : Int
+headerSize =
+    10
+
+
+body : Bytes -> Bytes
+body data =
+    Bytes.slice headerSize (Bytes.length data) data
+
+
+root : String -> Int
+root name =
+    if isProgram name then
+        Schema.program
+
+    else
+        Schema.module_
+
+
+
+-- THE READER
+
+
+read : { name : String, data : Bytes } -> Int
+read file =
+    if isProgram file.name then
+        when Wire.readProgram file.data is
+            Ok _ ->
+                1
+
+            Err _ ->
+                -1000000
+
+    else
+        when Wire.read file.data is
+            Ok _ ->
+                1
+
+            Err _ ->
+                -1000000
+
+
+decode : { name : String, data : Bytes } -> Int
+decode file =
+    if isProgram file.name then
+        when Protobuf.Decode.decode V7.decodeProgram (body file.data) is
+            Ok _ ->
+                1
+
+            Err _ ->
+                -1000000
+
+    else
+        when Protobuf.Decode.decode V7.decodeModule (body file.data) is
+            Ok _ ->
+                1
+
+            Err _ ->
+                -1000000
+
+
+
+decodeEncode : { name : String, data : Bytes } -> Int
+decodeEncode file =
+    if isProgram file.name then
+        when Protobuf.Decode.decode V7.decodeProgram (body file.data) is
+            Ok value ->
+                Bytes.length (Protobuf.Encode.encode V7.encodeProgram value)
+
+            Err _ ->
+                -1000000
+
+    else
+        when Protobuf.Decode.decode V7.decodeModule (body file.data) is
+            Ok value ->
+                Bytes.length (Protobuf.Encode.encode V7.encodeModule value)
+
+            Err _ ->
+                -1000000
+
+
+
+-- WALKING THROUGH Bytes.get
+
+
+walkGet : { name : String, data : Bytes } -> Int
+walkGet file =
+    let
+        data =
+            body file.data
+    in
+    walk (root file.name) data 0 (Bytes.length data) 0
+
+
+{-| Every field of one message between `at` and `end`; the answer is `acc` plus
+one for each field and each packed number, plus each varint's low bits.
+-}
+walk : Int -> Bytes -> Int -> Int -> Int -> Int
+walk message data at end acc =
+    if at >= end then
+        acc
+
+    else
+        let
+            tag =
+                varintValue data at
+
+            afterTag =
+                varintEnd data at
+        in
+        when Bitwise.and tag 7 is
+            0 ->
+                walk message data (varintEnd data afterTag) end (acc + 1 + Bitwise.and (varintValue data afterTag) 0xFFFF)
+
+            1 ->
+                walk message data (afterTag + 8) end (acc + 1)
+
+            5 ->
+                walk message data (afterTag + 4) end (acc + 1)
+
+            2 ->
+                let
+                    start =
+                        varintEnd data afterTag
+
+                    stop =
+                        start + varintValue data afterTag
+
+                    kind =
+                        Schema.child message (Bitwise.shiftRightZfBy 3 tag)
+                in
+                if kind > 0 then
+                    walk message data stop end (walk kind data start stop (acc + 1))
+
+                else if kind == -1 then
+                    walk message data stop end (packed data start stop (acc + 1))
+
+                else
+                    walk message data stop end (acc + 1 + Bytes.length (Bytes.slice start stop data))
+
+            _ ->
+                -1000000
+
+
+packed : Bytes -> Int -> Int -> Int -> Int
+packed data at end acc =
+    if at >= end then
+        acc
+
+    else
+        packed data (varintEnd data at) end (acc + 1 + Bitwise.and (varintValue data at) 0xFFFF)
+
+
+byte : Bytes -> Int -> Int
+byte data at =
+    when Bytes.get at data is
+        Just b ->
+            UInt8.toInt b
+
+        Nothing ->
+            0
+
+
+{-| Where the varint at `at` ends. -}
+varintEnd : Bytes -> Int -> Int
+varintEnd data at =
+    if Bitwise.and (byte data at) 0x80 == 0 then
+        at + 1
+
+    else
+        varintEnd data (at + 1)
+
+
+{-| The low 28 bits of the varint at `at`, which is all a stage's tags and
+lengths need. -}
+varintValue : Bytes -> Int -> Int
+varintValue data at =
+    varintFrom data at 0 0
+
+
+varintFrom : Bytes -> Int -> Int -> Int -> Int
+varintFrom data at shift acc =
+    let
+        b =
+            byte data at
+
+        value =
+            if shift < 28 then
+                Bitwise.or acc (Bitwise.shiftLeftBy shift (Bitwise.and b 0x7F))
+
+            else
+                acc
+    in
+    if Bitwise.and b 0x80 == 0 then
+        value
+
+    else
+        varintFrom data (at + 1) (shift + 7) value
+
+
+
+-- WALKING THROUGH Bytes.Decode
+
+
+walkDecode : { name : String, data : Bytes } -> Int
+walkDecode file =
+    let
+        data =
+            body file.data
+    in
+    D.decode (fields (root file.name) (Bytes.length data) 0) data
+        |> Maybe.withDefault -1000000
+
+
+{-| `walk`, as a decoder over the next `length` bytes. -}
+fields : Int -> Int -> Int -> D.Decoder Int
+fields message length start =
+    D.loop { left = length, acc = start }
+        (\state ->
+            if state.left <= 0 then
+                D.succeed (D.Done state.acc)
+
+            else
+                varint
+                    |> D.andThen
+                        (\tag ->
+                            let
+                                left =
+                                    state.left - tag.size
+                            in
+                            when Bitwise.and tag.value 7 is
+                                0 ->
+                                    D.map (\v -> D.Loop { left = left - v.size, acc = state.acc + 1 + Bitwise.and v.value 0xFFFF }) varint
+
+                                1 ->
+                                    D.map (\_ -> D.Loop { left = left - 8, acc = state.acc + 1 }) (D.bytes 8)
+
+                                5 ->
+                                    D.map (\_ -> D.Loop { left = left - 4, acc = state.acc + 1 }) (D.bytes 4)
+
+                                2 ->
+                                    varint
+                                        |> D.andThen
+                                            (\len ->
+                                                let
+                                                    kind =
+                                                        Schema.child message (Bitwise.shiftRightZfBy 3 tag.value)
+
+                                                    next acc =
+                                                        D.Loop { left = left - len.size - len.value, acc = acc }
+                                                in
+                                                if kind > 0 then
+                                                    D.map next (fields kind len.value (state.acc + 1))
+
+                                                else if kind == -1 then
+                                                    D.map next (packedDecode len.value (state.acc + 1))
+
+                                                else
+                                                    D.map (\b -> next (state.acc + 1 + Bytes.length b)) (D.bytes len.value)
+                                            )
+
+                                _ ->
+                                    D.fail
+                        )
+        )
+
+
+packedDecode : Int -> Int -> D.Decoder Int
+packedDecode length start =
+    D.loop { left = length, acc = start }
+        (\state ->
+            if state.left <= 0 then
+                D.succeed (D.Done state.acc)
+
+            else
+                D.map (\v -> D.Loop { left = state.left - v.size, acc = state.acc + 1 + Bitwise.and v.value 0xFFFF }) varint
+        )
+
+
+{-| A varint's low 28 bits and its size, stepping a byte at a time as
+`Protobuf.Wire.varint` does. -}
+varint : D.Decoder { value : Int, size : Int }
+varint =
+    D.loop { value = 0, size = 0 }
+        (\state ->
+            D.map
+                (\b ->
+                    let
+                        shift =
+                            7 * state.size
+
+                        value =
+                            if shift < 28 then
+                                Bitwise.or state.value (Bitwise.shiftLeftBy shift (Bitwise.and b 0x7F))
+
+                            else
+                                state.value
+                    in
+                    if Bitwise.and b 0x80 == 0 then
+                        D.Done { value = value, size = state.size + 1 }
+
+                    else
+                        D.Loop { value = value, size = state.size + 1 }
+                )
+                (D.map UInt8.toInt D.unsignedInt8)
+        )
