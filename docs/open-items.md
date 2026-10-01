@@ -6415,6 +6415,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Bytes.Decode`'s stepping, what D549 removes, about half of decoding
       (566 ms of 1,179; 8 through `get`). The re-encode `canonical` compares
       against costs as much as decoding and is not D549's (§BA16, to come).*
+      *Surveyed 2026-10-01 (§BA16): `Diagnose`, which checks C10's rules as
+      it reads, costs 9% over `Strict` where the re-encode and comparison
+      cost 99% (126% on node), and it agrees with the comparison on every
+      file in the tree and 4,080 mutated ones. Four questions for Gilbert
+      (§BA16.1), leaning: `canonical` decides by `Diagnose`, then D549.*
 - [x] **`Bytes.flatten` allocates a record a piece** (`m3-bytes-access.md`
       §BA9): its fold carries `{ t, offset }`, a Boehm allocation a piece
       natively, and it is most of why a byte `Path`'s `parent` is 118 ms per

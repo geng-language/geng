@@ -638,3 +638,102 @@ What the table says:
 Building the reader is the next step, measured by `bench/wire-decode`'s
 `decode` and `read` columns and by `bench/native-self` and `bench/native-fmt`,
 with the `proto`, `wire`, `cache`, `suites` and `run` gates.
+
+## BA16 · The re-encode `canonical` compares against
+
+§BA15 found that `canonical`'s re-encode costs as much as decoding. Gilbert
+asked for this survey before D549's reader is built (2026-10-01), since what it
+decides changes what that reader carries.
+
+**Why it re-encodes.** D175 (`m1b-protobuf.md` §Q2, §Q10) made the generated
+codec ordinary proto3 and C10's profile a check beside it: decode in `Strict`
+mode (an unknown field or enum number refused), encode what was read, and
+compare the bytes. §Q2 measured that this refuses everything the Haskell reader
+refuses, and accepted the cost unmeasured: "a canonical read does roughly twice
+a plain decode's work … paid only where the profile is wanted". D187 (§Q16)
+then gave `Protobuf.Decode` a third mode, `Diagnose`: `Strict`, with each of
+C10's rules checked as its field is read, knowing what the field is (tag
+order, a field written twice, two members of a `oneof`, a varint longer than
+it needs or out of its type's range, a default written, numbers not packed, a
+map entry incomplete). It runs only after the comparison has failed, to name
+the rule, and the comparison decides; if `Diagnose` finds nothing the answer is
+`ReencodingDiffers` at the first byte that differs.
+
+**What each part costs.** `bench/wire-decode` gained four columns: `canonical`
+alone, and `strict` and `diagnose`, each mode read alone through a copy of the
+package `run.py` makes to expose them (two functions added, nothing else), and
+`agree` (below). Best of three, the stage of §BA15:
+
+| ms | native | node |
+|---|---:|---:|
+| `read` | 2,762 | 4,451 |
+| `canonical` | 2,240 | 3,734 |
+| `decode` (`Conforming`) | 1,134 | 1,658 |
+| `strict` | 1,126 | 1,649 |
+| `diagnose` | 1,230 | 1,819 |
+| `decode-encode` | 2,287 | 3,754 |
+
+**Checking the rules while reading costs 9% (native) and 10% (node) over
+`Strict`; re-encoding and comparing cost 99% and 126%.** `canonical` less
+`strict` is 1,114 ms natively and 2,085 on node, and of that the comparison is
+about 100 ms; the rest is `Protobuf.Encode`. A `perf` of `decode-encode`
+natively puts a third of the encode in building the `Encoder`'s tree
+(`message`, `repeated`, `tagged`, a `Sized` a field) and two thirds in
+`Bytes.Encode.write` walking it.
+
+**Does `Diagnose` accept what the comparison accepts?** That is the whole
+question, since `Diagnose` was written to name a rule, and the comparison to
+decide. The evidence:
+
+- **Every comparison that fails in the tree is explained by a rule.** Only
+  input that decodes and re-encodes differently reaches `Diagnose`, and there
+  are 31 such in the tree, the rows and files whose answer is a `NotCanonical`
+  rule: 20 in `accept/protobuf-messages`, 6 in `accept/protobuf-edges`, and 5
+  of `wire.py`'s authored files. `Diagnose` names a rule for each, and no
+  expected output anywhere is `ReencodingDiffers`.
+- **Every valid file is accepted**: the 85 of the stage, on both targets.
+- **`agree` mutates each file 48 ways** (a bit flipped, a byte removed, a byte
+  inserted, a span repeated, a varint made a byte longer, two spans swapped,
+  at positions from a hash) and asks both: of 4,080 mutated files, `canonical`
+  accepts 338 (edits inside a string or bytes value, mostly) and **the two
+  disagree on none**, natively and on node alike.
+- **The one input known to separate them** is §Q16's signalling `float` NaN on
+  JavaScript (`open-items.md`): its bits change on the way through a JS number,
+  so the comparison refuses it and `Diagnose` would accept it. That is
+  `Float32` on JS losing a bit, not a rule of C10's, and Core's schema has no
+  implicit-presence `float`.
+
+**The ways.**
+
+1. **`canonical` decides by `Diagnose`, in one pass, and does not re-encode.**
+   The refusals keep their offsets and rules, and the profile is what it was.
+   The comparison becomes what holds `Diagnose` to the profile, as a test and
+   not at run time: the protobuf cases already do it row by row, and `agree`'s
+   mutation check would join `harness/proto.py` or `wire.py` over the corpus's
+   `.corepb` files, failing on any disagreement. `Strict` then has no reader
+   (it was `canonical`'s first pass) and goes; `ReencodingDiffers` goes with
+   the comparison. Natively a read goes from about 2.8 s to 1.75 s over the
+   stage, a sixth of the self-compile, and on node from 4.5 to 2.5. D549's
+   cursor reader then carries two modes, `Conforming` and `Diagnose`.
+2. **A trusted read without the profile**: a backend reads its own stage with
+   `Strict` alone, since the front end wrote it and the `wire` and `cache`
+   gates hold the writer. It is about 100 ms faster than the first way and
+   gives up the one check that stands between a backend and a stage some other
+   writer made; the first way keeps it for 9%.
+3. **A faster `Protobuf.Encode`**: an encoder that writes into a buffer rather
+   than building a tree for `Bytes.Encode` to walk. It is what every writer
+   of Core pays (the Geng passes, the cache), and once the first way is
+   built no reader pays it. It has no program asking for it yet.
+
+### BA16.1 · For Gilbert
+
+1. **`canonical` decides by `Diagnose` and stops re-encoding (way 1)**, with
+   the comparison kept as a gate over the corpus and mutated files, `Strict`
+   and `ReencodingDiffers` removed? *Leaning: yes.* It halves a read for 9%
+   and keeps every refusal and its reason.
+2. **No trusted read (way 2).** *Leaning: no*: the first way leaves it 100 ms
+   to gain and costs it the profile's check.
+3. **A faster encoder (way 3) goes to the register**, to come with a program
+   whose writing shows it. *Leaning: yes.*
+4. **The order: way 1, then D549's reader on a cursor**, so that the reader is
+   written for the two modes that will remain. *Leaning: yes.*
