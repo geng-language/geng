@@ -644,22 +644,27 @@ left to the build.
   written plainly: its components joined by one separator, after one for the
   root. Rust's `parent` keeps the prefix as written; nothing in §OS3's census
   depends on that, and keeping it costs an offset array on every path.
+  *Reviewed by Gilbert 2026-10-01 and changed, as D548 (§OS23): with a `Path`
+  bytes and a slice a view, `parent` and `append` keep the bytes as written
+  and cost nothing more, and are faster. Equality stays the components'.*
 - **Components.** Repeated separators, a `.` and a trailing separator are not
   components. **`..` is one, and nothing resolves it**, because when `a` is a
   link to `x/y`, `a/..` is `x`: node's `fromPosixString` normalizes
   `a/../b` to `b`, which is wrong for that tree. This is Rust's
   `components()`, except that a leading `./` is dropped as well, so `./a`
-  equals `a`.
+  equals `a`. *Reviewed by Gilbert 2026-10-01 and kept.*
 - **Equality and order are the components'** (P6's "platform-defined"). On
   Linux, a component compares by its bytes, so `a` and `A` differ (P9). Absolute
   paths come first, then component by component, a prefix first. Comparing
   components rather than the whole byte string puts a directory just before
   what it holds: `a`, `a/b`, `a-b`, where the bytes would give `a-b` before
-  `a/b`.
+  `a/b`. *Reviewed by Gilbert 2026-10-01 and kept.*
 - **`append child base`** takes the child as relative to the base even when it
   is absolute, as node's `append` does and Rust's and Python's `join` do not:
   a name read from outside cannot reach out of the directory it is appended
-  to by starting with `/`. It can still name `..`.
+  to by starting with `/`. It can still name `..`. *Reviewed by Gilbert
+  2026-10-01 and kept, with the reason changed (§OS23): `append` never
+  discards its base. It is not a fence, since `..` still leaves.*
 - **Text is repaired by maximal subparts.** `toString`, `filename` and
   `extension` give U+FFFD for each maximal subpart of a sequence that is not
   UTF-8 (Unicode §3.9, WHATWG's decoder, JavaScript's `TextDecoder`), so
@@ -673,8 +678,8 @@ left to the build.
   read a byte, so `Path` is to become bytes alone once `core` has one. First a
   survey, `m3-bytes-access.md`, which finds `get` and `slice` 20× to 100×
   `Bytes.Decode` on every backend and a byte `Path` level with `Text`
-  natively. Point 5, the repair, was reviewed the same day (§OS22). The
-  other rules here are not yet reviewed.
+  natively. Point 5, the repair, was reviewed the same day (§OS22), and the
+  other four on 2026-10-01 (§OS23).
 - **The surface** is §OS3's: `fromString`, `toString`, `fromBytes`, `toBytes`,
   `isAbsolute`, `components`, `filename` (with its extension, Rust's
   `file_name`), `extension`, `parent`, `append`, `withExtension` and
@@ -1249,3 +1254,62 @@ bytes; one run under a UTF-8 locale with EUC-KR variables does not, and
 (Gilbert). On node, `process.argv` and `process.env` are strings before Geng
 sees them (§OS6), so the byte forms are `os`'s and `beam`'s, not `node`'s.
 D533's points 1–4 are still to be reviewed.
+
+## OS23 · D548: `parent` and `append` keep the bytes as written; the rest of D533 reviewed
+
+Gilbert reviewed D533's first four points on 2026-10-01 (§OS17), after `Path`
+became bytes alone (D541) and `Bytes.get` came to inline (D542, D543).
+
+**D548 · `parent` and `append` keep the bytes they are given as written.**
+D533 wrote every path these two make plainly, because a `Text` path that kept
+its text would have had to carry an offset for every component. A `Path` is
+bytes now and `Bytes.slice` is a view, so that reason is gone:
+
+- `parent` is a slice of the path's own bytes up to the end of the component
+  before the last, found by walking back over separators and `.`s, or `/` when
+  that leaves nothing of an absolute path. So the parent of `/usr//lib/./x.so`
+  is `/usr//lib`, and the parents of `./a/./b/.` are `./a` and the empty path.
+  The separators after that component are not kept, as Rust's `parent` does
+  not keep them.
+- `append` is the base's bytes, a separator unless the base is empty or ends in
+  one, and the child's bytes, less the separators that start it, so that an
+  absolute child is relative in its bytes as in its components. `/a/` with
+  the empty path appended is `/a/`.
+- Equality and order stay the components' (D533). A path's bytes always split
+  into its components, so a built path is the path its own bytes are, and
+  `accept/os-path` checks that over nine built paths.
+- `link/` and `link` stay equal, though to the platform the first is the
+  directory a symbolic link names and the second the link. Rust and Python
+  compare them the same way, and `toBytes` hands the platform what was
+  written. `Os.Path`'s documentation says so.
+- `withExtension` and `relativeTo` still write plainly, since each makes bytes
+  that were not there before.
+
+Measured first, as Gilbert asked, with `bench/os-survey/path.py`, per 100,000,
+best of seven, natively against node's `FileSystem.Path`:
+
+| | `fromString` | `filename`, `extension` | `parent` | `append` |
+|---|---:|---:|---:|---:|
+| written plainly (§BA11) | 51 | 39 | 74 | 73 |
+| `append` as written | 51–52 | 38–39 | 73 | 52 |
+| **both as written** | **51–53** | **39–41** | **56–58** | **52–53** |
+| node, `FileSystem.Path` | 71–76 | 68–72 | 91–97 | 57–60 |
+
+`append` was the one row node led; a byte `Path` is now faster than node on
+every row.
+
+**Points 2–4 kept.** `..` is a component and nothing resolves it; equality and
+order are the components', each by its bytes. `append` takes an absolute child
+as relative, but the reason is no longer "a name read from outside cannot
+reach out", which reads as a promise of safety that `..` breaks: it is that
+`append` never discards its base, and a path meant to replace one is used in
+its place. `Os.Path`'s documentation says it is not a fence.
+
+**How it is held.** `accept/os-path` gains five rows: the parent as written,
+the parents of `./a/./b/.`, `append` as written, an absolute child appended to
+the empty path, and the nine built paths read back as themselves, which fails
+when `append` keeps an absolute child's separators (checked). `append empty`
+is now `/a/`. The ten gates other than `fmt-fuzz` (no syntax changed) pass,
+4,714 s, `beam` after a second run alone: under the full load its one failure
+was `interop/otp-state-machine`'s timer line, the flake already registered.
+No golden moved: `core-golden` does not pin `os`.

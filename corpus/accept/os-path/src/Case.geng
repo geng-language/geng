@@ -77,6 +77,19 @@ parents path found =
             found
 
 
+{-| Paths that `parent` and `append` build, each of which should be the path
+its own bytes are.
+-}
+built : Array Path
+built =
+    [ p "" |> Path.append (p "//c")
+    , p "/a/" |> Path.append (p "")
+    , p "a/." |> Path.append (p "./b")
+    , p "/" |> Path.append (p "x")
+    ]
+        ++ Array.mapAndKeepJust Path.parent [ p "//x", p "a/..", p "./a/./b/.", p "/usr//lib/./x.so", p "a//" ]
+
+
 results : Array { name : String, value : String }
 results =
     [ { name = "absolute", value = parts (p "/home/me/file.md") }
@@ -94,12 +107,17 @@ results =
     , { name = "parent of ./a", value = showMaybe (Path.parent (p "./a")) }
     , { name = "parent of a/..", value = showMaybe (Path.parent (p "a/..")) }
     , { name = "parent of empty", value = showMaybe (Path.parent (p "")) }
+    , { name = "parent as written", value = showMaybe (Path.parent (p "/usr//lib/./x.so")) }
+    , { name = "parents of ./a/./b/.", value = String.join " " (parents (p "./a/./b/.") []) }
     , { name = "append", value = show (p "/a/b" |> Path.append (p "c.d")) }
     , { name = "append onto a trailing separator", value = show (p "dir/" |> Path.append (p "x")) }
     , { name = "append an absolute path", value = show (p "/a" |> Path.append (p "//c/d")) }
     , { name = "append onto empty", value = show (p "" |> Path.append (p "c")) }
     , { name = "append empty", value = show (p "/a/" |> Path.append (p "")) }
     , { name = "append ..", value = show (p "a" |> Path.append (p "../b")) }
+    , { name = "append as written", value = show (p "a/./b" |> Path.append (p "c//d/")) }
+    , { name = "append an absolute path onto empty", value = parts (p "" |> Path.append (p "//c")) }
+    , { name = "built paths read back as themselves", value = boolText (Array.all (\q -> Path.fromBytes (Path.toBytes q) == q) built) }
     , { name = "withExtension", value = show (Path.withExtension "md" (p "a/b.txt")) }
     , { name = "withExtension empty", value = show (Path.withExtension "" (p "a/b.tar.gz")) }
     , { name = "withExtension of a dot file", value = show (Path.withExtension "x" (p ".hidden")) }

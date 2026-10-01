@@ -43,8 +43,14 @@ component, each by its bytes, so a directory sorts just before what it holds.
 `..` is not resolved, because that is not a question of text: when `a` is a
 link to `x/y`, `a/..` is `x`, not the working directory.
 
-A path that [`parent`](#parent), [`append`](#append),
-[`withExtension`](#withExtension) or [`relativeTo`](#relativeTo) makes is
+Equal paths can still mean different things to the platform. When `link` is a
+symbolic link to a directory, `link/` is the directory and `link` the link
+itself, though the two paths are equal. [`toBytes`](#toBytes) keeps the
+trailing separator, so the platform is handed what was written.
+
+[`parent`](#parent) and [`append`](#append) keep the bytes they are given as
+they were written, so the parent of `/usr//lib/x.so` is `/usr//lib`. A path
+that [`withExtension`](#withExtension) or [`relativeTo`](#relativeTo) makes is
 written plainly: its components joined by one separator, after one for the
 root.
 
@@ -209,19 +215,35 @@ extensionAsBytes path =
 
 {-| The path without its last component, or `Nothing` when it has none. The
 parent of a relative path of one component is the empty path, which is the
-working directory.
+working directory. It is the path's own bytes up to the end of the component
+before the last, as written.
 
     Path.parent (Path.fromString "/usr/lib/") -- Just "/usr"
     Path.parent (Path.fromString "/usr") -- Just "/"
     Path.parent (Path.fromString "/") -- Nothing
 -}
 parent : Path -> Maybe Path
-parent (Path { absolute, names }) =
+parent (Path { absolute, names, bytes }) =
     if Array.isEmpty names then
         Nothing
 
     else
-        Just (plain absolute (Array.dropLast 1 names))
+        let
+            end =
+                nameEnd bytes (nameStart bytes (nameEnd bytes (Bytes.length bytes)))
+        in
+        Just
+            (Path
+                { absolute = absolute
+                , names = Array.dropLast 1 names
+                , bytes =
+                    if end == 0 && absolute then
+                        separatorBytes
+
+                    else
+                        Bytes.slice 0 end bytes
+                }
+            )
 
 
 -- OTHER PATHS
@@ -232,14 +254,43 @@ parent (Path { absolute, names }) =
     Path.fromString "/home/me" |> Path.append (Path.fromString "notes.txt")
         -- "/home/me/notes.txt"
 
-The first path is always taken as relative to the second. An absolute one does
-not replace it, as it would in Rust or Python: `node`'s `append` did not, and a
-name read from outside a program cannot reach out of the directory it is
-appended to by starting with `/`. It can still name `..`.
+The first path is always taken as relative to the second, so `append` never
+discards its base: an absolute first path does not replace the second, as it
+would in Rust or Python, and `node`'s `append` did not either. A path meant to
+replace the base is used in its place. This is not a fence: the first path can
+still name `..`.
+
+The bytes are the second path's as written, a separator if it does not end in
+one, and the first path's as written, less the separators that make it
+absolute.
 -}
 append : Path -> Path -> Path
 append (Path child) (Path base) =
-    plain base.absolute (base.names ++ child.names)
+    let
+        -- An absolute child's root is not written, so that the bytes say what
+        -- the components do.
+        rest =
+            Bytes.slice (afterSeparators child.bytes 0) (Bytes.length child.bytes) child.bytes
+
+        baseLength =
+            Bytes.length base.bytes
+    in
+    Path
+        { absolute = base.absolute
+        , names = base.names ++ child.names
+        , bytes =
+            if baseLength == 0 then
+                rest
+
+            else if Bytes.isEmpty rest then
+                base.bytes
+
+            else if Bytes.get (baseLength - 1) base.bytes == Just separator then
+                Bytes.flatten [ base.bytes, rest ]
+
+            else
+                Bytes.flatten [ base.bytes, separatorBytes, rest ]
+        }
 
 
 {-| The path with its file name's extension replaced by this one, or removed by
@@ -386,6 +437,48 @@ keep bytes start end found =
 
     else
         Array.Builder.pushLast (Bytes.slice start end bytes) found
+
+
+{-| Where the separators that start at `index` end.
+-}
+afterSeparators : Bytes -> Int -> Int
+afterSeparators bytes index =
+    if Bytes.get index bytes == Just separator then
+        afterSeparators bytes (index + 1)
+
+    else
+        index
+
+
+{-| Where the last component that ends at or before `end` ends: back past the
+separators and the `.`s before `end`.
+-}
+nameEnd : Bytes -> Int -> Int
+nameEnd bytes end =
+    if Bytes.get (end - 1) bytes == Just separator then
+        nameEnd bytes (end - 1)
+
+    else if Bytes.get (end - 1) bytes == Just dot && (end == 1 || Bytes.get (end - 2) bytes == Just separator) then
+        nameEnd bytes (end - 1)
+
+    else
+        end
+
+
+{-| Where the component that ends at `end` starts.
+-}
+nameStart : Bytes -> Int -> Int
+nameStart bytes end =
+    when Bytes.get (end - 1) bytes is
+        Just byte ->
+            if byte == separator then
+                end
+
+            else
+                nameStart bytes (end - 1)
+
+        Nothing ->
+            end
 
 
 {-| The last component, unless it is `..`, which names a directory by where it
