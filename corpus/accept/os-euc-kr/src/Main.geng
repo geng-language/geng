@@ -1,0 +1,203 @@
+module Main exposing (main)
+
+{-| D546 on `os`: everything the operating system hands over or takes as
+bytes can be had and given as bytes, so a program in an EUC-KR locale never
+goes through UTF-8 (`m3-os.md` §OS22).
+
+The harness runs the program with `LC_ALL=ko_KR.EUC-KR`, an argument 한국 and a
+variable 가 in EUC-KR, and 문서 on its standard input; the runtime reads no
+locale, and a child that does finds EUC-KR (or C, where the locale is not
+installed, which changes nothing here). The program writes what it is given
+back to its standard output as bytes, makes and renames a file named in
+EUC-KR, and has `cat`, `env` and `sh` take EUC-KR names, arguments and
+variables. The harness compares the output's bytes, with each one that is not
+UTF-8 written `\xb0` in `expected.txt`.
+
+The second argument is `E2 82 !`, the start of `€` cut short: as text it is one
+U+FFFD and the `!` (D547), as bytes it is itself.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import Console
+import Os.Directory
+import Os.Env
+import Os.Error exposing (Error)
+import Os.File as File
+import Os.Path as Path exposing (Path)
+import Os.Process as Process
+import Task exposing (Task)
+import UInt8
+
+
+euc : Array Int -> Bytes
+euc octets =
+    Encode.encode (Encode.sequence (Array.map (\octet -> Encode.unsignedInt8 (UInt8.fromInt octet)) octets))
+
+
+{-| 한국 -}
+korea : Bytes
+korea =
+    euc [ 0xC7, 0xD1, 0xB1, 0xB9 ]
+
+
+{-| 가 -}
+ga : Bytes
+ga =
+    euc [ 0xB0, 0xA1 ]
+
+
+{-| 임시- -}
+temporaryPrefix : Bytes
+temporaryPrefix =
+    euc [ 0xC0, 0xD3, 0xBD, 0xC3, 0x2D ]
+
+
+{-| 문서 -}
+document : Bytes
+document =
+    euc [ 0xB9, 0xAE, 0xBC, 0xAD ]
+
+
+{-| 파일 -}
+file : Bytes
+file =
+    euc [ 0xC6, 0xC4, 0xC0, 0xCF ]
+
+
+main : Task Never {}
+main =
+    Os.Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                File.initialize
+                    |> Task.andThen
+                        (\fs ->
+                            Process.initialize
+                                |> Task.andThen (\processes -> run env.argsAsBytes env.args fs processes)
+                        )
+            )
+        |> Task.onError (\error -> Console.write ("failed: " ++ Os.Error.kindToString error.kind ++ " in " ++ error.operation ++ "\n"))
+
+
+run : Array Bytes -> Array String -> File.Permission -> Process.Permission -> Task Error {}
+run argsAsBytes args fs processes =
+    File.standardOutput fs
+        |> Task.andThen
+            (\out ->
+                let
+                    line label bytes =
+                        File.write (Bytes.flatten [ Bytes.fromString label, bytes, Bytes.fromString "\n" ]) out
+
+                    each items f =
+                        Task.sequence (Array.map f items) |> Task.map (\_ -> {})
+
+                    yesNo b =
+                        Bytes.fromString (if b then "True" else "False")
+                in
+                each argsAsBytes (line "argument: ")
+                    |> Task.andThen (\_ -> each args (\arg -> Console.write ("argument as text: " ++ arg ++ "\n")))
+                    |> Task.andThen (\_ -> Os.Env.getEnvironmentVariablesAsBytes)
+                    |> Task.andThen
+                        (\variables ->
+                            each (Array.keepIf (\v -> v.name == Bytes.fromString "GENG_EUC_KR") variables)
+                                (\v -> line "variable: " v.value)
+                        )
+                    |> Task.andThen (\_ -> File.standardInput fs)
+                    |> Task.andThen (\input -> readAll input [])
+                    |> Task.andThen (line "standard input: ")
+                    |> Task.andThen (\_ -> Os.Directory.makeTemporaryAsBytes fs temporaryPrefix)
+                    |> Task.andThen
+                        (\dir ->
+                            line "the directory's name starts with its prefix: "
+                                (yesNo (Bytes.slice 0 (Bytes.length temporaryPrefix) (Path.filenameAsBytes dir) == temporaryPrefix))
+                                |> Task.andThen (\_ -> files line each fs processes dir)
+                                |> Task.andThen (\_ -> Os.Directory.removeAll fs dir)
+                        )
+            )
+
+
+readAll : File.Handle -> Array Bytes -> Task Error Bytes
+readAll handle pieces =
+    File.read handle
+        |> Task.andThen
+            (\piece ->
+                if Bytes.isEmpty piece then
+                    Task.succeed (Bytes.flatten pieces)
+
+                else
+                    readAll handle (Array.pushLast piece pieces)
+            )
+
+
+files :
+    (String -> Bytes -> Task Error {})
+    -> (Array { path : Path, kind : File.Kind } -> ({ path : Path, kind : File.Kind } -> Task Error {}) -> Task Error {})
+    -> File.Permission
+    -> Process.Permission
+    -> Path
+    -> Task Error {}
+files line each fs processes dir =
+    let
+        named =
+            Path.append (Path.fromBytes (Bytes.flatten [ korea, Bytes.fromString ".txt" ])) dir
+
+        renamed =
+            Path.withExtensionAsBytes document named
+
+        inDir =
+            { workingDirectory = Just dir
+            , environmentVariables = Process.InheritEnvironmentVariables
+            , maximumBytesWrittenToStreams = 1024
+            , runDuration = Process.NoLimit
+            }
+
+        variables =
+            Process.ReplaceEnvironmentVariablesAsBytes
+                [ { name = Bytes.fromString "GENG_EUC_KR", value = ga }
+                , { name = Bytes.fromString "GENG_TWICE", value = korea }
+                , { name = Bytes.fromString "GENG_TWICE", value = Bytes.fromString "a" }
+                ]
+    in
+    File.writeFile fs ga named
+        |> Task.andThen (\_ -> Os.Directory.list fs dir)
+        |> Task.andThen
+            (\entries ->
+                each entries
+                    (\e ->
+                        line "listed: " (Path.filenameAsBytes e.path)
+                            |> Task.andThen (\_ -> line "its extension: " (Path.extensionAsBytes e.path))
+                            |> Task.andThen (\_ -> Console.write ("as text: " ++ Path.filename e.path ++ "\n"))
+                    )
+            )
+        |> Task.andThen (\_ -> File.move fs { from = named, to = renamed })
+        |> Task.andThen (\_ -> Os.Directory.list fs dir)
+        |> Task.andThen
+            (\entries ->
+                each entries
+                    (\e ->
+                        line "renamed: " (Path.filenameAsBytes e.path)
+                            |> Task.andThen (\_ -> line "its extension now: " (Path.extensionAsBytes e.path))
+                    )
+            )
+        |> Task.andThen
+            (\_ ->
+                Process.runAsBytes processes (Bytes.fromString "cat") [ Path.filenameAsBytes renamed ] inDir
+                    |> Task.mapError (\_ -> { kind = Os.Error.Other, operation = "cat", path = Nothing, detail = "" })
+            )
+        |> Task.andThen (\result -> line "cat read: " result.stdout)
+        |> Task.andThen
+            (\_ ->
+                Process.runAsBytes processes (Bytes.fromString "env") [] { inDir | environmentVariables = variables }
+                    |> Task.mapError (\_ -> { kind = Os.Error.Other, operation = "env", path = Nothing, detail = "" })
+            )
+        |> Task.andThen (\result -> line "env wrote:\n" result.stdout)
+        |> Task.andThen
+            (\_ ->
+                Process.spawnAsBytes processes
+                    (Bytes.fromString "sh")
+                    [ Bytes.fromString "-c", Bytes.fromString "printf 'sh was given: %s\\n' \"$1\"", Bytes.fromString "sh", file ]
+                    (Process.defaultSpawnOptions Process.Integrated)
+            )
+        |> Task.andThen Process.waitForExit
+        |> Task.andThen (\code -> Console.write ("sh exited " ++ String.fromInt code ++ "\n"))

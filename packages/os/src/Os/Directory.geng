@@ -3,6 +3,7 @@ module Os.Directory exposing
     , createAll
     , list
     , makeTemporary
+    , makeTemporaryAsBytes
     , remove
     , removeAll
     , temporary
@@ -14,7 +15,7 @@ module Os.Directory exposing
 Each call is made in place, as [`Os.File`](Os.File)'s are, and takes the same
 [`Permission`](Os.File#Permission).
 
-@docs create, createAll, list, remove, removeAll, temporary, makeTemporary
+@docs create, createAll, list, remove, removeAll, temporary, makeTemporary, makeTemporaryAsBytes
 
 -}
 
@@ -125,10 +126,18 @@ and characters chosen so that it is new, and answer its path. Only the program's
 user may enter it.
 -}
 makeTemporary : Permission -> String -> Task Error Path
-makeTemporary _ prefix =
-    makeTemporaryExtern (Bytes.fromString prefix)
+makeTemporary permission prefix =
+    makeTemporaryAsBytes permission (Bytes.fromString prefix)
+
+
+{-| [`makeTemporary`](#makeTemporary), with the prefix given as its bytes
+(`m3-os.md` D546).
+-}
+makeTemporaryAsBytes : Permission -> Bytes -> Task Error Path
+makeTemporaryAsBytes _ prefix =
+    makeTemporaryExtern prefix
         |> Task.map Path.fromBytes
-        |> Row.attempt "makeTemporary" (Just (Path.fromString prefix))
+        |> Row.attempt "makeTemporary" (Just (Path.fromBytes prefix))
 
 
 -- EXTERNS

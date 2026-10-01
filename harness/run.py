@@ -1402,6 +1402,24 @@ class Case:
         writes one on the BEAM."""
         return [str(a) for a in self.meta.get("args", [])]
 
+    def stdin(self) -> bytes | None:
+        """What the built program reads on its standard input (`case.json`'s
+        `stdin`), with a byte that is not UTF-8 written as a lone surrogate as
+        in `args`; without one it inherits the harness's."""
+        given = self.meta.get("stdin")
+        return None if given is None else given.encode("utf-8", "surrogateescape")
+
+    def stdout_text(self, run: subprocess.CompletedProcess) -> str:
+        """The program's standard output as the case compares it. With
+        `case.json`'s `"stdout": "bytes"`, every byte above `7F` is written
+        `\\xb0`, so that `expected.txt` holds the exact bytes of a program
+        that writes another encoding, EUC-KR in `accept/os-euc-kr` (`m3-os.md`
+        D546), where some pairs would read as UTF-8 by chance; otherwise each
+        run that is not UTF-8 is U+FFFD."""
+        if self.meta.get("stdout") == "bytes":
+            return run.stdout_bytes.decode("ascii", "backslashreplace")
+        return run.stdout
+
     def limited(self, cmd: list[str]) -> list[str]:
         """The command, under `case.json`'s `open-files`: the most descriptors
         the program may hold at once, as `ulimit -n` sets it, so that a leak
@@ -1615,7 +1633,11 @@ class Workspace:
         return Compile(proc, step.name if named else None)
 
     def sh(
-        self, cmd: list[str], timeout: int, extra_env: dict[str, str] | None = None
+        self,
+        cmd: list[str],
+        timeout: int,
+        extra_env: dict[str, str] | None = None,
+        stdin: bytes | None = None,
     ) -> subprocess.CompletedProcess:
         # Bytes, not text: Python's universal-newline translation would turn
         # the progress line's carriage return into a newline, and `render_cr`
@@ -1628,13 +1650,23 @@ class Workspace:
             env=env,
             capture_output=True,
             timeout=timeout,
+            input=stdin,
         )
-        return subprocess.CompletedProcess(
-            proc.args,
-            proc.returncode,
-            proc.stdout.decode("utf-8", "replace"),
-            proc.stderr.decode("utf-8", "replace"),
-        )
+        return decoded(proc)
+
+
+def decoded(proc: subprocess.CompletedProcess) -> subprocess.CompletedProcess:
+    """A finished process with its output as text, U+FFFD for what is not
+    UTF-8, and its standard output's bytes kept as `stdout_bytes` for a case
+    that compares them (`Case.stdout_text`)."""
+    done = subprocess.CompletedProcess(
+        proc.args,
+        proc.returncode,
+        proc.stdout.decode("utf-8", "replace"),
+        proc.stderr.decode("utf-8", "replace"),
+    )
+    done.stdout_bytes = proc.stdout
+    return done
 
 
 class PackagesWorkspace(Workspace):
@@ -1669,18 +1701,17 @@ class PackagesWorkspace(Workspace):
         self.warm()
 
     def sh(
-        self, cmd: list[str], timeout: int, extra_env: dict[str, str] | None = None
+        self,
+        cmd: list[str],
+        timeout: int,
+        extra_env: dict[str, str] | None = None,
+        stdin: bytes | None = None,
     ) -> subprocess.CompletedProcess:
         env = self.target.env()
         env["GENG_DEP_ERRORS"] = "1"
         env.update(extra_env or {})
-        proc = subprocess.run(cmd, cwd=self.dir, env=env, capture_output=True, timeout=timeout)
-        return subprocess.CompletedProcess(
-            proc.args,
-            proc.returncode,
-            proc.stdout.decode("utf-8", "replace"),
-            proc.stderr.decode("utf-8", "replace"),
-        )
+        proc = subprocess.run(cmd, cwd=self.dir, env=env, capture_output=True, timeout=timeout, input=stdin)
+        return decoded(proc)
 
 
 def run_case(ws: Workspace, case: Case, timeout: int) -> Result:
@@ -1799,7 +1830,12 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     # costs whatever it is allowed on every run of the corpus.
     hangs = recorded is not None and divergence_headers(recorded).get("hangs") == "yes"
     try:
-        run = ws.sh(case.limited(ws.target.run_cmd("app") + case.args()), HANG_SECONDS if hangs else timeout, case.meta.get("env"))
+        run = ws.sh(
+            case.limited(ws.target.run_cmd("app") + case.args()),
+            HANG_SECONDS if hangs else timeout,
+            case.meta.get("env"),
+            case.stdin(),
+        )
     except subprocess.TimeoutExpired:
         if hangs:
             return Result(case, ws.target.name, DIVERGES, divergence_reason(recorded))
@@ -1816,7 +1852,7 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             normalize(run.stdout) + "\n",
         )
 
-    got = normalize(run.stdout)
+    got = normalize(case.stdout_text(run))
     want = normalize(case.expected())
 
     # A case whose specified outcome is a crash says so in `case.json`, with

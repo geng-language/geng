@@ -665,12 +665,16 @@ left to the build.
   UTF-8 (Unicode §3.9, WHATWG's decoder, JavaScript's `TextDecoder`), so
   `E2 82` is one U+FFFD and `ED A0 80` three. `geng/beam`'s `text` gives one
   per byte; see the register.
+  *Reviewed by Gilbert 2026-09-30 and kept, as D547 (§OS22): the repair moves
+  to `core` as `Bytes.toStringLossy`, and the BEAM changes to match. With it,
+  D546: every operating-system string `os` handles can be had as bytes.*
 - *Reviewed by Gilbert 2026-09-30, in part.* On the two representations below:
   a `Path` is bytes, and `Text` exists only because `core` has no cheap way to
   read a byte, so `Path` is to become bytes alone once `core` has one. First a
   survey, `m3-bytes-access.md`, which finds `get` and `slice` 20× to 100×
   `Bytes.Decode` on every backend and a byte `Path` level with `Text`
-  natively. The other rules here are not yet reviewed.
+  natively. Point 5, the repair, was reviewed the same day (§OS22). The
+  other rules here are not yet reviewed.
 - **The surface** is §OS3's: `fromString`, `toString`, `fromBytes`, `toBytes`,
   `isAbsolute`, `components`, `filename` (with its extension, Rust's
   `file_name`), `extension`, `parent`, `append`, `withExtension` and
@@ -1144,3 +1148,104 @@ them" (§NA32.2). They are gone: it reads `SELF_IN` and `SELF_OUT` with
 `Os.Env.getEnvironmentVariables` and the stage with `Os.Directory.list` and
 `Os.File`, and writes the same C as node's driver: 11.50 MB from a stage
 that has grown to 85 files since §NA32.2.
+
+## OS22 · D546: every operating-system string as bytes, and D547: one repair
+
+Decided by Gilbert 2026-09-30, from point 5 of D533's review (§OS17): "I
+want to make sure we can do everything with byte filenames. I have colleagues
+in Korea that work with EUC-KR encoding, not UTF-8. Geng has to work there."
+Codecs are for later, in a package of their own.
+
+- **D547 · One repair, maximal subparts, in `core`.** Bytes that are not UTF-8
+  become text with one U+FFFD for each maximal subpart (Unicode §3.9, Table
+  3-8), which is what WHATWG's decoder and so node, Rust's
+  `from_utf8_lossy` and Python's `errors="replace"` do. It is
+  `Bytes.toStringLossy : Bytes -> String`, beside `Bytes.toString`, and
+  `os` and `beam` both call it: `Os.Internal.repair` is gone, and
+  `geng_beam:text/1`, which gave one U+FFFD a byte, is now `bytes/1`,
+  answering the bytes for `Beam` to repair in Geng. `E2 82`, the start of `€`
+  cut short, is one U+FFFD on every platform; it was two on the BEAM.
+- **D546 · Nothing in `os` takes or gives an operating-system string only as
+  a `String`.** Every such function has a form over the bytes, named
+  `…AsBytes` as `Os.Env`'s already were, and text is a decoding the program
+  chooses. `beam`'s environment follows the same rule.
+
+**What there was, and what is added.** A survey of `os`'s surface before
+building:
+
+| | already bytes | added |
+|---|---|---|
+| `Os.Path` | the path (`fromBytes`, `toBytes`), `components`, `parent`, `append`, `relativeTo` | `filenameAsBytes`, `extensionAsBytes`, `withExtensionAsBytes` |
+| `Os.File`, `Os.Directory` | every path, every listing, file contents | `File.standardInput`, `standardOutput`, `standardError` as handles; `Directory.makeTemporaryAsBytes` |
+| `Os.Env` | `argsAsBytes`, `getEnvironmentVariablesAsBytes` | |
+| `Os.Process` | the output it captures | `runAsBytes`, `spawnAsBytes` (the program's name and its arguments), and `MergeWithEnvironmentVariablesAsBytes`, `ReplaceEnvironmentVariablesAsBytes` |
+| `Beam` | | `argsAsBytes`, `getEnvironmentVariablesAsBytes` |
+
+`/` is `2F`, and both bytes of an EUC-KR character are `A1` or above, so a
+Korean path splits as it should without ever being decoded.
+
+- **The process rows were bytes already**: `spawnExtern` took `Bytes`, so
+  `run` and `spawn` are now `runAsBytes` and `spawnAsBytes` after
+  `Bytes.fromString`, and the byte variables are handed over as given, in
+  order, a name given twice twice, which is what
+  `getEnvironmentVariablesAsBytes` answers. A program can read its
+  environment as bytes and give it to a child unchanged.
+- **Standard input, output and error are `Os.File.Handle`s** (and D529's
+  standard input is built with them), from one row,
+  `geng_os_file_standard`. Their descriptors are the parent's and are left
+  as they are: never made non-blocking, a read waits for `POLLIN` in the
+  scheduler before it reads, so a program waiting on its input does not stop
+  its other processes, and `close` gives up the handle without closing the
+  descriptor, so that `Console` still writes. A write is `write(2)` as
+  `Console`'s is (D532), so the two interleave in order, and a write to a pipe
+  nobody reads ends the program with `SIGPIPE`, as `Console`'s does. `Console`
+  stays text: it is `core`'s and portable, and a browser has no byte stream.
+- **The locale.** No Korean locale is installed on this machine, and none is
+  needed: the runtime calls `setlocale` nowhere (§OS18), so its behaviour is
+  the same under `ko_KR.EUC-KR` as under `C`. The case sets `LC_ALL` to it
+  anyway, for the children.
+
+**On the BEAM, measured.** `interop/platform` and `platform-c-locale` now pass
+`E2 82 !` and a variable 가, `B0 A1` in EUC-KR, and print every argument and
+that variable as bytes. Under the C locale, where the emulator's file-name
+encoding is `latin1`, everything arrives as its bytes. Under a UTF-8 locale
+an argument does, but the variable arrives as `C2 B0 C2 A1`: `os:getenv`
+hands a value that does not decode as a list of its bytes, which cannot be
+told from a list of code points (§EI15.3), and is read as code points. Under
+an EUC-KR locale the encoding is `latin1`, so a program in Korea gets the
+bytes; one run under a UTF-8 locale with EUC-KR variables does not, and
+`getEnvironmentVariablesAsBytes` says so. Registered.
+
+**How it is held.**
+
+- `accept/os-euc-kr` on `geng-c` and `geng-c-gc`, under
+  `LC_ALL=ko_KR.EUC-KR`: an argument 한국 and a variable 가 in EUC-KR read as
+  bytes, 문서 read from standard input, a temporary directory named with an
+  EUC-KR prefix, a file 한국.txt made, listed, renamed to 한국.문서 with
+  `withExtensionAsBytes` and read by `cat` given its name as an argument,
+  `env` given three byte variables (a name twice) that prints them back in
+  order, and `sh` given an EUC-KR argument writing to the shared standard
+  output, everything written back through `File.standardOutput`. Passing
+  `runAsBytes`'s arguments through the repair makes it fail.
+- `run.py` takes two new keys in `case.json` for it: `"stdout": "bytes"`,
+  which compares the output's exact bytes with every byte above `7F` written
+  `\xb0` in `expected.txt` (some EUC-KR pairs, such as 한's `D1 B1`, are UTF-8
+  by chance, so escaping only what does not decode would be harder to read),
+  and `stdin`, written as `args` are.
+- `accept/bytes-to-string-lossy` on every fork target: Table 3-8's example,
+  overlong forms, a surrogate, above U+10FFFF, sequences cut short, Latin-1 and
+  EUC-KR, each checked against Python's `errors="replace"` first.
+- The BEAM's dialyzer list is unchanged. A first `toStringLossy` wrote
+  `index + max 1 taken`, and with `taken` known to be 0 on one branch the
+  emitted comparison was a constant, a new dead-clause warning; the invalid
+  lead is its own branch now.
+- The ten gates other than `fmt-fuzz` (no syntax changed) pass, 4,723 s.
+  `core-golden` and `fmt` moved only on `core.Bytes`'s three digests and the
+  new case's goldens, updated and run again; no case's link count moved, since
+  nothing that was built before calls `toStringLossy` but through `os` and
+  `beam`, which `core-golden` does not pin.
+
+**Not done.** A codec, EUC-KR or other, is a separate package, later
+(Gilbert). On node, `process.argv` and `process.env` are strings before Geng
+sees them (§OS6), so the byte forms are `os`'s and `beam`'s, not `node`'s.
+D533's points 1–4 are still to be reviewed.

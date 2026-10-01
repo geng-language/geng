@@ -56,16 +56,22 @@ static inline char *geng_os_cpath(void *path) {
  * `fd` is -1 once it is closed. `pipe` is 1 for a pipe to a child
  * (`Os.Process`, §OS20), whose descriptor is non-blocking: a read or a write
  * that would block waits in the scheduler's `poll` (D527), and a write to a
- * pipe nobody reads fails with `EPIPE` instead of ending the program. */
+ * pipe nobody reads fails with `EPIPE` instead of ending the program.
+ * `standard` is 1 for the program's own standard input, output or error
+ * (D546), whose descriptor is the parent's to set up and is left as it is:
+ * a read waits for `POLLIN` before it reads, and closing one gives up the
+ * handle without closing the descriptor. */
 typedef struct geng_os_handle {
     int fd;
     int pipe;
+    int standard;
 } geng_os_handle;
 
 static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
     geng_os_handle *h = geng_alloc_atomic(sizeof *h);
     h->fd = fd;
     h->pipe = pipe;
+    h->standard = 0;
     return h;
 }
 

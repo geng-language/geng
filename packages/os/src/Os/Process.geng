@@ -15,7 +15,9 @@ module Os.Process exposing
     , kill
     , pipes
     , run
+    , runAsBytes
     , spawn
+    , spawnAsBytes
     , waitForExit
     )
 
@@ -30,15 +32,21 @@ the platform's.
 
 Starting a program costs the same however much memory this one holds.
 
+What the operating system takes as bytes, a program's name, its arguments and
+its environment variables, can be given as text, which is handed over as its
+UTF-8, or as the bytes themselves with [`runAsBytes`](#runAsBytes),
+[`spawnAsBytes`](#spawnAsBytes) and the `…AsBytes` variables, for a name or
+an argument in another encoding, such as EUC-KR (`m3-os.md` D546).
+
 @docs Permission, initialize
 
 ## Running a program to its end
 
-@docs run, RunOptions, defaultRunOptions, EnvironmentVariables, RunDuration, SuccessfulRun, FailedRun
+@docs run, runAsBytes, RunOptions, defaultRunOptions, EnvironmentVariables, RunDuration, SuccessfulRun, FailedRun
 
 ## Starting a program beside this one
 
-@docs spawn, SpawnOptions, defaultSpawnOptions, Connection, Child, pipes, Pipes, waitForExit, kill
+@docs spawn, spawnAsBytes, SpawnOptions, defaultSpawnOptions, Connection, Child, pipes, Pipes, waitForExit, kill
 
 -}
 
@@ -47,7 +55,6 @@ import Dict exposing (Dict)
 import Extern
 import Os.Error exposing (Error)
 import Os.File as File
-import Os.Internal
 import Os.Internal.Handle as Handle
 import Os.Internal.Row as Row
 import Os.Path as Path exposing (Path)
@@ -78,11 +85,18 @@ program's with some added or replaced, or only the ones given.
 
 When the given variables include `PATH`, the program is looked for in its
 directories; otherwise in this program's `PATH`.
+
+The `…AsBytes` variables are given as bytes, in the shape
+[`Os.Env.getEnvironmentVariablesAsBytes`](Os.Env#getEnvironmentVariablesAsBytes)
+answers, and are handed over as they are, in order: a name given twice is there
+twice, and a program reading it, as `getenv` does, finds the first.
 -}
 type EnvironmentVariables
     = InheritEnvironmentVariables
     | MergeWithEnvironmentVariables (Dict String String)
     | ReplaceEnvironmentVariables (Dict String String)
+    | MergeWithEnvironmentVariablesAsBytes (Array { name : Bytes, value : Bytes })
+    | ReplaceEnvironmentVariablesAsBytes (Array { name : Bytes, value : Bytes })
 
 
 {-| How long a program may run before it is asked to end, as
@@ -164,7 +178,15 @@ error is the answer.
 
 -}
 run : Permission -> String -> Array String -> RunOptions -> Task FailedRun SuccessfulRun
-run _ program arguments options =
+run permission program arguments options =
+    runAsBytes permission (Bytes.fromString program) (Array.map Bytes.fromString arguments) options
+
+
+{-| [`run`](#run), with the program's name and its arguments given as their
+bytes.
+-}
+runAsBytes : Permission -> Bytes -> Array Bytes -> RunOptions -> Task FailedRun SuccessfulRun
+runAsBytes _ program arguments options =
     start "run" program arguments options.workingDirectory options.environmentVariables captured
         |> Task.mapError InitError
         |> Task.andThen
@@ -365,7 +387,15 @@ program's, or the working directory's when that was the trouble.
 
 -}
 spawn : Permission -> String -> Array String -> SpawnOptions -> Task Error Child
-spawn _ program arguments options =
+spawn permission program arguments options =
+    spawnAsBytes permission (Bytes.fromString program) (Array.map Bytes.fromString arguments) options
+
+
+{-| [`spawn`](#spawn), with the program's name and its arguments given as their
+bytes.
+-}
+spawnAsBytes : Permission -> Bytes -> Array Bytes -> SpawnOptions -> Task Error Child
+spawnAsBytes _ program arguments options =
     let
         connection =
             when options.connection is
@@ -440,38 +470,48 @@ captured =
     3
 
 
-start : String -> String -> Array String -> Maybe Path -> EnvironmentVariables -> Int -> Task Error Child
+start : String -> Bytes -> Array Bytes -> Maybe Path -> EnvironmentVariables -> Int -> Task Error Child
 start operation program arguments workingDirectory environmentVariables connection =
     let
+        fromText given =
+            { names = Dict.keys given |> Array.map Bytes.fromString
+            , values = Dict.values given |> Array.map Bytes.fromString
+            }
+
+        fromBytes given =
+            { names = Array.map .name given
+            , values = Array.map .value given
+            }
+
         variables =
             when environmentVariables is
                 InheritEnvironmentVariables ->
-                    { mode = 0, given = Dict.empty }
+                    { mode = 0, given = { names = [], values = [] } }
 
                 MergeWithEnvironmentVariables given ->
-                    { mode = 1, given = given }
+                    { mode = 1, given = fromText given }
 
                 ReplaceEnvironmentVariables given ->
-                    { mode = 2, given = given }
+                    { mode = 2, given = fromText given }
 
-        names =
-            Dict.keys variables.given |> Array.map Bytes.fromString
+                MergeWithEnvironmentVariablesAsBytes given ->
+                    { mode = 1, given = fromBytes given }
 
-        values =
-            Dict.values variables.given |> Array.map Bytes.fromString
+                ReplaceEnvironmentVariablesAsBytes given ->
+                    { mode = 2, given = fromBytes given }
 
         programPath =
-            Path.fromString program
+            Path.fromBytes program
 
         spawned hasDirectory directory =
             spawnExtern
-                (Bytes.fromString program)
-                (Array.map Bytes.fromString arguments)
+                program
+                arguments
                 hasDirectory
                 directory
                 variables.mode
-                names
-                values
+                variables.given.names
+                variables.given.values
                 connection
                 |> Task.andThen toChild
     in

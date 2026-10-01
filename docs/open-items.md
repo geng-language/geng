@@ -6347,13 +6347,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       registered at spawn that reaps and keeps the code would fix it, but a
       registered wait is also what keeps the scheduler from reporting a
       stall, so it has to be one the stall rule does not count.
-- [ ] **Handing bytes to a child** (§OS20, D536): `Os.Process` takes the
+- [x] **Handing bytes to a child** (§OS20, D536): `Os.Process` takes the
       program, its arguments and its variables as `String`s, so a `Raw`
       path (D533) cannot be passed as an argument without its repair.
       Nothing in the census passes one. A second `run`/`spawn` taking
       `Bytes`, or an argument type with both, is the way; not decided.
-- [ ] **Standard input as an `Os.File.Handle`** (D529, §OS20): not built.
+      *Built 2026-09-30 as part of D546 (`m3-os.md` §OS22): `runAsBytes`,
+      `spawnAsBytes` and the two `…AsBytes` variables, held by
+      `accept/os-euc-kr`.*
+- [x] **Standard input as an `Os.File.Handle`** (D529, §OS20): not built.
       `PackageBump`'s yes-or-no and `bench/json/fast` read it on node.
+      *Built 2026-09-30 with D546 (§OS22): `Os.File.standardInput`,
+      `standardOutput` and `standardError`; a read waits for `POLLIN` in the
+      scheduler, and `close` leaves the descriptor open.*
 - [ ] **`Os.Process` on the BEAM** (§OS20's table): `open_port` has no
       separate standard error, closes its input only by closing itself,
       and OTP has no call to signal a process, so an `erlang` row set needs
@@ -6365,7 +6371,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       whose `SIGTERM` reaches only the child. node's `execFile` waits the
       same way. A process group per child and a signal to the group is the
       way out; not built.
-- [ ] **Two repairs of bytes that are not UTF-8** (`m3-os.md` §OS17, D533).
+- [x] **Two repairs of bytes that are not UTF-8** (`m3-os.md` §OS17, D533).
       `Os.Path` gives one U+FFFD for each maximal subpart, as JavaScript's
       `TextDecoder` does; `geng/beam`'s `text` gives one for each byte, so
       `E2 82` is one U+FFFD on `os` and two on the BEAM. §OS13's third step
@@ -6373,6 +6379,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       whether `geng/beam` changes to match, or the repair moves to `core`,
       is open.
       *§OS18 does: `Os.Env` repairs arguments and variables with it.*
+      *Decided and built 2026-09-30 as D547 (§OS22): maximal subparts on
+      every platform, as `core`'s `Bytes.toStringLossy`; `geng/beam`'s rows
+      answer bytes and `Beam` repairs them with it.*
+- [ ] **An EUC-KR variable under a UTF-8 locale on the BEAM** (§OS22,
+      `m2-interop.md` §EI15.3): `os:getenv` hands a value that is not UTF-8 as
+      a list of its bytes, read as code points, so
+      `Beam.getEnvironmentVariablesAsBytes` gives `C2 B0 C2 A1` for `B0 A1`.
+      Under an EUC-KR or C locale it is exact. On Linux `/proc/self/environ`
+      holds the bytes the program started with, but not what `os:putenv` set
+      since; not decided.
+- [ ] **A codec package** (§OS22, Gilbert 2026-09-30): EUC-KR, and other
+      encodings, between `Bytes` and `String`, so that a program in Korea can
+      treat a name as text. A package of its own, not `core`; later.
 - [ ] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by
@@ -6609,6 +6628,11 @@ platforms as they are by then.
       and a corpus case run under a non-UTF-8 locale (`platform-c-locale` is
       the `C` locale only). File paths and anything else the operating system
       hands over as bytes belong in the same survey.
+      *2026-09-30, D546 (`m3-os.md` §OS22): done for `os` and `beam`. Every
+      operating-system string `os` handles has a byte form, and
+      `accept/os-euc-kr` runs under `LC_ALL=ko_KR.EUC-KR`. Left: `node`,
+      whose `process.argv` and `process.env` are strings before Geng sees
+      them, the BEAM under a UTF-8 locale (above), and a codec (above).*
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

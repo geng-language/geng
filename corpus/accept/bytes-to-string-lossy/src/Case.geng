@@ -1,0 +1,65 @@
+module Case exposing (results)
+
+{-| `Bytes.toStringLossy` (D547, `docs/m3-os.md` §OS22).
+
+Bytes that are UTF-8 are their text. Bytes that are not get one U+FFFD for
+each maximal subpart, as Unicode §3.9 recommends and Table 3-8 shows: a lead
+byte and the continuation bytes that could still have begun a character are
+one U+FFFD, and a byte that cannot begin one is one on its own. Each row shows
+the text's code points, so that a U+FFFD is seen as one.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
+import UInt8
+
+
+bytes : Array Int -> Bytes
+bytes octets =
+    Encode.encode (Encode.sequence (Array.map (\n -> Encode.unsignedInt8 (UInt8.fromInt n)) octets))
+
+
+codePoints : String -> String
+codePoints text =
+    String.foldl (\c found -> Array.pushLast (hex (Char.toCode c)) found) [] text
+        |> String.join " "
+
+
+hex : Int -> String
+hex n =
+    let
+        digits m =
+            if m < 16 then
+                String.slice m (m + 1) "0123456789ABCDEF"
+
+            else
+                digits (m // 16) ++ String.slice (modBy 16 m) (modBy 16 m + 1) "0123456789ABCDEF"
+    in
+    "U+" ++ String.padLeft 4 '0' (digits n)
+
+
+row : String -> Array Int -> { name : String, value : String }
+row name octets =
+    { name = name, value = codePoints (Bytes.toStringLossy (bytes octets)) }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "empty, its length", value = String.fromInt (String.count (Bytes.toStringLossy Bytes.empty)) }
+    , row "café, UTF-8" [ 0x63, 0x61, 0x66, 0xC3, 0xA9 ]
+    , row "an emoji, four bytes" [ 0xF0, 0x9F, 0x98, 0x80 ]
+    , row "E2 82, a three-byte character cut short" [ 0xE2, 0x82 ]
+    , row "E2 82 21" [ 0xE2, 0x82, 0x21 ]
+    , row "F0 9F 98 at the end" [ 0x61, 0xF0, 0x9F, 0x98 ]
+    , row "FF" [ 0xFF ]
+    , row "80, a continuation alone" [ 0x80 ]
+    , row "C0 AF, overlong" [ 0xC0, 0xAF ]
+    , row "E0 80 AF, overlong" [ 0xE0, 0x80, 0xAF ]
+    , row "ED A0 80, a surrogate" [ 0xED, 0xA0, 0x80 ]
+    , row "F0 80 80 80, overlong" [ 0xF0, 0x80, 0x80, 0x80 ]
+    , row "F4 90 80 80, above U+10FFFF" [ 0xF4, 0x90, 0x80, 0x80 ]
+    , row "Table 3-8's example" [ 0x61, 0xF1, 0x80, 0x80, 0xE1, 0x80, 0xC2, 0x62, 0x80, 0x63, 0x80, 0xBF, 0x64 ]
+    , row "EUC-KR's 한국, C7 D1 B1 B9" [ 0xC7, 0xD1, 0xB1, 0xB9 ]
+    , row "Latin-1's café" [ 0x63, 0x61, 0x66, 0xE9 ]
+    , { name = "toString of E2 82 is Nothing", value = if Bytes.toString (bytes [ 0xE2, 0x82 ]) == Nothing then "True" else "False" }
+    ]

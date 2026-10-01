@@ -254,11 +254,13 @@ static void read_ready(void *env, short revents) {
     if (!try_read(p)) p->io = geng_io_wait(p->handle->fd, POLLIN, read_ready, p);
 }
 
-/* The next piece, at most `CHUNK` bytes, and none at the end. */
+/* The next piece, at most `CHUNK` bytes, and none at the end. A standard
+ * handle's descriptor may block, so its read waits to be told there is
+ * something first, and the rest of the program runs meanwhile. */
 geng_cancel geng_os_file_read(void *handle, geng_wait *wait) {
     pending *p = geng_alloc(sizeof *p);
     *p = (pending) {.handle = handle, .wait = wait};
-    if (try_read(p)) return (geng_cancel) {0};
+    if (!p->handle->standard && try_read(p)) return (geng_cancel) {0};
     p->io = geng_io_wait(p->handle->fd, POLLIN, read_ready, p);
     return (geng_cancel) {pending_stop, p};
 }
@@ -342,6 +344,14 @@ geng_cancel geng_os_file_handleMetadata(void *handle, geng_wait *wait) {
     return geng_os_succeed(wait, metadata(&st));
 }
 
+/* The program's standard input (0), output (1) or error (2), as a handle
+ * (D546). Each call answers a new handle on the same descriptor. */
+geng_cancel geng_os_file_standard(int32_t which, geng_wait *wait) {
+    geng_os_handle *h = geng_os_handle_new(which, 0);
+    h->standard = 1;
+    return geng_os_succeed(wait, geng_slot_P(h));
+}
+
 /* The descriptor is given up whatever close(2) says, as Linux gives it up: a
  * close that failed is not made again (close(2), "Dealing with error
  * returns"). What it said is the answer, except `EINTR`, which says nothing
@@ -351,6 +361,7 @@ geng_cancel geng_os_file_close(void *handle, geng_wait *wait) {
     int fd = h->fd;
     if (fd < 0) return geng_os_fail(wait, EBADF);
     h->fd = -1;
+    if (h->standard) return geng_os_succeed(wait, geng_slot_U(0));
     if (close(fd) < 0 && errno != EINTR) return geng_os_fail(wait, errno);
     return geng_os_succeed(wait, geng_slot_U(0));
 }

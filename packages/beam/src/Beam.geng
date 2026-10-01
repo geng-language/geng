@@ -4,6 +4,7 @@ module Beam exposing
     , exitWithCode
     , getEnvironment
     , getEnvironmentVariables
+    , getEnvironmentVariablesAsBytes
     , setExitCode
     )
 
@@ -28,7 +29,7 @@ program starts, as a `gen_server` or as a child of a supervisor (§EI16).
 
 ## Environment
 
-@docs Environment, getEnvironment, getEnvironmentVariables
+@docs Environment, getEnvironment, getEnvironmentVariables, getEnvironmentVariablesAsBytes
 
 ## Exit
 
@@ -36,6 +37,7 @@ program starts, as a `gen_server` or as a child of a supervisor (§EI16).
 
 -}
 
+import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Task exposing (Task)
 
@@ -45,12 +47,17 @@ import Task exposing (Task)
 `args` are the arguments after the program's name: the escript's command
 line, or what follows `-extra` when the modules are run with
 `erl -s geng_main main -extra …`. A library an Erlang program loads has none.
-An argument that is not UTF-8 has each byte that is not part of a character
-replaced with U+FFFD, because a `String` is UTF-8 and the operating system
-does not promise it.
+An argument that is not UTF-8 is repaired to text by `Bytes.toStringLossy`,
+because a `String` is UTF-8 and the operating system does not promise it.
+
+`argsAsBytes` are the same arguments as the bytes they were, for a program
+that reads them in another encoding, such as EUC-KR (geng-lang `m3-os.md`
+D546), as `Os.Env`'s are.
 -}
 type alias Environment =
-    { args : Array String }
+    { args : Array String
+    , argsAsBytes : Array Bytes
+    }
 
 
 {-| The `Environment` a `main : Task Never {}` runs in.
@@ -62,7 +69,7 @@ Only the application may call this, not a package it depends on (D258), as
 getEnvironment : Task x Environment
 getEnvironment =
     getArgs
-        |> Task.map (\args -> { args = args })
+        |> Task.map (\args -> { args = Array.map Bytes.toStringLossy args, argsAsBytes = args })
 
 
 {-| The operating system's environment variables. A name or a value that is not
@@ -70,11 +77,26 @@ UTF-8 is repaired the way an argument is.
 -}
 getEnvironmentVariables : Task x (Dict String String)
 getEnvironmentVariables =
+    getEnvironmentVariablesAsBytes
+        |> Task.map
+            (\variables ->
+                variables
+                    |> Array.map (\variable -> { key = Bytes.toStringLossy variable.name, value = Bytes.toStringLossy variable.value })
+                    |> Dict.fromStringPairs
+            )
+
+
+{-| The operating system's environment variables as their bytes.
+
+Under a UTF-8 locale, or `+fnu`, the emulator hands over a value that is not
+UTF-8 so that it cannot be told from one that is, and it is read as one that is:
+`B0 A1` arrives as `C2 B0 C2 A1`. Under any other locale, an EUC-KR one among
+them, every value arrives as its bytes (geng-lang `m2-interop.md` §EI15.3).
+-}
+getEnvironmentVariablesAsBytes : Task x (Array { name : Bytes, value : Bytes })
+getEnvironmentVariablesAsBytes =
     getEnvironmentVariablesWith
-        (\keys values ->
-            Array.map2 (\key value -> { key = key, value = value }) keys values
-                |> Dict.fromStringPairs
-        )
+        (\names values -> Array.map2 (\name value -> { name = name, value = value }) names values)
 
 
 -- EXIT
@@ -123,11 +145,11 @@ setExitCode code =
 
 
 @extern(erlang, "geng_beam", "args")
-getArgs : Task x (Array String)
+getArgs : Task x (Array Bytes)
 
 
 @extern(erlang, "geng_beam", "environment_variables")
-getEnvironmentVariablesWith : (Array String -> Array String -> environment) -> Task x environment
+getEnvironmentVariablesWith : (Array Bytes -> Array Bytes -> environment) -> Task x environment
 
 
 @extern(erlang, "geng_beam", "exit_with_code")

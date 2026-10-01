@@ -1,14 +1,35 @@
 module Main exposing (main)
 
 {-| D406's first part: the arguments, the environment and the exit status. The
-last argument the harness passes is the byte 0xFF and then `x`, which is not
-UTF-8, and it arrives with U+FFFD in place of the byte.
+fourth argument the harness passes is the byte 0xFF and then `x`, and the
+fifth `E2 82 !`, the start of `€` cut short, neither of them UTF-8: as text
+each has one U+FFFD (D547), and as bytes each is itself (D546). The variable
+`GENG_EUC_KR` is 가 in EUC-KR, `B0 A1`.
 -}
 
 import Beam
+import Bytes exposing (Bytes)
 import Console
 import Dict
 import Task exposing (Task)
+import UInt8
+
+
+hex : Bytes -> String
+hex bytes =
+    let
+        digit n =
+            String.slice n (n + 1) "0123456789abcdef"
+
+        go index found =
+            when Bytes.get index bytes is
+                Just byte ->
+                    go (index + 1) (Array.pushLast (digit (UInt8.toInt byte // 16) ++ digit (modBy 16 (UInt8.toInt byte))) found)
+
+                Nothing ->
+                    String.join " " found
+    in
+    go 0 []
 
 
 main : Task Never {}
@@ -16,8 +37,8 @@ main =
     Beam.getEnvironment
         |> Task.andThen
             (\env ->
-                env.args
-                    |> Array.indexedMap (\i arg -> "arg " ++ String.fromInt i ++ " = " ++ arg ++ " (" ++ String.fromInt (String.count arg) ++ ")\n")
+                Array.map2 (\arg bytes -> { arg = arg, bytes = bytes }) env.args env.argsAsBytes
+                    |> Array.indexedMap (\i a -> "arg " ++ String.fromInt i ++ " = " ++ a.arg ++ " (" ++ String.fromInt (String.count a.arg) ++ ") [" ++ hex a.bytes ++ "]\n")
                     |> String.join ""
                     |> Console.write
             )
@@ -25,6 +46,15 @@ main =
         |> Task.andThen
             (\vars ->
                 Console.write ("GENG_PLATFORM_PROBE = " ++ Maybe.withDefault "absent" (Dict.get "GENG_PLATFORM_PROBE" vars) ++ "\n")
+            )
+        |> Task.andThen (\_ -> Beam.getEnvironmentVariablesAsBytes)
+        |> Task.andThen
+            (\vars ->
+                vars
+                    |> Array.keepIf (\v -> v.name == Bytes.fromString "GENG_EUC_KR")
+                    |> Array.map (\v -> "GENG_EUC_KR as bytes = [" ++ hex v.value ++ "]\n")
+                    |> String.join ""
+                    |> Console.write
             )
         |> Task.andThen (\_ -> Beam.setExitCode 3)
         |> Task.andThen (\_ -> Console.write "status set\n")

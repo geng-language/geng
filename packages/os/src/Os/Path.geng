@@ -3,7 +3,9 @@ module Os.Path exposing
     , append
     , components
     , extension
+    , extensionAsBytes
     , filename
+    , filenameAsBytes
     , fromBytes
     , fromString
     , isAbsolute
@@ -12,6 +14,7 @@ module Os.Path exposing
     , toBytes
     , toString
     , withExtension
+    , withExtensionAsBytes
     )
 
 {-| Where a file or a directory is, in the platform's own terms (geng-lang
@@ -22,6 +25,10 @@ byte string with no encoding, so a path read from a directory listing is always
 one that opens, whatever its bytes, and [`toBytes`](#toBytes) answers exactly
 what [`fromBytes`](#fromBytes) was given. [`toString`](#toString) is for
 printing.
+
+Every function that takes or gives text has a form that takes or gives the
+bytes instead, named `…AsBytes`, so that a program working in another
+encoding, such as EUC-KR, never has to go through UTF-8 (`m3-os.md` D546).
 
 Two paths are equal when they name the same file by their bytes: they are both
 absolute or both relative, and have the same [`components`](#components).
@@ -49,18 +56,17 @@ root.
 
 ## What a path says
 
-@docs isAbsolute, components, filename, extension, parent
+@docs isAbsolute, components, filename, filenameAsBytes, extension, extensionAsBytes, parent
 
 ## Other paths
 
-@docs append, withExtension, relativeTo
+@docs append, withExtension, withExtensionAsBytes, relativeTo
 
 -}
 
 import Array.Builder
 import Bytes exposing (Bytes)
 import Inspect exposing (Inspect)
-import Os.Internal as Internal
 
 
 {-| A path: whether it is absolute, its components, and the bytes it was made
@@ -131,7 +137,7 @@ exact form.
 -}
 toString : Path -> String
 toString (Path { bytes }) =
-    Internal.repair bytes
+    Bytes.toStringLossy bytes
 
 
 -- WHAT A PATH SAYS
@@ -162,12 +168,15 @@ as for `/`, and when the last component is `..`.
 -}
 filename : Path -> String
 filename path =
-    when lastName path is
-        Just name ->
-            Internal.repair name
+    Bytes.toStringLossy (filenameAsBytes path)
 
-        Nothing ->
-            ""
+
+{-| The last component's bytes, with its extension. Empty when
+[`filename`](#filename) is.
+-}
+filenameAsBytes : Path -> Bytes
+filenameAsBytes path =
+    lastName path |> Maybe.withDefault Bytes.empty
 
 
 {-| What follows the last `.` in the file name, as text. Empty when there is no
@@ -177,17 +186,25 @@ filename path =
 -}
 extension : Path -> String
 extension path =
+    Bytes.toStringLossy (extensionAsBytes path)
+
+
+{-| The bytes after the last `.` in the file name. Empty when
+[`extension`](#extension) is.
+-}
+extensionAsBytes : Path -> Bytes
+extensionAsBytes path =
     when lastName path is
         Just name ->
             when lastDot name (Bytes.length name - 1) is
                 Just index ->
-                    Internal.repair (Bytes.slice (index + 1) (Bytes.length name) name)
+                    Bytes.slice (index + 1) (Bytes.length name) name
 
                 Nothing ->
-                    ""
+                    Bytes.empty
 
         Nothing ->
-            ""
+            Bytes.empty
 
 
 {-| The path without its last component, or `Nothing` when it has none. The
@@ -231,7 +248,14 @@ append (Path child) (Path base) =
     Path.withExtension "tmp" (Path.fromString "out/Main.js") -- "out/Main.tmp"
 -}
 withExtension : String -> Path -> Path
-withExtension newExtension ((Path { absolute, names }) as path) =
+withExtension newExtension path =
+    withExtensionAsBytes (Bytes.fromString newExtension) path
+
+
+{-| [`withExtension`](#withExtension), with the extension given as its bytes.
+-}
+withExtensionAsBytes : Bytes -> Path -> Path
+withExtensionAsBytes newExtension ((Path { absolute, names }) as path) =
     when lastName path is
         Just name ->
             let
@@ -243,14 +267,14 @@ withExtension newExtension ((Path { absolute, names }) as path) =
                         Nothing ->
                             name
 
-                suffix =
-                    if newExtension == "" then
-                        Bytes.empty
+                named =
+                    if Bytes.isEmpty newExtension then
+                        stem
 
                     else
-                        Bytes.fromString ("." ++ newExtension)
+                        Bytes.flatten [ stem, dotBytes, newExtension ]
             in
-            plain absolute (Array.dropLast 1 names |> Array.pushLast (Bytes.flatten [ stem, suffix ]))
+            plain absolute (Array.dropLast 1 names |> Array.pushLast named)
 
         Nothing ->
             path
@@ -326,6 +350,11 @@ separatorBytes =
 dot : UInt8
 dot =
     0x2E
+
+
+dotBytes : Bytes
+dotBytes =
+    Bytes.fromString "."
 
 
 dotDot : Bytes

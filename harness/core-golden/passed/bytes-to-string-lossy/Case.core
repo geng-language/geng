@@ -1,0 +1,527 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Bytes
+  6 Bytes.Encode
+  7 Bytes.Transient
+  8 Maybe
+  9 String
+  10 UInt8
+
+bytes : (Array.Array Basics.Int -> Bytes.Bytes)
+bytes =
+  \octets ->
+    let
+      $n1 =
+        prim arr_length
+          octets
+      $n2 =
+        app
+          Array.mapHelp
+          \n ->
+            let
+              $n0 =
+                let
+                  $m2 =
+                    prim i32_lt
+                      n
+                      0i32
+                in
+                  case
+                    $m2
+                  of
+                    Basics.True#0 ->
+                      0i32
+                    Basics.False#1 ->
+                      let
+                        $m1 =
+                          let
+                            $m0 =
+                              prim i32_lt
+                                n
+                                255i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                prim i32_lt
+                                  255i32
+                                  n
+
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            255i32
+                          Basics.False#1 ->
+                            prim i32_to_u8
+                              n
+
+
+            in
+              Bytes.Encode.U8#3
+                prim u8_to_i32
+                  $n0
+          octets
+          0i32
+          $n1
+          prim tr_new
+            $n1
+      $n3 =
+        prim tr_to_array
+          $n2
+      $n4 =
+        Bytes.Encode.Seq#8
+          record
+            .items =
+              $n3
+            .width =
+              app
+                Bytes.Encode.getLengths
+                0i32
+                $n3
+    in
+      let
+        $n8 =
+          app
+            Bytes.Encode.write
+            $n4
+            let
+              $n7 =
+                case
+                  $n4
+                of
+                  (Bytes.Encode.Seq#8 _) ->
+                    case
+                      $n4
+                    of
+                      (Bytes.Encode.Seq#8 { width = $n5 }) ->
+                        $n5
+
+
+            in
+              prim bt_new
+                $n7
+            0i32
+      in
+        prim bt_to_bytes
+          $n8
+
+hex : (Basics.Int -> String.String)
+hex =
+  \n ->
+    letrec
+      digits =
+        \m ->
+          let
+            $m2 =
+              prim i32_lt
+                m
+                16i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                app
+                  String.slice
+                  m
+                  prim i32_add
+                    m
+                    1i32
+                  "0123456789ABCDEF"
+              Basics.False#1 ->
+                let
+                  $n5 =
+                    app
+                      digits
+                      prim i32_div
+                        m
+                        16i32
+                in
+                  let
+                    $n6 =
+                      app
+                        String.slice
+                        let
+                          $n1 =
+                            prim i32_rem
+                              m
+                              16i32
+                        in
+                          let
+                            $m0 =
+                              app
+                                Basics.signsDisagree
+                                $n1
+                                16i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                prim i32_add
+                                  $n1
+                                  16i32
+                              Basics.False#1 ->
+                                $n1
+
+                        let
+                          $n3 =
+                            prim i32_rem
+                              m
+                              16i32
+                          $n4 =
+                            let
+                              $m1 =
+                                app
+                                  Basics.signsDisagree
+                                  $n3
+                                  16i32
+                            in
+                              case
+                                $m1
+                              of
+                                Basics.True#0 ->
+                                  prim i32_add
+                                    $n3
+                                    16i32
+                                Basics.False#1 ->
+                                  $n3
+
+                        in
+                          prim i32_add
+                            $n4
+                            1i32
+                        "0123456789ABCDEF"
+                  in
+                    prim str_append
+                      $n5
+                      $n6
+
+    in
+      let
+        $n7 =
+          app
+            String.padLeft
+            4i32
+            char#48
+            app
+              digits
+              n
+      in
+        prim str_append
+          "U+"
+          $n7
+
+codePoints : (String.String -> String.String)
+codePoints =
+  \text ->
+    app
+      String.join
+      " "
+      let
+        $n2 =
+          array
+      in
+        prim str_foldl
+          text
+          $n2
+          \c, found ->
+            let
+              $n0 =
+                app
+                  Case.hex
+                  prim char_to_i32
+                    c
+            in
+              let
+                $n1 =
+                  array
+                    $n0
+              in
+                prim arr_append
+                  found
+                  $n1
+
+row : (String.String, Array.Array Basics.Int -> { name : String.String, value : String.String })
+row =
+  \name, octets ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Case.codePoints
+          let
+            $n0 =
+              app
+                Case.bytes
+                octets
+          in
+            let
+              $m0 =
+                prim str_utf8_valid
+                  $n0
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  prim str_from_utf8
+                    $n0
+                Basics.False#1 ->
+                  let
+                    $n1 =
+                      app
+                        Bytes.flatten
+                        app
+                          Bytes.lossyFrom
+                          $n0
+                          prim bytes_length
+                            $n0
+                          0i32
+                          0i32
+                          prim tr_new
+                            8i32
+                  in
+                    prim str_from_utf8
+                      $n1
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "empty, its length"
+      .value =
+        let
+          $n2 =
+            app
+              String.count
+              let
+                $n0 =
+                  Bytes.empty
+              in
+                let
+                  $m0 =
+                    prim str_utf8_valid
+                      $n0
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      prim str_from_utf8
+                        $n0
+                    Basics.False#1 ->
+                      let
+                        $n1 =
+                          app
+                            Bytes.flatten
+                            app
+                              Bytes.lossyFrom
+                              $n0
+                              prim bytes_length
+                                $n0
+                              0i32
+                              0i32
+                              prim tr_new
+                                8i32
+                      in
+                        prim str_from_utf8
+                          $n1
+
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    app
+      Case.row
+      "café, UTF-8"
+      array
+        99i32
+        97i32
+        102i32
+        195i32
+        169i32
+    app
+      Case.row
+      "an emoji, four bytes"
+      array
+        240i32
+        159i32
+        152i32
+        128i32
+    app
+      Case.row
+      "E2 82, a three-byte character cut short"
+      array
+        226i32
+        130i32
+    app
+      Case.row
+      "E2 82 21"
+      array
+        226i32
+        130i32
+        33i32
+    app
+      Case.row
+      "F0 9F 98 at the end"
+      array
+        97i32
+        240i32
+        159i32
+        152i32
+    app
+      Case.row
+      "FF"
+      array
+        255i32
+    app
+      Case.row
+      "80, a continuation alone"
+      array
+        128i32
+    app
+      Case.row
+      "C0 AF, overlong"
+      array
+        192i32
+        175i32
+    app
+      Case.row
+      "E0 80 AF, overlong"
+      array
+        224i32
+        128i32
+        175i32
+    app
+      Case.row
+      "ED A0 80, a surrogate"
+      array
+        237i32
+        160i32
+        128i32
+    app
+      Case.row
+      "F0 80 80 80, overlong"
+      array
+        240i32
+        128i32
+        128i32
+        128i32
+    app
+      Case.row
+      "F4 90 80 80, above U+10FFFF"
+      array
+        244i32
+        144i32
+        128i32
+        128i32
+    app
+      Case.row
+      "Table 3-8's example"
+      array
+        97i32
+        241i32
+        128i32
+        128i32
+        225i32
+        128i32
+        194i32
+        98i32
+        128i32
+        99i32
+        128i32
+        191i32
+        100i32
+    app
+      Case.row
+      "EUC-KR's 한국, C7 D1 B1 B9"
+      array
+        199i32
+        209i32
+        177i32
+        185i32
+    app
+      Case.row
+      "Latin-1's café"
+      array
+        99i32
+        97i32
+        102i32
+        233i32
+    record
+      .name =
+        "toString of E2 82 is Nothing"
+      .value =
+        let
+          $n4 =
+            app
+              Case.bytes
+              array
+                226i32
+                130i32
+          $n5 =
+            let
+              $m2 =
+                prim str_utf8_valid
+                  $n4
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  Maybe.Just#0
+                    prim str_from_utf8
+                      $n4
+                Basics.False#1 ->
+                  Maybe.Nothing#1
+
+        in
+          case
+            $n5
+          of
+            (Maybe.Just#0 _) ->
+              "False"
+            Maybe.Nothing#1 ->
+              "True"
+
+

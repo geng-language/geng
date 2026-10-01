@@ -22,6 +22,9 @@ module Os.File exposing
     , remove
     , seek
     , setLength
+    , standardError
+    , standardInput
+    , standardOutput
     , withHandle
     , write
     , writeFile
@@ -57,6 +60,15 @@ closes it however the task that uses it ends, and is the way to use one; a
 handle [`open`](#open) gave is the program's to [`close`](#close).
 
 @docs Handle, Access, Creation, open, withHandle, read, write, Position, seek, setLength, handleMetadata, close
+
+## Standard input, output and error
+
+The program's own, as handles, so that what it reads and writes there is bytes,
+whatever their encoding (`m3-os.md` D546). `Console` writes text to the same
+two outputs, and since neither buffers, what the two write comes out in the
+order it was written.
+
+@docs standardInput, standardOutput, standardError
 
 -}
 
@@ -400,7 +412,50 @@ close (Internal.Handle h) =
         |> Row.attempt "close" h.path
 
 
+-- STANDARD INPUT, OUTPUT AND ERROR
+
+
+{-| The program's standard input. A read waits until there is something to
+read, and the rest of the program runs meanwhile; at the end of the input it
+answers no bytes.
+
+[`close`](#close) gives up the handle and leaves the program's standard input
+as it is, and so for the two below: a later call answers a new handle, and
+`Console` goes on writing.
+-}
+standardInput : Permission -> Task x Handle
+standardInput _ =
+    standard 0
+
+
+{-| The program's standard output, where `Console.write` writes.
+
+    File.standardOutput permission
+        |> Task.andThen (File.write (Path.toBytes path))
+-}
+standardOutput : Permission -> Task x Handle
+standardOutput _ =
+    standard 1
+
+
+{-| The program's standard error, where `Console.writeErr` writes.
+-}
+standardError : Permission -> Task x Handle
+standardError _ =
+    standard 2
+
+
+standard : Int -> Task x Handle
+standard which =
+    standardExtern which
+        |> Task.map (\handle -> Internal.Handle { path = Nothing, handle = handle })
+
+
 -- EXTERNS
+
+
+@extern(c, "geng_os_file_standard")
+standardExtern : Int -> Task x Extern.Handle
 
 
 @extern(c, "geng_os_file_readFile")
