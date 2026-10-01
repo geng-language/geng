@@ -3025,3 +3025,9 @@ not for one loop the analysis can be tuned to:
 Held to §NA32.6's rule: timing is not a gate. Each program's answer is checked
 against node's before it is timed, as `bench/native-languages` and
 `bench/native-self` already do.
+
+*Surveyed 2026-10-01 in `m3-memory.md`, over these four and three programs of
+its own (`cache`, `undo`, `records`): memory management is 51–84% of native
+time, a 4 MB nursery would promote 3.5–12% on all but the programs that keep
+their data, and by hand over `Dict` the three arms tie on `map_sum`. Questions
+for Gilbert in §MM9.*

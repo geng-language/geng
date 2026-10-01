@@ -1,0 +1,47 @@
+module Cache exposing (main)
+
+{-| A long-running process whose live data stays large: a `Dict` of 500,000
+entries, updated 3,000,000 times at keys spread over all of it, each old
+version dropped as the next is made (`docs/m3-memory.md`).
+-}
+
+import Console
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+size : Int
+size =
+    500000
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+build : Int -> Dict Int Int -> Dict Int Int
+build i d =
+    if i == size then
+        d
+
+    else
+        build (i + 1) (Dict.set i i d)
+
+
+churn : Int -> Int -> Dict Int Int -> Dict Int Int
+churn k x d =
+    if k == 0 then
+        d
+
+    else
+        churn (k - 1) (next x) (Dict.update (modBy size x) (Maybe.map (\v -> v + 1)) d)
+
+
+main : Task Never {}
+main =
+    let
+        d =
+            churn 3000000 1 (build 0 Dict.empty)
+    in
+    Console.write (String.fromInt (Dict.foldl (\_ v s -> s + modBy 7 v) 0 d) ++ "\n")

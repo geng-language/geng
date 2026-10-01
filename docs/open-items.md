@@ -6289,6 +6289,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       own in front of Boehm (mostly copying, Boehm as the old generation),
       measured over `map_sum`, `word_count`, the self-compile, `geng fmt` and
       programs added for patterns those lack.*
+      *Surveyed 2026-10-01 in `m3-memory.md`: memory management is 51–84%
+      of every native program's time (an inline bump arena takes the
+      self-compile from 2.81 s to 0.46, `geng fmt` from 3.57 to 0.93); by
+      hand over `Dict`, reference counting ties the other arms on `map_sum`,
+      loses to the transient on a large live `Dict`, and leads only where
+      every version is kept. Five questions for Gilbert (§MM9), leaning: a
+      nursery prototype first, the transient second, reference counting not
+      taken.*
 - [ ] **Parallel marking** (§NA38.1): `GC_MARKERS=4` takes `MapSum` from
       1.80 s to 1.51 s wall (node 1.46), at 1.97 s of CPU where it was 1.74;
       as built Boehm marks on one thread. Could be set in `geng_main` as D520
@@ -6296,6 +6304,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       decided.
       *`geng fmt` natively (`m3-os.md` §OS21), 2026-09-30: 3.71 s wall one
       marker, 3.29 s with four, at 3.95 s of CPU where it was 3.57.*
+      *Over D525's seven programs (`m3-memory.md` §MM3), 2026-10-01: four
+      markers take the self-compile from 2.81 s to 1.92 (node 2.33), `cache`
+      from 4.06 to 3.20, and make `undo` slower (1.05 to 1.22). Leaning (§MM9
+      question 5): not now, since a nursery takes most marking away.*
 - [ ] **`interop/otp-state-machine`'s timer line fails under load.** "a
       named timeout beat while armed" read `false` in `beam` twice on
       2026-09-28, each time with all ten gates running at once (D520's run and

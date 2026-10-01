@@ -1,0 +1,31 @@
+module Records exposing (main)
+
+{-| `Array` work over records: 20 rounds of a pipeline over 200,000 records,
+built, mapped, filtered, sorted and folded (`docs/m3-memory.md`).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+round : Int -> Int
+round seed =
+    Array.initialize 200000 0 (\i -> { id = i, score = modBy 1000 (i * 7919 + seed) })
+        |> Array.map (\r -> { r | score = r.score * 3 + 1 })
+        |> Array.keepIf (\r -> modBy 2 r.score == 0)
+        |> Array.sortBy .score
+        |> Array.foldl (\r acc -> modBy 1000000 (acc + r.id)) 0
+
+
+rounds : Int -> Int -> Int
+rounds k acc =
+    if k == 0 then
+        acc
+
+    else
+        rounds (k - 1) (modBy 1000000 (acc + round k))
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (rounds 20 0) ++ "\n")

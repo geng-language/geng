@@ -1,0 +1,52 @@
+module Undo exposing (main)
+
+{-| Every version kept, as an undo history keeps them: 1,000,000 edits to a
+`Dict` of up to 100,000 keys, each version kept, and then every thousandth
+version asked for a key (`docs/m3-memory.md`).
+-}
+
+import Console
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+type History
+    = Start
+    | Version { dict : Dict Int Int, older : History }
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+edit : Int -> Int -> Dict Int Int -> History -> History
+edit k x d history =
+    if k == 0 then
+        history
+
+    else
+        let
+            changed =
+                Dict.set (modBy 100000 x) k d
+        in
+        edit (k - 1) (next x) changed (Version { dict = changed, older = history })
+
+
+ask : Int -> Int -> History -> Int
+ask i total history =
+    when history is
+        Start ->
+            total
+
+        Version { dict, older } ->
+            if modBy 1000 i == 0 then
+                ask (i + 1) (total + Maybe.withDefault 0 (Dict.get (modBy 100000 (i * 7)) dict)) older
+
+            else
+                ask (i + 1) total older
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (ask 0 0 (edit 1000000 1 Dict.empty Start)) ++ "\n")

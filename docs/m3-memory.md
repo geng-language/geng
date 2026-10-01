@@ -1,0 +1,362 @@
+# M3 · Memory natively: a survey (D525)
+
+Status: **survey, written 2026-10-01, before any code in the runtime or the
+backend.** This is D525's survey (`m3-native.md` §NA38): reference counting
+with reuse, D518's transient and a nursery of our own in front of Boehm,
+measured over programs that do real data-structure work, beside today's Boehm
+and node. Every figure was measured on Linux 6.8.0, on an AMD Ryzen 7 8845HS
+(16 threads), natively under clang 21 at `-O2` with Boehm 8.2.12 as D520–D523
+left it, and node v22.23.2. The fork was at `76187196` and `core` at
+`6f844ba`. The programs are in `bench/memory/`. As with the other surveys,
+these sections stay as written when the work lands below them.
+
+Governing decisions: **D488** (Boehm behind `geng_alloc`), **D5** (no
+reference counting), **D518** (update in place where a backend can mutate),
+**D520**–**D523** (Boehm's divisor, interior pointers off, flat constructors,
+packed structs), **D525** (this survey), `core.md` **C7** (no complexity
+contract from reuse), and `DESIGN.md` §4.3c (the `geng_alloc()` seam).
+
+---
+
+## MM1 · What was asked, and what was found
+
+| found | § |
+|---|---|
+| **Memory management is half to five sixths of every native program's time.** The same C with allocation an inline pointer bump into an arena never collected runs `map_sum` in 0.65 s where Boehm takes 1.32, the self-compile in 0.46 s where it takes 2.82, and `geng fmt` in 0.93 where it takes 3.57. The program itself is fast; Boehm is what is slow | MM3 |
+| **On six programs of seven native is already ahead of node**, and on the self-compile and `geng fmt` the bump arena would be 5× and 4.5× ahead. The self-compile is 2.81 s natively and 2.33 on node | MM3 |
+| **Most objects die young.** With a 4 MB nursery, `geng fmt` would promote 3.5% of what it allocates, `map_sum` 6%, `word_count` 9%, the self-compile 7–12%. A cache of 500,000 entries updated at random promotes 20%; `Records`, whose working set is a 200,000-element pipeline, 61% until the nursery is bigger than it; an undo history that keeps every version, all of it | MM4 |
+| **D518's `Dict` transient reaches the `Dict` programs and almost nothing else**: `Dict` makes 85–97% of the bytes of `map_sum`, `word_count`, `Cache` and `Undo`, 6% of the self-compile's, and none of `geng fmt`'s, where arrays are 31% and the parser most of the rest | MM4 |
+| Boehm's own generational mode, on dirty bits the program reports rather than page protection, is **twice as slow**: allocation takes Boehm's lock. And it needs the barriers it was not given: the self-compile and `geng fmt` crash without them | MM5 |
+| By hand, over core's `Dict` in C: on `map_sum` the **three arms land together**, 0.61–0.83 s against 1.37 persistent. On `Cache` the **transient is fastest** (1.11 s), reference counting 1.7–2.1, the nursery 2.33. On `Undo`, where every version is kept, **the nursery is the slowest** (1.51 s, copying everything once), reference counting 0.69 and Boehm 0.84 | MM6 |
+| A copying collector needs every object's layout. A header word on every object costs **19–33% more bytes and 9–22% more time** over the bump arena | MM3, MM7 |
+
+---
+
+## MM2 · The programs
+
+D525 names four and asks for more "each one added for a pattern the others
+lack". Three are added, in `bench/memory/src/`:
+
+| program | what | why |
+|---|---|---|
+| `map_sum` | `bench/js-languages`' `MapSum`: 20 rounds of 200,000 `Int` keys set into an empty `Dict`, then folded | one `Dict` built from nothing in a loop |
+| `word_count` | `WordCount`: 200,000 words counted 20 times into a `Dict String Int` | the same with `String` keys and `update` |
+| `cache` | **new.** 500,000 entries, then 3,000,000 `update`s at keys spread over them | a long-running process whose live data stays large |
+| `undo` | **new.** 1,000,000 `set`s to up to 100,000 keys, every version kept in a list, then every thousandth asked for a key | old versions kept: where reuse cannot fire and everything survives |
+| `records` | **new.** 20 rounds of `Array` work over 200,000 records: built, mapped, filtered, sorted, folded | arrays and records, no `Dict` |
+| `self` | `bench/native-self`: the C backend over its own 85-file stage | many structures of many shapes, some kept |
+| `fmt` | `bench/native-fmt`: `geng fmt --check` over `core`'s and the compiler's 75 files | a parser and a pretty-printer: everything dies young |
+
+D525's two other patterns, a `Dict` shared between closures and `Array`
+updates without a transient, are not separate programs: the first is
+`undo`'s question (a version used twice), and the second is C7's, whose
+answer is the transient a program already writes.
+
+Each program's answer is held to node's before it is timed, and the
+self-compile's C to node's byte for byte.
+
+## MM3 · Where native time goes today, and the ceiling
+
+`bench/memory/run.py` builds each program as `geng make` does and compiles the
+same C again against `runtime/mem.c`, which stands in front of the runtime's
+allocator. `stock` is the program as `geng make` made it, `m4` the same with
+`GC_MARKERS=4`, `bump` every allocation an inline pointer bump into one arena
+that is never collected, and `bumph` the same with a header word written
+before every object. Best of three by wall time; for `self` and `fmt` the time
+is the driver's own clock, after it has read its input:
+
+| s | node | stock | `m4` | `bump` | `bumph` | memory's share |
+|---|---:|---:|---:|---:|---:|---:|
+| `map_sum` | 1.43 | **1.31** | 1.26 | 0.65 | 0.76 | 51% |
+| `word_count` | 2.61 | **2.42** | 2.25 | 0.81 | 0.90 | 67% |
+| `cache` | 4.13 | **4.06** | 3.20 | 1.65 | 1.84 | 59% |
+| `undo` | 3.23 | **1.05** | 1.22 | 0.33 | 0.36 | 68% |
+| `records` | 1.24 | **0.86** | 0.84 | 0.27 | 0.33 | 69% |
+| `self` | **2.33** | 2.81 | 1.92 | 0.46 | 0.51 | 84% |
+| `fmt` | 4.17 | **3.45** | 3.19 | 0.93 | 1.06 | 74% |
+
+"Memory's share" is what `bump` takes off the rebuilt `boehm` control, which
+is within 0.03 s of `stock` on every row but `fmt` (3.57). What the programs
+allocate, and the CPU and memory each column used:
+
+| | MB allocated | collections | user CPU s, node / stock / `bump` | peak RSS MB, node / stock |
+|---|---:|---:|---|---|
+| `map_sum` | 2,608 | 71 | 1.80 / 1.25 / 0.52 | 221 / 51 |
+| `word_count` | 3,119 | 162 | 2.67 / 2.36 / 0.64 | 187 / 51 |
+| `cache` | 3,065 | 90 | 6.28 / 4.00 / 1.48 | 354 / 81 |
+| `undo` | 535 | 7 | 3.13 / 0.83 / 0.29 | 1,227 / 563 |
+| `records` | 1,408 | 64 | 1.43 / 0.82 / 0.18 | 233 / 42 |
+| `self` | 2,820 | 97 | 3.70 / 2.73 / 0.33 | 260 / 237 |
+| `fmt` | 6,591 | 439 | 6.87 / 3.38 / 0.63 | 215 / 56 |
+
+What it says:
+
+- **Native is ahead of node on every program but the self-compile**, and
+  `undo` by three times: node's scavenger copies a history that never dies
+  (below). `map_sum` was 4.5× node at §NA32 and 1.2× at §NA37; it is 0.92×
+  now.
+- **The bump arena is not a collector and is not quite a ceiling.** It never
+  reuses memory, so it streams through 2.6–6.6 GB of fresh lines and pages
+  (its `sys` time, 0.1–0.3 s, is the kernel's, mostly on huge pages). A
+  nursery that reuses a few cache-sized megabytes can beat it, and on
+  `map_sum` the model does (MM6). With the arena faulted in before the program
+  starts, the self-compile's own clock reads 0.38 s and `geng fmt`'s 0.68
+  (one run each). What it bounds is everything a collector does beyond
+  handing out memory.
+- **Boehm's cost is not only collecting.** `GC_DONT_GC=1` (`nogc`), Boehm
+  allocating with no collection at all, takes 3.07 s of user CPU on `fmt`
+  against 3.49 for Boehm as built and 0.63 for the arena: Boehm's allocation
+  path, a call through the PLT, the thread-local lookup and the free lists it
+  builds by walking new blocks, is most of the cost on a program whose
+  objects all die. `perf` agreed in §OS21 (allocating 37%, marking 20%,
+  sweeping 13%).
+- **Four markers** take 0.3–0.9 s off `cache`, `self` and `fmt` at more CPU
+  (the register's item, §NA38.1), and make `undo` slower (1.05 → 1.22).
+- **A header word** on every object, which a copying nursery needs to find an
+  object's size and pointers, adds 19% (`self`) to 33% (`cache`, `records`)
+  to what is allocated, and 0.03–0.19 s over the arena.
+
+node's own collector, by `--trace-gc`:
+
+| | scavenges | ms | mark-compacts | ms |
+|---|---:|---:|---:|---:|
+| `map_sum` | 375 | 328 | 3 | 28 |
+| `word_count` | 388 | 327 | 2 | 11 |
+| `cache` | 564 | 950 | 5 | 56 |
+| `undo` | 152 | **2,331** | 3 | 376 |
+| `records` | 207 | 423 | 8 | 41 |
+| `self` | 500 | 366 | 3 | 34 |
+| `fmt` | 1,269 | 704 | 6 | 19 |
+
+`undo` is the generational collector's worst case at scale: everything young
+survives, and copying it out of the nursery is 2.3 s of a 3.2 s run.
+
+## MM4 · How long objects live, and who makes them
+
+The `census` variant is Boehm with a collection forced every 128 KB to 1 MB
+of allocation, about one allocation in 1,024 followed by a disappearing link,
+and every allocation counted by the function it returned to. An object
+survives a nursery of size S if it is still reachable at the first multiple
+of S after its birth; its death is known only to within the census's
+interval, and is taken as spread evenly over it. Reachability is Boehm's,
+with the stacks scanned conservatively, as a mostly-copying nursery would
+scan them too. Share of allocated bytes that a nursery of each size would
+promote:
+
+| | interval | 1 MB | 4 MB | 16 MB | 64 MB | alive at exit |
+|---|---:|---:|---:|---:|---:|---:|
+| `map_sum` | 128 KB | 8.2% | 6.1% | 5.3% | 4.3% | 0.2% |
+| `word_count` | 128 KB | 16.2% | 9.4% | 5.8% | 4.9% | 0.2% |
+| `cache` | 256 KB | 26.7% | 19.5% | 13.4% | 8.2% | 0.7% |
+| `undo` | 1 MB | 99.1% | 99.1% | 99.1% | 99.1% | 99.1% |
+| `records` | 256 KB | 62.1% | 60.6% | 59.9% | 2.0% | 0.1% |
+| `self` | 512 KB | 13.1–17.9% | 6.5–11.8% | 3.9–4.6% | 2.7–2.8% | 1.6% |
+| `fmt` | 256 KB | 7.3% | 3.5% | 1.8% | 0.8% | 0.0% |
+
+`self` is given as the range of two censuses of the same program, whose
+binaries differed only in `mem.c`: a stale pointer on the stack keeps
+something alive in one and not the other, which is what conservative stack
+scanning does, and which a real nursery would see too.
+
+- **`map_sum`'s floor is its tree.** Each round's final tree, 6.4 MB, lives
+  for the whole round, and 20 of them are 4.9% of what is allocated.
+- **`cache` promotes the leaves.** An update at a random key copies a path;
+  the nodes near the root die at the next update and the ones near the leaf
+  live until another update reaches them, which at 3,000,000 updates over
+  500,000 keys is long.
+- **`records` is a working set**: a stage of the pipeline holds the whole
+  array, 200,000 records of 24 bytes and the 1.6 MB array, until the next
+  stage has built its own. Anything under that size promotes all of it.
+  Large arrays are the obvious objects to allocate old.
+- **`undo` promotes everything** and is where a nursery only adds a copy.
+
+**Sizes.** `fmt` is 39% 16-byte and 32% 24-byte objects by count; `map_sum`
+99% 32-byte nodes; the self-compile has the most pointer-free bytes (36%,
+strings and the bytes it reads).
+
+**Who allocates, by bytes:**
+
+| | |
+|---|---|
+| `map_sum` | `Dict.balance` 92%, `Dict.setHelp` 5% |
+| `word_count` | `Dict.balance` 55%, `Dict.updateHelp` 30%, the program's own closure 8% |
+| `cache` | `Dict.balance` 64%, `Dict.updateHelp` 32% |
+| `undo` | `Dict` 96% |
+| `records` | the program's records 68%, `Array.map` 14%, arrays 11% |
+| `self` | arrays 26%, `Print.stmt`'s steps 12%, the rest of `Print` 11%, `String` 10%, `V7` 9%, **`Dict` 6%**, `Wire` 6%, `Protobuf.Decode` 5% |
+| `fmt` | **arrays 31%**, `String.Parser.Advanced` 28%, `Parse.Space` 15%, the formatter's trees 5%, `Array.Builder` 3%; **`Dict` none** |
+
+So D518's first case, a `Dict` threaded through a loop, can reach at most
+6% of the self-compile's bytes and none of `geng fmt`'s; §NA33.2's first
+question, whether the analysis fires where it matters, has its upper bound
+before any loop is counted. Arrays are a quarter to a third of both large
+programs' bytes, which is §NA33.2's fifth item (`Array.set` and pushes on a
+dead array) and a question of its own: `geng_array_alloc` is not attributed
+to its callers here.
+
+## MM5 · Boehm's own generational mode
+
+§NA38.1 measured Boehm's generational mode on page protection as 2.3× slower.
+Its manual mode (`GC_set_manual_vdb_allowed`) takes the program's word for
+which objects were written, which is nearly free in Geng: an object is
+written only while it is built, so nothing old points at anything young
+except through the few writes MM7 lists. `gen` is that mode with nothing
+reported at all:
+
+| s | `map_sum` | `word_count` | `cache` | `undo` | `records` | `self` | `fmt` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Boehm | 1.32 | 2.45 | 4.03 | 1.04 | 0.87 | 2.82 | 3.57 |
+| `gen` | 2.59 | 3.95 | 5.49 | 1.84 | 1.74 | crashed | crashed |
+
+It marks less (a collection on `map_sum` marks from about ten dirty pages),
+but incremental mode sends every allocation through Boehm's locked path:
+`perf` puts 15% in `pthread_mutex_trylock` and the unlock and 17% in
+`GC_generic_malloc_many` and `GC_generic_malloc`, where Boehm as built
+allocates from thread-local free lists. And the self-compile (one run in two)
+and `geng fmt` (every run) crash, since writes through a transient and the
+scheduler's structures are not reported. It is not one of the arms.
+
+## MM6 · The three arms on one structure, by hand
+
+`bench/memory/model/dict.c` is core's `Dict`, `setHelp`, `balance` and `set`
+node for node, laid out as the C backend lays it out (a 32-byte node: tag,
+key, value and colour, then the children), under five ways of managing it.
+`persistent` is what the emitted C does, and on `map_sum` it takes 1.37 s
+where the program takes 1.31, of which building the text and starting
+(`Base`) are 0.06. `transient` is
+D518 with an owner stamped in the tag word's unused bits: a node with the
+loop's owner is written in place, any other copied once and stamped. `rc` is
+Perceus: a count in the same unused bits, a cell whose count is one reused
+for the node built from it, any other's children counted up and the node
+down, freed nodes on a free list. `nursery` is §NA38.2's: a 4 MB nursery,
+Cheney's copy into Boehm, minor collections between two updates, where the
+roots are exactly the program's. Best of three, ms, with what each allocated:
+
+| | `persistent` | `bump` | `transient` | `rc` | `nursery` |
+|---|---:|---:|---:|---:|---:|
+| `map_sum` | 1,373 | 749 | 659 (122 MB) | 613–829 (122 MB) | **628** (120 MB promoted) |
+| `cache` | 3,247 | 1,715 | **1,109** (23 MB) | 1,711–2,129 (15 MB) | 2,330 (502 MB promoted) |
+| `undo` | 841 | 288 | does not fire | **692** | 1,510 (478 MB promoted) |
+
+`rc` is given as a range over two placements of the same cells, from
+`malloc` and from huge pages, and the range is real: on `cache` it executes
+the same instructions as `transient` (7.1 G and 7.2 G) at 3.7× the cache
+misses. The transient's first touch of a node copies it, so the nodes on a
+path that `cache` keeps walking end up next to each other; reference
+counting reuses each cell where the build left it. Copying collectors get
+that locality for free and so does the transient, by accident.
+
+What it says, for the programs MM4 says it can reach:
+
+- **On a `Dict` built from nothing, the arms tie**, at about half of today's
+  time, and the nursery, the one arm that changes nothing in the program,
+  ties with the two that remove 95% of the allocation.
+- **On a large live `Dict` updated in place, the transient wins** by 1.1 s
+  over the nursery: the nursery promotes the leaves (MM4) and Boehm still
+  marks the tree to free the ones it replaced.
+- **When versions are kept, the nursery is the worst**, as node is on the
+  same program (MM3): everything is copied once. Reference counting pays a
+  count up and down per node copied and still beats Boehm, which marks the
+  history only five times.
+- **The transient and reference counting need the same thing from the
+  layout**: the constructor's 32-bit tag has 30 bits nobody uses, and either
+  the owner or the count fits in them, so neither costs a word a node
+  natively. On JavaScript, an owner is a property added to every node
+  object.
+
+## MM7 · What each arm would cost to build
+
+**A nursery** (§NA38.2), in front of Boehm, mostly copying:
+
+- **Layouts.** A copy needs the size and the pointers of every object.
+  Arrays and `geng_bytes` say theirs; a constructor has a tag but tags are
+  per type, and a record and a closure's environment say nothing. A header
+  word is the simple answer and costs MM3's 19–33% of bytes; a layout number
+  in a constructor's spare tag bits, with headers only where there is no tag,
+  is the cheaper one. `Low` knows every layout either way.
+- **The writes that need a barrier**, counted in the emitted C of the two
+  large programs and in the runtime: pointer writes through an `Array`
+  transient (25 call sites in the self-compile, 73 in `geng fmt`, one in
+  `map_sum`); a recursive group's closures tied after they are allocated
+  (none in either program as emitted, since the passes lift them); and the
+  scheduler's own structures in `geng_rt.c` (about 120 stores), which could
+  instead be allocated old. Strings' appends write pointer-free bytes and
+  need none. MM5's crashes are what a missed one does.
+- **Views** (D521): a `String` or `Bytes` view carries its block; copying a
+  block means rewriting `data` from `block` and an offset. Large buffers and
+  large arrays (`records`' 1.6 MB) should be allocated old.
+- **Rows** holding a young pointer across an allocation are safe on the C
+  stack, which is scanned and pins, and nowhere else: `ffi.md` would need the
+  rule.
+- **Threads**: a value sent to another thread is promoted first (§N7).
+- **The stack** is scanned conservatively and a young object it points at is
+  pinned where it is; MM4's census sees what that keeps alive.
+- **`geng-c-gc`** gains a mode that forces a minor collection every N
+  allocations, as D521's holds the corpus to a full one.
+
+**D518's transient**: §NA33.2's analysis (a value that does not escape the
+loop), `core` functions with an in-place twin (`setT`), and the owner in the
+tag. It also serves JavaScript. MM4 bounds what it reaches.
+
+**Reference counting with reuse** reopens D5 and changes every emitted
+function: a count up wherever a pointer is copied and down wherever one dies,
+a free list instead of a bump, and a drop that walks what it frees. A
+recursive group of closures is a cycle, which counting never frees. On the
+programs that do not reuse (`fmt`, most of `self`) it would pay all of that
+for nothing a nursery does not do better, and the one row where it leads,
+`undo`, is a row where Boehm already beats node by three times.
+
+## MM8 · What was not measured
+
+- **No arm was built in the runtime.** The nursery's cost on `self` and `fmt`
+  is arithmetic from the census and the arena, not a run. The model's `undo`
+  promotes 478 MB in 1.2 s more than the arena takes, about 0.4 GB a second
+  with each copy a Boehm allocation and Boehm's old collections included. At
+  that rate a 4 MB nursery's 229 MB (`fmt`) and 180–330 MB (`self`) are
+  0.6 s and 0.45–0.8 s on top of the arena's 0.93 and 0.46: about 1.5 s for
+  `fmt` (Boehm 3.57, node 4.17) and 0.9–1.3 s for `self` (2.81, node 2.33),
+  with Boehm collecting a tenth as often or less.
+- **Reference counting on `self` and `fmt`**, which needs the counts in
+  every emitted function, and so a backend of its own.
+- **Whether D518's analysis fires** on the loops MM4 says it could reach
+  (§NA33.2's first question); only the bound is measured.
+- **`word_count` and `records` in the model**: the model has `Int` keys only.
+- **The BEAM**, whose processes each have a generational heap already (D518).
+
+## MM9 · For Gilbert
+
+1. **The nursery first.** It is the only arm that moves `geng fmt` and the
+   self-compile, where memory management is 74% and 84% of the time, and it
+   ties the other two on a `Dict` built from nothing without the program
+   changing. *Leaning: build it as a prototype in the runtime and `Low`, with
+   Boehm as the old generation, and measure it on these seven programs before
+   anything is decided about keeping it; `undo` is the row to watch.*
+2. **How an object says its layout.** *Leaning: a header word in the
+   prototype, since it is the simplest thing that is correct, with MM3's
+   header cost as the price to beat; a layout number in the tag's spare bits
+   as the refinement once the prototype measures.*
+3. **D518's transient second.** It wins `cache` by a second over the nursery
+   and helps node too, and MM4 says it reaches `Dict` programs only.
+   *Leaning: §NA33.2's survey after the nursery, with the nursery as its
+   baseline rather than today's Boehm.*
+4. **Reference counting with reuse not taken.** *Leaning: the register's item
+   is closed as measured: it ties on `map_sum`, loses to the transient on
+   `cache`, would pay its counts on every other program, cannot free a
+   recursive group of closures, and reopens D5.*
+5. **Parallel marking now?** `GC_MARKERS=4` takes the self-compile from 2.81 s
+   to 1.92, under node's 2.33, at more CPU, and costs `undo` 0.17 s.
+   *Leaning: not now. A nursery takes most marking away, and what is left
+   decides whether more markers pay; it stays in the register beside these
+   numbers.*
+
+### MM9.1 · The order, if the leanings are taken
+
+1. `Low` writes a header word before every object it allocates, and the
+   runtime before its own; nothing reads it yet. Measured alone: MM3's
+   `bumph` column says what to expect.
+2. A nursery in `geng.c` behind `geng_alloc`, inline in the emitted C, Boehm
+   as the old generation, the stack scanned conservatively and pinning, the
+   barrier at MM7's writes, large objects allocated old.
+   `geng-c-gc` forces minor collections.
+3. The seven programs again, beside this survey's numbers.
+4. D518's survey (§NA33.2), over the nursery.

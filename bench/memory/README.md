@@ -1,0 +1,46 @@
+# The native memory survey
+
+`docs/m3-memory.md`, D525's survey: the same programs natively under several
+ways of managing memory, and on node, to say what reference counting with
+reuse, D518's transient and a nursery in front of Boehm would each move.
+
+| where | what |
+|---|---|
+| `run.py` | builds the programs, compiles their C again against each variant, times them, and runs the census |
+| `runtime/mem.c`, `runtime/bump.h` | the variants that stand in front of the runtime's allocator |
+| `src/` | three programs of the survey's own: `Cache`, `Undo`, `Records` |
+| `model/dict.c` | core's `Dict` by hand in C under all three arms, over `map_sum`, `cache` and `undo` |
+
+The programs are `bench/js-languages`' `MapSum` and `WordCount`,
+`bench/native-self`'s self-compile, `bench/native-fmt`'s formatter, and the
+three in `src/`. Each is built as `geng make` builds it, through a `GENG_CC`
+that records the compiler's command; `run.py` then compiles the same C again
+with `runtime/mem.c` beside a copy of `geng.c` whose `geng_alloc` it renames,
+once per variant:
+
+| variant | what |
+|---|---|
+| `boehm` | today's runtime, rebuilt this way: the control, beside `stock`, the program `geng make` made |
+| `gen` | Boehm's generational mode on dirty bits the program reports (manual VDB), not page protection; nothing reports any |
+| `bump` | one arena, never collected, allocation inline: the ceiling of any collector |
+| `bumph` | the same with a header word on every object, as a copying collector needs |
+| `census` | Boehm, a collection forced every `--every` bytes, about one allocation in 1,024 followed to its death, and every allocation counted by the function that made it |
+
+    ./run.py build                         # every program, natively and on node
+    ./run.py variants --variants bump      # the variants again, after a change to runtime/
+    ./run.py time [--runs N] [--only P,...] [--columns C,...]
+    ./run.py census [--only P,...] [--every BYTES]
+
+`time` holds every column's answer to node's before it prints a row, and runs
+everything in a 20 GB memory scope, since `bump` keeps all it allocates. Its
+columns are the variants and `m4` (`boehm` with `GC_MARKERS=4`), `nogc`
+(`GC_DONT_GC=1`) and `bump-pre` (the arena faulted in before the program
+starts). `inner` is the time a driver reports by its own clock after reading
+its input, for the two that report one.
+
+`model/dict.c` is built by hand, with Boehm's paths from the devbox profile:
+
+    clang -O2 -I<boehm>/include -L<boehm>/lib -Wl,-rpath,<boehm>/lib -o dict model/dict.c -lgc -lpthread
+    ./dict map_sum|cache|undo persistent|bump|transient|rc|nursery
+
+Nothing here is a gate: timing is not a pass or a fail (§NA32.6).
