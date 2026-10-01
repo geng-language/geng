@@ -514,3 +514,66 @@ it and every case's dependency digest changes.
    BEAM (D442's numbers were taken at 24), `bench/array-get`, and the two
    programs above; the split in the third way above goes to the register, to
    come with a function that needs it.
+
+## BA13 · The decisions, 2026-09-30
+
+Gilbert took both leanings of §BA12.4:
+
+- **D544 · A `case` of a `let` is the `let` of the `case`** in
+  `Core.Pass.Inline`, when no name the `let` binds is free in a branch or the
+  fallback. It is what lets case-of-case reach the known leaves of an inlined
+  body that starts with `let`s (§BA12.1).
+- **D545 · `@inline`, accepted only in `core`**, as `@prim` is (`core.md`
+  §615), makes a top-level binding an inlining candidate whatever its size;
+  every other rule of a candidate (§TT11.1) still holds. It goes on
+  `Array.get` and on nothing else, until a count like §BA12.2's shows another.
+
+## BA14 · D544 and D545 built
+
+**The fold** is `letOfCase` in `Core.Pass.Inline`, tried before case-of-case,
+with the capture check of §BA12.1. **`@inline`** is a bare attribute, parsed
+as `@capability` is, on an annotated value and nothing else, by both parsers
+(the fork's, and `compiler-common`'s, which the formatter reads); an
+unannotated one is "MISPLACED ATTRIBUTE", since the formatter lays the
+attribute out above the annotation. Canonicalization refuses it outside `core`
+("INLINE OUTSIDE CORE", beside `@prim`'s check). Lowering gives Core
+`Module.inline`, the marked names sorted, and the wire carries it at tag 16 of
+`Module`, a pure addition, so the schema stays version 7; both readers refuse
+an entry that is not a binding of the module, and one out of order or named
+twice (`WireSpec`, and three authored files in `harness/wire.py`, whose
+unknown-field case moved to tag 17). `Geng.Core.V7` is regenerated from the
+schema, and `Geng.Core` and its reader and writer carry the field. The
+inliner makes a marked binding a candidate whatever its size, and so each copy
+`Specialize` and `Mono` make of it (`get$kI4` is a copy of `get`). The
+formatter prints `@inline` as it prints `@capability`
+(`Attributes/InlineAttribute`), and `fmt-fuzz`'s generator puts it over some
+signed values. `core` writes it on `Array.get` alone.
+
+Corpus: `reject/inline-outside-core`, `reject/inline-without-annotation`.
+`bench/array-get` natively, best of seven, is what §BA12.1 measured: the sum
+6 ms, the search 20; the BEAM 159 and 380. `bench/native-fmt`, best of 15:
+3,460 ms natively against node's 4,180 in the same run, 0.83 of node, where
+§BA12.2's interleaved runs had today's compiler at 0.86 (3,709 against 4,305)
+and `Array.get` opened with the fold at 0.83.
+
+**The goldens that moved** (212 files): in `passed/` and `mono/`, the own
+modules of 38 cases, each an `Array.get` opened or a `case` of a `let`
+folded, and the dependency digests of most cases, `core.Array`'s first; pre-pass `deps.sha256`, since `core.Array`'s Core now carries
+`inline`; and the "as emitted" counts of 129 `link/` cases, 124 of them one
+binding fewer (`Array.get` itself, opened at every call) and 15 one data type
+fewer (`Maybe` at a shape no longer built). Two cases, `float-fdlibm` and
+`float-transcendentals`, reach one binding *more*: `Math.Fdlibm.floatAt` and
+`intAt`, two lines each over `Array.get`, were small enough to inline while
+`Array.get` was a call inside them, and with it opened they are over 24 and are
+calls themselves, one call each where there was one call to `Array.get`, and
+no `Just`. The fold alone changes that list by one binding fewer
+(`Array.popFirst`, now opened).
+
+**What the fold found on the BEAM.** `accept/record-witness-deep` stopped
+compiling there: `erlc` said "illegal var". The BEAM backend names a variable
+by its path through the expression (`Geng.Beam.Erl.var`), and an equality
+inlined through a record nested eighteen deep, with each inlined `case` now
+under its `let`s, made a path past Erlang's 255 characters. A name that long
+now has its path replaced by two 28-bit FNV-1a hashes of it after a `Q`, which
+no path contains; every name under the limit is as it was. The limit was
+always there; nothing before D544 nested deeply enough to reach it.

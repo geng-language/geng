@@ -33,6 +33,8 @@ with one name.
 
 -}
 
+import Bitwise
+
 
 {-| Erlang's reserved words. An atom spelled as one of these has to be quoted,
 and `core`'s `Basics` has four of them — `and`, `or`, `xor`, `not`.
@@ -239,7 +241,30 @@ wrong.
 -}
 var : String -> String -> String
 var path name =
-    "V" ++ path ++ "_" ++ String.foldl safeChar "" name
+    let
+        plain =
+            "V" ++ path ++ "_" ++ String.foldl safeChar "" name
+    in
+    if String.count plain <= 255 then
+        plain
+
+    else
+        -- Erlang refuses a variable name past 255 characters, and a path is
+        -- as long as the nesting it describes: an equality inlined through a
+        -- record nested eighteen deep (`accept/record-witness-deep`) passed it
+        -- once D544 put each inlined `case` under its `let`s. The path is then
+        -- two hashes of itself, after a `Q` that no path has (a path is lower
+        -- case and digits), so it can meet no ordinary name.
+        "VQ" ++ hex (pathHash -2128831035 path) ++ "x" ++ hex (pathHash 16777619 path) ++ "_" ++ String.takeFirst 200 (String.foldl safeChar "" name)
+
+
+{-| FNV-1a over a path's characters, kept to 28 bits so that it is never
+negative, from one of two starting values: FNV's offset basis (2166136261, as
+an `Int`) and its prime. -}
+pathHash : Int -> String -> Int
+pathHash start path =
+    String.foldl (\c h -> Bitwise.xor h (Char.toCode c) * 16777619) start path
+        |> Bitwise.and 268435455
 
 
 safeChar : Char -> String -> String

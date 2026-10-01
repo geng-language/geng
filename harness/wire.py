@@ -787,6 +787,31 @@ def module_with_extern(extern: bytes, defs: bytes = b"") -> bytes:
     )
 
 
+# One Module.names entry (tag 2): `now` (string 1) in the module
+# `ModuleName{}`, the name `MODULE_NAME_EMPTY` gives the module itself.
+QUAL_NOW = bytes([0x12, 0x04, 0x0A, 0x00, 0x10, 0x01])
+# One Module.defs entry: `now` (string 1, type 1) bound to the literal 0, for a
+# module whose only string is "now", so that the Geng model, which writes the
+# strings a module uses, writes back every byte.
+BIND_NOW_ALONE = bytes([0x4A, 0x0E, 0x0A, 0x04, 0x08, 0x01, 0x10, 0x01]) + bytes([0x12, 0x06, 0x08, 0x01, 0x4A, 0x02, 0x08, 0x00])
+
+
+def module_with_inline(indices: list[int], defs: bytes = b"") -> bytes:
+    """A module whose tables hold "now", the name `now` and one `TVar` type,
+    with `defs` and then `Module.inline` (tag 16, D545) holding `indices`,
+    packed."""
+    return (
+        HEADER
+        + strings(b"now")
+        + QUAL_NOW
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + defs
+        + bytes([0x82, 0x01, len(indices)])
+        + bytes(indices)
+    )
+
+
 def valid_minimum() -> bytes:
     """The smallest well-formed Core file: a module with an empty name and none
     of the three tables, which is legal — a table with no entries is an absent
@@ -839,6 +864,8 @@ def valid_files() -> list[tuple[str, bytes]]:
         ("valid-extern", module_with_extern(EXTERN_BINDER + IMPL_JS)),
         # D222: an extern with a Geng body, beside its binding.
         ("valid-extern-body", module_with_extern(EXTERN_BINDER + IMPL_JS + HAS_BODY, BIND_NOW)),
+        # D545: `core` marked the binding `now` `@inline`.
+        ("valid-inline", module_with_inline([1], BIND_NOW_ALONE)),
     ]
 
 # Module.name whose `package` (tag 4) is string index 1, which needs a table to
@@ -962,11 +989,12 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # Field 16, whose tag takes two bytes. It was field 15 until D196 gave
-        # that tag to `Module.externs` (m1b-extern.md §H12).
+        # Field 17, whose tag takes two bytes. It was field 15 until D196 gave
+        # that tag to `Module.externs` (m1b-extern.md §H12), and 16 until D545
+        # gave that one to `Module.inline`.
         "unknown-field",
-        HEADER + MODULE_NAME_EMPTY + bytes([0x82, 0x01, 0x00]),
-        "unknown field 16",
+        HEADER + MODULE_NAME_EMPTY + bytes([0x8A, 0x01, 0x00]),
+        "unknown field 17",
         BOTH,
     ),
     (
@@ -1304,6 +1332,20 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
+        # D545: `inline` names `now`, which no binding of the module has.
+        "inline-not-a-binding",
+        module_with_inline([1]),
+        "inline names .now, which is not a binding of this module",
+        HASKELL_ONLY,
+    ),
+    (
+        # D545: `inline` names one binding twice.
+        "inline-twice",
+        module_with_inline([1, 1], BIND_NOW_ALONE),
+        "inline is not sorted by name, or names one binding twice",
+        HASKELL_ONLY,
+    ),
+    (
         # A task main (kind 3) carrying an empty `Main.flags` (2), the converter
         # a Program main's flags were decoded with, deleted and reserved (§SO19).
         "main-flags-reserved",
@@ -1368,7 +1410,7 @@ GENG_SAYS = {
     "kind-says-program": "round-trip | { offset = 10, rule = UnknownField { number = 4, wireType = 2 } } | byte 10: UnknownField { number = 4, wireType = 2 }",
     "future-version": "header | header: SchemaVersion (8 : UInt64)",
     "non-minimal-varint": "header | header: VersionNotMinimal",
-    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 16, wireType = 2 } } | byte 12: UnknownField { number = 16, wireType = 2 }",
+    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 17, wireType = 2 } } | byte 12: UnknownField { number = 17, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 16, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 16: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 12, rule = NotCanonical (FieldRepeated 4) } | byte 12: NotCanonical (FieldRepeated 4)",
     "present-with-default": "re-encoding differs | { offset = 12, rule = NotCanonical (DefaultWritten 4) } | byte 12: NotCanonical (DefaultWritten 4)",
@@ -1413,6 +1455,9 @@ GENG_SAYS = {
     "valid-program": ACCEPTED,
     "extern-body-without-binding": f"{CANONICAL} | externs[0]: BodyWithoutBinding",
     "extern-binding-without-body": f"{CANONICAL} | externs[0]: BindingWithoutBody",
+    "valid-inline": ACCEPTED,
+    "inline-not-a-binding": f"{CANONICAL} | inline[0]: InlineNotABinding",
+    "inline-twice": f"{CANONICAL} | inline[1]: NotAscending",
 }
 
 

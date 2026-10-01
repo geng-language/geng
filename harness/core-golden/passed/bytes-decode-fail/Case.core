@@ -107,60 +107,62 @@ message =
         $n0 =
           prim u8_to_i32
             b
-        $n1 =
-          prim u8_to_i32
-            8i32
       in
         let
-          $m1 =
-            prim i32_eq
-              $n0
-              $n1
+          $n1 =
+            prim u8_to_i32
+              8i32
         in
-          case
-            $m1
-          of
-            Basics.True#0 ->
-              app
-                Bytes.Decode.map
-                \n ->
-                  let
-                    $n2 =
-                      prim u8_to_i32
-                        n
-                    $n4 =
-                      let
-                        $m0 =
-                          prim i32_lt
-                            $n2
-                            0i32
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n3 =
-                                app
-                                  String.intDigits
+          let
+            $m1 =
+              prim i32_eq
+                $n0
+                $n1
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                app
+                  Bytes.Decode.map
+                  \n ->
+                    let
+                      $n2 =
+                        prim u8_to_i32
+                          n
+                      $n4 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n2
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n3 =
+                                  app
+                                    String.intDigits
+                                    $n2
+                              in
+                                prim str_append
+                                  "-"
+                                  $n3
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
                                   $n2
-                            in
-                              prim str_append
-                                "-"
-                                $n3
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                $n2
 
-                  in
-                    prim str_append
-                      "message "
-                      $n4
-                Bytes.Decode.unsignedInt8
-            Basics.False#1 ->
-              Bytes.Decode.fail
+                    in
+                      prim str_append
+                        "message "
+                        $n4
+                  Bytes.Decode.unsignedInt8
+              Basics.False#1 ->
+                Bytes.Decode.fail
 
     Bytes.Decode.unsignedInt8
 

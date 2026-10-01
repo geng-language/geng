@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+-- D545: `@inline` makes the inliner copy a function into every call whatever
+-- its size, and only `core` may write it, as only `core` may write `@prim`.
+-- This program is an ordinary application, so the attribute is refused for who
+-- wrote it: the function under it is well-formed and annotated.
+--
+-- Stock Gren rejects this too, and earlier: it has never heard of `@` at the
+-- start of a declaration, so the file does not parse.
+
+
+@inline
+twice : Int -> Int
+twice n =
+    n + n
+
+
+main : String
+main =
+    String.fromInt (twice 21)

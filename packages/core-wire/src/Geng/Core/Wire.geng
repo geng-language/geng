@@ -173,6 +173,9 @@ type Table
     `NotAscending`.
   - `BodyWithoutBinding`, `BindingWithoutBody`: an extern's `has_body` is set
     exactly when a binding in `defs` has the extern's name (D222).
+  - `InlineNotABinding`: an entry of `inline` that is not the name of a binding
+    in this module's `defs` (D545). Entries out of name order, or one named
+    twice, are `NotAscending`.
 
 -}
 type Rule
@@ -192,6 +195,7 @@ type Rule
     | ExternNames { wanted : Int, got : Int }
     | BodyWithoutBinding
     | BindingWithoutBody
+    | InlineNotABinding
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -658,8 +662,15 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                 (externBody (Array.map (\b -> b.binder.name) defs))
                                                                                                                                 ctx
                                                                                                                                 externs
+                                                                                                                                |> Result.andThen (\_ -> each "inline" nameAt ctx m.inline)
+                                                                                                                                |> Result.andThen
+                                                                                                                                    (\inline ->
+                                                                                                                                        ascending "inline" ctx compare m.inline
+                                                                                                                                            |> Result.andThen (\_ -> each "inline" (inlineBinding name (Array.map (\b -> b.binder.name) defs)) ctx inline)
+                                                                                                                                            |> Result.map (\_ -> inline)
+                                                                                                                                    )
                                                                                                                                 |> Result.map
-                                                                                                                                    (\_ ->
+                                                                                                                                    (\inline ->
                                                                                                                                         { name = name
                                                                                                                                         , files = files
                                                                                                                                         , dataDecls = dataDecls
@@ -670,6 +681,7 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , exports = exports
                                                                                                                                         , main = main
                                                                                                                                         , externs = externs
+                                                                                                                                        , inline = inline
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1083,6 +1095,16 @@ externBody bound ctx e =
 
     else
         Ok {}
+
+
+{-| D545: an `@inline` entry names a binding of this module. -}
+inlineBinding : Core.ModuleName -> Array String -> Ctx -> Core.QualName -> Result Failure {}
+inlineBinding home bound ctx q =
+    if q.home == home && Array.member q.name bound then
+        Ok {}
+
+    else
+        fail ctx InlineNotABinding
 
 
 {-| D196, in the Haskell reader's order: the binder, each implementation and its
@@ -1818,6 +1840,7 @@ seeModule m seen =
         |> (\s -> Array.foldl seeBind s m.defs)
         |> (\s -> Array.foldl (\group acc -> Array.foldl seeName acc group) s m.defsRec)
         |> (\s -> Array.foldl seeName s m.exports)
+        |> (\s -> Array.foldl seeName s m.inline)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2255,8 +2278,9 @@ toWire m =
                                                                                                                     |> Result.andThen
                                                                                                                         (\exports ->
                                                                                                                             allOk (emitExtern t) m.externs
+                                                                                                                                |> Result.andThen (\externs -> allOk (nameIx t) m.inline |> Result.map (\inline -> { externs = externs, inline = inline }))
                                                                                                                                 |> Result.map
-                                                                                                                                    (\externs ->
+                                                                                                                                    (\emitted ->
                                                                                                                                         V7.Module
                                                                                                                                             { strings = t.stringList
                                                                                                                                             , names = names
@@ -2270,7 +2294,8 @@ toWire m =
                                                                                                                                             , defsRec = defsRec
                                                                                                                                             , exports = exports
                                                                                                                                             , main = Maybe.map (\_ -> V7.Main { kind = V7.MainKindTask, unknown_fields = [] }) m.main
-                                                                                                                                            , externs = externs
+                                                                                                                                            , externs = emitted.externs
+                                                                                                                                            , inline = emitted.inline
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )

@@ -1153,36 +1153,23 @@ results =
 
           in
             let
-              $m22 =
-                let
-                  $m21 =
-                    prim str_utf8_valid
-                      $n79
-                in
-                  case
-                    $m21
-                  of
-                    Basics.True#0 ->
-                      Maybe.Just#0
-                        prim str_from_utf8
-                          $n79
-                    Basics.False#1 ->
-                      Maybe.Nothing#1
-
+              $m21 =
+                prim str_utf8_valid
+                  $n79
             in
               case
-                $m22
+                $m21
               of
-                (Maybe.Just#0 _) ->
-                  case
-                    $m22
-                  of
-                    (Maybe.Just#0 text) ->
-                      prim str_append
-                        "Just "
-                        text
-
-                Maybe.Nothing#1 ->
+                Basics.True#0 ->
+                  let
+                    $n80 =
+                      prim str_from_utf8
+                        $n79
+                  in
+                    prim str_append
+                      "Just "
+                      $n80
+                Basics.False#1 ->
                   "Nothing"
 
       record

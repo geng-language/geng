@@ -634,6 +634,11 @@ declaration are worth writing down because the shape decided them:
   and a second lexical class for the inside of one attribute would be worse
   than quoting it.
 
+`@inline` (D545, `m3-bytes-access.md` §BA13) is `core`-only for the same
+reason as `@prim`, and bare: it stands above an annotated value and makes
+`Core.Pass.Inline` open every call to it whatever its size. It reaches the
+inliner as `Module.inline`, the names sorted, tag 16 of the wire format.
+
 #### D143 · The type check is inference against a partial table
 
 Two decisions, and the second is the one that will look odd later.

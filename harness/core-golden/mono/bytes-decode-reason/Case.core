@@ -324,53 +324,57 @@ untilZero =
                 $n0 =
                   prim u8_to_i32
                     b
-                $n1 =
-                  prim u8_to_i32
-                    0i32
               in
                 let
-                  $m1 =
-                    prim i32_eq
-                      $n0
-                      $n1
+                  $n1 =
+                    prim u8_to_i32
+                      0i32
                 in
-                  case
-                    $m1
-                  of
-                    Basics.True#0 ->
-                      app
-                        Bytes.Decode.succeed$kP
-                        Bytes.Decode.Done#1
-                          count
-                    Basics.False#1 ->
-                      let
-                        $n2 =
-                          prim u8_to_i32
-                            b
-                        $n3 =
-                          prim u8_to_i32
-                            255i32
-                      in
+                  let
+                    $m1 =
+                      prim i32_eq
+                        $n0
+                        $n1
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        app
+                          Bytes.Decode.succeed$kP
+                          Bytes.Decode.Done#1
+                            count
+                      Basics.False#1 ->
                         let
-                          $m0 =
-                            prim i32_eq
-                              $n2
-                              $n3
+                          $n2 =
+                            prim u8_to_i32
+                              b
                         in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              app
-                                Bytes.Decode.failWith$kP
-                                "0xFF before the zero"
-                            Basics.False#1 ->
-                              app
-                                Bytes.Decode.succeed$kP
-                                Bytes.Decode.Loop#0
-                                  prim i32_add
-                                    count
-                                    1i32
+                          let
+                            $n3 =
+                              prim u8_to_i32
+                                255i32
+                          in
+                            let
+                              $m0 =
+                                prim i32_eq
+                                  $n2
+                                  $n3
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  app
+                                    Bytes.Decode.failWith$kP
+                                    "0xFF before the zero"
+                                Basics.False#1 ->
+                                  app
+                                    Bytes.Decode.succeed$kP
+                                    Bytes.Decode.Loop#0
+                                      prim i32_add
+                                        count
+                                        1i32
 
 
             $n4

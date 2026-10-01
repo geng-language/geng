@@ -29,7 +29,7 @@ readText =
                   acc
                   $n0
           array
-      $n3 =
+      $n4 =
         app
           $n1
           stream
@@ -44,37 +44,24 @@ readText =
                 chunks
           in
             let
-              $m1 =
-                let
-                  $m0 =
-                    prim str_utf8_valid
-                      $n2
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      Maybe.Just#0
-                        prim str_from_utf8
-                          $n2
-                    Basics.False#1 ->
-                      Maybe.Nothing#1
-
+              $m0 =
+                prim str_utf8_valid
+                  $n2
             in
               case
-                $m1
+                $m0
               of
-                (Maybe.Just#0 _) ->
-                  case
-                    $m1
-                  of
-                    (Maybe.Just#0 s) ->
-                      s
-
-                Maybe.Nothing#1 ->
+                Basics.True#0 ->
+                  let
+                    $n3 =
+                      prim str_from_utf8
+                        $n2
+                  in
+                    $n3
+                Basics.False#1 ->
                   "not UTF-8"
 
-        $n3
+        $n4
 
 row : (String.String, Task.Internal.Task Stream.Error String.String -> Task.Internal.Task Basics.Never String.String)
 row =

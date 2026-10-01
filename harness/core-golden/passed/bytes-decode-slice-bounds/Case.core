@@ -132,44 +132,46 @@ ints =
                     $n0 =
                       prim arr_length
                         acc
-                    $n1 =
-                      app
-                        Bytes.length
-                        bytes
                   in
                     let
-                      $m0 =
-                        prim i32_eq
-                          $n0
-                          $n1
+                      $n1 =
+                        app
+                          Bytes.length
+                          bytes
                     in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          app
-                            Bytes.Decode.succeed
-                            Bytes.Decode.Done#1
-                              acc
-                        Basics.False#1 ->
-                          app
-                            Bytes.Decode.map
-                            \b ->
-                              Bytes.Decode.Loop#0
-                                let
-                                  $n2 =
-                                    prim u8_to_i32
-                                      b
-                                in
+                      let
+                        $m0 =
+                          prim i32_eq
+                            $n0
+                            $n1
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            app
+                              Bytes.Decode.succeed
+                              Bytes.Decode.Done#1
+                                acc
+                          Basics.False#1 ->
+                            app
+                              Bytes.Decode.map
+                              \b ->
+                                Bytes.Decode.Loop#0
                                   let
-                                    $n3 =
-                                      array
-                                        $n2
+                                    $n2 =
+                                      prim u8_to_i32
+                                        b
                                   in
-                                    prim arr_append
-                                      acc
-                                      $n3
-                            Bytes.Decode.unsignedInt8
+                                    let
+                                      $n3 =
+                                        array
+                                          $n2
+                                    in
+                                      prim arr_append
+                                        acc
+                                        $n3
+                              Bytes.Decode.unsignedInt8
 
           bytes
       $n17 =

@@ -37,7 +37,8 @@ The syntax is still Gren's. A Gren programmer reading Geng sees:
 
 - one new declaration pair, `class` and `instance`;
 - attributes: `@derive`, `@extern`, `@externPure` and `@capability`, and
-  `@prim` inside `core` only;
+  `@prim` and `@inline` inside `core` only (`@inline`: D545,
+  `m3-bytes-access.md` §BA13);
 - constraint arrows (`Eq a =>`) and the expression annotation `(e : T)`, which
   is how a literal is given a type other than its default (D358);
 - source files named `.geng`, and a `geng.toml` in place of `gren.json`;

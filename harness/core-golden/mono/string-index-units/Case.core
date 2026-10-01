@@ -26,49 +26,36 @@ needleAt =
           0i32
     in
       let
-        $m1 =
-          let
-            $m0 =
-              prim i32_lt
-                $n0
-                0i32
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                Maybe.Nothing#1
-              Basics.False#1 ->
-                Maybe.Just#0
-                  prim str_offset_to_index
-                    "𝄞ab"
-                    $n0
-
+        $m0 =
+          prim i32_lt
+            $n0
+            0i32
       in
         case
-          $m1
+          $m0
         of
-          (Maybe.Just#0 _) ->
-            case
-              $m1
-            of
-              (Maybe.Just#0 i) ->
-                app
-                  String.slice
-                  i
-                  let
-                    $n1 =
-                      app
-                        String.count
-                        needle
-                  in
-                    prim i32_add
-                      i
-                      $n1
-                  "𝄞ab"
-
-          Maybe.Nothing#1 ->
+          Basics.True#0 ->
             "not found"
+          Basics.False#1 ->
+            let
+              $n2 =
+                prim str_offset_to_index
+                  "𝄞ab"
+                  $n0
+            in
+              app
+                String.slice
+                $n2
+                let
+                  $n3 =
+                    app
+                      String.count
+                      needle
+                in
+                  prim i32_add
+                    $n2
+                    $n3
+                "𝄞ab"
 
 
 results : Array.Array { name : String.String, value : String.String }

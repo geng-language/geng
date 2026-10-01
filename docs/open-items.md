@@ -6405,7 +6405,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       node on every row but `append`. Revisit if a program shows it.
       *Found and fixed 2026-09-30 (§BA11): `Bytes.get` was not inlined. With
       D542 and D543 a byte `Path` is faster than `Text` on every row.*
-- [ ] **The inliner does not open `Array.get`** (`m3-bytes-access.md`
+- [x] **The inliner does not open `Array.get`** (`m3-bytes-access.md`
       §BA11, §BA11.1): its negative-index rule puts it past `sizeLimit`, 24
       nodes, so natively and on the BEAM every `Array.get` in a loop is a call
       answering an allocated `Just`. `Bytes.get` met the same and dropped the
@@ -6419,7 +6419,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       are 16× on a `get` loop and 3–4% on `geng fmt` (19 M calls). A limit of
       28 opens it too but gains nothing on `geng fmt`. Two questions out
       (§BA12.4): the fold, and naming `Array.get` by a `core`-only
-      annotation.*
+      annotation.* *Built 2026-09-30 as D544 and D545 (§BA13, §BA14):
+      `geng fmt` natively is 0.83 of node, from 0.86.*
 - [ ] **Case-of-case gives up on a leaf it cannot see** (`m3-bytes-access.md`
       §BA12.3): a function whose cold arm is a call (`Array.get` split into a
       hot arm and a `getFromEnd`) keeps its `Just` in the hot arm too, since
