@@ -8,6 +8,7 @@ gate 1, §Q18, §Q19). Both are `geng/core-wire`, in `packages/core-wire`.
     node app identity FILE...   read each file into `Geng.Core` and write it back
     node app crossed FILE...    ask each file for the message its kind does not name
     node app time ROUNDS FILE...  decode, canonical and read every file ROUNDS times, and say how long each took
+    node app agree N FILE...    each file's body and N mutations of it, judged by canonical and by re-encoding
 
 `check` prints, for each `.corepb` it is given,
 
@@ -44,6 +45,17 @@ where `READ` is `Geng.Core.Wire.errorToString` of the refusal — `header:
 WantedModule` or `header: WantedProgram` for a file whose header is good — or
 `ACCEPTED`, which is always wrong.
 
+`agree` holds `canonical` to the comparison it replaced (D550,
+`m3-bytes-access.md` §BA16): for the body of each file and for `N` mutations of
+it, `canonical` accepts exactly when `decode` reads it and `Protobuf.Encode`
+writes the same bytes back, except that `canonical` may also refuse an unknown
+field or enum number, which `decode` keeps and writes back. It prints
+
+    NAME agree TRIED ACCEPTED
+
+where `ACCEPTED` is how many of the `TRIED` inputs `canonical` accepted, or
+`NAME DISAGREE` and the first input the two judged differently, as bytes.
+
 The timing run reads modules only.
 
 A file that cannot be read is written to stderr, and `wire.py` fails on anything
@@ -51,8 +63,10 @@ there.
 
 -}
 
+import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode as D
+import Bytes.Encode as E
 import FileSystem
 import FileSystem.Path as Path
 import Geng.Core.V7 as V7
@@ -60,6 +74,7 @@ import Geng.Core.Wire as Wire
 import Node
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
+import Protobuf.Rule exposing (Rule(..))
 import Stream.Log
 import Task
 import Time
@@ -178,6 +193,162 @@ crossed file =
     file.name ++ " " ++ said
 
 
+agree : Int -> { name : String, data : Bytes } -> String
+agree n file =
+    when body file.data is
+        Nothing ->
+            file.name ++ " header"
+
+        Just b ->
+            let
+                judge =
+                    if b.kind == UInt8.fromInt 1 then
+                        judged V7.decodeProgram V7.encodeProgram
+
+                    else
+                        judged V7.decodeModule V7.encodeModule
+
+                seed =
+                    String.foldl (\c h -> hash (h + Char.toCode c)) 17 file.name
+
+                inputs =
+                    Array.pushFirst b.bytes (Array.map (\j -> mutate (hash (seed + j)) j b.bytes) (Array.range 0 (n - 1)))
+            in
+            when Array.findFirst (\input -> judge input == Nothing) inputs is
+                Just found ->
+                    file.name ++ " DISAGREE " ++ String.join " " (Array.map String.fromInt (toInts found.value))
+
+                Nothing ->
+                    file.name
+                        ++ " agree "
+                        ++ String.fromInt (Array.length inputs)
+                        ++ " "
+                        ++ String.fromInt (countOk (\input -> judge input == Just True) inputs)
+
+
+{-| Whether `canonical` accepts the bytes, when the comparison agrees, and
+`Nothing` when it does not. -}
+judged : Decode.Decoder a -> Encode.Encoder a -> Bytes -> Maybe Bool
+judged decoder encoder bytes =
+    let
+        roundTrips =
+            when Decode.decode decoder bytes is
+                Ok value ->
+                    Encode.encode encoder value == bytes
+
+                Err _ ->
+                    False
+    in
+    when Decode.canonical decoder bytes is
+        Ok _ ->
+            if roundTrips then
+                Just True
+
+            else
+                Nothing
+
+        Err error ->
+            when error.rule is
+                UnknownField _ ->
+                    Just False
+
+                UnrecognizedEnum _ ->
+                    Just False
+
+                _ ->
+                    if roundTrips then
+                        Nothing
+
+                    else
+                        Just False
+
+
+{-| One of six edits at a position `h` chooses: a bit flipped, a byte removed,
+a byte inserted, a span repeated, a varint's last byte given a continuation and
+a zero after it, and two spans swapped.
+-}
+mutate : Int -> Int -> Bytes -> Bytes
+mutate h j data =
+    let
+        length =
+            Bytes.length data
+
+        at =
+            modBy (max 1 length) h
+
+        h2 =
+            hash h
+
+        span =
+            1 + modBy 12 h2
+
+        piece from to =
+            E.bytes (Bytes.slice from to data)
+
+        b =
+            when Bytes.get at data is
+                Just x ->
+                    UInt8.toInt x
+
+                Nothing ->
+                    0
+    in
+    E.encode <|
+        E.sequence <|
+            when modBy 6 j is
+                0 ->
+                    [ piece 0 at, E.unsignedInt8 (UInt8.fromIntWrap (Bitwise.xor b (Bitwise.shiftLeftBy (modBy 8 h2) 1))), piece (at + 1) length ]
+
+                1 ->
+                    [ piece 0 at, piece (at + 1) length ]
+
+                2 ->
+                    [ piece 0 at, E.unsignedInt8 (UInt8.fromIntWrap h2), piece at length ]
+
+                3 ->
+                    [ piece 0 (at + span), piece at length ]
+
+                4 ->
+                    if Bitwise.and b 0x80 == 0 then
+                        [ piece 0 at, E.unsignedInt8 (UInt8.fromIntWrap (Bitwise.or b 0x80)), E.unsignedInt8 (UInt8.fromIntWrap 0), piece (at + 1) length ]
+
+                    else
+                        [ piece 0 length ]
+
+                _ ->
+                    [ piece 0 at, piece (at + span) (at + 2 * span), piece at (at + span), piece (at + 2 * span) length ]
+
+
+{-| xorshift32, kept to 30 bits. -}
+hash : Int -> Int
+hash n =
+    let
+        a =
+            Bitwise.xor n (Bitwise.shiftLeftBy 13 n)
+
+        c =
+            Bitwise.xor a (Bitwise.shiftRightZfBy 17 a)
+
+        d =
+            Bitwise.xor c (Bitwise.shiftLeftBy 5 c)
+    in
+    Bitwise.and d 0x3FFFFFFF
+
+
+toInts : Bytes -> Array Int
+toInts bytes =
+    Array.range 0 (Bytes.length bytes - 1)
+        |> Array.map
+            (\i ->
+                when Bytes.get i bytes is
+                    Just x ->
+                        UInt8.toInt x
+
+                    Nothing ->
+                        0
+            )
+
+
 check : { name : String, data : Bytes } -> String
 check file =
     let
@@ -236,7 +407,7 @@ twoLayers decoder encoder bytes =
                     refusal error
 
         strict =
-            when Decode.canonical decoder encoder bytes is
+            when Decode.canonical decoder bytes is
                 Ok _ ->
                     "canonical"
 
@@ -299,6 +470,17 @@ start env =
                         read (Array.dropFirst 3 env.args)
                             |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> crossed f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
 
+                    Just "agree" ->
+                        read (Array.dropFirst 4 env.args)
+                            |> Task.andThen
+                                (\files ->
+                                    let
+                                        n =
+                                            Array.get 3 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 0
+                                    in
+                                    Stream.Log.string env.stdout (String.join "" (Array.map (\f -> agree n f ++ "\n") files)) |> Task.mapError (\_ -> "stdout")
+                                )
+
                     Just "time" ->
                         read (Array.dropFirst 4 env.args)
                             |> Task.andThen
@@ -311,7 +493,7 @@ start env =
                                             Array.mapAndKeepJust (\f -> Maybe.map .bytes (body f.data)) files
                                     in
                                     [ { what = "decode", inputs = bodies, accepts = \b -> isOk (Decode.decode V7.decodeModule b) }
-                                    , { what = "canonical", inputs = bodies, accepts = \b -> isOk (Decode.canonical V7.decodeModule V7.encodeModule b) }
+                                    , { what = "canonical", inputs = bodies, accepts = \b -> isOk (Decode.canonical V7.decodeModule b) }
                                     , { what = "read", inputs = Array.map .data files, accepts = \b -> isOk (Wire.read b) }
                                     ]
                                         |> Array.map

@@ -156,8 +156,7 @@ type Table
     is `canonical`'s refusal, so what reaches this is 0, which proto3 will not
     let the schema reserve.
   - `NoSuchEnum`: any other enum holding a value the schema does not name.
-    `canonical` refuses one before this reader sees it (`Protobuf.Decode`'s
-    `Strict` reader), so this is the model's statement that there is no such
+    `canonical` refuses one before this reader sees it, so this is the model's statement that there is no such
     value rather than a rule a file can break — `Geng.Core`'s enums have no
     `_Unrecognized` member and something has to be said when one arrives.
   - `TodoWithoutMessage`, `MessageWithoutTodo`: `Crash.todo` and
@@ -210,7 +209,7 @@ read data =
                 Err (Header WantedModule)
 
             else
-                when Protobuf.Decode.canonical V7.decodeModule V7.encodeModule body is
+                when Protobuf.Decode.canonical V7.decodeModule body is
                     Err problem ->
                         Err (Protobuf { problem | offset = problem.offset + size })
 
@@ -235,7 +234,7 @@ readProgram data =
                 Err (Header WantedProgram)
 
             else
-                when Protobuf.Decode.canonical V7.decodeProgram V7.encodeProgram body is
+                when Protobuf.Decode.canonical V7.decodeProgram body is
                     Err problem ->
                         Err (Protobuf { problem | offset = problem.offset + size })
 

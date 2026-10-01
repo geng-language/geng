@@ -445,6 +445,10 @@ Three gates are available. They are ordered by what they cost to stand up.
 - **D175** — §Q7.1. The generated codec is ordinary proto3; `canonical` is the
   profile, checked beside it; Core's reader is `canonical` and a hand-written
   Core layer.
+  *Amended 2026-10-01 by D550 (`m3-bytes-access.md` §BA16, §BA17):
+  `canonical` checks the profile's rules as it reads, in one pass, rather
+  than re-encoding and comparing; the comparison is `harness/wire.py`'s
+  checks 6 and 9.*
 - **D176** — §Q7.2 and §Q7.4. Enum constructors keep the prefix, and each enum
   has an `_Unrecognized Int` constructor. K5's table is amended.
 - **D177** — §Q7.3. Unknown fields are preserved, which puts D179's `flatten`

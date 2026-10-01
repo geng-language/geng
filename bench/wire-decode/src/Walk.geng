@@ -6,30 +6,22 @@ nothing it does is dead and the two walkers can be checked against each other.
 
   - `read` is `Geng.Core.Wire.read`, what the C backend does with a file: the
     header, `Protobuf.Decode.canonical`, and Core built from what was read.
-  - `canonical` is `Protobuf.Decode.canonical` alone: `strict`, the
-    re-encode, and the comparison.
+  - `canonical` is `Protobuf.Decode.canonical` alone: since D550, C10's rules
+    checked as each field is read.
   - `decode` is `Protobuf.Decode.decode` alone, the reader without the profile.
-  - `strict` and `diagnose` read in `Protobuf.Decode`'s other two modes alone,
-    through the copy of the package `run.py` makes to expose them: unknown
-    fields refused, and each canonical rule checked as its field is read.
   - `decode-encode` is `decode` and then `Protobuf.Encode.encode` of what was
-    read, a file at a time as `canonical` does it, so that the profile's other
-    half is this column less `decode`.
+    read, a file at a time as `canonical` did before D550, so that the
+    re-encode it compared against is this column less `decode`.
   - `walk-decode` goes into every message and over every field through
     `Bytes.Decode`, as `Protobuf.Decode` steps, building nothing.
   - `walk-get` does the same through `Bytes.get` and `Bytes.slice`: the floor
     a reader on a cursor starts from.
-  - `agree` is not a time: it mutates each file's body `mutations` ways and
-    asks `canonical` and `diagnose` of each, and its answer is a million for
-    each mutation the two judge differently, plus one for each `canonical`
-    accepts.
 
 -}
 
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Decode as D
-import Bytes.Encode as E
 import Geng.Core.V7 as V7
 import Geng.Core.Wire as Wire
 import Protobuf.Decode
@@ -46,7 +38,7 @@ type alias Column =
 
 names : Array String
 names =
-    [ "read", "canonical", "decode", "strict", "diagnose", "decode-encode", "walk-decode", "walk-get", "agree" ]
+    [ "read", "canonical", "decode", "decode-encode", "walk-decode", "walk-get" ]
 
 
 {-| The column of that name. Each runs in a process of its own, so that no
@@ -59,16 +51,10 @@ column name files =
             Just { name = name, run = sum read }
 
         "canonical" ->
-            Just { name = name, run = sum (reader (ok << Protobuf.Decode.canonical V7.decodeModule V7.encodeModule) (ok << Protobuf.Decode.canonical V7.decodeProgram V7.encodeProgram)) }
+            Just { name = name, run = sum (reader (ok << Protobuf.Decode.canonical V7.decodeModule) (ok << Protobuf.Decode.canonical V7.decodeProgram)) }
 
         "decode" ->
             Just { name = name, run = sum (reader (ok << Protobuf.Decode.decode V7.decodeModule) (ok << Protobuf.Decode.decode V7.decodeProgram)) }
-
-        "strict" ->
-            Just { name = name, run = sum (reader (ok << Protobuf.Decode.strictOnly V7.decodeModule) (ok << Protobuf.Decode.strictOnly V7.decodeProgram)) }
-
-        "diagnose" ->
-            Just { name = name, run = sum (reader (ok << Protobuf.Decode.diagnoseOnly V7.decodeModule) (ok << Protobuf.Decode.diagnoseOnly V7.decodeProgram)) }
 
         "decode-encode" ->
             Just { name = name, run = sum decodeEncode }
@@ -78,9 +64,6 @@ column name files =
 
         "walk-get" ->
             Just { name = name, run = sum walkGet }
-
-        "agree" ->
-            Just { name = name, run = sum agree }
 
         _ ->
             Nothing
@@ -410,125 +393,3 @@ varint =
                 )
                 (D.map UInt8.toInt D.unsignedInt8)
         )
-
-
--- DO canonical AND diagnose AGREE?
-
-
-mutations : Int
-mutations =
-    48
-
-
-agree : { name : String, data : Bytes } -> Int
-agree file =
-    let
-        data =
-            body file.data
-
-        seed =
-            String.foldl (\c h -> hash (h + Char.toCode c)) 17 file.name
-    in
-    Array.range 0 (mutations - 1)
-        |> Array.foldl
-            (\j acc ->
-                let
-                    mutated =
-                        mutate (hash (seed + j)) j data
-
-                    byComparison =
-                        if isProgram file.name then
-                            ok (Protobuf.Decode.canonical V7.decodeProgram V7.encodeProgram mutated)
-
-                        else
-                            ok (Protobuf.Decode.canonical V7.decodeModule V7.encodeModule mutated)
-
-                    byRules =
-                        if isProgram file.name then
-                            ok (Protobuf.Decode.diagnoseOnly V7.decodeProgram mutated)
-
-                        else
-                            ok (Protobuf.Decode.diagnoseOnly V7.decodeModule mutated)
-                in
-                acc
-                    + (if byComparison /= byRules then
-                        1000000
-
-                       else
-                        0
-                      )
-                    + (if byComparison then
-                        1
-
-                       else
-                        0
-                      )
-            )
-            0
-
-
-{-| One of six edits at a position `h` chooses: a bit flipped, a byte removed,
-a byte inserted, a span repeated, a varint's last byte given a continuation and
-a zero after it, and two spans swapped.
--}
-mutate : Int -> Int -> Bytes -> Bytes
-mutate h j data =
-    let
-        length =
-            Bytes.length data
-
-        at =
-            modBy (max 1 length) h
-
-        h2 =
-            hash h
-
-        span =
-            1 + modBy 12 h2
-
-        piece from to =
-            E.bytes (Bytes.slice from to data)
-
-        b =
-            byte data at
-    in
-    E.encode <|
-        E.sequence <|
-            when modBy 6 j is
-                0 ->
-                    [ piece 0 at, E.unsignedInt8 (UInt8.fromIntWrap (Bitwise.xor b (Bitwise.shiftLeftBy (modBy 8 h2) 1))), piece (at + 1) length ]
-
-                1 ->
-                    [ piece 0 at, piece (at + 1) length ]
-
-                2 ->
-                    [ piece 0 at, E.unsignedInt8 (UInt8.fromIntWrap h2), piece at length ]
-
-                3 ->
-                    [ piece 0 (at + span), piece at length ]
-
-                4 ->
-                    if Bitwise.and b 0x80 == 0 then
-                        [ piece 0 at, E.unsignedInt8 (UInt8.fromIntWrap (Bitwise.or b 0x80)), E.unsignedInt8 (UInt8.fromIntWrap 0), piece (at + 1) length ]
-
-                    else
-                        [ piece 0 length ]
-
-                _ ->
-                    [ piece 0 at, piece (at + span) (at + 2 * span), piece at (at + span), piece (at + 2 * span) length ]
-
-
-{-| xorshift32, kept to 30 bits so that every backend's `Int` agrees. -}
-hash : Int -> Int
-hash n =
-    let
-        a =
-            Bitwise.xor n (Bitwise.shiftLeftBy 13 n)
-
-        b =
-            Bitwise.xor a (Bitwise.shiftRightZfBy 17 a)
-
-        c =
-            Bitwise.xor b (Bitwise.shiftLeftBy 5 b)
-    in
-    Bitwise.and c 0x3FFFFFFF

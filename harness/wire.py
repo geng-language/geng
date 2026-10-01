@@ -79,6 +79,13 @@ check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
      broken must be refused for the header first, since the kind is read from
      it. Every other caller asks for the message the kind names, so this is
      the only thing that reaches either refusal.
+  9. **`canonical` against the comparison it replaced** (D550,
+     `docs/m3-bytes-access.md` §BA16). `canonical` decides by C10's rules,
+     checked as each field is read, and no longer re-encodes. The same program
+     takes every distinct module and every authored file, and `MUTATIONS`
+     edits of each, and `canonical` must accept exactly those that `decode`
+     reads and `Protobuf.Encode` writes back byte for byte, but for an unknown
+     field or enum number, which `decode` keeps and `canonical` refuses.
 
 The whole-program half of the serializer's gate is not here: it is
 `harness/run.py`'s `geng-hs-wire` target (D90), which runs the corpus through
@@ -1402,6 +1409,9 @@ CANONICAL = "round-trip | canonical"
 # What `identity` prints for a file whose round trip through `Geng.Core` gave
 # the bytes back (check 7, D381).
 IDENTICAL = "identical"
+
+# Check 9: how many edits of each file `canonical` and the comparison judge.
+MUTATIONS = 12
 GENG_SAYS = {
     "bad-magic": "header | header: NotCoreFile",
     "version-six": "header | header: SchemaVersion (6 : UInt64)",
@@ -1539,11 +1549,11 @@ def build_codec(harness) -> Path:
     return project / "app"
 
 
-def codec_says(harness, app: Path, paths: list[Path], command: str = "check") -> dict[str, str]:
+def codec_says(harness, app: Path, paths: list[Path], command: str = "check", args: tuple[str, ...] = ()) -> dict[str, str]:
     """What the generated codec prints for each file, keyed by path."""
     target = harness.TARGETS["geng-hs"]
     proc = subprocess.run(
-        target.run_cmd(str(app)) + [command, *map(str, paths)],
+        target.run_cmd(str(app)) + [command, *args, *map(str, paths)],
         env=target.env(),
         capture_output=True,
         text=True,
@@ -1960,6 +1970,25 @@ def main() -> int:
         print(
             f"the wrong message: {len(crossed) - len(header_first)} files asked for the message their kind "
             f"does not name are refused by name, and {len(header_first)} with a broken header for the header"
+        )
+
+        # check 9
+        everything = distinct + malformed
+        judged = codec_says(harness, app, everything, command="agree", args=(str(MUTATIONS),))
+        tried = accepted = 0
+        for path in everything:
+            got = judged.get(str(path), "")
+            words = got.split()
+            if words[:1] == ["agree"]:
+                tried += int(words[1])
+                accepted += int(words[2])
+            elif GENG_SAYS.get(path.stem, "").startswith("header |") and got == "header":
+                pass
+            else:
+                failures.append(f"canonical against the comparison: {label(path)}: {got}")
+        print(
+            f"canonical against the comparison: {tried} inputs, {len(everything)} files and "
+            f"{MUTATIONS} edits of each, judged alike; canonical accepts {accepted}"
         )
     except RuntimeError as exc:
         failures.append(f"generated codec: {exc}")

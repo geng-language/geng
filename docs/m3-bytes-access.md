@@ -737,3 +737,77 @@ decide. The evidence:
    whose writing shows it. *Leaning: yes.*
 4. **The order: way 1, then D549's reader on a cursor**, so that the reader is
    written for the two modes that will remain. *Leaning: yes.*
+
+## BA17 · The decisions, 2026-10-01, and D550 built
+
+Gilbert took every leaning of §BA16.1:
+
+- **D550 · `canonical` decides by C10's rules, checked as each field is read**
+  (`Protobuf.Decode`'s `Diagnose` mode), and does not re-encode. The
+  comparison with the re-encoding becomes a gate, over the corpus and mutated
+  files; `Strict` and `ReencodingDiffers` are removed. This amends D175
+  (`m1b-protobuf.md` §Q10) in how the profile is checked, not in what it is.
+- **D551 · No trusted read**: a backend reads its own stage through
+  `canonical` like any other reader.
+- **D552 · A faster `Protobuf.Encode` is registered**, to come with a program
+  whose writing shows the need.
+- **D553 · D550 first, then D549's reader on a cursor**, written for the two
+  modes that remain, `Conforming` and `Diagnose`.
+
+**`protobuf`.** `canonical : Decoder a -> Bytes -> Result Error a` reads in
+`Diagnose` and answers; the encoder it took for the comparison is gone from its
+signature, since nothing reads it. `Mode` is `Conforming | Diagnose Context`,
+`fields`' unknown-field branch is `Conforming`'s alone (a `Diagnose` read never
+gets there), and `diagnose`, `toInts`, `firstDifference` and the
+`ReencodingDiffers` rule went with the comparison, in `Rule` and in `Wire`'s
+two translations of it. Callers moved with the signature: `Geng.Core.Wire`'s
+`read` and `readProgram`, `harness/wire-codec`, `bench/protobuf-decode`,
+`bench/wire-decode`, and the `canonical` helper of `accept/protobuf-messages`
+and `accept/protobuf-edges`, whose expected output does not move.
+
+**The gate.** `harness/wire.py`'s check 6 already prints the comparison beside
+`canonical` for every distinct module and every authored file (`round-trip |
+canonical`, or `re-encoding differs | ` and the rule), computed apart from
+`canonical`, so it holds D550 on those files as it stands. **Check 9** is the
+mutation half: `wire-codec agree N FILE…` takes each file's body and `N` edits
+of it (`MUTATIONS = 12`; §BA16's six kinds of edit), and `canonical` must accept
+exactly those that `decode` reads and `Protobuf.Encode` writes back byte for
+byte, but for an `UnknownField` or `UnrecognizedEnum` refusal, which `decode`
+keeps and writes back. It fails: with `NonMinimalVarint`'s check removed from
+`checkVarint`, 40 stage files at 12 edits each gave one `DISAGREE`, with the
+bytes.
+
+**What it bought.** `bench/wire-decode`, best of seven, the stage of §BA15:
+
+| ms | before | after |
+|---|---:|---:|
+| `read`, native | 2,762 | 1,755 |
+| `read`, node | 4,451 | 2,228 |
+| `canonical`, native | 2,240 | 1,177 |
+| `canonical`, node | 3,734 | 1,772 |
+
+`canonical` is now `decode` and 8% natively, 16% on node. The bench's
+`strict`, `diagnose` and `agree` columns went with the modes they measured.
+
+`bench/native-self`, best of five, on a quiet machine: the self-compile's
+`compile` is **4,418 ms natively under clang** (4,409 under gcc) where §BA15's
+run gave 6,053, and **3,118 on node** where it gave 5,619. Node gains more
+because reading was a larger share of its run. The stage is 4,007,714 bytes and
+the C 10,512,532, both smaller than §BA15's since the stage is the C backend's
+own and holds `protobuf` with the comparison gone. Natively, reading is now
+about 40% of the compile, and D549 is next.
+
+**The goldens that moved**: the own modules of `accept/protobuf-edges` and
+`accept/protobuf-messages`, before and after the passes and monomorphized;
+their emitted link counts, 3 bindings and 3 fields fewer for `protobuf-edges`
+(`diagnose`, `toInts`, `firstDifference`) and 4 bindings and 1 field fewer for
+`protobuf-messages` (those and its `Protobuf.Encode` reached only through the
+comparison); and the digests of `Protobuf.Decode`, `Rule` and `Wire` in all
+three `deps.sha256`. `mono/deps.sha256` moves on `core.Bytes.Decode` too, for
+every case, since each shell's dependencies include `protobuf` and the
+comparison's `toInts` was one of the `Decode` loops monomorphized there.
+`harness/wire/SIZES.txt` and `COVERAGE.txt` follow the two cases' smaller
+modules. The ten gates other than `fmt-fuzz` pass: seven on the first run
+(4,650 s), and `core-golden`, `fmt` and `beam`, which had failed only on these
+goldens, after the update (1,760 s). Check 9 judged 7,488 inputs alike, 586
+files and 12 edits of each, of which `canonical` accepts 1,142.

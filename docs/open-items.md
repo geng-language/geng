@@ -6420,6 +6420,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       cost 99% (126% on node), and it agrees with the comparison on every
       file in the tree and 4,080 mutated ones. Four questions for Gilbert
       (§BA16.1), leaning: `canonical` decides by `Diagnose`, then D549.*
+      *Decided 2026-10-01 as D550–D553 (§BA17); D550 built: a read of the
+      stage is 1,755 ms natively where it was 2,762. D549 next.*
+- [ ] **`Protobuf.Encode` builds a tree for `Bytes.Encode` to walk** (D552,
+      `m3-bytes-access.md` §BA16): encoding the self-compile's 4 MB stage
+      takes about 1.1 s natively and 2.1 on node, a third building the
+      `Encoder`'s tree and two thirds in `Bytes.Encode.write`. Since D550 no
+      reader pays it; every writer of Core in Geng does. An encoder that
+      writes into a buffer is the way out. To come with a program whose
+      writing shows the need.
 - [x] **`Bytes.flatten` allocates a record a piece** (`m3-bytes-access.md`
       §BA9): its fold carries `{ t, offset }`, a Boehm allocation a piece
       natively, and it is most of why a byte `Path`'s `parent` is 118 ms per

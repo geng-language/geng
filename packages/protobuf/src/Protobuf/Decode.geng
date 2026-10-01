@@ -71,13 +71,11 @@ import Dict exposing (Dict)
 import Float32
 import Int64
 import Math
-import Protobuf.Encode as Encode
 import Protobuf.Rule exposing (Canonical(..), Rule(..))
 import Protobuf.Unknown as Unknown
 import Protobuf.Wire as Wire
 import UInt32
 import UInt64
-import UInt8
 
 
 {-| How to read a value of type `a`. -}
@@ -99,17 +97,14 @@ type alias Sized a =
     }
 
 
-{-| `Strict` is `canonical`'s reader: an unknown field or an unrecognized enum
-number fails the decode instead of being kept.
+{-| `Conforming` is `decode`'s reader: proto3's, keeping what it does not know.
 
-`Diagnose` is `Strict` and C10's rules checked one field at a time, which is
-how `canonical` names the rule a refused input breaks. It runs only after the
-re-encoding has differed, so a decode that succeeds never pays for it. The
-`Context` is the field being read.
+`Diagnose` is `canonical`'s: an unknown field or an unrecognized enum number
+fails the decode, and each of C10's rules is checked as its field is read,
+knowing what the field is. The `Context` is the field being read.
 -}
 type Mode
     = Conforming
-    | Strict
     | Diagnose Context
 
 
@@ -184,76 +179,24 @@ whole decoder mode input =
 {-| C10's canonical profile (D175): the value, if the bytes are exactly what
 `Protobuf.Encode` writes for it, and the rule they break otherwise.
 
-It decodes refusing unknown fields and unrecognized enum numbers, encodes what
-it read, and compares. So fields out of order, a singular field twice, a varint
-longer than it needs, a default written where it could be left out, repeated
-numbers not packed, and two members of one `oneof` are all refused, because each
-of them re-encodes to different bytes. §Q2 of `m1b-protobuf.md` measured that
-this refuses everything the Haskell reader refuses for a protobuf reason.
+It refuses unknown fields and unrecognized enum numbers, and it checks each of
+`Protobuf.Rule.Canonical`'s rules as it reads the field the rule is about: fields
+out of order, a singular field twice, a varint longer than it needs or wider
+than its type, a default written where it could be left out, repeated numbers
+not packed or packed empty, two members of one `oneof`, and a map's keys out of
+order or an entry incomplete. §Q2 of `m1b-protobuf.md` measured that the
+profile refuses everything the Haskell reader refuses for a protobuf reason.
 
-The comparison is what decides. When it fails, the input is read once more,
-checking each of `Protobuf.Rule.Canonical`'s rules field by field, to say which
-one it breaks and where (`m1b-protobuf.md` §Q16).
+The rules are the profile, read in one pass, rather than a comparison of the
+input with its re-encoding (`m3-bytes-access.md` §BA16, D550): what
+`Protobuf.Encode` writes for a value is what they allow, and the corpus and a
+mutation check in `harness/wire.py` hold the two to the same answer.
 
 -}
-canonical : Decoder a -> Encode.Encoder a -> Bytes -> Result Error a
-canonical decoder encoder input =
-    when D.decodeWithReason (whole decoder Strict input) input is
-        Ok value ->
-            let
-                reencoded =
-                    Encode.encode encoder value
-            in
-            if reencoded == input then
-                Ok value
-
-            else
-                Err (diagnose decoder input reencoded)
-
-        Err failure ->
-            Err (Wire.error failure)
-
-
-diagnose : Decoder a -> Bytes -> Bytes -> Error
-diagnose decoder input reencoded =
-    when D.decodeWithReason (whole decoder (Diagnose { number = 0, tagSize = 0, kind = Explicit }) input) input is
-        Err failure ->
-            Wire.error failure
-
-        Ok _ ->
-            { offset = firstDifference (toInts input) (toInts reencoded) 0
-            , rule = NotCanonical ReencodingDiffers
-            }
-
-
-toInts : Bytes -> Array Int
-toInts raw =
-    D.decode
-        (D.loop { left = Bytes.length raw, ints = Array.Builder.empty (Bytes.length raw) }
-            (\state ->
-                if state.left == 0 then
-                    D.succeed (D.Done (Array.Builder.toArray state.ints))
-
-                else
-                    D.map (\b -> D.Loop { left = state.left - 1, ints = Array.Builder.pushLast b state.ints }) (D.map UInt8.toInt D.unsignedInt8)
-            )
-        )
-        raw
-        |> Maybe.withDefault []
-
-
-firstDifference : Array Int -> Array Int -> Int -> Int
-firstDifference xs ys index =
-    when { x = Array.get index xs, y = Array.get index ys } is
-        { x = Just x, y = Just y } ->
-            if x == y then
-                firstDifference xs ys (index + 1)
-
-            else
-                index
-
-        _ ->
-            index
+canonical : Decoder a -> Bytes -> Result Error a
+canonical decoder input =
+    D.decodeWithReason (whole decoder (Diagnose { number = 0, tagSize = 0, kind = Explicit }) input) input
+        |> Result.mapError Wire.error
 
 
 {-| Fail with one of C10's rules, `back` bytes before where the decoder is. -}
@@ -589,20 +532,15 @@ fields config mode start length =
                                             state.left - tag.size
 
                                         unknown _ =
-                                            when mode is
-                                                Conforming ->
-                                                    D.map
-                                                        (\u ->
-                                                            D.Loop
-                                                                { left = left - u.size
-                                                                , size = tag.size + u.size
-                                                                , value = config.unknown (Unknown.Field { number = number, value = u.value }) state.value
-                                                                }
-                                                        )
-                                                        (Wire.decodeUnknown number wire tag.size)
-
-                                                _ ->
-                                                    Wire.failWith tag.size (UnknownField { number = number, wireType = wire })
+                                            D.map
+                                                (\u ->
+                                                    D.Loop
+                                                        { left = left - u.size
+                                                        , size = tag.size + u.size
+                                                        , value = config.unknown (Unknown.Field { number = number, value = u.value }) state.value
+                                                        }
+                                                )
+                                                (Wire.decodeUnknown number wire tag.size)
                                     in
                                     when malformedTag tag number wire is
                                         Just rule ->
@@ -645,7 +583,7 @@ malformedTag tag number wire =
         Nothing
 
 
-{-| `fields` in `Diagnose`: `Strict`'s reading, with each field's tag checked
+{-| `fields` in `Diagnose`: an unknown field refused, each field's tag checked
 against the one before it, and each field read knowing what it is.
 -}
 diagnoseFields :
