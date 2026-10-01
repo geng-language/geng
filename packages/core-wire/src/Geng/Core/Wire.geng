@@ -69,7 +69,6 @@ fault both readers stop at the same thing.
 
 import Bitwise
 import Bytes exposing (Bytes)
-import Bytes.Decode as D
 import Bytes.Encode as E
 import Dict exposing (Dict)
 import Geng.Core as Core
@@ -286,15 +285,12 @@ header data =
     let
         total =
             Bytes.length data
-
-        magic =
-            D.decode (D.bytes magicLength) data
     in
-    if magic /= Just (Bytes.fromString "GENGCORE") then
+    if total < magicLength || Bytes.slice 0 magicLength data /= Bytes.fromString "GENGCORE" then
         Err NotCoreFile
 
     else
-        when D.decode (D.map2 (\_ v -> v) (D.bytes magicLength) version) data is
+        when version data magicLength is
             Nothing ->
                 Err HeaderEnded
 
@@ -309,7 +305,7 @@ header data =
                     Err (SchemaVersion v.value)
 
                 else
-                    when D.decode (D.map2 (\_ k -> k) (D.bytes (magicLength + v.size)) version) data is
+                    when version data (magicLength + v.size) is
                         Nothing ->
                             Err HeaderEnded
 
@@ -328,44 +324,47 @@ header data =
                                     size =
                                         magicLength + v.size + k.size
                                 in
-                                when D.decode (D.map2 (\_ rest -> rest) (D.bytes size) (D.bytes (total - size))) data is
-                                    Just body ->
-                                        Ok { size = size, body = body, kind = k.value }
-
-                                    Nothing ->
-                                        Err HeaderEnded
+                                Ok { size = size, body = Bytes.slice size total data, kind = k.value }
 
 
-version : D.Decoder { value : UInt64, size : Int, minimal : Bool, tooLong : Bool }
-version =
-    D.loop { shift = 0, acc = UInt64.fromInt 0, size = 0 }
-        (\s ->
-            D.map
-                (\b ->
-                    let
-                        low =
-                            Bitwise.and b 0x7F
+{-| The varint at `start`, read through `Bytes.get` (D549), or `Nothing` if the
+input ends inside it. -}
+version : Bytes -> Int -> Maybe { value : UInt64, size : Int, minimal : Bool, tooLong : Bool }
+version data start =
+    versionFrom data start 0 (UInt64.fromInt 0)
 
-                        acc =
-                            Bitwise.or s.acc (Bitwise.shiftLeftBy s.shift (UInt64.fromInt low))
-                    in
-                    if Bitwise.and b 0x80 /= 0 then
-                        if s.size == 9 then
-                            D.Done { value = acc, size = s.size + 1, minimal = True, tooLong = True }
 
-                        else
-                            D.Loop { shift = s.shift + 7, acc = acc, size = s.size + 1 }
+versionFrom : Bytes -> Int -> Int -> UInt64 -> Maybe { value : UInt64, size : Int, minimal : Bool, tooLong : Bool }
+versionFrom data start size acc =
+    when Bytes.get (start + size) data is
+        Nothing ->
+            Nothing
 
-                    else
-                        D.Done
-                            { value = acc
-                            , size = s.size + 1
-                            , minimal = s.size == 0 || low /= 0
-                            , tooLong = s.size == 9 && low > 1
-                            }
-                )
-                (D.map UInt8.toInt D.unsignedInt8)
-        )
+        Just byte ->
+            let
+                b =
+                    UInt8.toInt byte
+
+                low =
+                    Bitwise.and b 0x7F
+
+                value =
+                    Bitwise.or acc (Bitwise.shiftLeftBy (7 * size) (UInt64.fromInt low))
+            in
+            if Bitwise.and b 0x80 /= 0 then
+                if size == 9 then
+                    Just { value = value, size = size + 1, minimal = True, tooLong = True }
+
+                else
+                    versionFrom data start (size + 1) value
+
+            else
+                Just
+                    { value = value
+                    , size = size + 1
+                    , minimal = size == 0 || low /= 0
+                    , tooLong = size == 9 && low > 1
+                    }
 
 
 {-| The header in front of an encoded message (D379). Version 7 and both kinds

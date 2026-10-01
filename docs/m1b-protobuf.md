@@ -478,6 +478,10 @@ Two more were decided on 2026-09-14, before step 4:
   `core` addition stays in the fork. §Q13 deferred this
   to step 6. It is brought forward, ahead of step 4, because a failure without
   a reason is one that cannot be debugged. §Q16 is the plan.
+  *Since D549 (`m3-bytes-access.md` §BA18, 2026-10-01) `geng/protobuf` reads
+  on a cursor over `Bytes.get`, and a failure carries its `Rule` rather than
+  a `String` through `Bytes.Decode.failWith`; `RuntimeDefect` is gone with
+  that `String`. `decodeWithReason` is still what answers `StackExhausted`.*
 
 One more on 2026-09-14, while step 4 was built:
 

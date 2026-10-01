@@ -6392,7 +6392,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **A codec package** (§OS22, Gilbert 2026-09-30): EUC-KR, and other
       encodings, between `Bytes` and `String`, so that a program in Korea can
       treat a name as text. A package of its own, not `core`; later.
-- [ ] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
+- [x] **`core` has no way to read a byte but `Bytes.Decode`** (§OS17), and
       natively a decoder allocates its state for each byte: splitting a
       40-byte path that way took 9.5 µs, node 0.7. `Os.Path` avoids it by
       working on `String` whenever a path is UTF-8, and only a path that is
@@ -6422,6 +6422,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (§BA16.1), leaning: `canonical` decides by `Diagnose`, then D549.*
       *Decided 2026-10-01 as D550–D553 (§BA17); D550 built: a read of the
       stage is 1,755 ms natively where it was 2,762. D549 next.*
+      *D549 built 2026-10-01 (§BA18), which closes this: `geng/protobuf`
+      and `Geng.Core.Wire` read through `get` and `slice` on a cursor. A
+      read of the stage is 667 ms natively (1,481 on node) where D550 left
+      1,755 (2,228); the self-compile is 2,747 ms natively and 2,267 on
+      node.*
 - [ ] **`Protobuf.Encode` builds a tree for `Bytes.Encode` to walk** (D552,
       `m3-bytes-access.md` §BA16): encoding the self-compile's 4 MB stage
       takes about 1.1 s natively and 2.1 on node, a third building the

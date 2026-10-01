@@ -811,3 +811,92 @@ modules. The ten gates other than `fmt-fuzz` pass: seven on the first run
 (4,650 s), and `core-golden`, `fmt` and `beam`, which had failed only on these
 goldens, after the update (1,760 s). Check 9 judged 7,488 inputs alike, 586
 files and 12 edits of each, of which `canonical` accepts 1,142.
+
+## BA18 · D549 built: protobuf's reader on a cursor
+
+Built 2026-10-01, as D553 ordered it: after D550, written for `Conforming` and
+`Diagnose`.
+
+**What changed.** A read in `geng/protobuf` is a function of the bytes and an
+offset, answering `Protobuf.Wire.Res`: the value and the offset after it
+(`Good`), or the offset and the `Rule` (`Bad`). `Protobuf.Decode.Decoder` stays
+opaque and keeps its API, so `Geng.Core.V7` and every other generated codec is
+untouched; inside, a `Scalar`'s `read` is `Mode -> Bytes -> Int -> Res a`, a
+`Delimited`'s `body` takes the bytes, its start and its end, and a `Field`'s
+`read` the bytes and the offset after its tag. The fields of a message, and the
+numbers of a packed field, are a loop that calls itself with the next offset.
+`Geng.Core.Wire`'s header reads its magic with `slice` and its two varints with
+`get`. Nothing in either package uses `Bytes.Decode` but `Protobuf.Decode.run`
+(below).
+
+- **A varint is three walks, not a record.** `Wire.varintEnd` answers where the
+  varint ends, or a negative code for the input ending inside it or a varint too
+  long; `varintLo` and `varintHi` answer its halves. Each is an `Int`, so a tag
+  or a length allocates nothing, and nearly every one is a byte, where the
+  three walks are three reads of it. `varintLo` stops at the fifth byte and
+  `varintHi` starts there, which is where `Bitwise`'s saturating shifts (A4)
+  had put the bits anyway.
+- **A failure carries its `Rule`.** `Bytes.Decode.failWith` took a `String`,
+  so §Q16 wrote each rule and its distance back into one and parsed it out
+  again (`failWith`, `error`, `fromWords`); those are gone, and so is
+  `Rule.RuntimeDefect`, the answer for a reason that parse did not know, which
+  nothing can now produce. An offset is computed where the rule is broken,
+  from the cursor, rather than as "`back` bytes before where the decoder is":
+  a `Diagnose` `Context` carries the field's `tagStart` in place of its
+  `tagSize`.
+- **The stack.** `Bytes.Decode.decodeWithReason` is what answered
+  `StackExhausted` for a message nested past JavaScript's stack (§Q14.2), by a
+  JavaScript guard `core` does not expose. `Protobuf.Decode.run` runs the whole
+  read as the one step of a `Bytes.Decode` decoder, so it runs inside that
+  guard; natively the guard is the identity, as it was.
+
+Every offset and rule is the one the old reader gave: `accept/protobuf-edges`,
+`protobuf-messages` and `protobuf-wire` pass on every target with their expected
+output unchanged, and `wire.py` holds `canonical` to the comparison (check 6)
+and on mutated files (check 9).
+
+**What it bought.** `bench/wire-decode`, best of seven, the stage of §BA15
+(85 files, 4,014,400 bytes), against §BA17's run:
+
+| ms | before | after |
+|---|---:|---:|
+| `read`, native | 1,755 | 667 |
+| `read`, node | 2,228 | 1,481 |
+| `canonical`, native | 1,177 | 275 |
+| `canonical`, node | 1,772 | 909 |
+| `decode`, native | 1,134 | 218 |
+| `decode`, node | 1,658 | 813 |
+
+**It took out much more than §BA15 bounded.** §BA15 put the saving at about
+560 ms natively, `walk-decode` less `walk-get`: `Bytes.Decode`'s steps over
+every byte and field with nothing built. Decoding fell by 916 ms. The walker
+was the cheapest way to step through `Bytes.Decode`, one `andThen` a field; the
+reader was not: each field went through `readValue`'s `andThen`, the field's
+`map`, a `Sized` record, a `Varint` record, and the closures each of those
+builds, all of which were the decoder's and none of which the cursor has. So
+the bound was on the wrong thing, and the column that measured the reader
+itself, `decode`, is the one to have trusted.
+
+`bench/native-self`, best of five: the self-compile's `compile` is **2,747 ms
+natively under clang** (2,746 under gcc) where §BA17 gave 4,418, and **2,267 on
+node** where it gave 3,118. The C is 10,491,304 bytes, the same from every
+column. Natively, reading is now a quarter of the compile, and of the read,
+`canonical` is 275 ms and building Core from what it answers (`moduleFrom`)
+about 390. Node is still faster than native by a fifth; D525 is next.
+`bench/native-fmt` reads no Core and was not run. Nothing was timed on the
+BEAM, where the cases pass.
+
+**The goldens that moved**: the own modules of the three protobuf cases, after
+the passes and monomorphized, and their link counts. As emitted,
+`protobuf-edges` has 16 bindings fewer, `protobuf-messages` 20 and
+`protobuf-wire` 18; `String.split` is no longer an extern, since only the
+parse of a rule out of a `String` reached it; and `Wire.decodeUnknown` and
+`Wire.group` are a new recursive group, where a group was a closure that
+called itself. The digests of `Protobuf.Decode`, `Rule` and `Wire` moved in all
+three `deps.sha256`, and `mono/deps.sha256` moved on `core.Array` and
+`core.Bytes.Decode` for every case, since each shell's dependencies include
+`protobuf`, which now reaches `Array.Builder` and no longer monomorphizes
+`Bytes.Decode`'s loops. `harness/wire/SIZES.txt` and `COVERAGE.txt` follow the
+smaller modules. The ten gates other than `fmt-fuzz` pass: seven on the first
+run (4,616 s), and `core-golden`, `fmt` and `beam`, which had failed only on
+these goldens, after the update (1,748 s).
