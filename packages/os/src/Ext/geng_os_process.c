@@ -92,7 +92,8 @@ static char **environment(int32_t mode, geng_array *names_array, geng_array *val
     int32_t kept = 0;
     if (mode == 1)
         for (char **e = environ; *e != NULL; e++) kept++;
-    char **env = geng_alloc((size_t) (kept + count + 1) * sizeof *env, GENG_HEADER_ANY((size_t) (kept + count + 1) * sizeof *env));
+    /* An array of pointers, of which posix_spawn is handed the items (D565). */
+    char **env = geng_array_items(geng_array_alloc(kept + count + 1, sizeof *env, 0));
     int32_t at = 0;
     if (mode == 1)
         for (char **e = environ; *e != NULL; e++)
@@ -178,7 +179,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     GENG_OS_CPATH(name, program, wait);
     int32_t argc = geng_array_length(args);
     geng_bytes **arg = geng_array_items(args);
-    char **argv = geng_alloc((size_t) (argc + 2) * sizeof *argv, GENG_HEADER_ANY((size_t) (argc + 2) * sizeof *argv));
+    char **argv = geng_array_items(geng_array_alloc(argc + 2, sizeof *argv, 0));
     argv[0] = name;
     for (int32_t k = 0; k < argc; k++) {
         if (holds_nul(arg[k])) return geng_os_fail(wait, EINVAL);
@@ -319,7 +320,10 @@ static void exit_ready(void *env, short revents) {
     exit_wait *w = env;
     w->io = NULL;
     if (reap(w->child)) geng_succeed(w->wait, geng_slot_I4(w->child->code));
-    else w->io = geng_io_wait(w->child->pidfd, POLLIN, exit_ready, w);
+    else {
+        w->io = geng_io_wait(w->child->pidfd, POLLIN, exit_ready, w);
+        geng_write_barrier(w, &w->io, w->io);
+    }
 }
 
 /* The child's exit code, once it has exited: at once when it has, and the
@@ -327,7 +331,8 @@ static void exit_ready(void *env, short revents) {
 geng_cancel geng_os_process_wait(void *handle, geng_wait *wait) {
     geng_os_child *child = handle;
     if (reap(child)) return geng_os_succeed(wait, geng_slot_I4(child->code));
-    exit_wait *w = geng_alloc(sizeof *w, GENG_HEADER_ANY(sizeof *w));
+    exit_wait *w = geng_alloc(sizeof *w, GENG_HEADER_WORDS(exit_wait) | GENG_HEADER_POINTER(exit_wait, child) |
+                                             GENG_HEADER_POINTER(exit_wait, wait) | GENG_HEADER_POINTER(exit_wait, io));
     *w = (exit_wait) {.child = child, .wait = wait};
     w->io = geng_io_wait(child->pidfd, POLLIN, exit_ready, w);
     return (geng_cancel) {exit_stop, w};

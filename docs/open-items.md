@@ -6324,7 +6324,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       on all seven programs: the self-compile 2.80 s → 0.79 (node 2.32),
       `geng fmt` 3.56 → 1.30 (node 4.19); `undo` 1.06 → 1.48. Whether to keep
       it is §MM12.1's question 1, open.*
-- [ ] **An `ANY` object and a young object that point at each other are never
+- [x] **An `ANY` object and a young object that point at each other are never
       freed** (`m3-memory.md` §MM12): the `ANY` object pins the young one,
       whose chunk Boehm sees as a root. Precise layouts for the scheduler's
       structs, so they can be young and copied, would remove it. Not measured
@@ -6338,7 +6338,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       barrier on their stores, next.*
       *Decided 2026-10-02 as D565 and D566 (§MM13.2): precise, young
       scheduler and row structs with the barrier on their stores, and
-      `CycleKept` as a corpus case bounded in memory. Not yet built.*
+      `CycleKept` as a corpus case bounded in memory.*
+      *Built 2026-10-02 (§MM14): no object in the tree is `ANY`; the
+      scheduler's and the rows' structs say their pointers (a `LAYOUT` table
+      marks a slot), its lists are `geng_array`s (of slots where they hold
+      values), and every store into one that may be old passes the barrier.
+      `accept/source-abandoned-readers` bounds its peak memory at 150 MB
+      (`case.json`'s new `peak-resident-mb`): `geng-c` 403 MB before, 13
+      after. The BEAM keeps every parked process (583 MB), recorded with a
+      bound of its own.*
 - [ ] **Pretenuring for programs that keep what they make** (§MM12): `undo`
       copies every version once, 1.06 s → 1.48 with the nursery. A site whose
       objects mostly survive could allocate them old. §MM12.1 question 2:

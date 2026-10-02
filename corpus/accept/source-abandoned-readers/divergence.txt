@@ -1,0 +1,12 @@
+# targets: geng-beam
+# why: on the BEAM a Geng process is an entry in its scheduler's process
+# dictionary (`{gp, Id}`, `geng_rt.erl`) and a `Source` is an Erlang process of
+# its own, waiting in `receive` for its creator to go. Both are roots: nothing
+# on the BEAM frees a process parked forever, or a dictionary entry, because
+# nothing reaches it. So each abandoned reader is kept, about 5.8 KB of it, and
+# 100,000 of them reach 581 MB where node and the native runtime stay under the
+# case's bound (m3-memory.md §MM14, D566). The record holds the BEAM to a bound
+# of its own, so that it cannot grow further unnoticed.
+# resolved-by: never, by what a BEAM process is
+# exit: 0
+# peak-resident-mb: 800

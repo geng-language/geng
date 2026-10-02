@@ -759,3 +759,118 @@ Gilbert took both of §MM13.1's leanings; nothing is built yet:
   `case.json` key for the peak resident memory a run may reach, which
   `run.py` enforces, so that a leak through the two collectors fails the
   corpus on `geng-c`. Built with D565, and it fails before D565 is built.
+
+## MM14 · The scheduler's objects precise and young (D565), and a bound on memory (D566)
+
+Built 2026-10-02, as §MM13.2 decided. Nothing in the tree allocates `ANY`
+now.
+
+### D565 · How it is built
+
+- **The headers.** Each of the scheduler's structs (`geng_rt.c`) says its
+  pointers: a process, a frame, a wait, a scope and its definition, a child,
+  a source, a timer, a descriptor's wait and the small environments are
+  `WORDS`; a task node and a bracket hold slots (a task's value and the event
+  a source's answer may give back, a bracket's resource), so theirs is a
+  `LAYOUT` table, whose entries may now mark a slot: an offset with its low
+  bit set (`GENG_LAYOUT_SLOT`), read as a pointer while the slot's shape is
+  `GENG_P`. A continuation's, a thunk's and a cancel's code pointers are left
+  out; an adapter, the program's static data, is named, so that nothing
+  depends on where the program puts one.
+- **The lists** are `geng_array`s, whose length is their capacity: the run
+  queue, the timer heap, the descriptor list and `io_poll`'s, a scope's
+  processes and the steps a cancellation leaves are arrays of pointers; a
+  scope's results and a source's queue are arrays of slots, `pointers = 2`
+  (`geng_slots_alloc`), which no Geng value is. Before, `concurrent` handed
+  the scope a pointer into the middle of its `Array`, which a copier cannot
+  follow; the scope now holds the array. The steps were thunks laid in an
+  array; each is now a small object of its own.
+- **The barrier.** Unlike a Geng value, an object here is written for as long
+  as it lives. Every write of a pointer into one that may have been promoted
+  since it was made goes through `SET`, `SET_SLOT` or `SET_ITEM`, which pass
+  `geng_write_barrier` or the new `geng_write_barrier_slot`. The file does
+  not reason about which objects a C local still pins: the barrier asks. A
+  slot is remembered with its address's low bit set, and a minor collection
+  forwards it only if its shape is still `GENG_P` when it runs, since the
+  place may hold an `Int` by then.
+- **`Print`** gives a row environment with a slot member the same table
+  (`GENG_LAYOUT_SLOT` entries) where it gave `ANY`; that was the only one of
+  its structs a slot could be in.
+- **The rows.** `os`'s pending read or write and its wait for a child's exit,
+  and `core`'s ticker, are `WORDS`; each stores the `geng_io` or the timer it
+  makes after it is made, through the barrier. `os`'s `argv` and environment
+  for `posix_spawn` are a `geng_array`'s items, the array pinned by the
+  pointer into it on the stack. `ffi.md` F4 says what a row now does.
+- **`ANY` stays** in `geng.c` for a row outside the tree: old, scanned whole
+  at every minor collection, and §MM13's cycle its caveat.
+
+### How it is held
+
+- **`accept/source-abandoned-readers`** (D566) is `CycleKept` at 100,000
+  readers, and its `case.json` says `"peak-resident-mb": 150`. `run.py` runs
+  a case with that key under `harness/peak-resident.py`, which writes the
+  largest resident set of any process of the run (`RUSAGE_CHILDREN`'s
+  `ru_maxrss` once it has ended), and fails the case over the bound. Before
+  D565 it failed on `geng-c` at 403 MB, and `geng-c-gc` timed out, every minor
+  collection scanning every reader still kept; after, `geng-c` peaks at 13 MB
+  and `geng-c-gc` at 27. The JavaScript targets peak at 57–59 MB.
+- **The BEAM keeps every reader too**, 583 MB: a Geng process is an entry in
+  its scheduler's process dictionary and a `Source` an Erlang process waiting
+  for its creator to go, and nothing on the BEAM frees either while nothing
+  reaches it. A `divergence.txt` may now give `peak-resident-mb` for its
+  targets, a bound of their own that `run.py` holds them to (800 MB here),
+  and calls stale once they are back under the case's.
+- **The barrier, broken on purpose**, over `geng-c` and `geng-c-gc`:
+
+| broken on purpose | `geng-c-gc` | `geng-c` |
+|---|---:|---:|
+| none | pass | pass |
+| the scheduler's barrier (`SET`, `SET_SLOT`, `SET_ITEM`) writing without it | 2 cases fail (`task-parallel`, a misaligned closure; `os-env`) | pass |
+| slots never forwarded (a `LAYOUT` slot entry, an array of slots) | 2 cases fail (`task-combinators`, `os-env`) | pass |
+
+  Two each, where the transient's barrier off fails 16 (§MM12): the
+  scheduler's objects are mostly written while a C local still pins them,
+  and the corpus's task programs are short. Both bite.
+
+### What it does
+
+`bench/memory`, best of three by wall time, the self-compile and `geng fmt`
+by their own clocks, run the same day as §MM12 and §MM13 but on a machine
+about 10% slower on node, so the ratio to node is the comparison:
+
+| s | node | `boehm` | nursery | n16m | nursery ÷ node | §MM12/§MM13's ÷ node |
+|---|---:|---:|---:|---:|---:|---:|
+| `CycleKept` | 0.16, 59 MB | 0.30, 12 MB | **0.10, 11 MB** | 0.10, 21 MB | 0.63 | 12.1 (2.05 s, 777 MB) |
+| `CycleFree` | 0.17, 59 MB | 0.31, 12 MB | **0.08, 11 MB** | 0.09, 19 MB | 0.47 | 2.8 (0.45 s) |
+| `map_sum` | 1.60 | 1.52 | 1.08 | 1.06 | 0.68 | 0.69 |
+| `word_count` | 3.04 | 2.90 | 1.15 | 1.35 | 0.38 | 0.41 |
+| `cache` | 4.66 | 4.83 | 2.70 | 3.05 | 0.58 | 0.54 |
+| `undo` | 3.86 | 1.22 | 1.75 | 2.11 | 0.45 | 0.45 |
+| `records` | 1.41 | 0.96 | 0.59 | 0.74 | 0.42 | 0.44 |
+| `self` | 2.59 | 3.56 | 0.83 | 0.83 | 0.32 | 0.34 |
+| `fmt` | 4.79 | 4.29 | 1.29 | 1.32 | 0.27 | 0.31 |
+
+- **The cycle is gone**: `CycleKept` keeps nothing, 777 MB to 11, and runs in
+  0.10 s where it took 2.05; it promotes nothing at all, every reader dying
+  in the nursery.
+- **Task-heavy programs now have the nursery**: `CycleFree`, 0.45 s to 0.08,
+  ahead of node (0.17) where it was 2.8 times behind, and at a 16 MB budget
+  0.09 where it was 1.11, since no collection scans a list of old scheduler
+  objects any more.
+- **The seven programs are where they were**: every ratio is within 0.04 of
+  §MM12's, `cache`'s the furthest (0.54 to 0.58); none of them is heavy in
+  tasks, and a Geng value's allocation is unchanged.
+
+### What it does not do
+
+- **The BEAM** keeps an abandoned reader, as above, and always will; the
+  record says so.
+- **A row outside the tree** that hands in `ANY` still forms the cycle.
+
+**Gates.** The ten other than `fmt-fuzz` pass (4,848 s), but for three on the
+first run: `core-golden` and `fmt` wanted the new case's goldens (its Core,
+its link, and its name on three lines of `mono/deps.sha256`), and `beam`
+failed `interop/otp-state-machine`'s timer line, the flake under load the
+register already holds; with the goldens recorded the three pass again
+(1,802 s), the BEAM's link check now holding 153 programs. `wire`'s `SIZES`
+and `COVERAGE` count the new case's module.

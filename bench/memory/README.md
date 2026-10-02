@@ -8,7 +8,7 @@ reuse, D518's transient and a nursery in front of Boehm would each move.
 |---|---|
 | `run.py` | builds the programs, compiles their C again against each variant, times them, and runs the census |
 | `runtime/mem.c`, `runtime/bump.h` | the variants that stand in front of the runtime's allocator |
-| `src/` | three programs of the survey's own, `Cache`, `Undo`, `Records`, and §MM13's two, `CycleKept` and `CycleFree`: readers abandoned on a `Source`, with and without a cycle through the scheduler's `ANY` objects |
+| `src/` | three programs of the survey's own, `Cache`, `Undo`, `Records`, and §MM13's two, `CycleKept` and `CycleFree`: readers abandoned on a `Source`, with and without a cycle through what were the scheduler's `ANY` objects until D565 (§MM14) |
 | `model/dict.c` | core's `Dict` by hand in C under all three arms, over `map_sum`, `cache` and `undo` |
 
 The programs are `bench/js-languages`' `MapSum` and `WordCount`,

@@ -1,0 +1,106 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+main task
+
+
+garbage : (Basics.Int -> Array.Array Basics.Int)
+garbage =
+  \n ->
+    app
+      Array.initialize
+      64i32
+      0i32
+      \i ->
+        app
+          Basics.$i$Num$Int$mul
+          i
+          n
+
+reader : (Source.Source Basics.Int -> Task.Internal.Task Basics.Never {  })
+reader =
+  \source ->
+    app
+      Basics.apR
+      app
+        Source.next
+        source
+      app
+        Task.andThen
+        \$0 ->
+          app
+            Source.close
+            source
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          acc
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            Source.new
+            app
+              Task.andThen
+              \source ->
+                app
+                  Process.spawn
+                  app
+                    Main.reader
+                    source
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Main.loop
+                app
+                  Basics.$i$Num$Int$sub
+                  n
+                  1i32
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  app
+                    Array.length
+                    app
+                      Main.garbage
+                      n
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Main.loop
+      100000i32
+      0i32
+    app
+      Task.andThen
+      \total ->
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              total
+            "
+"
+

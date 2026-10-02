@@ -90,7 +90,9 @@ static void *geng_typed(size_t bytes, geng_header header, int atomic) {
         break;
     case GENG_KIND_LAYOUT:
         table = (const uint32_t *) (uintptr_t) (header & ~(geng_header) 7);
-        for (uint32_t i = 0; i < table[1]; i++) GC_set_bit(map, table[2 + i] / 8);
+        /* A slot's word is named whatever its shape: Boehm is told it may be
+         * a pointer, which an integer read as one only keeps alive. */
+        for (uint32_t i = 0; i < table[1]; i++) GC_set_bit(map, (table[2 + i] & ~(uint32_t) 1) / 8);
         break;
     case GENG_KIND_RAW:
         return GC_MALLOC_ATOMIC(bytes);
@@ -150,8 +152,8 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  * environment says), and then a minor collection runs:
  *
  *   1. Every word of the program thread's stack and registers, of the
- *      program's own static data, and of every live `ANY` object, is a
- *      possible pointer. One into a chunk in use pins the object it falls in,
+ *      program's own static data, and of every live `ANY` object (a row's
+ *      outside the tree, D565), is a possible pointer. One into a chunk in use pins the object it falls in,
  *      which a walk of the chunk's headers finds: the object stays where it
  *      is, and is a root.
  *   2. From the pinned objects, the slots the barrier remembered and the old
@@ -536,14 +538,26 @@ static int scan(char *object, geng_header h) {
     }
     case GENG_KIND_LAYOUT: {
         const uint32_t *table = (const uint32_t *) (uintptr_t) (h & ~(geng_header) 7);
-        for (uint32_t i = 0; i < table[1]; i++) FORWARD(*(void **) (object + table[2 + i]));
+        for (uint32_t i = 0; i < table[1]; i++) {
+            uint32_t at = table[2 + i];
+            if (at & 1) {
+                geng_slot *slot = (geng_slot *) (object + (at & ~(uint32_t) 1));
+                if (slot->shape == GENG_P) FORWARD(slot->v.p);
+            } else {
+                FORWARD(*(void **) (object + at));
+            }
+        }
         break;
     }
     case GENG_KIND_ARRAY: {
         geng_array *a = (geng_array *) object;
-        if (a->pointers) {
+        if (a->pointers == 1) {
             void **items = (void **) GENG_ITEMS(a);
             for (int32_t k = 0; k < a->length; k++) FORWARD(items[k]);
+        } else if (a->pointers == 2) {
+            geng_slot *items = (geng_slot *) GENG_ITEMS(a);
+            for (int32_t k = 0; k < a->length; k++)
+                if (items[k].shape == GENG_P) FORWARD(items[k].v.p);
         }
         break;
     }
@@ -641,8 +655,16 @@ static __attribute__((noinline)) void minor_scan(void) {
 #endif
     for (size_t i = 0; i < N.slots.count; i++) {
         old_slot s = N.slots.items[i];
-        *s.slot = forward(*s.slot);
-        if (geng_young(*s.slot)) PUSH(N.slots_next, s);
+        void **at = s.slot;
+        if ((uintptr_t) s.slot & 1) {
+            /* A `geng_slot` (geng_write_barrier_slot), a pointer only while
+             * its shape says so. */
+            geng_slot *slot = (geng_slot *) ((uintptr_t) s.slot & ~(uintptr_t) 1);
+            if (slot->shape != GENG_P) continue;
+            at = &slot->v.p;
+        }
+        *at = forward(*at);
+        if (geng_young(*at)) PUSH(N.slots_next, s);
     }
     N.remembered_next.count = 0;
     for (size_t i = 0; i < N.remembered.count; i++) {
@@ -929,6 +951,12 @@ void *geng_array_alloc_unset(int32_t length, size_t size, int atomic) {
 void *geng_array_alloc(int32_t length, size_t size, int atomic) {
     geng_array *it = geng_array_alloc_unset(length, size, atomic);
     if (!atomic) memset(GENG_ITEMS(it), 0, (size_t) length * size);
+    return it;
+}
+
+void *geng_slots_alloc(int32_t length) {
+    geng_array *it = geng_array_alloc(length, sizeof(geng_slot), 0);
+    it->pointers = 2;
     return it;
 }
 

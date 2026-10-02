@@ -459,6 +459,17 @@ registered with `GC_add_roots`, is not scanned by a minor collection, so the
 handle table above must be one of those three when the embedding ABI is
 built.
 
+*Since D565 (`m3-memory.md` §MM14), 2026-10-02:* the runtime has no `ANY`
+objects, and no row in the tree hands one in. A row's own object says its
+pointers in its header like any other (WORDS, or a `LAYOUT` table, whose
+entries may mark a slot), is young, and is copied; every write of a pointer
+into it after the allocation that made it, or after any allocation since,
+is followed by `geng_write_barrier` (`geng_write_barrier_slot` for a slot),
+since it may have been promoted by then. An array of pointers handed to C as
+`char **` is a `geng_array`'s items. A row may still hand in `ANY` (old,
+scanned whole at every minor collection, conservatively), but an `ANY`
+object and a young one that point at each other are never freed (§MM13).
+
 **Go is the hardest of the three hosts and is the one to prove against**, not
 the one to reach last. cgo forbids passing Go pointers that C retains, and a Go
 process runs two collectors with two notions of the stack. The handle discipline

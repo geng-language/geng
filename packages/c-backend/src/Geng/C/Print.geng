@@ -612,15 +612,13 @@ allocator shapes =
 ones, and C's own `sizeof` and `offsetof` say where they are, so the layout is
 the C compiler's and is not worked out a second time here. A struct of more
 members than WORDS' map is sure to cover is described by its table instead
-([`layoutTable`](#layoutTable)), and one holding a slot, whose shape only the
-slot knows, is scanned whole.
+([`layoutTable`](#layoutTable)), and so is one holding a slot, whose shape only
+the slot knows: its table marks the slot, which a collection reads as a pointer
+while its shape is `P` (D565, `m3-memory.md` §MM14).
 -}
 header : String -> Array Low.Param -> String
 header struct members =
-    if Array.any (\m -> m.shape == Low.S) members then
-        "GENG_HEADER_ANY(sizeof(struct " ++ struct ++ "))"
-
-    else if fitsMap members then
+    if fitsWords members then
         "GENG_HEADER_WORDS(struct "
             ++ struct
             ++ ")"
@@ -638,18 +636,31 @@ fitsMap members =
     Array.length members + 3 <= 48
 
 
+{-| Whether a struct's header is WORDS': it fits the map and holds no slot. -}
+fitsWords : Array Low.Param -> Bool
+fitsWords members =
+    fitsMap members && not (Array.any (\m -> m.shape == Low.S) members)
+
+
 {-| The table a LAYOUT header points at, after the struct it describes: its
-size, the number of its pointers, and their offsets. Empty for a struct whose
-header is not one. -}
+size, the number of its pointers, and their offsets, a slot's with its low bit
+set. Empty for a struct whose header is not one. -}
 layoutTable : String -> Array Low.Param -> String
 layoutTable struct members =
-    if fitsMap members || Array.any (\m -> m.shape == Low.S) members then
+    if fitsWords members then
         ""
 
     else
         let
             pointers =
-                Array.keepIf (\m -> m.shape == Low.P) members
+                Array.keepIf (\m -> m.shape == Low.P || m.shape == Low.S) members
+
+            tableEntry m =
+                if m.shape == Low.S then
+                    ", GENG_LAYOUT_SLOT(struct " ++ struct ++ ", " ++ m.name ++ ")"
+
+                else
+                    ", offsetof(struct " ++ struct ++ ", " ++ m.name ++ ")"
         in
         "GENG_UNUSED static _Alignas(8) const uint32_t geng_layout_"
             ++ struct
@@ -657,7 +668,7 @@ layoutTable struct members =
             ++ struct
             ++ "), "
             ++ String.fromInt (Array.length pointers)
-            ++ String.join "" (Array.map (\m -> ", offsetof(struct " ++ struct ++ ", " ++ m.name ++ ")") pointers)
+            ++ String.join "" (Array.map tableEntry pointers)
             ++ " };\n\n"
 
 

@@ -1444,6 +1444,18 @@ class Case:
             return cmd
         return ["sh", "-c", f'ulimit -n {int(limit)}; exec "$@"', "sh", *cmd]
 
+    def measured(self, cmd: list[str], peak: Path) -> list[str]:
+        """The command, under `harness/peak-resident.py` when `case.json`
+        bounds its peak memory (`peak-resident-mb`), which writes the most any
+        process of the run was resident in to `peak`, so that a leak the
+        output cannot show fails the case: `accept/source-abandoned-readers`,
+        whose readers a runtime that keeps them holds a few KB each of
+        (`m3-memory.md` §MM13, D566)."""
+        if self.meta.get("peak-resident-mb") is None:
+            return cmd
+        peak.unlink(missing_ok=True)
+        return [sys.executable, str(REPO / "harness" / "peak-resident.py"), str(peak), *cmd]
+
     @property
     def packages(self) -> dict[str, str]:
         """Packages the case holds beside its source, by name: a directory
@@ -1845,7 +1857,7 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     hangs = recorded is not None and divergence_headers(recorded).get("hangs") == "yes"
     try:
         run = ws.sh(
-            case.limited(ws.target.run_cmd("app") + case.args()),
+            case.measured(case.limited(ws.target.run_cmd("app") + case.args()), ws.dir / "peak-resident"),
             HANG_SECONDS if hangs else timeout,
             case.meta.get("env"),
             case.stdin(),
@@ -1868,6 +1880,39 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
 
     got = normalize(case.stdout_text(run))
     want = normalize(case.expected())
+
+    # A case may bound the run's peak memory (`peak-resident-mb`, D566). A
+    # target whose platform keeps what the case frees records its own bound in
+    # `divergence.txt`, and is held to that one, so that it still cannot grow
+    # unnoticed: the BEAM never collects a process parked forever.
+    bound = case.meta.get("peak-resident-mb")
+    if bound is not None and run.returncode == 0:
+        peak_mb = int((ws.dir / "peak-resident").read_text()) // 1024
+        own = divergence_headers(recorded).get("peak-resident-mb") if recorded is not None else None
+        if own is None and peak_mb > int(bound):
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                f"peak resident memory {peak_mb} MB, the case says at most {bound} MB",
+            )
+        if own is not None:
+            if peak_mb <= int(bound):
+                return Result(
+                    case,
+                    ws.target.name,
+                    STALE,
+                    f"peak resident memory {peak_mb} MB is within the case's {bound} MB — drop {ws.target.name} from divergence.txt",
+                )
+            if peak_mb > int(own):
+                return Result(
+                    case,
+                    ws.target.name,
+                    FAIL,
+                    f"peak resident memory {peak_mb} MB, divergence.txt says at most {own} MB",
+                )
+            if got == want:
+                return Result(case, ws.target.name, DIVERGES, divergence_reason(recorded))
 
     # A case whose specified outcome is a crash says so in `case.json`, with
     # the crash message's first line, where a divergence records one it

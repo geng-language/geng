@@ -222,7 +222,8 @@ geng_cancel geng_os_file_open(void *path, int32_t access, int32_t creation, geng
 
 /* A read or a write on a pipe that is waiting for the descriptor: what it
  * answers, how far a write has got, and the wait in `poll`, which the
- * process's cancel stops. */
+ * process's cancel stops. Its header names its pointers, and `io`, written
+ * after it is made, passes the write barrier (D565). */
 typedef struct pending {
     geng_os_handle *handle;
     geng_bytes *bytes;
@@ -230,6 +231,15 @@ typedef struct pending {
     geng_wait *wait;
     geng_io *io;
 } pending;
+
+#define PENDING_HEADER                                                                                        \
+    (GENG_HEADER_WORDS(pending) | GENG_HEADER_POINTER(pending, handle) | GENG_HEADER_POINTER(pending, bytes) |   \
+     GENG_HEADER_POINTER(pending, wait) | GENG_HEADER_POINTER(pending, io))
+
+static void pending_wait(pending *p, short events, void (*ready)(void *env, short revents)) {
+    p->io = geng_io_wait(p->handle->fd, events, ready, p);
+    geng_write_barrier(p, &p->io, p->io);
+}
 
 static geng_task *pending_stop(void *env) {
     pending *p = env;
@@ -251,17 +261,17 @@ static void read_ready(void *env, short revents) {
     (void) revents;
     pending *p = env;
     p->io = NULL;
-    if (!try_read(p)) p->io = geng_io_wait(p->handle->fd, POLLIN, read_ready, p);
+    if (!try_read(p)) pending_wait(p, POLLIN, read_ready);
 }
 
 /* The next piece, at most `CHUNK` bytes, and none at the end. A standard
  * handle's descriptor may block, so its read waits to be told there is
  * something first, and the rest of the program runs meanwhile. */
 geng_cancel geng_os_file_read(void *handle, geng_wait *wait) {
-    pending *p = geng_alloc(sizeof *p, GENG_HEADER_ANY(sizeof *p));
+    pending *p = geng_alloc(sizeof *p, PENDING_HEADER);
     *p = (pending) {.handle = handle, .wait = wait};
     if (!p->handle->standard && try_read(p)) return (geng_cancel) {0};
-    p->io = geng_io_wait(p->handle->fd, POLLIN, read_ready, p);
+    pending_wait(p, POLLIN, read_ready);
     return (geng_cancel) {pending_stop, p};
 }
 
@@ -308,14 +318,14 @@ static void write_ready(void *env, short revents) {
     (void) revents;
     pending *p = env;
     p->io = NULL;
-    if (!try_write(p)) p->io = geng_io_wait(p->handle->fd, POLLOUT, write_ready, p);
+    if (!try_write(p)) pending_wait(p, POLLOUT, write_ready);
 }
 
 geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
-    pending *p = geng_alloc(sizeof *p, GENG_HEADER_ANY(sizeof *p));
+    pending *p = geng_alloc(sizeof *p, PENDING_HEADER);
     *p = (pending) {.handle = handle, .bytes = bytes, .wait = wait};
     if (try_write(p)) return (geng_cancel) {0};
-    p->io = geng_io_wait(p->handle->fd, POLLOUT, write_ready, p);
+    pending_wait(p, POLLOUT, write_ready);
     return (geng_cancel) {pending_stop, p};
 }
 
