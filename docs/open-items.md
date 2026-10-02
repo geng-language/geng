@@ -6347,6 +6347,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (`case.json`'s new `peak-resident-mb`): `geng-c` 403 MB before, 13
       after. The BEAM keeps every parked process (583 MB), recorded with a
       bound of its own.*
+- [ ] **The BEAM keeps every abandoned reader, and every closed source**
+      (`m3-memory.md` §MM15): a source is an Erlang process that ends only
+      with its root, closed or not, and a parked reader is an entry in the
+      root's dictionary, so neither is ever unreachable to the BEAM. An
+      abandoned reader is 5.4 KB of RSS, 2,696 B of it the source's process
+      and 580–646 B the entry; 100,000 sources made and closed keep
+      100,001 processes and 280 MB. Remedies surveyed: a closed, drained
+      source ends; a pass of the scheduler's own that marks from the live
+      entries, with a refc-binary tag on each source as its escape test (its
+      count is the number of heaps, queues and tables that hold it); a
+      hibernated source is about 1,020 B. §MM15.1's three questions, open.
 - [ ] **Pretenuring for programs that keep what they make** (§MM12): `undo`
       copies every version once, 1.06 s → 1.48 with the nursery. A site whose
       objects mostly survive could allocate them old. §MM12.1 question 2:

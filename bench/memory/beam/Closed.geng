@@ -1,0 +1,28 @@
+module Closed exposing (main)
+
+import Console
+import Process
+import Source
+import Task exposing (Task)
+
+
+{-| 100,000 sources, each made and closed with no reader, and then a sleep:
+on the BEAM each stays an Erlang process until its root ends, closed or not
+(`docs/m3-memory.md` §MM15). `beam_parked:closed/0` counts them.
+-}
+loop : Int -> Task Never {}
+loop n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Source.new
+            |> Task.andThen (\source -> Source.close source)
+            |> Task.andThen (\_ -> loop (n - 1))
+
+
+main : Task Never {}
+main =
+    loop 100000
+        |> Task.andThen (\_ -> Console.write "done\n")
+        |> Task.andThen (\_ -> Process.sleep 600000)

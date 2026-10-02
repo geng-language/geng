@@ -874,3 +874,177 @@ failed `interop/otp-state-machine`'s timer line, the flake under load the
 register already holds; with the goldens recorded the three pass again
 (1,802 s), the BEAM's link check now holding 153 programs. `wire`'s `SIZES`
 and `COVERAGE` count the new case's module.
+
+## MM15 · What the BEAM keeps, and a pass that would free it (survey, 2026-10-02)
+
+§MM14's record says the BEAM keeps an abandoned reader "always", `resolved-by:
+never, by what a BEAM process is`. Gilbert asked whether anything remedies
+it, and to survey the strongest answer, a pass of the scheduler's own, after
+measuring where the memory goes. The record overstates it: the BEAM's own
+collector will never free the reader, but the scheduler can, and a second,
+more ordinary leak turned up on the way. Nothing in the runtime is changed.
+
+Measured on OTP 27.3.4.17 (devbox), the runtime as §MM14 left it (core
+`7747ad7`), by `bench/memory/beam/run.sh`: it builds `Parked.geng` (the case at
+100,000 readers, then a sleep, so every reader is still parked when looked at)
+and `Closed.geng`, and runs `beam_parked.erl`'s probes in a memory-capped
+`erl`. The case itself takes 1.4 s as an escript.
+
+### Where an abandoned reader is
+
+A tree's Geng processes are entries `{gp, Gid}` in its root's process
+dictionary (D375), and a `Source` is an Erlang process of its own that ends
+with the root (D430). A parked reader's frames hold `{geng_source, Pid}`, and
+the source holds the reader's `Answer`, which names the root and the `Gid`.
+The dictionary and every live process are roots, so the BEAM's collector never
+asks whether the pair is reachable.
+
+| 100,000 readers parked | MB | a reader |
+|---|---:|---:|
+| RSS, idle `erl` | 81.1 | |
+| RSS, parked | 623.5–629.6 | **5.4 KB** above idle |
+| `erlang:memory`, idle → parked | 50.7 → 388.1–399.4 | 3.4–3.5 KB |
+| the sources (`process_info` `memory`; 2,824 B by `erlang:memory` over 100,000 plain processes) | 269.6 | **2,696 B** |
+| the root as running | 64.7–75.9 | 646–759 B |
+| the root after a GC | 58.0 | 580 B |
+| the dictionary copied out, flat, with keys | 65.6 | 655 B |
+| allocators' carriers around their blocks, parked (idle: 92.2 around 46.4) | 501.6 around 383.5 | |
+
+- **Half of it is the source's process**: a 233-word heap, 8 words of stack
+  and the process structure. A process that waits in `erlang:hibernate`
+  shrinks to a 4-word heap and **1,016–1,048 B** (864 by `process_info`).
+- **An eighth is the reader**: its map of eight keys, its three frames and
+  the closures in them.
+- **The rest, about 2 KB a reader, is outside what `erlang:memory` counts**:
+  the allocators' carriers around their blocks (501.6 MB around 383.5), and
+  pages outside them. How much of it a pass that freed the readers would hand
+  back to the OS was not measured.
+
+### A second leak: a closed source is kept too
+
+`source_loop` ends only on its root's `'DOWN'` (`geng_rt.erl`, D430): after
+`close` it goes on looping, and nothing else ends it. **`Closed.geng`, 100,000
+sources each made and closed with no reader, leaves 100,001 processes and
++279.6 MB.** A program that makes a source per request in a long-lived tree
+(`main`'s, or a root that never returns) leaks one process a request even
+when it closes every one. Node and native free a closed source like any
+value.
+
+A closed source whose queue is empty and which has no reader parked could
+end. D430 already answers a source that has ended as a closed and drained one
+(`next_from` answers `[]`), and `emit` into it answers `closed` rather than
+`ok`, which `Time.every`'s ticker reads as "stop", the right thing for a closed
+source. The window to look at is the unpark handshake: a reader answered with
+the last event and killed before it steps sends the event back
+(`{push_front, V}`, D377), and if the source has ended by then the event is
+lost where today another reader could get it. Holding the source open while
+its last answer may still come back (its `Last` is set) closes the window.
+
+### The pass
+
+Only tracing frees a cycle, and the scheduler can trace: Erlang terms can be
+walked, closures through `erlang:fun_info(F, env)`. A prototype over a copy
+of the root's dictionary (`beam_parked:trace/0`):
+
+- **Roots**: every dictionary entry except a reader parked on a source,
+  and the root's mailbox (an answer already sent to a parked reader names its
+  `Gid`).
+- **Edges**: a source the walk reaches makes the readers parked on it roots;
+  a `Gid` it reaches (a plain `make_ref()`, `new_proc`) makes that process's
+  entry a root. Repeated to a fixpoint.
+- **Garbage**: a reader parked on a source never reached. Its entry is erased
+  and its source told to end.
+
+On `Parked`, classifying the 100,000 entries took 205 ms, but only because the
+prototype finds a reader's source by inspecting its cancel closure
+(`next_parked`'s); the scheduler would record the source in the entry when the
+reader parks. The mark walked 32 words and found all 100,000 readers garbage.
+
+**What a mark costs is the live state, walked flat.** Every entry walked as
+if live took 14.8 ns a word (38.4 in a first run on the same data);
+`term_to_binary`, C's own walk, took about the same (68 ms against 98). An
+Erlang walk cannot see sharing: 1,000 references to one 10,000-element tuple
+are 12,001 words on the heap and 10,003,000 walked. A program whose live
+Geng processes hold a large, shared persistent structure (an undo history)
+could make one pass walk far more than the heap holds. So the pass needs a
+budget: a mark that passes it stops and keeps everything, and that program
+leaks as it does today. `erts_debug:size/1`, the sharing-aware measure, is no
+help: over this dictionary it ran for minutes.
+
+**When it runs.** When the sources made since the last pass outnumber those
+it left live, with a floor of about a thousand, so its cost per source is
+bounded by a constant times the live state. A program that makes no sources
+never runs it. The pass runs in the root between two batches, so no Geng
+process moves under it.
+
+### What the pass cannot see, and how it stays sound
+
+The tree's own heap is not the whole program. A source's pid may also be held
+by a `Task.parallel` child (another Erlang process, D373), by an `erlang`
+extern through `source_handle`'s closures (`Time.every`'s ticker), by
+another source's queue, by a message in flight, by ETS. Any one of those may
+emit into the source and wake its reader.
+
+**The BEAM counts those holders for us**, given a refc binary to count. A
+binary over 64 bytes lives off any heap, and its count is the number of heaps,
+queues and tables that hold it, not the number of copies on one heap
+(`beam_parked:refc/0`: 1 on one heap; 2 once sent to a process that leaves it
+in its queue; still 2 after storing it twice more in the dictionary, or
+sending it to itself and receiving it; 1 again once that process is killed).
+So a source made as `{geng_source, Pid, Tag}`, with `Tag` a fresh 65-byte
+binary held by the root and by the source process, has escaped exactly when
+`Tag`'s count is above 2, and the pass treats an escaped source as reached.
+The count comes from `process_info(Source, binary)`, measured at 1.9–6.5 µs a
+source (188–646 ms over 100,000 over five runs), and only sources the mark
+did not reach are asked; or from the root's own `process_info(self(),
+binary)`, 9.6–12.5 ms over 100,000 binaries, if the source answers its tag's
+id when it starts. An
+ambiguous answer (another 65-byte binary on the source's heap) takes the
+larger count, which can only keep more. The shape is matched only in
+`geng_rt.erl` and its rules.
+
+Two holders are not counted:
+
+- **Another node.** A pid sent off the node holds no reference here. If the
+  pass ends that source, an `emit` from there answers `ok` and is lost, and a
+  read from there answers `[]`, as D430 already answers a source that has
+  ended. A source handed on in a message is something nothing promises (D370).
+- **A `Gid` that left the heap and comes back.** A `Process.Id` is a plain
+  reference, which no count follows. If a reader's `Gid` sits in a queue and
+  a later `Process.kill` names it, the kill finds nothing and runs no release
+  handler. So the pass leaves alone any reader with a `{release, _}` frame or
+  an `on_done`. That keeps a reader node would also leak (node never runs an
+  abandoned reader's release handlers either), and makes every reader it does
+  take one whose loss nothing can observe.
+
+What it costs a program that abandons readers: an iteration of the case
+takes 14 µs today (1.4 s over 100,000). The pass adds, per reader it frees,
+the escape test (1.9–6.5 µs measured), the erase, and ending the source,
+which was not measured.
+
+### What else was looked at
+
+- **Reference counting on the source's handle** (a NIF resource whose
+  destructor ends the source): the parked reader's frames hold the handle, so
+  the count never reaches zero. It is the same cycle, and no counting breaks
+  it.
+- **Moving the parked continuation into the source's state**: a process is a
+  root too.
+- **Hibernating an idle source**: 2,824 B → 1,016–1,048, a third of a reader's
+  5.4 KB. What waking from hibernation costs per event was not measured. It
+  shrinks every leak here, and once a closed source ends and the pass frees
+  abandoned ones, it would only shrink the sources a program really holds.
+
+### MM15.1 · For Gilbert
+
+1. **A closed, drained source ends**, keeping its `Last` handshake open, with
+   a corpus case of 100,000 sources made and closed under a `peak-resident-mb`
+   that fails on `geng-beam` today. *Leaning: yes, first; it is small, and it
+   is the leak a correct program hits.*
+2. **The scheduler's pass**, as above: readers recorded with their source
+   when they park, sources tagged, a doubling trigger with a floor, a budget
+   on the mark, readers with release frames or a waiter left alone. That makes
+   `source-abandoned-readers` pass on `geng-beam` under the case's own bound,
+   so its `divergence.txt` goes. *Leaning: yes, after 1. Until then the
+   record's `resolved-by` should say §MM15 rather than "never".*
+3. **Hibernation.** *Leaning: no, not now; registered with its number.*
