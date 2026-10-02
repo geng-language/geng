@@ -50,8 +50,8 @@ typedef struct geng_closure {
  * Every allocation is handed the object's header word (D555, D559;
  * m3-memory.md §MM11), which says what a copying collector needs: how big
  * the object is and which of its words are pointers. Boehm's objects do not
- * store it, which cost 10-60% natively; a nursery will, for its own. Its
- * low three bits are its kind:
+ * store it, which cost 10-60% natively (D560); the nursery does, for its
+ * own. Its low three bits are its kind:
  *
  *   WORDS   a struct: bits 3-15 its size in words, and bit 16 + i set when
  *           its word i is a pointer. The emitted C builds one from `offsetof`.
@@ -67,8 +67,16 @@ typedef struct geng_closure {
  *   ANY     the runtime's own and a row's, any word of which may be a
  *           pointer: bits 3-63 its size in bytes.
  *
- * Nothing reads the header yet but `geng-c-gc`'s build, which allocates by
- * it, so that Boehm sees only the pointers it names. */
+ * The nursery (D561, m3-memory.md §MM12) stores it before each object it
+ * holds and reads it to copy one; `geng-c-gc`'s build also allocates Boehm's
+ * objects by it, so that Boehm sees only the pointers it names. Two more kinds
+ * are the nursery's own and are never handed in:
+ *
+ *   FILLER     space no object holds: bits 3-63 its size in bytes, past the
+ *              header word.
+ *   FORWARDED  an object copied out during a minor collection: the rest of
+ *              the word is the copy's address, and the object's first word
+ *              its size, so that the space stays walkable. */
 typedef uint64_t geng_header;
 
 #define GENG_KIND_WORDS 0
@@ -77,6 +85,8 @@ typedef uint64_t geng_header;
 #define GENG_KIND_BYTES 3
 #define GENG_KIND_LAYOUT 4
 #define GENG_KIND_ANY 5
+#define GENG_KIND_FILLER 6
+#define GENG_KIND_FORWARDED 7
 #define GENG_HEADER_KIND(h) ((int) ((h) & 7))
 
 /* WORDS' map covers 48 words; the emitted C gives a struct of more members
@@ -90,8 +100,71 @@ typedef uint64_t geng_header;
 #define GENG_HEADER_LAYOUT(table) ((geng_header) (uintptr_t) (table) | GENG_KIND_LAYOUT)
 #define GENG_HEADER_ANY(bytes) (((geng_header) (bytes) << 3) | GENG_KIND_ANY)
 
+/* THE NURSERY (D561, m3-memory.md §MM12). An allocation is a pointer bump
+ * into the current chunk of the nursery, the header word stored before the
+ * object, inline here; `geng_alloc_slow` takes the next chunk, collects the
+ * nursery when its budget is spent, and allocates in Boehm, the old
+ * generation, what is too large for a chunk or is `ANY`. A minor collection
+ * copies what survives into Boehm, except what a stack, a static or an `ANY`
+ * object points at, which stays where it is (geng.c).
+ *
+ * The nursery is written only while an object is built, but for a write
+ * through an `Array` transient, whose buffer may be old: `geng_write_barrier`
+ * is called after that write, and remembers the slot when it put a young
+ * pointer in an old object (§MM7).
+ *
+ * Built with -DGENG_NO_NURSERY, every allocation is Boehm's, as before D561;
+ * `bench/memory` builds its variants that way. */
+#ifdef GENG_NO_NURSERY
 void *geng_alloc(size_t bytes, geng_header header);
 void *geng_alloc_atomic(size_t bytes, geng_header header);
+static inline int geng_young(const void *p) { (void) p; return 0; }
+static inline void geng_write_barrier(void *object, void *slot, void *value) {
+    (void) object, (void) slot, (void) value;
+}
+#else
+extern char *geng_nursery_next;
+extern char *geng_nursery_limit;
+extern uintptr_t geng_nursery_base;
+extern uintptr_t geng_nursery_span;
+void *geng_alloc_slow(size_t bytes, geng_header header, int atomic);
+void geng_remember(void *object, void *slot);
+
+/* What an object takes in the nursery past its header: at least a word, so
+ * that a forwarded one has room for its size. */
+#define GENG_BODY(bytes) (((bytes) < 8 ? (size_t) 8 : ((size_t) (bytes) + 7)) & ~(size_t) 7)
+
+#ifdef GENG_GC_STRESS
+extern unsigned long geng_stress_countdown;
+#define GENG_STRESS_DUE() (--geng_stress_countdown == 0)
+#else
+#define GENG_STRESS_DUE() 0
+#endif
+
+#define GENG_ALLOC_INLINE(bytes, header, atomic)                                                              \
+    do {                                                                                                      \
+        size_t take = GENG_BODY(bytes) + 8;                                                                   \
+        char *it = geng_nursery_next;                                                                         \
+        if (__builtin_expect(GENG_HEADER_KIND(header) != GENG_KIND_ANY && !GENG_STRESS_DUE() &&               \
+                                 take <= (size_t) (geng_nursery_limit - it),                                  \
+                             1)) {                                                                            \
+            geng_nursery_next = it + take;                                                                    \
+            *(geng_header *) it = (header);                                                                   \
+            return it + 8;                                                                                    \
+        }                                                                                                     \
+        return geng_alloc_slow((bytes), (header), (atomic));                                                  \
+    } while (0)
+
+static inline void *geng_alloc(size_t bytes, geng_header header) { GENG_ALLOC_INLINE(bytes, header, 0); }
+static inline void *geng_alloc_atomic(size_t bytes, geng_header header) { GENG_ALLOC_INLINE(bytes, header, 1); }
+
+static inline int geng_young(const void *p) { return (uintptr_t) p - geng_nursery_base < geng_nursery_span; }
+
+/* After `*slot = value`, where `slot` is in `object`. */
+static inline void geng_write_barrier(void *object, void *slot, void *value) {
+    if (geng_young(value) && !geng_young(object)) geng_remember(object, slot);
+}
+#endif
 
 /* A crash: the message, and exit 1 (P8). */
 _Noreturn void geng_crash(const char *message);
@@ -119,10 +192,12 @@ typedef struct geng_bytes {
      * string's end when nothing else has, as the BEAM appends to a binary
      * (§NA24), so a run of appends to one accumulator is amortized O(1). */
     geng_buffer *buffer;
-    /* For a view, a pointer into the first 4 KB of the block its bytes are
-     * in, or NULL where `data` or `buffer` already is one. `data` may be
+    /* For a view, the start of the block its bytes are in, or NULL where
+     * `data` is in this struct, in `buffer` or in a literal. `data` may be
      * anywhere in that block, and with interior pointers off (D521) a pointer
-     * in the heap more than 4 KB into an object does not keep it. */
+     * in the heap more than 4 KB into an object does not keep it. The nursery
+     * moves `data` with whichever of the three it is in (D561), so it is in
+     * one of them or outside the nursery, and every struct sets all three. */
     void *block;
 } geng_bytes;
 
@@ -137,7 +212,9 @@ static inline int geng_string_equal(void *a, void *b) {
  * element's size is in the header because `arr_slice`, `arr_append` and
  * `arr_remove` do not change with the element's shape and so are not named
  * by it (D505); `pointers` is what step 6 allocates an atomic block by. A
- * transient's buffer is the same block, with `length` its capacity. */
+ * transient's buffer is the same block, with `length` its capacity, and a
+ * buffer of pointers is zeroed past what it holds, since the nursery's memory
+ * is not (D561). */
 typedef struct geng_array {
     int32_t length;
     uint16_t size;
@@ -146,7 +223,16 @@ typedef struct geng_array {
 
 #define GENG_ITEMS(a) ((char *) (a) + sizeof(geng_array))
 
+/* An array whose items are zero, as Boehm's memory is and the nursery's is
+ * not (D561), for a caller that fills them one at a time and may allocate
+ * between; and one whose items are left as they are, for the primitives
+ * that write all of them before anything else is allocated. */
 void *geng_array_alloc(int32_t length, size_t size, int atomic);
+void *geng_array_alloc_unset(int32_t length, size_t size, int atomic);
+
+/* A transient's buffer handed on as an array of its live elements: its length
+ * made `length`, and in the nursery the space it no longer holds a filler. */
+void geng_array_shrink(geng_array *array, int32_t length);
 
 static inline int32_t geng_array_length(void *array) { return ((geng_array *) array)->length; }
 static inline void *geng_array_items(void *array) { return GENG_ITEMS(array); }

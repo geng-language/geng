@@ -477,3 +477,175 @@ so the ratio is the comparison):
 Peak memory is the same but for the self-compile's, 239 MB to 247.
 `bench/memory`'s `bumph` now stores the header the program passes, as a
 nursery would, where it stored only a size.
+
+## MM12 · The nursery (D561, D562)
+
+§MM9.1's second step: a nursery in front of Boehm, Boehm its old generation,
+in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
+`Low` or `Print` changed: every site already hands `geng_alloc` its header
+(D559), which is all a copy needs.
+
+### D561 · How it is built
+
+- **Allocation** is a bump through the current chunk, the header word stored
+  before the object, inline at every site. A chunk is 32 KB (D562) of a 512 MB
+  reservation; a cycle takes free chunks one at a time until it has taken its
+  budget, 4 MB unless `GENG_NURSERY` says otherwise, and then collects. Objects
+  never cross into the next chunk, so a chunk is walkable from its start.
+- **What is old from the start**: anything larger than a chunk, and every
+  `ANY` object (the scheduler's, and a row's), whose words no header
+  describes. An old object that may hold pointers is scanned at the next
+  collection, by which time it is built; an `ANY` object is kept in a list of
+  disappearing links Boehm clears when it frees one, and every collection
+  scans each live one.
+- **The roots are conservative and pin.** Every word of the program thread's
+  stack and registers, of the program's own static data and of every live
+  `ANY` object that falls in a chunk in use pins the object it falls in (a
+  walk of the chunk's headers finds it). A pinned object stays where it is,
+  and its chunk is kept for the next cycle with everything else in it made a
+  filler. Pinning is what makes conservative stack scanning safe without a
+  shadow stack, and what lets an object under construction stay young: a
+  row, the scheduler or a primitive holding it in a local pins it.
+- **The rest is copied** into Boehm without its header (D560), by its header,
+  in Cheney's order, from the pinned objects, the slots the barrier
+  remembered and the old objects remembered; a `String` or `Bytes` struct's
+  `data` moves with whichever of itself, its `buffer` or its `block` it is in,
+  so `block` is now always the start of its block and every struct sets all
+  three. Copies of up to 256 bytes that may hold pointers come from lists
+  `GC_malloc_many` fills a block at a time.
+- **The barrier** is at one place: a pointer written through an `Array`
+  transient (`tr_push`, `tr_set`), whose buffer may have been promoted while
+  the loop ran. It remembers the slot when it put a young pointer in an old
+  object. A recursive group's closures, which §MM7 also counted, are tied
+  while a local holds them, so they are pinned and young. The scheduler's
+  writes need none: its objects are `ANY`, scanned every collection.
+- **What Boehm sees**: the chunks in use and the remembered lists, pushed as
+  roots (`GC_set_push_other_roots`), so an old object only a young one points
+  at is kept.
+- **The budget follows the roots**: a collection scans the whole stack, so
+  the next budget is at least the bytes of roots the last one scanned, which
+  keeps a deep recursion from making every collection the depth of its
+  stack.
+- **The nursery's memory is not zeroed**, where Boehm's was: `str_append` no
+  longer leaves `block` unset, a transient's buffer of pointers is zeroed past
+  what it holds, and `geng_array_alloc` zeroes a pointer array's items for the
+  `os` rows that fill one while allocating (`geng_array_alloc_unset` is the
+  primitives', which write every item first). `str_append` makes its struct
+  after its buffer, so that a collection in the buffer's allocation never sees
+  it half built.
+- **`-DGENG_NO_NURSERY`** builds the runtime as it was, every allocation
+  Boehm's; `bench/memory` builds its variants that way.
+
+### How it is held
+
+`geng-c-gc` now collects the nursery before every 250th allocation and the
+whole heap after every fourth of those. Free chunks are filled with a pointer
+into the nursery that is to no object, and in that build every pointer a
+collection follows is checked to be to an object's start, so a pointer field
+left unset is a crash naming the object's header. It bites:
+
+| broken on purpose | `geng-c-gc` | `geng-c` |
+|---|---:|---:|
+| none | pass | pass |
+| `geng_array_alloc` not zeroing a pointer array (as first built) | 11 cases fail | pass |
+| the barrier remembering nothing | 16 cases fail | pass |
+| `ANY` objects not scanned | 11 cases fail (the scheduler's and `os`'s) | pass |
+
+The headers are held as §MM11 held them, and now by the copy itself as well:
+a header that leaves a pointer out leaves what it points at behind, to be
+overwritten.
+
+### D562 · A chunk is 32 KB
+
+First built with 8 KB chunks, `geng fmt` sent 1.06 GB of its 6.6 GB straight
+to Boehm as objects too large for a chunk (its parser's arrays and the
+strings it builds), Boehm's heap grew to 176 MB where it had been 56, and
+the free-space divisor did not bring it back (105 MB at 4, and slower).
+Over the chunk's size, with each program's own C (best of three; the
+self-compile and `geng fmt` by their own clocks):
+
+| | 8 KB | 16 KB | **32 KB** | 64 KB |
+|---|---:|---:|---:|---:|
+| `map_sum` | 0.97 s | 0.97 | 0.97 | 0.98 |
+| `word_count` | 1.04 | 1.00 | 1.06 | 1.08 |
+| `cache` | 2.22 | 2.19 | 2.21 | 2.23 |
+| `undo` | 1.44 | 1.44 | 1.43 | 1.45 |
+| `records` | 0.57 | 0.55 | 0.53 | 0.61 |
+| `self` | 892 ms, 213 MB | 790, 202 | 785, 184 | 849, 178 |
+| `fmt` | 1,700 ms, 182 MB | 1,289, 101 | 1,272, 56 | 1,459, 56 |
+
+At 32 KB `geng fmt` sends 32 MB to Boehm directly. A larger chunk pins more
+with each pinned object and makes the walk that finds one longer; at 256 KB
+`geng fmt` took 2.45 s.
+
+### What it does to the seven programs
+
+§MM9.1's third step. `bench/memory`, best of three by wall time, the
+self-compile and `geng fmt` by their own clocks; `before` is the runtime
+before the nursery (`-DGENG_NO_NURSERY`, the `boehm` column), run the same
+day:
+
+| s | node | before | nursery | ÷ node | `bump` (§MM3) | minors | promoted MB | Boehm's collections, before → nursery |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `map_sum` | 1.44 | 1.34 | **0.99** | 0.69 | 0.67 | 775 | 143 | 71 → 7 |
+| `word_count` | 2.59 | 2.43 | **1.07** | 0.41 | 0.82 | 944 | 304 | 162 → 13 |
+| `cache` | 4.13 | 4.02 | **2.21** | 0.54 | 1.64 | 973 | 626 | 90 → 22 |
+| `undo` | 3.32 | **1.06** | 1.48 | 0.45 | 0.33 | 160 | 530 | 7 → 7 |
+| `records` | 1.24 | 0.86 | **0.54** | 0.44 | 0.28 | 408 | 96 | 74 → 10 |
+| `self` | 2.32 | 2.80 | **0.79** | 0.34 | 0.48 | 804 | 104 | 96 → 9 |
+| `fmt` | 4.19 | 3.56 | **1.30** | 0.31 | 1.07 | 2,083 | 177 | 432 → 15 |
+
+- **Native is ahead of node on all seven**, the self-compile by 2.9× and
+  `geng fmt` by 3.2×, where before the self-compile was 1.2× slower than node.
+- **The census was right about what survives**: `geng fmt` promotes 2.7% of
+  its bytes (§MM4: 3.5% for a 4 MB nursery), `map_sum` 5.5% (6.1%), the
+  self-compile 3.6%, below the census's 6.5–11.8%, since a copy is made only
+  of what is reachable, where the census's stack kept some of what was not.
+- **§MM8's arithmetic was pessimistic** for the two large programs (it
+  expected 1.5 s for `geng fmt` and 0.9–1.3 for the self-compile) and right
+  for `cache` (the model, §MM6: 2.33) and `undo` (1.51).
+- **`undo` is the row to watch, and it is slower**, 1.06 to 1.48, as §MM6
+  said: every version is kept, so all of it is copied once. It is still 2.2×
+  faster than node, whose scavenger copies it too.
+- **Peak memory** is lower for the self-compile (258 → 185 MB) and `cache`
+  (72 → 60), level for `undo` and `geng fmt` (55 → 62), and higher for
+  `map_sum` (51 → 91), `word_count` (51 → 83) and `records` (51 → 83), not
+  looked into.
+- **The budget**: 16 MB is faster than 4 on the two large programs (0.72 s,
+  1.12 s, `geng fmt` then level with the arena) and slower on `cache` and
+  `undo`; 1 MB is far slower on both (2.07 s, 2.86 s), its collections each
+  paying for the stack and the static data. 4 MB stays the default.
+
+### What it does not do yet
+
+- **An `ANY` object and a young object that point at each other are never
+  freed.** The `ANY` object pins the young one, whose chunk Boehm sees as a
+  root, which keeps the `ANY` object. A scheduler node captured by a closure
+  it holds is the shape. Whether anything in the corpus or the seven
+  programs leaks by it was not measured; precise layouts for the scheduler's structs, so that
+  they can be young and copied, would remove it.
+- **A `c` row may keep a Geng pointer only on the C stack, in its own static
+  data or in an `ANY` object** (`ffi.md` F4): memory from `malloc`, or a root
+  registered with Boehm, is not scanned by a minor collection.
+- **Threads**: one program thread allocates. A value sent to another thread
+  will be promoted first (§N7), not built.
+- **The header in a constructor's spare tag bits** (D555's refinement): the
+  nursery stores a header word before every object, and `geng fmt` at a
+  16 MB budget is level with the arena, which stores none, so there is not
+  much left for the refinement to win.
+
+### MM12.1 · For Gilbert
+
+1. **Keep the nursery?** D554 said measure before deciding. *Leaning: keep
+   it as the runtime's allocator, `-DGENG_NO_NURSERY` as `bench/memory`'s
+   control; `undo`'s 0.4 s is the price, and it is still 2.2× node.*
+2. **`undo`.** A program that keeps every version pays a copy of each.
+   *Leaning: nothing now; a register item for promoting a site's objects old
+   from the start once most of what it makes survives (pretenuring), with
+   `undo` as its measure.*
+3. **The `ANY` cycle.** *Leaning: a register item for precise layouts for the
+   scheduler's structs, which would make them young and copied like
+   everything else; not before it shows in a program.*
+4. **Next.** *Leaning: D518's survey (§NA33.2) over the nursery, as D556
+   ordered; parallel marking (D558) stays not now, Boehm now collecting 7–22
+   times a program.*

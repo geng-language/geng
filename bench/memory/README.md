@@ -20,7 +20,7 @@ once per variant:
 
 | variant | what |
 |---|---|
-| `boehm` | today's runtime, rebuilt this way: the control, beside `stock`, the program `geng make` made |
+| `boehm` | the runtime as it was before the nursery (`-DGENG_NO_NURSERY`, D561), rebuilt this way: the control, beside `stock`, the program `geng make` made, which has the nursery |
 | `gen` | Boehm's generational mode on dirty bits the program reports (manual VDB), not page protection; nothing reports any |
 | `bump` | one arena, never collected, allocation inline: the ceiling of any collector |
 | `bumph` | the same with a header word on every object, as a copying collector needs |
@@ -34,8 +34,12 @@ once per variant:
 `time` holds every column's answer to node's before it prints a row, and runs
 everything in a 20 GB memory scope, since `bump` keeps all it allocates. Its
 columns are the variants and `m4` (`boehm` with `GC_MARKERS=4`), `nogc`
-(`GC_DONT_GC=1`) and `bump-pre` (the arena faulted in before the program
-starts). `inner` is the time a driver reports by its own clock after reading
+(`GC_DONT_GC=1`), `bump-pre` (the arena faulted in before the program
+starts), and `stock` again with the nursery's budget at 1, 16 or 64 MB
+(`n1m`, `n16m`, `n64m`; `GENG_NURSERY`), for which `minors` and `prom MB`
+are the nursery's collections and what they copied into Boehm. Every
+variant is built with `-DGENG_NO_NURSERY`, so stands in front of Boehm as
+the runtime did before the nursery (`docs/m3-memory.md` §MM12). `inner` is the time a driver reports by its own clock after reading
 its input, for the two that report one.
 
 `model/dict.c` is built by hand, with Boehm's paths from the devbox profile:

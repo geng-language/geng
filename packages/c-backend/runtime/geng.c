@@ -1,7 +1,8 @@
 /* The runtime's memory, its crash and its entry (docs/m3-native.md §NA24).
  *
  * D488: Boehm behind `geng_alloc` and its atomic twin, marking serial, each
- * handed D559's header word; D521:
+ * handed D559's header word; D561: a nursery in front of it, which Boehm is
+ * the old generation of (m3-memory.md §MM12); D521:
  * interior pointers off, with every displacement below 4 KB registered. D520: a free-space divisor of 1, so the
  * heap grows to about twice the live data before it collects, where Boehm's
  * default of 3 collected MapSum 327 times (§NA32.4); GC_FREE_SPACE_DIVISOR in
@@ -30,29 +31,27 @@
 
 /* MEMORY
  *
- * Built with -DGENG_GC_STRESS=N, every Nth allocation collects the heap first,
- * so an object that only a pointer Boehm does not recognise holds is freed and
- * its memory given to a later allocation, which run.py's geng-c-gc holds the
- * corpus to at N = 1000 (D521).
+ * Every allocation is handed its header word (geng.h, D559). Boehm's objects
+ * do not keep it: stored, it cost 10-60% natively, since it moves a 32-byte
+ * `Dict` node into Boehm's 48-byte class (m3-memory.md §MM11). The nursery
+ * stores it for its own objects, and an object it promotes into Boehm is
+ * copied without it (D560).
  *
- * Every allocation is handed its header word (geng.h, D559), and Boehm's
- * objects do not keep it: stored, it cost 10-60% natively, since it moves a
- * 32-byte `Dict` node into Boehm's 48-byte class (m3-memory.md §MM11). A
- * nursery will store it for its own objects, and an object it promotes into
- * Boehm will not need it. Under GENG_GC_STRESS the object is allocated by
- * its header: Boehm's typed allocation, with the header's map as its
+ * Built with -DGENG_GC_STRESS=N, the nursery is collected before every N/4th
+ * allocation and the whole heap after every fourth of those, so an object
+ * only an unrecognised pointer holds is freed or moved and its memory given
+ * to a later allocation, which run.py's geng-c-gc holds the corpus to at
+ * N = 1000 (D521, D561). The same build allocates Boehm's objects by their
+ * headers: Boehm's typed allocation, with the header's map as its
  * descriptor, so the collector scans only the words the header says are
- * pointers. A header that leaves one out has its object's referent freed
- * under the corpus, which is how a header nothing else reads yet is held to
- * the truth; one that names a word that is not a pointer is the emitted C's
- * shape, which only a `P` member is. Elsewhere Boehm scans every object
- * conservatively, which finds a superset of what the typed scan does. */
+ * pointers. A header that leaves one out has its object's referent freed, or
+ * left behind in the nursery, under the corpus; one that names a word that is
+ * not a pointer is the emitted C's shape, which only a `P` member is.
+ * Elsewhere Boehm scans every object conservatively, which finds a superset
+ * of what the typed scan does. */
 
 #ifdef GENG_GC_STRESS
 #include <gc/gc_typed.h>
-
-static unsigned long geng_allocations;
-#define GENG_STRESS() do { if (++geng_allocations % (GENG_GC_STRESS) == 0) GC_gcollect(); } while (0)
 
 /* A LAYOUT table's descriptor, made once per table, since Boehm's descriptors
  * for maps longer than a word are a finite resource. */
@@ -106,24 +105,674 @@ static void *geng_typed(size_t bytes, geng_header header, int atomic) {
 #define GENG_MALLOC(bytes, header) geng_typed((bytes), (header), 0)
 #define GENG_MALLOC_ATOMIC(bytes, header) geng_typed((bytes), (header), 1)
 #else
-#define GENG_STRESS() ((void) 0)
 #define GENG_MALLOC(bytes, header) ((void) (header), GC_MALLOC(bytes))
 #define GENG_MALLOC_ATOMIC(bytes, header) ((void) (header), GC_MALLOC_ATOMIC(bytes))
 #endif
 
-void *geng_alloc(size_t bytes, geng_header header) {
-    GENG_STRESS();
-    void *it = GENG_MALLOC(bytes, header);
+/* An object in Boehm, the old generation. */
+static void *old_alloc(size_t bytes, geng_header header, int atomic) {
+    void *it = atomic || GENG_HEADER_KIND(header) == GENG_KIND_RAW ? GENG_MALLOC_ATOMIC(bytes, header) : GENG_MALLOC(bytes, header);
     if (it == NULL) geng_crash("out of memory");
     return it;
 }
 
+#ifdef GENG_NO_NURSERY
+
+#ifdef GENG_GC_STRESS
+static unsigned long geng_allocations;
+#define GENG_STRESS() do { if (++geng_allocations % (GENG_GC_STRESS) == 0) GC_gcollect(); } while (0)
+#else
+#define GENG_STRESS() ((void) 0)
+#endif
+
+void *geng_alloc(size_t bytes, geng_header header) {
+    GENG_STRESS();
+    return old_alloc(bytes, header, 0);
+}
+
 void *geng_alloc_atomic(size_t bytes, geng_header header) {
     GENG_STRESS();
-    void *it = GENG_MALLOC_ATOMIC(bytes, header);
-    if (it == NULL) geng_crash("out of memory");
+    return old_alloc(bytes, header, 1);
+}
+
+void geng_array_shrink(geng_array *array, int32_t length) { array->length = length; }
+
+static void nursery_start(void) {}
+static void nursery_thread(char *stack_high) { (void) stack_high; }
+
+#else
+
+/* THE NURSERY (D561, m3-memory.md §MM12)
+ *
+ * A reservation of RESERVE bytes cut into chunks of CHUNK bytes. A cycle
+ * allocates by bumping a pointer through free chunks, one at a time, until it
+ * has taken its budget of them (GENG_NURSERY bytes, 4 MiB unless the
+ * environment says), and then a minor collection runs:
+ *
+ *   1. Every word of the program thread's stack and registers, of the
+ *      program's own static data, and of every live `ANY` object, is a
+ *      possible pointer. One into a chunk in use pins the object it falls in,
+ *      which a walk of the chunk's headers finds: the object stays where it
+ *      is, and is a root.
+ *   2. From the pinned objects, the slots the barrier remembered and the old
+ *      objects remembered last time, every young object reached is copied into
+ *      Boehm without its header, by its header, and its old place made a
+ *      forwarding header; the copies are scanned in turn (Cheney's order).
+ *   3. An old object left pointing at a pinned one is remembered for the next
+ *      collection. A chunk holding a pinned object is kept, everything else in
+ *      it made a filler; every other chunk is free.
+ *
+ * Objects are laid end to end in a chunk, header first, and never cross into
+ * the next one, so a chunk is walkable from its start, which is what step 1
+ * needs. What is too large for a chunk, and every `ANY` object, whose words
+ * no header describes, is allocated old. An `ANY` object is never moved, so
+ * what it points at in the nursery is pinned (step 1); one allocated large
+ * with pointers is scanned at the next collection, by which time it is built.
+ * Boehm sees the chunks in use, and the lists here, as roots.
+ *
+ * A collection that frees no chunk because pinned objects fill them is not
+ * starved: the budget is of free chunks, and more of the reservation is
+ * taken. A collection scans the whole stack, so the budget is at least as
+ * large as the stack it scanned last, which keeps a deep recursion from
+ * making every collection the depth of the stack. */
+
+#include <gc/gc_mark.h>
+#include <link.h>
+#include <sys/mman.h>
+
+#ifndef GENG_CHUNK
+#define GENG_CHUNK (32 << 10)
+#endif
+#define CHUNK ((size_t) (GENG_CHUNK))
+#define RESERVE ((size_t) 512 << 20)
+#define CHUNKS (RESERVE / CHUNK)
+#define BUDGET ((size_t) 4 << 20)
+
+enum { CHUNK_FREE, CHUNK_USED, CHUNK_PINNED };
+
+char *geng_nursery_next;
+char *geng_nursery_limit;
+uintptr_t geng_nursery_base;
+uintptr_t geng_nursery_span;
+#ifdef GENG_GC_STRESS
+unsigned long geng_stress_countdown = (GENG_GC_STRESS) / 4;
+static unsigned long stress_events;
+#endif
+
+/* A growable array of T, in malloc's memory, which Boehm does not scan. */
+#define VECTOR(T) \
+    struct {      \
+        T *items; \
+        size_t count, capacity; \
+    }
+#define PUSH(v, x)                                                                        \
+    do {                                                                                  \
+        if ((v).count == (v).capacity) {                                                  \
+            (v).capacity = (v).capacity ? 2 * (v).capacity : 1024;                        \
+            (v).items = realloc((v).items, (v).capacity * sizeof *(v).items);             \
+            if ((v).items == NULL) geng_crash("out of memory");                           \
+        }                                                                                 \
+        (v).items[(v).count++] = (x);                                                     \
+    } while (0)
+
+typedef struct {
+    void *object;
+    geng_header header;
+} old_object;
+
+typedef struct {
+    void *object;
+    void **slot;
+} old_slot;
+
+static struct {
+    uint8_t *state;
+    /* Whether a chunk holds an object pinned by this collection. */
+    uint8_t *pins;
+    /* The free chunks, the lowest last, so that they are taken in order. */
+    uint32_t *free;
+    size_t free_count;
+    /* Chunks [0, active) have been used; the rest of the reservation not. */
+    size_t active;
+    size_t budget, taken, least;
+    char *stack_high;
+    VECTOR(uintptr_t) statics;
+    VECTOR(uintptr_t) candidates;
+    VECTOR(char *) pinned;
+    /* What the barrier remembered, and old objects to scan whole. Each has
+     * the next collection's twin, kept for what still points at a pinned
+     * object. */
+    VECTOR(old_slot) slots, slots_next;
+    VECTOR(old_object) remembered, remembered_next;
+    VECTOR(old_object) copied;
+    /* Every `ANY` object, each slot a disappearing link Boehm clears when
+     * the object is freed. */
+    void ***any;
+    size_t any_used, any_chunks;
+    VECTOR(size_t) any_free;
+    /* For GENG_NURSERY_STATS. */
+    unsigned long long minors, promoted, pinned_total, scanned_roots, large, any_bytes;
+} N;
+
+#define ANY_CHUNK 4096
+
+static inline size_t chunk_of(const void *p) { return ((uintptr_t) p - geng_nursery_base) / CHUNK; }
+static inline char *chunk_at(size_t c) { return (char *) geng_nursery_base + c * CHUNK; }
+
+/* The bytes past its header an object takes. */
+static size_t body_of(geng_header h, const char *object) {
+    switch (GENG_HEADER_KIND(h)) {
+    case GENG_KIND_WORDS: return GENG_BODY(((h >> 3) & 0x1fff) * 8);
+    case GENG_KIND_ARRAY: {
+        const geng_array *a = (const geng_array *) object;
+        return GENG_BODY(sizeof(geng_array) + (size_t) a->length * a->size);
+    }
+    case GENG_KIND_LAYOUT: return GENG_BODY(((const uint32_t *) (uintptr_t) (h & ~(geng_header) 7))[0]);
+    case GENG_KIND_FILLER: return (size_t) (h >> 3);
+    case GENG_KIND_FORWARDED: return *(const uint64_t *) object;
+    default: return GENG_BODY(h >> 3);
+    }
+}
+
+static void fill(char *from, char *to) {
+    *(geng_header *) from = ((geng_header) (to - from - 8) << 3) | GENG_KIND_FILLER;
+}
+
+/* `ANY` OBJECTS */
+
+static void any_register(void *object) {
+    size_t i = N.any_free.count ? N.any_free.items[--N.any_free.count] : N.any_used++;
+    if (i / ANY_CHUNK >= N.any_chunks) {
+        N.any = realloc(N.any, (N.any_chunks + 1) * sizeof *N.any);
+        if (N.any == NULL || (N.any[N.any_chunks] = calloc(ANY_CHUNK, sizeof(void *))) == NULL) geng_crash("out of memory");
+        N.any_chunks++;
+    }
+    void **slot = &N.any[i / ANY_CHUNK][i % ANY_CHUNK];
+    /* Plainly: malloc's memory is not scanned, so this keeps nothing. */
+    *slot = object;
+    if (GC_general_register_disappearing_link(slot, object) == GC_NO_MEMORY) geng_crash("out of memory");
+}
+
+/* ALLOCATING */
+
+static void minor(void);
+
+static int take_chunk(void) {
+    if (N.taken >= N.budget || N.free_count == 0) return 0;
+    size_t c = N.free[--N.free_count];
+    N.state[c] = CHUNK_USED;
+    N.taken++;
+    geng_nursery_next = chunk_at(c);
+    geng_nursery_limit = geng_nursery_next + CHUNK;
+    return 1;
+}
+
+static void close_chunk(void) {
+    if (geng_nursery_next != NULL && geng_nursery_next < geng_nursery_limit) fill(geng_nursery_next, geng_nursery_limit);
+    geng_nursery_next = geng_nursery_limit = NULL;
+}
+
+/* What does not go in the nursery: old from the start, and scanned at the
+ * next collection when it may hold pointers, since it is built after this. */
+static void *old_object_alloc(size_t bytes, geng_header header, int atomic) {
+    if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) {
+        void *it = old_alloc(bytes, header, 0);
+        N.any_bytes += bytes;
+        any_register(it);
+        return it;
+    }
+    void *it = old_alloc(bytes, header, atomic);
+    N.large += bytes;
+    if (!atomic && GENG_HEADER_KIND(header) != GENG_KIND_RAW) PUSH(N.remembered, ((old_object) {it, header}));
     return it;
 }
+
+void *geng_alloc_slow(size_t bytes, geng_header header, int atomic) {
+#ifdef GENG_GC_STRESS
+    if (geng_stress_countdown == 0) {
+        geng_stress_countdown = (GENG_GC_STRESS) / 4;
+        if (geng_nursery_span) minor();
+        if (++stress_events % 4 == 0) GC_gcollect();
+    }
+#endif
+    size_t take = GENG_BODY(bytes) + 8;
+    if (GENG_HEADER_KIND(header) == GENG_KIND_ANY || take > CHUNK || geng_nursery_span == 0)
+        return old_object_alloc(bytes, header, atomic);
+    for (int collected = 0;;) {
+        char *it = geng_nursery_next;
+        if (it != NULL && take <= (size_t) (geng_nursery_limit - it)) {
+            geng_nursery_next = it + take;
+            *(geng_header *) it = header;
+            return it + 8;
+        }
+        close_chunk();
+        if (take_chunk()) continue;
+        /* Pinned objects fill the whole reservation. */
+        if (collected) return old_object_alloc(bytes, header, atomic);
+        minor();
+        collected = 1;
+    }
+}
+
+void geng_remember(void *object, void *slot) { PUSH(N.slots, ((old_slot) {object, slot})); }
+
+void geng_array_shrink(geng_array *array, int32_t length) {
+    if (geng_young(array)) {
+        char *object = (char *) array;
+        size_t before = body_of(GENG_HEADER_ARRAY, object);
+        array->length = length;
+        size_t after = body_of(GENG_HEADER_ARRAY, object);
+        if (before > after) fill(object + after, object + before);
+    } else {
+        array->length = length;
+    }
+}
+
+/* PINNING */
+
+static inline void consider(uintptr_t word) {
+    if (word - geng_nursery_base >= geng_nursery_span) return;
+    if (N.state[chunk_of((void *) word)] == CHUNK_FREE) return;
+    PUSH(N.candidates, word);
+}
+
+static void consider_range(const void *low, const void *high) {
+    const uintptr_t *p = (const uintptr_t *) (((uintptr_t) low + 7) & ~(uintptr_t) 7);
+    for (; (const void *) (p + 1) <= high; p++) consider(*p);
+    N.scanned_roots += (uintptr_t) high - (uintptr_t) low;
+}
+
+static int by_address(const void *a, const void *b) {
+    uintptr_t x = *(const uintptr_t *) a, y = *(const uintptr_t *) b;
+    return x < y ? -1 : x > y;
+}
+
+/* Every chunk with a candidate in it walked once, and each object one falls
+ * in, its header included, pinned. A filler is no object. */
+static void pin_candidates(void) {
+    uintptr_t *c = N.candidates.items;
+    size_t n = N.candidates.count, i = 0;
+    qsort(c, n, sizeof *c, by_address);
+    while (i < n) {
+        size_t k = chunk_of((void *) c[i]);
+        char *at = chunk_at(k), *end = at + CHUNK;
+        while (i < n && chunk_of((void *) c[i]) == k && at < end) {
+            geng_header h = *(geng_header *) at;
+            char *next = at + 8 + body_of(h, at + 8);
+            if (next > end) geng_crash("the nursery: a chunk's objects overran it");
+            if (c[i] < (uintptr_t) next) {
+                if (GENG_HEADER_KIND(h) != GENG_KIND_FILLER && GENG_HEADER_KIND(h) != GENG_KIND_FORWARDED) {
+                    PUSH(N.pinned, at + 8);
+                    N.pins[k] = 1;
+                }
+                while (i < n && c[i] < (uintptr_t) next) i++;
+            }
+            at = next;
+        }
+        while (i < n && chunk_of((void *) c[i]) == k) i++;
+    }
+}
+
+static int pinned(const char *object) {
+    if (!N.pins[chunk_of(object)]) return 0;
+    size_t low = 0, high = N.pinned.count;
+    while (low < high) {
+        size_t mid = (low + high) / 2;
+        if (N.pinned.items[mid] < object) low = mid + 1;
+        else high = mid;
+    }
+    return low < N.pinned.count && N.pinned.items[low] == object;
+}
+
+/* COPYING */
+
+#ifdef GENG_GC_STRESS
+/* That a pointer the collector is about to follow is to an object's start in
+ * a chunk in use: a header naming a word that is not a pointer, or a pointer
+ * a program left uninitialised, which the stress build fills free chunks
+ * with one that is not, is caught here. */
+/* What a minor collection is scanning, for the message. */
+static geng_header scanning;
+static const char *scanning_from;
+
+static void check_object(const char *p) {
+    if (((uintptr_t) p & 7) != 0 || N.state[chunk_of(p)] == CHUNK_FREE) {
+        fflush(stdout);
+        fprintf(stderr, "geng-c-gc: a pointer into the nursery that is not to an object, in a %s object whose header is %#llx\n",
+                scanning_from ? scanning_from : "root", (unsigned long long) scanning);
+        exit(1);
+    }
+    char *at = chunk_at(chunk_of(p));
+    while (at + 8 < p) at += 8 + body_of(*(geng_header *) at, at + 8);
+    if (at + 8 != p) geng_crash("geng-c-gc: a pointer into the middle of an object in the nursery");
+}
+#endif
+
+/* A copy's place in Boehm. One that may hold pointers comes from a list of
+ * free objects of its size, which Boehm hands over a block at a time
+ * (`GC_malloc_many`): allocating each through `GC_malloc` was a sixth of a
+ * collection's time. The lists' heads are this file's statics, which Boehm
+ * scans, and its objects link through their first words. */
+#ifndef GENG_GC_STRESS
+#define LISTS 16
+static void *lists[LISTS + 1];
+#endif
+
+static void *copy_alloc(size_t body, geng_header h, int atomic) {
+#ifndef GENG_GC_STRESS
+    size_t granules = (body + 15) / 16;
+    if (!atomic && granules <= LISTS) {
+        void *it = lists[granules];
+        if (it == NULL && (it = GC_malloc_many(granules * 16)) == NULL) geng_crash("out of memory");
+        lists[granules] = GC_NEXT(it);
+        return it;
+    }
+#endif
+    return old_alloc(body, h, atomic);
+}
+
+/* Most objects are a few words, and a call to `memcpy` for each cost more
+ * than the copy. */
+static inline void copy_body(char *to, const char *from, size_t body) {
+    switch (body / 8) {
+    case 1: __builtin_memcpy(to, from, 8); break;
+    case 2: __builtin_memcpy(to, from, 16); break;
+    case 3: __builtin_memcpy(to, from, 24); break;
+    case 4: __builtin_memcpy(to, from, 32); break;
+    case 5: __builtin_memcpy(to, from, 40); break;
+    case 6: __builtin_memcpy(to, from, 48); break;
+    default: memcpy(to, from, body); break;
+    }
+}
+
+static void *forward(void *p) {
+    if (!geng_young(p)) return p;
+    char *object = p;
+#ifdef GENG_GC_STRESS
+    if (((uintptr_t) p & 7) != 0) check_object(object);
+#endif
+    geng_header h = ((geng_header *) object)[-1];
+    if (GENG_HEADER_KIND(h) == GENG_KIND_FORWARDED) return (void *) (uintptr_t) (h & ~(geng_header) 7);
+    if (pinned(object)) return p;
+#ifdef GENG_GC_STRESS
+    check_object(object);
+#endif
+    size_t body = body_of(h, object);
+    int atomic = GENG_HEADER_KIND(h) == GENG_KIND_RAW || (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers);
+    char *copy = copy_alloc(body, h, atomic);
+    copy_body(copy, object, body);
+    if (GENG_HEADER_KIND(h) == GENG_KIND_BYTES) {
+        /* Its bytes in itself move with it. */
+        geng_bytes *b = (geng_bytes *) copy;
+        uintptr_t inside = (uintptr_t) b->data - ((uintptr_t) object + sizeof(geng_bytes));
+        if (inside <= body - sizeof(geng_bytes)) b->data = (uint8_t *) copy + sizeof(geng_bytes) + inside;
+    }
+    ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
+    *(uint64_t *) object = body;
+    N.promoted += body;
+    if (!atomic) PUSH(N.copied, ((old_object) {copy, h}));
+    return copy;
+}
+
+#define FORWARD(slot)                       \
+    do {                                    \
+        void *moved = forward(slot);        \
+        (slot) = moved;                     \
+        young |= geng_young(moved);         \
+    } while (0)
+
+/* Every pointer in `object`, which `h` describes, forwarded; whether any is
+ * still young, at a pinned object. */
+static int scan(char *object, geng_header h) {
+    int young = 0;
+#ifdef GENG_GC_STRESS
+    scanning = h;
+#endif
+    switch (GENG_HEADER_KIND(h)) {
+    case GENG_KIND_WORDS: {
+        void **w = (void **) object;
+        for (uint64_t map = h >> 16; map != 0; map &= map - 1) FORWARD(w[__builtin_ctzll(map)]);
+        break;
+    }
+    case GENG_KIND_LAYOUT: {
+        const uint32_t *table = (const uint32_t *) (uintptr_t) (h & ~(geng_header) 7);
+        for (uint32_t i = 0; i < table[1]; i++) FORWARD(*(void **) (object + table[2 + i]));
+        break;
+    }
+    case GENG_KIND_ARRAY: {
+        geng_array *a = (geng_array *) object;
+        if (a->pointers) {
+            void **items = (void **) GENG_ITEMS(a);
+            for (int32_t k = 0; k < a->length; k++) FORWARD(items[k]);
+        }
+        break;
+    }
+    case GENG_KIND_BYTES: {
+        /* `data` is in this struct, in `buffer`, in `block`, or in none of
+         * the nursery (geng.h), and moves with the one it is in. */
+        geng_bytes *b = (geng_bytes *) object;
+        uintptr_t data = (uintptr_t) b->data;
+        uintptr_t inside = data - ((uintptr_t) object + sizeof(geng_bytes));
+        int in_itself = inside <= body_of(h, object) - sizeof(geng_bytes);
+        if (geng_young(b->data) && !in_itself) {
+            char *block = b->buffer ? (char *) b->buffer : (char *) b->block;
+            if (block == NULL || !geng_young(block)) geng_crash("the nursery: a String's bytes outside its block");
+            b->data = (uint8_t *) forward(block) + (data - (uintptr_t) block);
+            young |= geng_young(b->data);
+        }
+        FORWARD(b->buffer);
+        FORWARD(b->block);
+        break;
+    }
+    default:
+        break;
+    }
+    return young;
+}
+
+/* THE COLLECTION */
+
+static void neutralize(size_t k) {
+    char *at = chunk_at(k), *end = at + CHUNK;
+    while (at < end) {
+        geng_header h = *(geng_header *) at;
+        char *next = at + 8 + body_of(h, at + 8);
+        if (GENG_HEADER_KIND(h) != GENG_KIND_FILLER && !pinned(at + 8)) fill(at, next);
+        at = next;
+    }
+}
+
+static void take_stock(void) {
+    size_t free_count = 0;
+    for (size_t k = 0; k < N.active; k++) free_count += N.state[k] == CHUNK_FREE;
+    while (free_count < N.budget && N.active < CHUNKS) {
+        N.state[N.active++] = CHUNK_FREE;
+        free_count++;
+    }
+    N.free_count = 0;
+    for (size_t k = N.active; k-- > 0;)
+        if (N.state[k] == CHUNK_FREE) N.free[N.free_count++] = (uint32_t) k;
+    N.taken = 0;
+}
+
+static __attribute__((noinline)) void minor_scan(void) {
+    close_chunk();
+    N.minors++;
+    N.scanned_roots = 0;
+    N.candidates.count = 0;
+    N.pinned.count = 0;
+
+    /* 1. What may point into the nursery, and so pins. The registers were
+     * pushed by `minor`, whose frame is above this one. */
+    consider_range(__builtin_frame_address(0), N.stack_high);
+    for (size_t r = 0; r < N.statics.count; r += 2) {
+        const uintptr_t *p = (const uintptr_t *) N.statics.items[r], *end = (const uintptr_t *) N.statics.items[r + 1];
+        for (; p < end; p++)
+            if (p != (const uintptr_t *) &geng_nursery_next && p != (const uintptr_t *) &geng_nursery_limit &&
+                p != (const uintptr_t *) &geng_nursery_base)
+                consider(*p);
+        N.scanned_roots += (uintptr_t) end - N.statics.items[r];
+    }
+    N.any_free.count = 0;
+    for (size_t i = 0; i < N.any_used; i++) {
+        void *object = N.any[i / ANY_CHUNK][i % ANY_CHUNK];
+        if (object == NULL) {
+            PUSH(N.any_free, i);
+            continue;
+        }
+        consider_range(object, (char *) object + GC_size(object));
+    }
+    pin_candidates();
+    N.pinned_total += N.pinned.count;
+
+    /* 2. The roots precise: the pinned objects, the remembered slots and old
+     * objects; then what was copied, until nothing is left. */
+    for (size_t i = 0; i < N.pinned.count; i++) {
+        char *object = N.pinned.items[i];
+#ifdef GENG_GC_STRESS
+        scanning_from = "pinned";
+#endif
+        scan(object, ((geng_header *) object)[-1]);
+    }
+    N.slots_next.count = 0;
+#ifdef GENG_GC_STRESS
+    scanning_from = "remembered slot's";
+    scanning = 0;
+#endif
+    for (size_t i = 0; i < N.slots.count; i++) {
+        old_slot s = N.slots.items[i];
+        *s.slot = forward(*s.slot);
+        if (geng_young(*s.slot)) PUSH(N.slots_next, s);
+    }
+    N.remembered_next.count = 0;
+    for (size_t i = 0; i < N.remembered.count; i++) {
+        old_object o = N.remembered.items[i];
+#ifdef GENG_GC_STRESS
+        scanning_from = "remembered";
+#endif
+        if (scan(o.object, o.header)) PUSH(N.remembered_next, o);
+    }
+    while (N.copied.count > 0) {
+        old_object o = N.copied.items[--N.copied.count];
+#ifdef GENG_GC_STRESS
+        scanning_from = "copied";
+#endif
+        if (scan(o.object, o.header)) PUSH(N.remembered_next, o);
+    }
+
+    /* 3. The chunks: one with a pinned object kept, the rest of it a filler,
+     * and every other free. */
+    for (size_t k = 0; k < N.active; k++) {
+        if (N.state[k] == CHUNK_FREE) continue;
+        if (N.pins[k]) {
+            neutralize(k);
+            N.state[k] = CHUNK_PINNED;
+        } else {
+            N.state[k] = CHUNK_FREE;
+#ifdef GENG_GC_STRESS
+            /* A pointer the program leaves unset reads as one into the
+             * nursery that is not to an object (check_object). */
+            uintptr_t *w = (uintptr_t *) chunk_at(k);
+            for (size_t j = 0; j < CHUNK / 8; j++) w[j] = geng_nursery_base + 4;
+#endif
+        }
+    }
+    for (size_t k = 0; k < N.active; k++) N.pins[k] = 0;
+    N.pinned.count = 0;
+
+#define SWAP(a, b)              \
+    do {                        \
+        __typeof__(a) t = (a);  \
+        (a) = (b);              \
+        (b) = t;                \
+    } while (0)
+    SWAP(N.slots, N.slots_next);
+    SWAP(N.remembered, N.remembered_next);
+    N.slots_next.count = 0;
+    N.remembered_next.count = 0;
+
+    size_t roots = N.scanned_roots / CHUNK + 1;
+    N.budget = roots > N.least ? roots : N.least;
+    take_stock();
+}
+
+/* The registers pushed into this frame, which `minor_scan` scans from below. */
+static __attribute__((noinline)) void minor(void) {
+    __builtin_unwind_init();
+    minor_scan();
+    __asm__ volatile("" ::: "memory");
+}
+
+/* BOEHM'S ROOTS: the chunks in use and the old objects the lists keep. */
+
+static GC_push_other_roots_proc pushed_before;
+
+static void push_nursery(void) {
+    if (pushed_before) pushed_before();
+    size_t k = 0;
+    while (k < N.active) {
+        if (N.state[k] == CHUNK_FREE) {
+            k++;
+            continue;
+        }
+        size_t from = k;
+        while (k < N.active && N.state[k] != CHUNK_FREE) k++;
+        GC_push_all(chunk_at(from), chunk_at(k));
+    }
+#define PUSH_VECTOR(v) \
+    if ((v).count) GC_push_all((v).items, (v).items + (v).count)
+    PUSH_VECTOR(N.slots);
+    PUSH_VECTOR(N.slots_next);
+    PUSH_VECTOR(N.remembered);
+    PUSH_VECTOR(N.remembered_next);
+    PUSH_VECTOR(N.copied);
+}
+
+static int program_statics(struct dl_phdr_info *info, size_t size, void *data) {
+    (void) size, (void) data;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
+        PUSH(N.statics, (uintptr_t) (info->dlpi_addr + ph->p_vaddr));
+        PUSH(N.statics, (uintptr_t) (info->dlpi_addr + ph->p_vaddr + ph->p_memsz));
+    }
+    /* The first is the program itself; the libraries hold none of its values. */
+    return 1;
+}
+
+static void write_stats(void) {
+    const char *file = getenv("GENG_NURSERY_STATS");
+    FILE *out = file ? fopen(file, "w") : NULL;
+    if (out == NULL) return;
+    fprintf(out, "minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.promoted,
+            N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
+    fclose(out);
+}
+
+static void nursery_start(void) {
+    const char *budget = getenv("GENG_NURSERY");
+    size_t bytes = budget ? strtoull(budget, NULL, 10) : BUDGET;
+    N.least = bytes / CHUNK > 0 ? bytes / CHUNK : 1;
+    N.budget = N.least;
+    char *reserve = mmap(NULL, RESERVE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (reserve == MAP_FAILED) geng_crash("the nursery: no reservation");
+    N.state = calloc(CHUNKS, 1);
+    N.pins = calloc(CHUNKS, 1);
+    N.free = calloc(CHUNKS, sizeof *N.free);
+    if (N.state == NULL || N.pins == NULL || N.free == NULL) geng_crash("out of memory");
+    dl_iterate_phdr(program_statics, NULL);
+    pushed_before = GC_get_push_other_roots();
+    GC_set_push_other_roots(push_nursery);
+    if (getenv("GENG_NURSERY_STATS")) atexit(write_stats);
+    geng_nursery_base = (uintptr_t) reserve;
+    geng_nursery_span = RESERVE;
+    take_stock();
+}
+
+/* The program thread's stack, which a collection scans to its top. */
+static void nursery_thread(char *stack_high) { N.stack_high = stack_high; }
+
+#endif
 
 /* D521: with interior pointers off, a pointer in the heap keeps an object only
  * where it points into the object's first 4 KB, and Boehm adds no byte to the
@@ -167,6 +816,9 @@ static void *program_thread(void *arg) {
         pthread_attr_destroy(&attr);
         guard_low = (char *) low - GENG_GUARD;
         guard_high = (char *) low + 4096;
+        nursery_thread((char *) low + size);
+    } else {
+        geng_crash("could not find the program thread's stack");
     }
     stack_t alt;
     alt.ss_sp = malloc(SIGSTKSZ * 4);
@@ -193,6 +845,7 @@ int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
     GC_set_all_interior_pointers(0);
     GC_INIT();
     for (size_t n = 1; n < GENG_DISPLACEMENTS; n++) GC_register_displacement(n);
+    nursery_start();
     geng_program program = {entry, argc, argv, 0};
     pthread_attr_t attr;
     pthread_attr_init(&attr);
@@ -264,12 +917,18 @@ GENG_HANDLE_OPEN(P)
 
 char geng_main_thread;
 
-void *geng_array_alloc(int32_t length, size_t size, int atomic) {
+void *geng_array_alloc_unset(int32_t length, size_t size, int atomic) {
     size_t bytes = sizeof(geng_array) + (size_t) length * size;
     geng_array *it = atomic ? geng_alloc_atomic(bytes, GENG_HEADER_ARRAY) : geng_alloc(bytes, GENG_HEADER_ARRAY);
     it->length = length;
     it->size = (uint16_t) size;
     it->pointers = (uint16_t) !atomic;
+    return it;
+}
+
+void *geng_array_alloc(int32_t length, size_t size, int atomic) {
+    geng_array *it = geng_array_alloc_unset(length, size, atomic);
+    if (!atomic) memset(GENG_ITEMS(it), 0, (size_t) length * size);
     return it;
 }
 

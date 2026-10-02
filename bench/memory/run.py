@@ -61,6 +61,14 @@ COLUMNS = {
     # leaves out the kernel's zeroing (self and fmt report one).
     "bump-pre": ("bump", {"GENG_MEM_POPULATE": str(8 << 30)}),
 }
+# The program as `geng make` made it, with the nursery (D561), at its default
+# budget and others (GENG_NURSERY).
+STOCK = {
+    "stock": {},
+    "n1m": {"GENG_NURSERY": str(1 << 20)},
+    "n16m": {"GENG_NURSERY": str(16 << 20)},
+    "n64m": {"GENG_NURSERY": str(64 << 20)},
+}
 CAP = "20G"
 
 
@@ -187,7 +195,9 @@ def build_variant(p: Program, args: list[str], variant: str) -> Path:
         else:
             new.append(a)
     define = f"-DGENG_MEM_{variant.upper()}"
-    extra = [define, "-include", str(RUNTIME / "bump.h"), str(RUNTIME / "mem.c")]
+    # The variants stand in front of Boehm as the runtime was before the
+    # nursery, which `boehm` is.
+    extra = [define, "-DGENG_NO_NURSERY", "-include", str(RUNTIME / "bump.h"), str(RUNTIME / "mem.c")]
     sh([str(run.devbox_bin() / "clang"), *extra, *new], where, {**os.environ, **run.c_env()})
     return where / "program"
 
@@ -224,9 +234,9 @@ def rebuild(only: list[str], variants: list[str]) -> None:
 
 
 def command(p: Program, column: str) -> tuple[list[str], dict[str, str]]:
-    if column == "stock":
+    if column in STOCK:
         cmd = [str(WORK / p.name / "native" / "program")]
-        extra = {}
+        extra = STOCK[column]
     elif column == "node":
         cmd = [str(run.devbox_bin() / "node"), str(WORK / p.name / "node" / "program")]
         extra = {}
@@ -254,6 +264,7 @@ def measure(p: Program, column: str, stats: Path | None = None) -> dict:
     cmd, env = command(p, column)
     if stats is not None:
         env["GENG_MEM_STATS"] = str(stats)
+        env["GENG_NURSERY_STATS"] = str(stats)
     done = subprocess.run([sys.executable, "-c", PROBE, *capped(cmd)], cwd=REPO, env=env, capture_output=True)
     head, _, rest = done.stderr.partition(b"\n")
     wall, user, system, rss, faults, code = head.split()
@@ -291,7 +302,7 @@ def time_all(only: list[str], columns: list[str], runs: int) -> None:
             continue
         want = measure(p, "node")["answer"]
         print(f"\n{p.name}   (best of {runs} by wall time)")
-        print(f"{'':<8}{'inner s':>8}{'wall s':>8}{'user s':>8}{'sys s':>8}{'RSS MB':>8}{'faults':>10}{'alloc MB':>10}{'GCs':>6}")
+        print(f"{'':<8}{'inner s':>8}{'wall s':>8}{'user s':>8}{'sys s':>8}{'RSS MB':>8}{'faults':>10}{'alloc MB':>10}{'GCs':>6}{'minors':>8}{'prom MB':>9}")
         for c in columns:
             stats = WORK / p.name / f"stats-{c}"
             results = []
@@ -310,8 +321,9 @@ def time_all(only: list[str], columns: list[str], runs: int) -> None:
             used = s.get("arena_bytes", s.get("allocated_bytes"))
             alloc = f"{used / 1e6:>10.0f}" if used is not None else f"{'':>10}"
             gcs = f"{s['collections']:>6}" if "collections" in s and c not in ("nogc",) else f"{'':>6}"
+            minors = f"{s['minors']:>8}{s['promoted_bytes'] / 1e6:>9.0f}" if "minors" in s else ""
             print(
-                f"{c:<8}{b['inner'] if b['inner'] is not None else float('nan'):>8.2f}{b['wall']:>8.2f}{b['user']:>8.2f}{b['sys']:>8.2f}{b['rss']:>8.0f}{b['faults']:>10}{alloc}{gcs}",
+                f"{c:<8}{b['inner'] if b['inner'] is not None else float('nan'):>8.2f}{b['wall']:>8.2f}{b['user']:>8.2f}{b['sys']:>8.2f}{b['rss']:>8.0f}{b['faults']:>10}{alloc}{gcs}{minors}",
                 flush=True,
             )
 

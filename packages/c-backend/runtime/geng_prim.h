@@ -279,7 +279,12 @@ static inline geng_bytes *geng_bytes_view(geng_bytes *of, int32_t from, int32_t 
     it->pad = 0;
     it->data = of->data + from;
     it->buffer = NULL;
-    it->block = of->block ? of->block : of->buffer ? (void *) of->buffer : (void *) of->data;
+    /* The start of the block, whichever holds the bytes (geng.h); a
+     * literal's are in none. */
+    it->block = of->block                          ? of->block
+                : of->buffer                       ? (void *) of->buffer
+                : of->data == (uint8_t *) (of + 1) ? (void *) of
+                                                   : NULL;
     return it;
 }
 
@@ -336,25 +341,28 @@ static inline void *geng_prim_str_append(void *a, void *b) {
     int32_t n = x->length + y->length;
     geng_buffer *buf = x->buffer;
     uint8_t *start = buf ? (uint8_t *) (buf + 1) : NULL;
-    geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
-    it->length = n;
-    it->pad = 0;
+    uint8_t *data;
     if (buf && x->data + x->length == start + buf->used && buf->used + y->length <= buf->capacity) {
         memcpy(start + buf->used, y->data, (size_t) y->length);
         buf->used += y->length;
-        it->data = x->data;
-        it->buffer = buf;
-        return it;
+        data = x->data;
+    } else {
+        int32_t capacity = n < 16 ? 32 : n * 2;
+        buf = geng_alloc_atomic(sizeof *buf + (size_t) capacity, GENG_HEADER_RAW(sizeof *buf + (size_t) capacity));
+        buf->used = n;
+        buf->capacity = capacity;
+        data = (uint8_t *) (buf + 1);
+        memcpy(data, x->data, (size_t) x->length);
+        memcpy(data + x->length, y->data, (size_t) y->length);
     }
-    int32_t capacity = n < 16 ? 32 : n * 2;
-    geng_buffer *fresh = geng_alloc_atomic(sizeof *fresh + (size_t) capacity, GENG_HEADER_RAW(sizeof *fresh + (size_t) capacity));
-    fresh->used = n;
-    fresh->capacity = capacity;
-    uint8_t *to = (uint8_t *) (fresh + 1);
-    memcpy(to, x->data, (size_t) x->length);
-    memcpy(to + x->length, y->data, (size_t) y->length);
-    it->data = to;
-    it->buffer = fresh;
+    /* Made after the buffer, so that a collection in that allocation never
+     * sees it half built (D561). */
+    geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
+    it->length = n;
+    it->pad = 0;
+    it->data = data;
+    it->buffer = buf;
+    it->block = NULL;
     return it;
 }
 
@@ -561,7 +569,7 @@ static inline void *geng_prim_bt_to_bytes(void *t) { return t; }
  * three that take or give an element are named by its shape (D505). */
 
 static inline geng_array *geng_array_like(geng_array *a, int32_t length) {
-    return geng_array_alloc(length, a->size, !a->pointers);
+    return geng_array_alloc_unset(length, a->size, !a->pointers);
 }
 
 static inline int32_t geng_prim_arr_length(void *a) { return ((geng_array *) a)->length; }
@@ -631,8 +639,11 @@ static inline geng_array *geng_transient_writable(geng_transient *t, int32_t ind
     int32_t capacity = old->length > t->live ? old->length : t->live;
     if (capacity <= index) capacity = capacity * 2 > index ? capacity * 2 : index + 1;
     if (capacity < 4) capacity = 4;
-    geng_array *fresh = geng_array_alloc(capacity, size, !pointers);
-    if (old->size == size && keep > 0) memcpy(GENG_ITEMS(fresh), GENG_ITEMS(old), (size_t) keep * size);
+    geng_array *fresh = geng_array_alloc_unset(capacity, size, !pointers);
+    if (old->size != size) keep = 0;
+    if (keep > 0) memcpy(GENG_ITEMS(fresh), GENG_ITEMS(old), (size_t) keep * size);
+    /* What it does not hold yet a collection must not read as pointers. */
+    if (pointers) memset(GENG_ITEMS(fresh) + (size_t) keep * size, 0, (size_t) (capacity - keep) * size);
     return fresh;
 }
 
@@ -642,28 +653,38 @@ static inline void *geng_prim_tr_to_array(void *transient) {
     geng_transient *t = transient;
     geng_array *buffer = t->buffer;
     if (t->escaped || t->owner != &geng_main_thread) {
-        geng_array *it = geng_array_alloc(t->live, buffer->size, !buffer->pointers);
+        geng_array *it = geng_array_alloc_unset(t->live, buffer->size, !buffer->pointers);
         if (t->live > 0) memcpy(GENG_ITEMS(it), GENG_ITEMS(buffer), (size_t) t->live * buffer->size);
         return it;
     }
     t->escaped = 1;
-    buffer->length = t->live;
+    geng_array_shrink(buffer, t->live);
     return buffer;
 }
 
-/* The primitives that take or give an element, one per shape (D505). */
+/* The primitives that take or give an element, one per shape (D505). A
+ * transient's buffer may be old by the time it is written, so a pointer
+ * written into it passes the nursery's barrier (geng.h, D561). */
+#define GENG_BARRIER_I1(buffer, slot, v) ((void) 0)
+#define GENG_BARRIER_I2(buffer, slot, v) ((void) 0)
+#define GENG_BARRIER_I4(buffer, slot, v) ((void) 0)
+#define GENG_BARRIER_I8(buffer, slot, v) ((void) 0)
+#define GENG_BARRIER_F4(buffer, slot, v) ((void) 0)
+#define GENG_BARRIER_F8(buffer, slot, v) ((void) 0)
+#define GENG_BARRIER_U(buffer, slot, v) ((void) 0)
+#define GENG_BARRIER_P(buffer, slot, v) geng_write_barrier((buffer), (slot), (v))
 #define GENG_ELEMENT(S, T, POINTERS)                                                                         \
     static inline T geng_prim_arr_get_##S(void *a, int32_t i) { return ((T *) GENG_ITEMS(a))[i]; }           \
     static inline void *geng_prim_arr_set_##S(void *array, int32_t i, T v) {                                 \
         geng_array *a = array;                                                                               \
-        geng_array *it = geng_array_alloc(a->length, sizeof(T), !(POINTERS));                                \
+        geng_array *it = geng_array_alloc_unset(a->length, sizeof(T), !(POINTERS));                          \
         memcpy(GENG_ITEMS(it), GENG_ITEMS(a), (size_t) a->length * sizeof(T));                               \
         ((T *) GENG_ITEMS(it))[i] = v;                                                                       \
         return it;                                                                                           \
     }                                                                                                        \
     static inline void *geng_prim_arr_insert_##S(void *array, int32_t i, T v) {                              \
         geng_array *a = array;                                                                               \
-        geng_array *it = geng_array_alloc(a->length + 1, sizeof(T), !(POINTERS));                            \
+        geng_array *it = geng_array_alloc_unset(a->length + 1, sizeof(T), !(POINTERS));                      \
         T *from = (T *) GENG_ITEMS(a);                                                                       \
         T *to = (T *) GENG_ITEMS(it);                                                                        \
         if (i > 0) memcpy(to, from, (size_t) i * sizeof(T));                                                 \
@@ -678,12 +699,14 @@ static inline void *geng_prim_tr_to_array(void *transient) {
         geng_transient *t = transient;                                                                       \
         geng_array *buffer = geng_transient_writable(t, t->live, sizeof(T), POINTERS);                       \
         ((T *) GENG_ITEMS(buffer))[t->live] = v;                                                             \
+        GENG_BARRIER_##S(buffer, (T *) GENG_ITEMS(buffer) + t->live, v);                                     \
         return geng_transient_new(t->live + 1, 0, buffer);                                                   \
     }                                                                                                        \
     static inline void *geng_prim_tr_set_##S(void *transient, int32_t i, T v) {                              \
         geng_transient *t = transient;                                                                       \
         geng_array *buffer = geng_transient_writable(t, i, sizeof(T), POINTERS);                             \
         ((T *) GENG_ITEMS(buffer))[i] = v;                                                                   \
+        GENG_BARRIER_##S(buffer, (T *) GENG_ITEMS(buffer) + i, v);                                           \
         return geng_transient_new(t->live, 0, buffer);                                                       \
     }
 

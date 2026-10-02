@@ -1312,31 +1312,38 @@ class GengC(GengHaskell):
 
 
 class GengCGc(GengC):
-    """`geng-c` with the heap collected every thousand allocations (D521).
+    """`geng-c` with the nursery and the heap collected every few hundred
+    allocations (D521, D561).
 
-    `docs/m3-native.md` §NA36. The runtime built with `-DGENG_GC_STRESS=1000`
-    calls `GC_gcollect` before every thousandth allocation, so an object that
-    only a pointer Boehm does not recognise holds is freed and its memory handed
-    to a later allocation, and the output shows it. Every allocation would be
-    stricter and does not finish: `accept/gc-deep-views` takes 0.1 s at 10,000,
-    1.0 s at 1,000, 9.3 s at 100 and more than the timeout at 1. With interior pointers off,
-    that is a pointer in the heap more than 4 KB into its object, which a
-    `String` or `Bytes` view is unless it holds its block
+    `docs/m3-native.md` §NA36, `docs/m3-memory.md` §MM12. The runtime built
+    with `-DGENG_GC_STRESS=1000` collects the nursery before every 250th
+    allocation and the whole heap after every fourth of those, so an object
+    that only a pointer the collectors do not recognise holds is moved or freed
+    and its memory handed to a later allocation, and the output shows it. The
+    nursery's free chunks are filled with a pointer into it that is to no
+    object, and every pointer a minor collection follows is checked to be to
+    an object's start, so a pointer field a program leaves unset, or a header
+    naming a word that is not a pointer, is a crash. Every allocation would be
+    stricter and does not finish: `accept/gc-deep-views` took 0.1 s at
+    10,000, 1.0 s at 1,000, 9.3 s at 100 and more than the timeout at 1. With
+    interior pointers off, that is a pointer in the heap more than 4 KB into
+    its object, which a `String` or `Bytes` view is unless it holds its block
     (`accept/gc-deep-views`). A stack or a register keeps any object it
     points into, so the question is only what the heap holds.
 
-    The same build allocates each object by its header word (D559,
-    `docs/m3-memory.md` §MM11): Boehm's typed allocation, with the header's
-    map as its descriptor, so Boehm scans only the words the header says are
-    pointers, and a header that leaves one out has what it points at freed.
-    Nothing else reads a header yet; this is what holds them to the truth
-    (`accept/gc-wide-layouts` for the structs too wide for the map).
+    A header word (D559, `docs/m3-memory.md` §MM11) is what a minor collection
+    copies an object by, so one that leaves a pointer out leaves what it points
+    at behind in the nursery, to be overwritten. The same build allocates
+    Boehm's objects by their headers too: Boehm's typed allocation, with the
+    header's map as its descriptor, so Boehm scans only the words the header
+    says are pointers (`accept/gc-wide-layouts` for the structs too wide for
+    the map).
     """
 
     def __init__(self) -> None:
         super().__init__()
         self.name = "geng-c-gc"
-        self.description = "geng-c with the heap collected every thousand allocations (-DGENG_GC_STRESS=1000)"
+        self.description = "geng-c with the nursery collected every 250 allocations, the heap every 1,000 (-DGENG_GC_STRESS=1000)"
 
     # A case whose live heap grows to megabytes, which collecting every
     # thousand allocations makes quadratic: it does not finish in the timeout.

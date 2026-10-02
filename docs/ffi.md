@@ -449,6 +449,16 @@ void geng_release(geng_handle h);
   compared for ordering. Generation counters in the high bits make
   use-after-release detectable rather than silent.
 
+*Natively, with the nursery (`m3-memory.md` §MM12, D561), 2026-10-02:* a
+minor collection finds young objects from the program thread's stack and
+registers, the program's own static data and the runtime's `ANY` objects,
+and pins what they point at; nothing else. A `c` row may keep a Geng pointer
+across an allocation only there: on its C stack, in its static data, or in
+an object it allocated with an `ANY` header. Memory from `malloc`, or a root
+registered with `GC_add_roots`, is not scanned by a minor collection, so the
+handle table above must be one of those three when the embedding ABI is
+built.
+
 **Go is the hardest of the three hosts and is the one to prove against**, not
 the one to reach last. cgo forbids passing Go pointers that C retains, and a Go
 process runs two collectors with two notions of the stack. The handle discipline
