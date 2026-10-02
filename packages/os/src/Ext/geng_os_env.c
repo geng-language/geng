@@ -68,7 +68,7 @@ geng_cancel geng_os_env_exitWithCode(int32_t code, geng_wait *wait) {
  * read (`EACCES`). */
 geng_cancel geng_os_env_workingDirectory(geng_wait *wait) {
     for (size_t size = 256;; size *= 2) {
-        char *buffer = geng_alloc_atomic(size);
+        char *buffer = geng_alloc_atomic(size, GENG_HEADER_RAW(size));
         if (getcwd(buffer, size) != NULL) return geng_os_succeed(wait, geng_slot_P(geng_os_bytes(buffer, strlen(buffer))));
         if (errno != ERANGE) return geng_os_fail(wait, errno);
     }

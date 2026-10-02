@@ -11,7 +11,8 @@
  *                    object only while it builds it, and the runtime's
  *                    writes after that are what the survey counts.
  *   GENG_MEM_BUMP    bump.h: an arena never collected, the ceiling.
- *   GENG_MEM_BUMPH   the same with a header word before every object.
+ *   GENG_MEM_BUMPH   the same with the program's header word (D559) stored
+ *                    before every object, as a nursery would store it.
  *   GENG_MEM_CENSUS  Boehm, a collection forced every GENG_MEM_EVERY bytes
  *                    (default 1 MiB), and about one allocation in 1,024
  *                    followed by a disappearing link to learn when it died.
@@ -32,8 +33,8 @@
 #include <string.h>
 #include <sys/mman.h>
 
-void *geng_boehm_alloc(size_t bytes);
-void *geng_boehm_alloc_atomic(size_t bytes);
+void *geng_boehm_alloc(size_t bytes, geng_header header);
+void *geng_boehm_alloc_atomic(size_t bytes, geng_header header);
 
 static unsigned long long allocated_bytes, allocated_count;
 #ifdef GENG_MEM_BUMP
@@ -71,16 +72,16 @@ void geng_mem_before_init(void) {
     atexit(write_stats);
 }
 
-void *geng_alloc(size_t bytes) {
+void *geng_alloc(size_t bytes, geng_header header) {
     allocated_bytes += bytes;
     allocated_count++;
-    return geng_boehm_alloc(bytes);
+    return geng_boehm_alloc(bytes, header);
 }
 
-void *geng_alloc_atomic(size_t bytes) {
+void *geng_alloc_atomic(size_t bytes, geng_header header) {
     allocated_bytes += bytes;
     allocated_count++;
-    return geng_boehm_alloc_atomic(bytes);
+    return geng_boehm_alloc_atomic(bytes, header);
 }
 
 #elif defined(GENG_MEM_BUMP)
@@ -97,7 +98,7 @@ void geng_mem_before_init(void) {
     atexit(write_stats);
 }
 
-void *geng_bump_slow(size_t bytes) {
+void *geng_bump_slow(size_t bytes, uint64_t header) {
     if (arena == NULL) {
         arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
         if (arena == MAP_FAILED) geng_crash("bench/memory: no arena");
@@ -109,7 +110,7 @@ void *geng_bump_slow(size_t bytes) {
         if (populate != NULL) madvise(arena, strtoull(populate, NULL, 10), MADV_POPULATE_WRITE);
         geng_bump_next = arena;
         geng_bump_end = arena + ARENA;
-        return geng_bump(bytes);
+        return geng_bump(bytes, header);
     }
     geng_crash("bench/memory: the arena is full");
 }
@@ -117,8 +118,8 @@ void *geng_bump_slow(size_t bytes) {
 /* What `geng.c` and the rows call by name, outside the inline path. */
 #undef geng_alloc
 #undef geng_alloc_atomic
-void *geng_alloc(size_t bytes) { return geng_bump(bytes); }
-void *geng_alloc_atomic(size_t bytes) { return geng_bump(bytes); }
+void *geng_alloc(size_t bytes, geng_header header) { return geng_bump(bytes, header); }
+void *geng_alloc_atomic(size_t bytes, geng_header header) { return geng_bump(bytes, header); }
 
 
 #elif defined(GENG_MEM_CENSUS)
@@ -237,12 +238,12 @@ static void *census(void *it, size_t bytes, int atomic, void *at) {
     return it;
 }
 
-__attribute__((noinline)) void *geng_alloc(size_t bytes) {
-    return census(geng_boehm_alloc(bytes), bytes, 0, __builtin_return_address(0));
+__attribute__((noinline)) void *geng_alloc(size_t bytes, geng_header header) {
+    return census(geng_boehm_alloc(bytes, header), bytes, 0, __builtin_return_address(0));
 }
 
-__attribute__((noinline)) void *geng_alloc_atomic(size_t bytes) {
-    return census(geng_boehm_alloc_atomic(bytes), bytes, 1, __builtin_return_address(0));
+__attribute__((noinline)) void *geng_alloc_atomic(size_t bytes, geng_header header) {
+    return census(geng_boehm_alloc_atomic(bytes, header), bytes, 1, __builtin_return_address(0));
 }
 
 #endif

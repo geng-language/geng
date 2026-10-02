@@ -1324,6 +1324,13 @@ class GengCGc(GengC):
     `String` or `Bytes` view is unless it holds its block
     (`accept/gc-deep-views`). A stack or a register keeps any object it
     points into, so the question is only what the heap holds.
+
+    The same build allocates each object by its header word (D559,
+    `docs/m3-memory.md` §MM11): Boehm's typed allocation, with the header's
+    map as its descriptor, so Boehm scans only the words the header says are
+    pointers, and a header that leaves one out has what it points at freed.
+    Nothing else reads a header yet; this is what holds them to the truth
+    (`accept/gc-wide-layouts` for the structs too wide for the map).
     """
 
     def __init__(self) -> None:

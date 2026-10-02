@@ -1,6 +1,7 @@
 /* The runtime's memory, its crash and its entry (docs/m3-native.md §NA24).
  *
- * D488: Boehm behind `geng_alloc` and its atomic twin, marking serial; D521:
+ * D488: Boehm behind `geng_alloc` and its atomic twin, marking serial, each
+ * handed D559's header word; D521:
  * interior pointers off, with every displacement below 4 KB registered. D520: a free-space divisor of 1, so the
  * heap grows to about twice the live data before it collects, where Boehm's
  * default of 3 collected MapSum 327 times (§NA32.4); GC_FREE_SPACE_DIVISOR in
@@ -32,25 +33,94 @@
  * Built with -DGENG_GC_STRESS=N, every Nth allocation collects the heap first,
  * so an object that only a pointer Boehm does not recognise holds is freed and
  * its memory given to a later allocation, which run.py's geng-c-gc holds the
- * corpus to at N = 1000 (D521). */
+ * corpus to at N = 1000 (D521).
+ *
+ * Every allocation is handed its header word (geng.h, D559), and Boehm's
+ * objects do not keep it: stored, it cost 10-60% natively, since it moves a
+ * 32-byte `Dict` node into Boehm's 48-byte class (m3-memory.md §MM11). A
+ * nursery will store it for its own objects, and an object it promotes into
+ * Boehm will not need it. Under GENG_GC_STRESS the object is allocated by
+ * its header: Boehm's typed allocation, with the header's map as its
+ * descriptor, so the collector scans only the words the header says are
+ * pointers. A header that leaves one out has its object's referent freed
+ * under the corpus, which is how a header nothing else reads yet is held to
+ * the truth; one that names a word that is not a pointer is the emitted C's
+ * shape, which only a `P` member is. Elsewhere Boehm scans every object
+ * conservatively, which finds a superset of what the typed scan does. */
 
 #ifdef GENG_GC_STRESS
+#include <gc/gc_typed.h>
+
 static unsigned long geng_allocations;
 #define GENG_STRESS() do { if (++geng_allocations % (GENG_GC_STRESS) == 0) GC_gcollect(); } while (0)
+
+/* A LAYOUT table's descriptor, made once per table, since Boehm's descriptors
+ * for maps longer than a word are a finite resource. */
+static struct {
+    const uint32_t *table;
+    GC_descr descr;
+} layouts[256];
+
+static GC_descr descr_of(const uint32_t *table, GC_word *map, size_t words) {
+    size_t at = ((uintptr_t) table >> 3) % 256;
+    for (size_t n = 0; n < 256; n++, at = (at + 1) % 256) {
+        if (layouts[at].table == table) return layouts[at].descr;
+        if (layouts[at].table == NULL) {
+            layouts[at].table = table;
+            layouts[at].descr = GC_make_descriptor(map, words);
+            return layouts[at].descr;
+        }
+    }
+    geng_crash("geng-c-gc: more than 256 LAYOUT tables");
+}
+
+static void *geng_typed(size_t bytes, geng_header header, int atomic) {
+    size_t words = (bytes + sizeof(GC_word) - 1) / sizeof(GC_word);
+    GC_word map[(words + GC_WORDSZ - 1) / GC_WORDSZ];
+    memset(map, 0, sizeof map);
+    const uint32_t *table = NULL;
+    switch (GENG_HEADER_KIND(header)) {
+    case GENG_KIND_WORDS:
+        for (int i = 0; i < GENG_HEADER_MAP; i++)
+            if (header >> (16 + i) & 1) GC_set_bit(map, i);
+        break;
+    case GENG_KIND_BYTES:
+        GC_set_bit(map, 1);
+        GC_set_bit(map, 2);
+        GC_set_bit(map, 3);
+        break;
+    case GENG_KIND_LAYOUT:
+        table = (const uint32_t *) (uintptr_t) (header & ~(geng_header) 7);
+        for (uint32_t i = 0; i < table[1]; i++) GC_set_bit(map, table[2 + i] / 8);
+        break;
+    case GENG_KIND_RAW:
+        return GC_MALLOC_ATOMIC(bytes);
+    default:
+        /* ARRAY and ANY: every word. */
+        return atomic ? GC_MALLOC_ATOMIC(bytes) : GC_MALLOC(bytes);
+    }
+    GC_descr descr = table ? descr_of(table, map, words) : GC_make_descriptor(map, words);
+    return GC_malloc_explicitly_typed(words * sizeof(GC_word), descr);
+}
+
+#define GENG_MALLOC(bytes, header) geng_typed((bytes), (header), 0)
+#define GENG_MALLOC_ATOMIC(bytes, header) geng_typed((bytes), (header), 1)
 #else
 #define GENG_STRESS() ((void) 0)
+#define GENG_MALLOC(bytes, header) ((void) (header), GC_MALLOC(bytes))
+#define GENG_MALLOC_ATOMIC(bytes, header) ((void) (header), GC_MALLOC_ATOMIC(bytes))
 #endif
 
-void *geng_alloc(size_t bytes) {
+void *geng_alloc(size_t bytes, geng_header header) {
     GENG_STRESS();
-    void *it = GC_MALLOC(bytes);
+    void *it = GENG_MALLOC(bytes, header);
     if (it == NULL) geng_crash("out of memory");
     return it;
 }
 
-void *geng_alloc_atomic(size_t bytes) {
+void *geng_alloc_atomic(size_t bytes, geng_header header) {
     GENG_STRESS();
-    void *it = GC_MALLOC_ATOMIC(bytes);
+    void *it = GENG_MALLOC_ATOMIC(bytes, header);
     if (it == NULL) geng_crash("out of memory");
     return it;
 }
@@ -155,7 +225,8 @@ _Noreturn void geng_crash_todo(const char *where, void *message) {
 /* HANDLES (D516) */
 
 void *geng_handle_box(geng_slot value) {
-    geng_slot *box = value.shape == GENG_P ? geng_alloc(sizeof *box) : geng_alloc_atomic(sizeof *box);
+    geng_slot *box = value.shape == GENG_P ? geng_alloc(sizeof *box, GENG_HEADER_WORDS(geng_slot) | GENG_HEADER_POINTER(geng_slot, v.p))
+                                           : geng_alloc_atomic(sizeof *box, GENG_HEADER_RAW(sizeof *box));
     *box = value;
     return box;
 }
@@ -195,7 +266,7 @@ char geng_main_thread;
 
 void *geng_array_alloc(int32_t length, size_t size, int atomic) {
     size_t bytes = sizeof(geng_array) + (size_t) length * size;
-    geng_array *it = atomic ? geng_alloc_atomic(bytes) : geng_alloc(bytes);
+    geng_array *it = atomic ? geng_alloc_atomic(bytes, GENG_HEADER_ARRAY) : geng_alloc(bytes, GENG_HEADER_ARRAY);
     it->length = length;
     it->size = (uint16_t) size;
     it->pointers = (uint16_t) !atomic;

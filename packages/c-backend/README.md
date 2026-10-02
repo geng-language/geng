@@ -27,7 +27,8 @@ for a `native` target when `Terminal.Native` exists (step 5).
 ## `runtime/`
 
 The C every emitted program is compiled against. `geng.h` is the closure
-header, `geng_info`, the two allocators D488 names, the crash and the entries;
+header, `geng_info`, the two allocators D488 names and the header word every
+object they hand out has before it (D559), the crash and the entries;
 `geng_prim.h` holds the primitives, `static inline` (D490): 145 of the table
 since §NA22–§NA23, all but `TaskOp`'s and `debug_log`. `geng.h` has the data
 layouts — the string and bytes struct, the flat array, the transient — and

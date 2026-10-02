@@ -1,0 +1,444 @@
+module Case exposing (results)
+
+{-| A struct too wide for its header's map keeps what it points at (D559).
+
+`docs/m3-memory.md` §MM11. Natively every object has a header word saying
+which of its words are pointers: a bitmap for a struct of up to 45 members,
+and for a wider one a table of its pointers' offsets. Under `geng-c-gc` Boehm
+scans only what the header names, so a table that missed a pointer would have
+its string collected. Here a record of 50 fields, 25 of them strings, a
+constructor laid out flat over the same record (D522) and a closure capturing
+50 strings, all made at run time, are each kept in an array while `churn`
+allocates enough for `geng-c-gc`, which collects every thousand allocations,
+to collect the heap many times, and read afterwards. The record is also copied
+by an update, which allocates the same struct again.
+
+Written once by a script, which is not kept: the fields are `a00` to `a49`,
+even ones `String` and odd ones `Int`.
+
+-}
+
+import Dict
+
+
+type alias Wide =
+    { a00 : String
+    , a01 : Int
+    , a02 : String
+    , a03 : Int
+    , a04 : String
+    , a05 : Int
+    , a06 : String
+    , a07 : Int
+    , a08 : String
+    , a09 : Int
+    , a10 : String
+    , a11 : Int
+    , a12 : String
+    , a13 : Int
+    , a14 : String
+    , a15 : Int
+    , a16 : String
+    , a17 : Int
+    , a18 : String
+    , a19 : Int
+    , a20 : String
+    , a21 : Int
+    , a22 : String
+    , a23 : Int
+    , a24 : String
+    , a25 : Int
+    , a26 : String
+    , a27 : Int
+    , a28 : String
+    , a29 : Int
+    , a30 : String
+    , a31 : Int
+    , a32 : String
+    , a33 : Int
+    , a34 : String
+    , a35 : Int
+    , a36 : String
+    , a37 : Int
+    , a38 : String
+    , a39 : Int
+    , a40 : String
+    , a41 : Int
+    , a42 : String
+    , a43 : Int
+    , a44 : String
+    , a45 : Int
+    , a46 : String
+    , a47 : Int
+    , a48 : String
+    , a49 : Int
+    }
+
+
+type Boxed
+    = Boxed Wide
+    | Empty
+
+
+wide : Int -> Wide
+wide n =
+    { a00 = String.fromInt (n + 0)
+    , a01 = n + 1
+    , a02 = String.fromInt (n + 2)
+    , a03 = n + 3
+    , a04 = String.fromInt (n + 4)
+    , a05 = n + 5
+    , a06 = String.fromInt (n + 6)
+    , a07 = n + 7
+    , a08 = String.fromInt (n + 8)
+    , a09 = n + 9
+    , a10 = String.fromInt (n + 10)
+    , a11 = n + 11
+    , a12 = String.fromInt (n + 12)
+    , a13 = n + 13
+    , a14 = String.fromInt (n + 14)
+    , a15 = n + 15
+    , a16 = String.fromInt (n + 16)
+    , a17 = n + 17
+    , a18 = String.fromInt (n + 18)
+    , a19 = n + 19
+    , a20 = String.fromInt (n + 20)
+    , a21 = n + 21
+    , a22 = String.fromInt (n + 22)
+    , a23 = n + 23
+    , a24 = String.fromInt (n + 24)
+    , a25 = n + 25
+    , a26 = String.fromInt (n + 26)
+    , a27 = n + 27
+    , a28 = String.fromInt (n + 28)
+    , a29 = n + 29
+    , a30 = String.fromInt (n + 30)
+    , a31 = n + 31
+    , a32 = String.fromInt (n + 32)
+    , a33 = n + 33
+    , a34 = String.fromInt (n + 34)
+    , a35 = n + 35
+    , a36 = String.fromInt (n + 36)
+    , a37 = n + 37
+    , a38 = String.fromInt (n + 38)
+    , a39 = n + 39
+    , a40 = String.fromInt (n + 40)
+    , a41 = n + 41
+    , a42 = String.fromInt (n + 42)
+    , a43 = n + 43
+    , a44 = String.fromInt (n + 44)
+    , a45 = n + 45
+    , a46 = String.fromInt (n + 46)
+    , a47 = n + 47
+    , a48 = String.fromInt (n + 48)
+    , a49 = n + 49
+    }
+
+
+summary : Wide -> String
+summary w =
+    String.join ","
+        [ w.a00
+        , w.a02
+        , w.a04
+        , w.a06
+        , w.a08
+        , w.a10
+        , w.a12
+        , w.a14
+        , w.a16
+        , w.a18
+        , w.a20
+        , w.a22
+        , w.a24
+        , w.a26
+        , w.a28
+        , w.a30
+        , w.a32
+        , w.a34
+        , w.a36
+        , w.a38
+        , w.a40
+        , w.a42
+        , w.a44
+        , w.a46
+        , w.a48
+        ]
+        ++ " / "
+        ++ String.fromInt
+            (w.a01
+                + w.a03
+                + w.a05
+                + w.a07
+                + w.a09
+                + w.a11
+                + w.a13
+                + w.a15
+                + w.a17
+                + w.a19
+                + w.a21
+                + w.a23
+                + w.a25
+                + w.a27
+                + w.a29
+                + w.a31
+                + w.a33
+                + w.a35
+                + w.a37
+                + w.a39
+                + w.a41
+                + w.a43
+                + w.a45
+                + w.a47
+                + w.a49
+            )
+
+
+captured : Int -> String -> String
+captured n =
+    let
+        s00 =
+            String.fromInt (n + 0)
+
+        s01 =
+            String.fromInt (n + 1)
+
+        s02 =
+            String.fromInt (n + 2)
+
+        s03 =
+            String.fromInt (n + 3)
+
+        s04 =
+            String.fromInt (n + 4)
+
+        s05 =
+            String.fromInt (n + 5)
+
+        s06 =
+            String.fromInt (n + 6)
+
+        s07 =
+            String.fromInt (n + 7)
+
+        s08 =
+            String.fromInt (n + 8)
+
+        s09 =
+            String.fromInt (n + 9)
+
+        s10 =
+            String.fromInt (n + 10)
+
+        s11 =
+            String.fromInt (n + 11)
+
+        s12 =
+            String.fromInt (n + 12)
+
+        s13 =
+            String.fromInt (n + 13)
+
+        s14 =
+            String.fromInt (n + 14)
+
+        s15 =
+            String.fromInt (n + 15)
+
+        s16 =
+            String.fromInt (n + 16)
+
+        s17 =
+            String.fromInt (n + 17)
+
+        s18 =
+            String.fromInt (n + 18)
+
+        s19 =
+            String.fromInt (n + 19)
+
+        s20 =
+            String.fromInt (n + 20)
+
+        s21 =
+            String.fromInt (n + 21)
+
+        s22 =
+            String.fromInt (n + 22)
+
+        s23 =
+            String.fromInt (n + 23)
+
+        s24 =
+            String.fromInt (n + 24)
+
+        s25 =
+            String.fromInt (n + 25)
+
+        s26 =
+            String.fromInt (n + 26)
+
+        s27 =
+            String.fromInt (n + 27)
+
+        s28 =
+            String.fromInt (n + 28)
+
+        s29 =
+            String.fromInt (n + 29)
+
+        s30 =
+            String.fromInt (n + 30)
+
+        s31 =
+            String.fromInt (n + 31)
+
+        s32 =
+            String.fromInt (n + 32)
+
+        s33 =
+            String.fromInt (n + 33)
+
+        s34 =
+            String.fromInt (n + 34)
+
+        s35 =
+            String.fromInt (n + 35)
+
+        s36 =
+            String.fromInt (n + 36)
+
+        s37 =
+            String.fromInt (n + 37)
+
+        s38 =
+            String.fromInt (n + 38)
+
+        s39 =
+            String.fromInt (n + 39)
+
+        s40 =
+            String.fromInt (n + 40)
+
+        s41 =
+            String.fromInt (n + 41)
+
+        s42 =
+            String.fromInt (n + 42)
+
+        s43 =
+            String.fromInt (n + 43)
+
+        s44 =
+            String.fromInt (n + 44)
+
+        s45 =
+            String.fromInt (n + 45)
+
+        s46 =
+            String.fromInt (n + 46)
+
+        s47 =
+            String.fromInt (n + 47)
+
+        s48 =
+            String.fromInt (n + 48)
+
+        s49 =
+            String.fromInt (n + 49)
+    in
+    \sep ->
+        String.join sep
+            [ s00
+            , s01
+            , s02
+            , s03
+            , s04
+            , s05
+            , s06
+            , s07
+            , s08
+            , s09
+            , s10
+            , s11
+            , s12
+            , s13
+            , s14
+            , s15
+            , s16
+            , s17
+            , s18
+            , s19
+            , s20
+            , s21
+            , s22
+            , s23
+            , s24
+            , s25
+            , s26
+            , s27
+            , s28
+            , s29
+            , s30
+            , s31
+            , s32
+            , s33
+            , s34
+            , s35
+            , s36
+            , s37
+            , s38
+            , s39
+            , s40
+            , s41
+            , s42
+            , s43
+            , s44
+            , s45
+            , s46
+            , s47
+            , s48
+            , s49
+            ]
+
+
+{-| Allocates: a dictionary of `n` string keys, built and summed. -}
+churn : Int -> Int
+churn n =
+    Array.range 1 n
+        |> Array.foldl (\i d -> Dict.set ("key " ++ String.fromInt i) i d) Dict.empty
+        |> Dict.foldl (\_ v s -> s + v) 0
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        records =
+            [ wide 1000, wide 2000 ]
+
+        boxes =
+            [ Empty, Boxed (wide 3000) ]
+
+        closures =
+            [ captured 4000, captured 5000 ]
+
+        updated =
+            Array.map (\w -> { w | a10 = "ten", a48 = String.fromInt 4848, a49 = 0 }) records
+
+        churned =
+            churn 3000
+
+        unbox b =
+            when b is
+                Boxed w ->
+                    summary w
+
+                Empty ->
+                    "empty"
+    in
+    [ { name = "churned", value = String.fromInt churned }
+    , { name = "records", value = String.join " | " (Array.map summary records) }
+    , { name = "updated", value = String.join " | " (Array.map summary updated) }
+    , { name = "constructors", value = String.join " | " (Array.map unbox boxes) }
+    , { name = "closures", value = String.join " | " (Array.map (\f -> f ";") closures) }
+    ]

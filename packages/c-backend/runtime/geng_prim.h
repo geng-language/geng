@@ -264,7 +264,7 @@ static inline double geng_prim_f64_from_words(int32_t high, int32_t low) {
  * byte. */
 
 static inline geng_bytes *geng_bytes_new(int32_t length) {
-    geng_bytes *it = geng_alloc(sizeof *it + (size_t) length);
+    geng_bytes *it = geng_alloc(sizeof *it + (size_t) length, GENG_HEADER_BYTES(sizeof *it + (size_t) length));
     it->length = length;
     it->pad = 0;
     it->data = (uint8_t *) (it + 1);
@@ -274,7 +274,7 @@ static inline geng_bytes *geng_bytes_new(int32_t length) {
 }
 
 static inline geng_bytes *geng_bytes_view(geng_bytes *of, int32_t from, int32_t to) {
-    geng_bytes *it = geng_alloc(sizeof *it);
+    geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
     it->length = to - from;
     it->pad = 0;
     it->data = of->data + from;
@@ -336,7 +336,7 @@ static inline void *geng_prim_str_append(void *a, void *b) {
     int32_t n = x->length + y->length;
     geng_buffer *buf = x->buffer;
     uint8_t *start = buf ? (uint8_t *) (buf + 1) : NULL;
-    geng_bytes *it = geng_alloc(sizeof *it);
+    geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
     it->length = n;
     it->pad = 0;
     if (buf && x->data + x->length == start + buf->used && buf->used + y->length <= buf->capacity) {
@@ -347,7 +347,7 @@ static inline void *geng_prim_str_append(void *a, void *b) {
         return it;
     }
     int32_t capacity = n < 16 ? 32 : n * 2;
-    geng_buffer *fresh = geng_alloc_atomic(sizeof *fresh + (size_t) capacity);
+    geng_buffer *fresh = geng_alloc_atomic(sizeof *fresh + (size_t) capacity, GENG_HEADER_RAW(sizeof *fresh + (size_t) capacity));
     fresh->used = n;
     fresh->capacity = capacity;
     uint8_t *to = (uint8_t *) (fresh + 1);
@@ -476,7 +476,7 @@ static inline int32_t geng_prim_str_char_at(void *s, int32_t offset) {
  * underflow, as `Number` does. */
 static inline double geng_prim_f64_from_decimal(void *s) {
     geng_bytes *x = s;
-    char *text = geng_alloc_atomic((size_t) x->length + 1);
+    char *text = geng_alloc_atomic((size_t) x->length + 1, GENG_HEADER_RAW((size_t) x->length + 1));
     memcpy(text, x->data, (size_t) x->length);
     text[x->length] = 0;
     return strtod(text, NULL);
@@ -601,7 +601,8 @@ static inline void *geng_prim_arr_remove(void *array, int32_t i) {
  * since `tr_new` is not told it. */
 
 static inline geng_transient *geng_transient_new(int32_t live, int32_t escaped, geng_array *buffer) {
-    geng_transient *it = geng_alloc(sizeof *it);
+    geng_transient *it = geng_alloc(sizeof *it, GENG_HEADER_WORDS(geng_transient) | GENG_HEADER_POINTER(geng_transient, owner) |
+                                                    GENG_HEADER_POINTER(geng_transient, buffer));
     it->live = live;
     it->escaped = escaped;
     it->owner = &geng_main_thread;

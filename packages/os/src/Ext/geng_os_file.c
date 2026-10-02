@@ -258,7 +258,7 @@ static void read_ready(void *env, short revents) {
  * handle's descriptor may block, so its read waits to be told there is
  * something first, and the rest of the program runs meanwhile. */
 geng_cancel geng_os_file_read(void *handle, geng_wait *wait) {
-    pending *p = geng_alloc(sizeof *p);
+    pending *p = geng_alloc(sizeof *p, GENG_HEADER_ANY(sizeof *p));
     *p = (pending) {.handle = handle, .wait = wait};
     if (!p->handle->standard && try_read(p)) return (geng_cancel) {0};
     p->io = geng_io_wait(p->handle->fd, POLLIN, read_ready, p);
@@ -312,7 +312,7 @@ static void write_ready(void *env, short revents) {
 }
 
 geng_cancel geng_os_file_write(void *handle, void *bytes, geng_wait *wait) {
-    pending *p = geng_alloc(sizeof *p);
+    pending *p = geng_alloc(sizeof *p, GENG_HEADER_ANY(sizeof *p));
     *p = (pending) {.handle = handle, .bytes = bytes, .wait = wait};
     if (try_write(p)) return (geng_cancel) {0};
     p->io = geng_io_wait(p->handle->fd, POLLOUT, write_ready, p);

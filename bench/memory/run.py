@@ -150,8 +150,8 @@ def native_env(log: Path) -> dict[str, str]:
 def patched_runtime(source: str) -> str:
     """`geng.c` with its allocator renamed and `mem.c`'s hook before GC_INIT."""
     for old, new in (
-        ("void *geng_alloc(size_t bytes) {", "void *geng_boehm_alloc(size_t bytes) {"),
-        ("void *geng_alloc_atomic(size_t bytes) {", "void *geng_boehm_alloc_atomic(size_t bytes) {"),
+        ("void *geng_alloc(size_t bytes, geng_header header) {", "void *geng_boehm_alloc(size_t bytes, geng_header header) {"),
+        ("void *geng_alloc_atomic(size_t bytes, geng_header header) {", "void *geng_boehm_alloc_atomic(size_t bytes, geng_header header) {"),
         ("    GC_INIT();", "    geng_mem_before_init();\n    GC_INIT();"),
     ):
         if source.count(old) != 1:

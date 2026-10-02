@@ -360,3 +360,120 @@ for nothing a nursery does not do better, and the one row where it leads,
    `geng-c-gc` forces minor collections.
 3. The seven programs again, beside this survey's numbers.
 4. D518's survey (§NA33.2), over the nursery.
+
+## MM10 · The decisions, 2026-10-01
+
+Gilbert took every leaning of §MM9:
+
+- **D554 · A nursery prototype first**, in the runtime and `Low`, with Boehm
+  as the old generation, measured on the seven programs before anything is
+  decided about keeping it. `undo`, where everything survives, is the row to
+  watch. §MM9.1 is the order.
+- **D555 · An object says its layout in a header word**, in the prototype.
+  §MM3's `bumph` cost, 19–33% more bytes, is the price a layout number in a
+  constructor's spare tag bits has to beat once the prototype measures.
+- **D556 · D518's transient second**: §NA33.2's survey after the nursery, with
+  the nursery as its baseline rather than today's Boehm.
+- **D557 · Reference counting with reuse is not taken.** It ties on
+  `map_sum`, loses to the transient on `cache`, would pay its counts on every
+  other program, cannot free a recursive group of closures, and would reopen
+  D5. The register's item is closed as measured.
+- **D558 · Parallel marking not now.** A nursery takes most marking away, and
+  what is left decides whether more markers pay; the register's item stays
+  open beside §MM3's numbers.
+
+## MM11 · The header word (D559), and why Boehm's objects do not keep it (D560)
+
+§MM9.1's first step: every allocation says what it is. **D559** is the
+format. One 64-bit word whose low three bits are the kind:
+
+| kind | what | the rest of the word |
+|---|---|---|
+| `WORDS` | a record, a constructor, a closure, a partial application, a row's environment | bits 3–15 the size in words; bit 16 + i set when word i is a pointer (48 words) |
+| `RAW` | no pointer: a string's buffer, a C string, a handle | the size in bytes |
+| `ARRAY` | a `geng_array` | nothing: its own header says its size and whether its items are pointers |
+| `BYTES` | a `geng_bytes`, with any bytes it holds inline | the size in bytes; `data`, `buffer` and `block` are the pointers, and `data` may point into the object itself |
+| `LAYOUT` | a struct too wide for `WORDS`' map | the address of a static table: the size, the number of pointers, their offsets |
+| `ANY` | the scheduler's structures and a row's own | the size in bytes; any word may be a pointer, and §MM7 allocates these old |
+
+**Where it is written.** `Print` gives each of its six allocation sites (a
+record's and a constructor's maker, a closure's, a partial application's, a
+row's environment, and a record update) a header built in C from `sizeof` and
+`offsetof`, so the layout stays the C compiler's and `Print` works none of it
+out: `GENG_HEADER_WORDS(struct T) | GENG_HEADER_POINTER(struct T, f2) | …`,
+a constant. The pointers are the members whose shape is `P`. A struct of more
+than 45 members (three words may come before them) gets a `LAYOUT` table
+instead, and one holding a slot, whose shape only the slot knows, is `ANY`.
+The runtime passes one at its 47 sites (`geng_bytes` `BYTES`, a string's
+buffer `RAW`, a transient `WORDS`, the scheduler's structures `ANY`), as do
+`os`'s 20 rows and `core`'s two in `geng_core_time.c`, whose clock text is
+`BYTES` and whose ticker is `ANY`.
+
+**How it is held.** Nothing reads a header yet, so `geng-c-gc` (D521) now
+allocates each object by its header: Boehm's typed allocation, with the
+header's map as the descriptor, so the collector scans only the words the
+header says are pointers. A header that leaves a pointer out has what it
+points at freed under the corpus's collection every thousand allocations.
+It bites:
+
+- with every constructor's header naming no pointer, 21 corpus cases fail
+  under `geng-c-gc` and pass under `geng-c`;
+- with every `LAYOUT` table listing no pointer, **`accept/gc-wide-layouts`**,
+  new, segfaults under `geng-c-gc`. It keeps a 50-field record (25 of them
+  strings), a constructor laid out flat over it (D522), a closure capturing
+  50 strings and an update of the record in arrays while the heap is
+  collected, and reads them afterwards; its C has a table for each of the
+  three, at four sites. It passes on all eleven targets.
+
+A header naming a word that is not a pointer would mislead a copier, not
+Boehm, and cannot be caught this way; it is ruled out by construction, since
+only a `P` member is named.
+
+**What storing it cost.** First built as §MM9.1 wrote it: the header stored
+in the word before every object, Boehm's object a word longer. Over the
+seven programs (`bench/memory`, `stock`, best of three, seconds; the
+self-compile and `geng fmt` by their own clocks; before is HEAD, run the same
+day, node within 4% across the two runs):
+
+| | before | header stored | | MB allocated | peak RSS MB |
+|---|---:|---:|---:|---|---|
+| `map_sum` | 1.36 | 1.58 | +16% | 2,608 → 3,258 | 51 → 60 |
+| `word_count` | 2.62 | 2.50 | −5% | 3,119 → 4,049 | 51 → 60 |
+| `cache` | 4.34 | 5.57 | +28% | 3,065 → 4,082 | 73 → 124 |
+| `undo` | 1.12 | 1.79 | +60% | 535 → 671 | 563 → 829 |
+| `records` | 0.89 | 1.03 | +16% | 1,408 → 1,872 | 42 → 51 |
+| `self` | 3.14 | 3.55 | +13% | 2,893 → 3,407 | 239 → 289 |
+| `fmt` | 3.73 | 4.09 | +10% | 6,608 → 8,416 | 56 → 73 |
+
+The bytes are §MM3's 18–33%; the time is not `bumph`'s 5–15% over the arena,
+which §MM9.1 said to expect. Boehm rounds an object to 16 bytes, so a
+32-byte `Dict` node becomes 40 and is allocated 48, and the programs with a
+large live heap (`cache`, `undo`) mark the larger objects at every
+collection. (`word_count`'s −5% was not looked into; the run was otherwise
+level with node.)
+
+**D560 · Boehm's objects do not store the header.** Every site computes and
+passes it, a constant, and `geng-c-gc` allocates by it, but `geng_alloc`
+gives Boehm the bytes asked for and nothing more. Only a copying nursery
+needs a stored header, and only for its own objects: Boehm moves nothing, so
+an object the nursery promotes into Boehm can be copied there without one.
+Step 2 stores it in the nursery, and the price is `bumph`'s, there. Taken by
+Gilbert, 2026-10-01, over storing it everywhere until the nursery exists.
+
+As built, the seven programs are where they were: `stock` over node, best of
+three, at HEAD and with D560 (the second run's machine 6–8% quicker on node,
+so the ratio is the comparison):
+
+| `stock` ÷ node | HEAD | D560 |
+|---|---:|---:|
+| `map_sum` | 0.88 | 0.91 |
+| `word_count` | 0.95 | 0.94 |
+| `cache` | 0.98 | 0.98 |
+| `undo` | 0.31 | 0.32 |
+| `records` | 0.65 | 0.66 |
+| `self` | 1.28 | 1.25 |
+| `fmt` | 0.83 | 0.81 |
+
+Peak memory is the same but for the self-compile's, 239 MB to 247.
+`bench/memory`'s `bumph` now stores the header the program passes, as a
+nursery would, where it stored only a size.

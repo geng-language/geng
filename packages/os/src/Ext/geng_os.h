@@ -26,7 +26,7 @@
 /* `n` bytes, uninitialized, in a block Boehm does not scan: the struct's own
  * `data` points into the block, 32 bytes in, which keeps nothing else. */
 static inline geng_bytes *geng_os_bytes_alloc(size_t n) {
-    geng_bytes *b = geng_alloc_atomic(sizeof *b + n);
+    geng_bytes *b = geng_alloc_atomic(sizeof *b + n, GENG_HEADER_BYTES(sizeof *b + n));
     b->length = (int32_t) n;
     b->pad = 0;
     b->data = (uint8_t *) (b + 1);
@@ -46,7 +46,7 @@ static inline char *geng_os_cpath(void *path) {
     geng_bytes *p = path;
     size_t n = (size_t) p->length;
     if (n > 0 && memchr(p->data, 0, n) != NULL) return NULL;
-    char *s = geng_alloc_atomic(n + 1);
+    char *s = geng_alloc_atomic(n + 1, GENG_HEADER_RAW(n + 1));
     if (n > 0) memcpy(s, p->data, n);
     s[n] = 0;
     return s;
@@ -68,7 +68,7 @@ typedef struct geng_os_handle {
 } geng_os_handle;
 
 static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
-    geng_os_handle *h = geng_alloc_atomic(sizeof *h);
+    geng_os_handle *h = geng_alloc_atomic(sizeof *h, GENG_HEADER_RAW(sizeof *h));
     h->fd = fd;
     h->pipe = pipe;
     h->standard = 0;

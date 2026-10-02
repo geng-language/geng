@@ -6297,6 +6297,25 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       every version is kept. Five questions for Gilbert (§MM9), leaning: a
       nursery prototype first, the transient second, reference counting not
       taken.*
+      *Decided 2026-10-01 as D554–D558 (§MM10): reference counting with reuse
+      is not taken (D557), and the item is closed as measured. A nursery
+      prototype is first (D554), its objects saying their layouts in a header
+      word (D555); the transient's survey comes after it (D556).*
+- [ ] **A nursery in front of Boehm** (`m3-memory.md` §MM9.1, D554, D555):
+      a prototype, measured on §MM2's seven programs before anything is
+      decided about keeping it. Four steps: a header word on every object,
+      measured alone; the nursery behind `geng_alloc`, Boehm as the old
+      generation, the stack scanned conservatively and pinning, the barrier at
+      §MM7's writes, large objects old, and `geng-c-gc` forcing minor
+      collections; the seven programs again; then D518's survey over it
+      (D556).
+      *Step 1 built 2026-10-01 as D559 and D560 (§MM11): every allocation
+      hands `geng_alloc` its header word, built in C from `offsetof`, and
+      `geng-c-gc` allocates by it, Boehm's typed allocation, so a header
+      that leaves out a pointer fails the corpus. Stored before every Boehm
+      object it cost 10–60% (`undo` +60%, `cache` +28%: a 32-byte `Dict`
+      node moves to Boehm's 48-byte class), so Boehm's objects do not store
+      it (D560); the nursery stores it for its own and promotes without it.*
 - [ ] **Parallel marking** (§NA38.1): `GC_MARKERS=4` takes `MapSum` from
       1.80 s to 1.51 s wall (node 1.46), at 1.97 s of CPU where it was 1.74;
       as built Boehm marks on one thread. Could be set in `geng_main` as D520
@@ -6308,6 +6327,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       markers take the self-compile from 2.81 s to 1.92 (node 2.33), `cache`
       from 4.06 to 3.20, and make `undo` slower (1.05 to 1.22). Leaning (§MM9
       question 5): not now, since a nursery takes most marking away.*
+      *D558 (`m3-memory.md` §MM10), 2026-10-01: not now; revisited over the
+      nursery prototype, whose minor collections leave Boehm less to mark.*
 - [ ] **`interop/otp-state-machine`'s timer line fails under load.** "a
       named timeout beat while armed" read `false` in `beam` twice on
       2026-09-28, each time with all ten gates running at once (D520's run and

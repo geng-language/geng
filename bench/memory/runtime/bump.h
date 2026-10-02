@@ -11,30 +11,34 @@
 #endif
 #ifdef GENG_MEM_BUMP
 
+/* Only the compiler's own header: this comes before a file's own
+ * `_GNU_SOURCE`, which a libc header here would lock out. */
 #include <stddef.h>
 
 extern char *geng_bump_next;
 extern char *geng_bump_end;
-void *geng_bump_slow(size_t bytes);
+void *geng_bump_slow(size_t bytes, __UINT64_TYPE__ header);
 
-/* GENG_MEM_BUMPH: a header word before every object, written, as a copying
- * collector needs one to find an object's size and its pointers. */
-static inline void *geng_bump(size_t bytes) {
-    bytes = (bytes + 7) & ~(size_t) 7;
+/* The program hands every allocation its header word (geng.h, D559).
+ * GENG_MEM_BUMP drops it, the ceiling as the survey measured it;
+ * GENG_MEM_BUMPH writes it before the object, as the runtime does. */
+static inline void *geng_bump(size_t bytes, __UINT64_TYPE__ header) {
+    size_t take = (bytes + 7) & ~(size_t) 7;
 #ifdef GENG_MEM_BUMPH
-    bytes += 8;
+    take += 8;
 #endif
     char *it = geng_bump_next;
-    if (__builtin_expect(bytes <= (size_t) (geng_bump_end - it), 1)) {
-        geng_bump_next = it + bytes;
+    if (__builtin_expect(take <= (size_t) (geng_bump_end - it), 1)) {
+        geng_bump_next = it + take;
 #ifdef GENG_MEM_BUMPH
-        *(size_t *) it = bytes;
+        *(__UINT64_TYPE__ *) it = header;
         return it + 8;
 #else
+        (void) header;
         return it;
 #endif
     }
-    return geng_bump_slow(bytes);
+    return geng_bump_slow(bytes, header);
 }
 
 #define geng_alloc geng_bump

@@ -27,7 +27,8 @@ report Geng files and rows (`docs/m3-native.md` §NA30).
 **Every allocation goes through `geng_alloc` or `geng_alloc_atomic`** (§4.3c's
 first reversibility condition, D488), and the atomic one wherever the layout
 holds no pointer: a record or a constructor of scalars, a closure capturing
-only scalars.
+only scalars. Each hands the allocator the object's header word (D559,
+`m3-memory.md` §MM11), which [`header`](#header) writes from the layout.
 
 **Eval/apply** (§NA19). A call through a closure goes through a helper per
 calling signature, `geng_apply_<shapes>`, which calls the closure's code when
@@ -606,6 +607,70 @@ allocator shapes =
         "geng_alloc_atomic"
 
 
+{-| The header word an allocation hands the allocator (D559, `m3-memory.md`
+§MM11), for a struct and its members: the members that are pointers are its `P`
+ones, and C's own `sizeof` and `offsetof` say where they are, so the layout is
+the C compiler's and is not worked out a second time here. A struct of more
+members than WORDS' map is sure to cover is described by its table instead
+([`layoutTable`](#layoutTable)), and one holding a slot, whose shape only the
+slot knows, is scanned whole.
+-}
+header : String -> Array Low.Param -> String
+header struct members =
+    if Array.any (\m -> m.shape == Low.S) members then
+        "GENG_HEADER_ANY(sizeof(struct " ++ struct ++ "))"
+
+    else if fitsMap members then
+        "GENG_HEADER_WORDS(struct "
+            ++ struct
+            ++ ")"
+            ++ String.join "" (Array.map (\m -> " | GENG_HEADER_POINTER(struct " ++ struct ++ ", " ++ m.name ++ ")") (Array.keepIf (\m -> m.shape == Low.P) members))
+
+    else
+        "GENG_HEADER_LAYOUT(geng_layout_" ++ struct ++ ")"
+
+
+{-| Whether WORDS' map, 48 words, covers a struct: no member is more than a
+word, and no struct has more than three words before its members (a partial
+application's code, info and function). -}
+fitsMap : Array a -> Bool
+fitsMap members =
+    Array.length members + 3 <= 48
+
+
+{-| The table a LAYOUT header points at, after the struct it describes: its
+size, the number of its pointers, and their offsets. Empty for a struct whose
+header is not one. -}
+layoutTable : String -> Array Low.Param -> String
+layoutTable struct members =
+    if fitsMap members || Array.any (\m -> m.shape == Low.S) members then
+        ""
+
+    else
+        let
+            pointers =
+                Array.keepIf (\m -> m.shape == Low.P) members
+        in
+        "GENG_UNUSED static _Alignas(8) const uint32_t geng_layout_"
+            ++ struct
+            ++ "[] = { sizeof(struct "
+            ++ struct
+            ++ "), "
+            ++ String.fromInt (Array.length pointers)
+            ++ String.join "" (Array.map (\m -> ", offsetof(struct " ++ struct ++ ", " ++ m.name ++ ")") pointers)
+            ++ " };\n\n"
+
+
+recordMembers : Array Low.Field -> Array Low.Param
+recordMembers layout =
+    Array.map (\f -> { name = fieldName f.field, shape = f.shape }) layout
+
+
+ctorMembers : Low.Ctor -> Array Low.Param
+ctorMembers c =
+    Array.indexedMap (\i s -> { name = "f" ++ String.fromInt i, shape = s }) c.fields
+
+
 recordStruct : Array Low.Field -> String
 recordStruct layout =
     "struct "
@@ -613,6 +678,7 @@ recordStruct layout =
         ++ " {\n"
         ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape (fieldName f.field) ++ ";\n") (packed [ 8, 4, 2, 1 ] .shape layout))
         ++ "};\n\n"
+        ++ layoutTable (Low.recordName layout) (recordMembers layout)
 
 
 ctorStructDef : Low.Ctor -> String
@@ -628,6 +694,7 @@ ctorStructDef c =
         ++ " */\n    int32_t tag;\n"
         ++ String.join "" (Array.map (\f -> "    " ++ decl f.shape f.name ++ ";\n") (packed [ 4, 2, 1, 8 ] .shape fields))
         ++ "};\n\n"
+        ++ layoutTable (ctorStruct c) (ctorMembers c)
 
 
 {-| A struct's members in the order that leaves the least padding (D523): by
@@ -707,6 +774,7 @@ envStruct f =
             ++ " {\n    geng_code code;\n    const geng_info *info;\n"
             ++ String.join "" (Array.map (\c -> "    " ++ decl c.shape c.name ++ ";\n") f.captures)
             ++ "};\n\n"
+            ++ layoutTable (envName f) f.captures
 
 
 -- FUNCTIONS
@@ -988,7 +1056,9 @@ maker f =
         ++ envName f
         ++ " *geng_it = "
         ++ allocator (Array.map .shape f.captures)
-        ++ "(sizeof *geng_it);\n    geng_it->code = (geng_code) "
+        ++ "(sizeof *geng_it, "
+        ++ header (envName f) f.captures
+        ++ ");\n    geng_it->code = (geng_code) "
         ++ f.name
         ++ ";\n    geng_it->info = &geng_info_"
         ++ f.name
@@ -1022,6 +1092,13 @@ papMaker f j k =
     "geng_papm_" ++ f.name ++ "_" ++ String.fromInt j ++ "_" ++ String.fromInt k
 
 
+{-| A partial application's members after its code and info: the function,
+and the arguments it holds. -}
+papMembers : Low.Fun -> Int -> Array Low.Param
+papMembers f j =
+    Array.pushFirst { name = "fn", shape = Low.P } (Array.indexedMap (\k p -> { name = "a" ++ String.fromInt k, shape = p.shape }) (Array.takeFirst j f.params))
+
+
 {-| A partial application of `f` holding `j` arguments: the closure it was made
 from, whose code is `f` and whose environment `f` reads, and the arguments.
 -}
@@ -1035,6 +1112,7 @@ papStructs f =
                     ++ " {\n    geng_code code;\n    const geng_info *info;\n    void *fn;\n"
                     ++ String.join "" (Array.indexedMap (\k p -> "    " ++ decl p.shape ("a" ++ String.fromInt k) ++ ";\n") (Array.takeFirst j f.params))
                     ++ "};\n\n"
+                    ++ layoutTable (papName f j) (papMembers f j)
             )
         |> String.join ""
 
@@ -1163,7 +1241,9 @@ paps f =
                                         ++ papMakerSignature f j k
                                         ++ " {\n    struct "
                                         ++ papName f total
-                                        ++ " *geng_p = geng_alloc(sizeof *geng_p);\n    geng_p->code = (geng_code) "
+                                        ++ " *geng_p = geng_alloc(sizeof *geng_p, "
+                                        ++ header (papName f total) (papMembers f total)
+                                        ++ ");\n    geng_p->code = (geng_code) "
                                         ++ papCode f total
                                         ++ ";\n    geng_p->info = &geng_info_"
                                         ++ f.name
@@ -1276,6 +1356,9 @@ row symbol sig =
         fields =
             Array.indexedMap (\i s -> decl s ("a" ++ String.fromInt i)) sig.args
 
+        members =
+            Array.indexedMap (\i s -> { name = "a" ++ String.fromInt i, shape = s }) sig.args
+
         env =
             "struct geng_row_env_" ++ symbol
     in
@@ -1292,7 +1375,9 @@ row symbol sig =
             else
                 String.join "" (Array.map (\f -> "    " ++ f ++ ";\n") fields)
            )
-        ++ "};\nstatic geng_cancel geng_row_run_"
+        ++ "};\n"
+        ++ layoutTable ("geng_row_env_" ++ symbol) members
+        ++ "static geng_cancel geng_row_run_"
         ++ symbol
         ++ "(void *geng_env, geng_wait *geng_w) {\n    "
         ++ env
@@ -1311,7 +1396,9 @@ row symbol sig =
            )
         ++ ") {\n    "
         ++ env
-        ++ " *geng_e = geng_alloc(sizeof *geng_e);\n"
+        ++ " *geng_e = geng_alloc(sizeof *geng_e, "
+        ++ header ("geng_row_env_" ++ symbol) members
+        ++ ");\n"
         ++ String.join "" (Array.indexedMap (\i _ -> "    geng_e->a" ++ String.fromInt i ++ " = a" ++ String.fromInt i ++ ";\n") sig.args)
         ++ "    return geng_task_binding(geng_row_run_"
         ++ symbol
@@ -1363,7 +1450,9 @@ recordMaker layout =
         ++ name
         ++ " *geng_it = "
         ++ allocator (Array.map .shape layout)
-        ++ "(sizeof *geng_it);\n"
+        ++ "(sizeof *geng_it, "
+        ++ header name (recordMembers layout)
+        ++ ");\n"
         ++ String.join "" (Array.map (\f -> "    geng_it->" ++ fieldName f.field ++ " = " ++ fieldName f.field ++ ";\n") layout)
         ++ "    return geng_it;\n}\n\n"
 
@@ -1383,7 +1472,9 @@ ctorMaker c =
         ++ ctorStruct c
         ++ " *geng_it = "
         ++ allocator c.fields
-        ++ "(sizeof *geng_it);\n    geng_it->tag = "
+        ++ "(sizeof *geng_it, "
+        ++ header (ctorStruct c) (ctorMembers c)
+        ++ ");\n    geng_it->tag = "
         ++ String.fromInt c.tag
         ++ ";\n"
         ++ String.join "" (Array.indexedMap (\i _ -> "    geng_it->f" ++ String.fromInt i ++ " = f" ++ String.fromInt i ++ ";\n") c.fields)
@@ -1654,6 +1745,8 @@ stmt ctx ind dest expr =
                 ++ allocator (Array.map .shape u.layout)
                 ++ "(sizeof *"
                 ++ temp
+                ++ ", "
+                ++ header (Low.recordName u.layout) (recordMembers u.layout)
                 ++ ");\n"
                 ++ ind
                 ++ "*"

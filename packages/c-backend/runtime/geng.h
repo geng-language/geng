@@ -45,9 +45,53 @@ typedef struct geng_closure {
 } geng_closure;
 
 /* MEMORY. Every allocation goes through one of these two (DESIGN.md 4.3c,
- * D488): the second for an object that holds no pointer. */
-void *geng_alloc(size_t bytes);
-void *geng_alloc_atomic(size_t bytes);
+ * D488): the second for an object that holds no pointer.
+ *
+ * Every allocation is handed the object's header word (D555, D559;
+ * m3-memory.md §MM11), which says what a copying collector needs: how big
+ * the object is and which of its words are pointers. Boehm's objects do not
+ * store it, which cost 10-60% natively; a nursery will, for its own. Its
+ * low three bits are its kind:
+ *
+ *   WORDS   a struct: bits 3-15 its size in words, and bit 16 + i set when
+ *           its word i is a pointer. The emitted C builds one from `offsetof`.
+ *   RAW     no pointer: bits 3-63 its size in bytes.
+ *   ARRAY   a `geng_array`, whose own header says its size and whether its
+ *           items are pointers.
+ *   BYTES   a `geng_bytes`, bits 3-63 its size in bytes with any bytes it
+ *           holds inline: `data`, `buffer` and `block` are its pointers, and
+ *           `data` may point into it, into another's block or at a literal.
+ *   LAYOUT  a struct too large for WORDS' map: the rest of the word is the
+ *           address of a static table, its size in bytes, the number of its
+ *           pointers and their offsets.
+ *   ANY     the runtime's own and a row's, any word of which may be a
+ *           pointer: bits 3-63 its size in bytes.
+ *
+ * Nothing reads the header yet but `geng-c-gc`'s build, which allocates by
+ * it, so that Boehm sees only the pointers it names. */
+typedef uint64_t geng_header;
+
+#define GENG_KIND_WORDS 0
+#define GENG_KIND_RAW 1
+#define GENG_KIND_ARRAY 2
+#define GENG_KIND_BYTES 3
+#define GENG_KIND_LAYOUT 4
+#define GENG_KIND_ANY 5
+#define GENG_HEADER_KIND(h) ((int) ((h) & 7))
+
+/* WORDS' map covers 48 words; the emitted C gives a struct of more members
+ * than fit a table instead. */
+#define GENG_HEADER_MAP 48
+#define GENG_HEADER_WORDS(T) ((geng_header) ((sizeof(T) + 7) / 8) << 3)
+#define GENG_HEADER_POINTER(T, member) ((geng_header) 1 << (16 + offsetof(T, member) / 8))
+#define GENG_HEADER_RAW(bytes) (((geng_header) (bytes) << 3) | GENG_KIND_RAW)
+#define GENG_HEADER_ARRAY ((geng_header) GENG_KIND_ARRAY)
+#define GENG_HEADER_BYTES(bytes) (((geng_header) (bytes) << 3) | GENG_KIND_BYTES)
+#define GENG_HEADER_LAYOUT(table) ((geng_header) (uintptr_t) (table) | GENG_KIND_LAYOUT)
+#define GENG_HEADER_ANY(bytes) (((geng_header) (bytes) << 3) | GENG_KIND_ANY)
+
+void *geng_alloc(size_t bytes, geng_header header);
+void *geng_alloc_atomic(size_t bytes, geng_header header);
 
 /* A crash: the message, and exit 1 (P8). */
 _Noreturn void geng_crash(const char *message);
@@ -68,6 +112,7 @@ typedef struct geng_buffer {
 typedef struct geng_bytes {
     int32_t length;
     int32_t pad;
+    /* `data`, `buffer` and `block` are words 1-3, which a BYTES header says. */
     uint8_t *data;
     /* The growable buffer the bytes are in, or NULL for a literal or a view
      * that may not extend: `str_append` writes into the space past a

@@ -92,7 +92,7 @@ struct geng_wait {
 };
 
 static geng_task *node(int32_t tag) {
-    geng_task *it = geng_alloc(sizeof *it);
+    geng_task *it = geng_alloc(sizeof *it, GENG_HEADER_ANY(sizeof *it));
     memset(it, 0, sizeof *it);
     it->tag = tag;
     return it;
@@ -153,7 +153,7 @@ typedef struct {
 } geng_fn;
 
 static geng_fn *fn_of(void *closure, geng_adapter *adapter) {
-    geng_fn *it = geng_alloc(sizeof *it);
+    geng_fn *it = geng_alloc(sizeof *it, GENG_HEADER_ANY(sizeof *it));
     it->closure = closure;
     it->adapter = adapter;
     return it;
@@ -171,7 +171,7 @@ geng_task *geng_task_map(void *closure, geng_adapter *adapter, geng_task *task) 
 static geng_task *scope(geng_task **tasks, int32_t n, int race, geng_shape shape, geng_fn *combine);
 
 geng_task *geng_task_map2(void *closure, geng_adapter *adapter, geng_task *a, geng_task *b) {
-    geng_task **both = geng_alloc(2 * sizeof *both);
+    geng_task **both = geng_alloc(2 * sizeof *both, GENG_HEADER_ANY(2 * sizeof *both));
     both[0] = a;
     both[1] = b;
     return scope(both, 2, 0, GENG_P, fn_of(closure, adapter));
@@ -189,7 +189,7 @@ static geng_task *bracket_release(void *env) {
 }
 
 static geng_task *bracket_acquired(void *env, geng_slot resource) {
-    geng_bracket *b = geng_alloc(sizeof *b);
+    geng_bracket *b = geng_alloc(sizeof *b, GENG_HEADER_ANY(sizeof *b));
     *b = *(geng_bracket *) env;
     b->resource = resource;
     geng_task *it = node(T_BRACKET);
@@ -200,7 +200,7 @@ static geng_task *bracket_acquired(void *env, geng_slot resource) {
 
 geng_task *geng_task_bracket(geng_task *acquire, void *release, geng_adapter *release_adapter, void *use,
                              geng_adapter *use_adapter) {
-    geng_bracket *b = geng_alloc(sizeof *b);
+    geng_bracket *b = geng_alloc(sizeof *b, GENG_HEADER_ANY(sizeof *b));
     b->release = (geng_fn) {release, release_adapter};
     b->use = (geng_fn) {use, use_adapter};
     return then(T_AND_THEN, c_cont(bracket_acquired, b), acquire);
@@ -236,7 +236,7 @@ typedef struct {
 static void steps_push(geng_steps *s, geng_thunk t) {
     if (s->count == s->capacity) {
         int32_t capacity = s->capacity ? s->capacity * 2 : 4;
-        geng_thunk *items = geng_alloc((size_t) capacity * sizeof *items);
+        geng_thunk *items = geng_alloc((size_t) capacity * sizeof *items, GENG_HEADER_ANY((size_t) capacity * sizeof *items));
         if (s->count) memcpy(items, s->items, (size_t) s->count * sizeof *items);
         s->items = items;
         s->capacity = capacity;
@@ -254,7 +254,7 @@ static geng_task *in_order(geng_steps *s) {
     if (s->count == 0) return NULL;
     geng_task *chain = s->items[0].fn(s->items[0].env);
     for (int32_t k = 1; k < s->count; k++) {
-        geng_thunk *t = geng_alloc(sizeof *t);
+        geng_thunk *t = geng_alloc(sizeof *t, GENG_HEADER_ANY(sizeof *t));
         *t = s->items[k];
         chain = then(T_AND_THEN, c_cont(run_thunk, t), chain);
     }
@@ -278,7 +278,7 @@ static void step(geng_process *p);
 static void enqueue(geng_process *p) {
     if (queued == queue_capacity) {
         int32_t capacity = queue_capacity ? queue_capacity * 2 : 64;
-        geng_process **grown = geng_alloc((size_t) capacity * sizeof *grown);
+        geng_process **grown = geng_alloc((size_t) capacity * sizeof *grown, GENG_HEADER_ANY((size_t) capacity * sizeof *grown));
         if (queued) memcpy(grown, queue, (size_t) queued * sizeof *grown);
         queue = grown;
         queue_capacity = capacity;
@@ -298,7 +298,7 @@ static void enqueue(geng_process *p) {
 }
 
 static geng_process *raw_spawn(geng_task *task) {
-    geng_process *p = geng_alloc(sizeof *p);
+    geng_process *p = geng_alloc(sizeof *p, GENG_HEADER_ANY(sizeof *p));
     memset(p, 0, sizeof *p);
     p->id = guid++;
     p->root = task;
@@ -372,7 +372,7 @@ static void step_in(geng_process *p) {
             p->stack = f->rest;
             p->root = call(&f->cont, p->root->value);
         } else if (tag == T_BINDING) {
-            geng_wait *wait = geng_alloc(sizeof *wait);
+            geng_wait *wait = geng_alloc(sizeof *wait, GENG_HEADER_ANY(sizeof *wait));
             wait->process = p;
             p->wait = wait;
             p->cancel = (geng_cancel) {0};
@@ -380,7 +380,7 @@ static void step_in(geng_process *p) {
             if (p->wait == wait) p->cancel = cancel;
             return;
         } else if (tag == T_BRACKET) {
-            geng_frame *f = geng_alloc(sizeof *f);
+            geng_frame *f = geng_alloc(sizeof *f, GENG_HEADER_ANY(sizeof *f));
             memset(f, 0, sizeof *f);
             f->tag = F_RELEASE;
             f->release = p->root->release;
@@ -390,7 +390,7 @@ static void step_in(geng_process *p) {
         } else if (tag == T_CONTEXT) {
             p->root = geng_task_succeed(geng_slot_P(p->context));
         } else if (tag == T_WITH) {
-            geng_frame *f = geng_alloc(sizeof *f);
+            geng_frame *f = geng_alloc(sizeof *f, GENG_HEADER_ANY(sizeof *f));
             memset(f, 0, sizeof *f);
             f->tag = F_RESTORE;
             f->context = p->context;
@@ -399,7 +399,7 @@ static void step_in(geng_process *p) {
             p->context = p->root->context;
             p->root = p->root->task;
         } else {
-            geng_frame *f = geng_alloc(sizeof *f);
+            geng_frame *f = geng_alloc(sizeof *f, GENG_HEADER_ANY(sizeof *f));
             memset(f, 0, sizeof *f);
             f->tag = tag == T_AND_THEN ? F_SUCCEED : F_FAIL;
             f->cont = p->root->cont;
@@ -499,7 +499,7 @@ static void settle(geng_scope *s, geng_task *outcome) {
         geng_answer(s->wait, outcome);
         return;
     }
-    geng_settling *later = geng_alloc(sizeof *later);
+    geng_settling *later = geng_alloc(sizeof *later, GENG_HEADER_ANY(sizeof *later));
     later->scope = s;
     later->outcome = outcome;
     raw_spawn(then(T_AND_THEN, c_cont(settled_after, later), pending));
@@ -553,15 +553,15 @@ static geng_task *scope_cancel(void *env) {
 
 static geng_cancel scope_run(void *env, geng_wait *wait) {
     geng_scope_def *d = env;
-    geng_scope *s = geng_alloc(sizeof *s);
+    geng_scope *s = geng_alloc(sizeof *s, GENG_HEADER_ANY(sizeof *s));
     memset(s, 0, sizeof *s);
     s->def = d;
     s->wait = wait;
-    s->procs = geng_alloc((size_t) d->n * sizeof *s->procs);
+    s->procs = geng_alloc((size_t) d->n * sizeof *s->procs, GENG_HEADER_ANY((size_t) d->n * sizeof *s->procs));
     memset(s->procs, 0, (size_t) d->n * sizeof *s->procs);
-    s->results = geng_alloc((size_t) d->n * sizeof *s->results);
+    s->results = geng_alloc((size_t) d->n * sizeof *s->results, GENG_HEADER_ANY((size_t) d->n * sizeof *s->results));
     for (int32_t k = 0; k < d->n; k++) {
-        geng_child *c = geng_alloc(sizeof *c);
+        geng_child *c = geng_alloc(sizeof *c, GENG_HEADER_ANY(sizeof *c));
         c->scope = s;
         c->index = k;
         geng_task *success = then(T_AND_THEN, c_cont(child_succeeded, c), d->tasks[k]);
@@ -571,7 +571,7 @@ static geng_cancel scope_run(void *env, geng_wait *wait) {
 }
 
 static geng_task *scope(geng_task **tasks, int32_t n, int race, geng_shape shape, geng_fn *combine) {
-    geng_scope_def *d = geng_alloc(sizeof *d);
+    geng_scope_def *d = geng_alloc(sizeof *d, GENG_HEADER_ANY(sizeof *d));
     d->tasks = tasks;
     d->n = n;
     d->race = race;
@@ -591,7 +591,7 @@ geng_task *geng_task_concurrent(void *tasks, geng_shape shape) {
 
 geng_task *geng_task_race(geng_task *first, void *rest) {
     geng_array *a = rest;
-    geng_task **all = geng_alloc((size_t) (a->length + 1) * sizeof *all);
+    geng_task **all = geng_alloc((size_t) (a->length + 1) * sizeof *all, GENG_HEADER_ANY((size_t) (a->length + 1) * sizeof *all));
     all[0] = first;
     if (a->length) memcpy(all + 1, GENG_ITEMS(a), (size_t) a->length * sizeof *all);
     return scope(all, a->length + 1, 1, GENG_P, NULL);
@@ -609,7 +609,7 @@ struct geng_source {
 
 static geng_cancel source_new_run(void *env, geng_wait *wait) {
     (void) env;
-    geng_source *s = geng_alloc(sizeof *s);
+    geng_source *s = geng_alloc(sizeof *s, GENG_HEADER_ANY(sizeof *s));
     memset(s, 0, sizeof *s);
     geng_answer(wait, geng_task_succeed(geng_slot_P(s)));
     return (geng_cancel) {0};
@@ -646,7 +646,7 @@ static geng_task *source_answer(geng_source *s, geng_slot value) {
 static void source_push(geng_source *s, geng_slot value, int front) {
     if (s->count == s->capacity) {
         int32_t capacity = s->capacity ? s->capacity * 2 : 8;
-        geng_slot *grown = geng_alloc((size_t) capacity * sizeof *grown);
+        geng_slot *grown = geng_alloc((size_t) capacity * sizeof *grown, GENG_HEADER_ANY((size_t) capacity * sizeof *grown));
         for (int32_t k = 0; k < s->count; k++) grown[k] = s->queue[(s->head + k) % s->capacity];
         s->queue = grown;
         s->head = 0;
@@ -701,7 +701,7 @@ static geng_cancel next_run(void *env, geng_wait *wait) {
 }
 
 geng_task *geng_source_next(void *source, geng_shape shape) {
-    geng_next *n = geng_alloc(sizeof *n);
+    geng_next *n = geng_alloc(sizeof *n, GENG_HEADER_ANY(sizeof *n));
     n->source = source;
     n->shape = shape;
     return geng_task_binding(next_run, n);
@@ -768,7 +768,7 @@ static int earlier(geng_timer *a, geng_timer *b) {
 }
 
 geng_timer *geng_timer_start(double delay, void (*fire)(void *env), void *env) {
-    geng_timer *t = geng_alloc(sizeof *t);
+    geng_timer *t = geng_alloc(sizeof *t, GENG_HEADER_ANY(sizeof *t));
     t->deadline = geng_now_monotonic() + (delay > 0 ? delay : 0);
     t->order = timer_order++;
     t->fire = fire;
@@ -776,7 +776,7 @@ geng_timer *geng_timer_start(double delay, void (*fire)(void *env), void *env) {
     t->cancelled = 0;
     if (heap_count == heap_capacity) {
         int32_t capacity = heap_capacity ? heap_capacity * 2 : 16;
-        geng_timer **grown = geng_alloc((size_t) capacity * sizeof *grown);
+        geng_timer **grown = geng_alloc((size_t) capacity * sizeof *grown, GENG_HEADER_ANY((size_t) capacity * sizeof *grown));
         if (heap_count) memcpy(grown, heap, (size_t) heap_count * sizeof *grown);
         heap = grown;
         heap_capacity = capacity;
@@ -828,7 +828,7 @@ static geng_io **readied;
 static int32_t polled_capacity;
 
 geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short revents), void *env) {
-    geng_io *io = geng_alloc(sizeof *io);
+    geng_io *io = geng_alloc(sizeof *io, GENG_HEADER_ANY(sizeof *io));
     io->fd = fd;
     io->events = events;
     io->ready = ready;
@@ -836,7 +836,7 @@ geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short reven
     io->cancelled = 0;
     if (io_count == io_capacity) {
         int32_t capacity = io_capacity ? io_capacity * 2 : 16;
-        geng_io **grown = geng_alloc((size_t) capacity * sizeof *grown);
+        geng_io **grown = geng_alloc((size_t) capacity * sizeof *grown, GENG_HEADER_ANY((size_t) capacity * sizeof *grown));
         if (io_count) memcpy(grown, ios, (size_t) io_count * sizeof *grown);
         ios = grown;
         io_capacity = capacity;
@@ -864,8 +864,8 @@ static void io_prune(void) {
  * cancelled by an earlier `ready` in the same round is not handed on. */
 static void io_poll(double wait) {
     if (io_count > polled_capacity) {
-        polled = geng_alloc_atomic((size_t) io_count * sizeof *polled);
-        readied = geng_alloc((size_t) io_count * sizeof *readied);
+        polled = geng_alloc_atomic((size_t) io_count * sizeof *polled, GENG_HEADER_RAW((size_t) io_count * sizeof *polled));
+        readied = geng_alloc((size_t) io_count * sizeof *readied, GENG_HEADER_ANY((size_t) io_count * sizeof *readied));
         polled_capacity = io_count;
     }
     int32_t n = io_count;

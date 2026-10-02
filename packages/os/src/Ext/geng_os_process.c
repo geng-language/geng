@@ -58,7 +58,7 @@ typedef struct geng_os_child {
 /* ARRAYS OF BYTES */
 
 static char *c_string(geng_bytes *b) {
-    char *s = geng_alloc_atomic((size_t) b->length + 1);
+    char *s = geng_alloc_atomic((size_t) b->length + 1, GENG_HEADER_RAW((size_t) b->length + 1));
     if (b->length > 0) memcpy(s, b->data, (size_t) b->length);
     s[b->length] = 0;
     return s;
@@ -92,7 +92,7 @@ static char **environment(int32_t mode, geng_array *names_array, geng_array *val
     int32_t kept = 0;
     if (mode == 1)
         for (char **e = environ; *e != NULL; e++) kept++;
-    char **env = geng_alloc((size_t) (kept + count + 1) * sizeof *env);
+    char **env = geng_alloc((size_t) (kept + count + 1) * sizeof *env, GENG_HEADER_ANY((size_t) (kept + count + 1) * sizeof *env));
     int32_t at = 0;
     if (mode == 1)
         for (char **e = environ; *e != NULL; e++)
@@ -102,7 +102,7 @@ static char **environment(int32_t mode, geng_array *names_array, geng_array *val
         if (name->length == 0 || holds_nul(name) || memchr(name->data + 1, '=', (size_t) name->length - 1) != NULL ||
             holds_nul(value))
             return NULL;
-        char *entry = geng_alloc_atomic((size_t) name->length + (size_t) value->length + 2);
+        char *entry = geng_alloc_atomic((size_t) name->length + (size_t) value->length + 2, GENG_HEADER_RAW((size_t) name->length + (size_t) value->length + 2));
         memcpy(entry, name->data, (size_t) name->length);
         entry[name->length] = '=';
         if (value->length > 0) memcpy(entry + name->length + 1, value->data, (size_t) value->length);
@@ -142,7 +142,7 @@ static char *look_up(const char *program, const char *path, int *code) {
     for (const char *dir = path;; dir++) {
         const char *end = strchrnul(dir, ':');
         size_t d = (size_t) (end - dir);
-        char *candidate = geng_alloc_atomic(d + n + 2);
+        char *candidate = geng_alloc_atomic(d + n + 2, GENG_HEADER_RAW(d + n + 2));
         if (d == 0) {
             memcpy(candidate, program, n + 1);
         } else {
@@ -178,7 +178,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     GENG_OS_CPATH(name, program, wait);
     int32_t argc = geng_array_length(args);
     geng_bytes **arg = geng_array_items(args);
-    char **argv = geng_alloc((size_t) (argc + 2) * sizeof *argv);
+    char **argv = geng_alloc((size_t) (argc + 2) * sizeof *argv, GENG_HEADER_ANY((size_t) (argc + 2) * sizeof *argv));
     argv[0] = name;
     for (int32_t k = 0; k < argc; k++) {
         if (holds_nul(arg[k])) return geng_os_fail(wait, EINVAL);
@@ -258,7 +258,7 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     }
 
     if (*dir >= 0) close(*dir);
-    geng_os_child *child = geng_alloc_atomic(sizeof *child);
+    geng_os_child *child = geng_alloc_atomic(sizeof *child, GENG_HEADER_RAW(sizeof *child));
     *child = (geng_os_child) {.pidfd = pidfd, .exited = 0, .code = 0};
     geng_array *answer = geng_array_alloc(piped ? 4 : 1, sizeof(void *), 0);
     void **items = geng_array_items(answer);
@@ -327,7 +327,7 @@ static void exit_ready(void *env, short revents) {
 geng_cancel geng_os_process_wait(void *handle, geng_wait *wait) {
     geng_os_child *child = handle;
     if (reap(child)) return geng_os_succeed(wait, geng_slot_I4(child->code));
-    exit_wait *w = geng_alloc(sizeof *w);
+    exit_wait *w = geng_alloc(sizeof *w, GENG_HEADER_ANY(sizeof *w));
     *w = (exit_wait) {.child = child, .wait = wait};
     w->io = geng_io_wait(child->pidfd, POLLIN, exit_ready, w);
     return (geng_cancel) {exit_stop, w};

@@ -181,7 +181,7 @@ geng_cancel geng_os_directory_makeTemporary(void *prefix, geng_wait *wait) {
     GENG_OS_CPATH(name, prefix, wait);
     const char *dir = temporary();
     size_t n = strlen(dir) + 1 + strlen(name) + 6;
-    char *template = geng_alloc_atomic(n + 1);
+    char *template = geng_alloc_atomic(n + 1, GENG_HEADER_RAW(n + 1));
     strcpy(template, dir);
     strcat(template, "/");
     strcat(template, name);
