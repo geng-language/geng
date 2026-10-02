@@ -1,0 +1,35 @@
+module CycleFree exposing (main)
+
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| `CycleKept` with a reader whose continuation does not hold its source
+(`docs/m3-memory.md` §MM13): the same garbage, and no cycle. -}
+reader : Source Int -> Task Never {}
+reader source =
+    Source.next source |> Task.map (\_ -> {})
+
+
+garbage : Int -> Array Int
+garbage n =
+    Array.initialize 64 0 (\i -> i * n)
+
+
+loop : Int -> Int -> Task Never Int
+loop n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        Source.new
+            |> Task.andThen (\source -> Process.spawn (reader source))
+            |> Task.andThen (\_ -> loop (n - 1) (acc + Array.length (garbage n)))
+
+
+main : Task Never {}
+main =
+    loop 200000 0
+        |> Task.andThen (\total -> Console.write (String.fromInt total ++ "\n"))

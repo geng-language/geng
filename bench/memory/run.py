@@ -110,6 +110,8 @@ PROGRAMS = [
     Program("cache", HERE / "src", "Cache"),
     Program("undo", HERE / "src", "Undo"),
     Program("records", HERE / "src", "Records"),
+    Program("cycle-kept", HERE / "src", "CycleKept"),
+    Program("cycle-free", HERE / "src", "CycleFree"),
     Program(
         "self",
         SELF / "src",

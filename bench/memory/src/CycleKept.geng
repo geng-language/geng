@@ -1,0 +1,39 @@
+module CycleKept exposing (main)
+
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| A reader parked on a Source nobody will emit into, then abandoned, 200,000
+times (`docs/m3-memory.md` §MM13). The reader's continuation holds the source,
+so the source, the process parked on it and its frames, all the scheduler's
+`ANY` objects, and the young closure they pin point at each other: a cycle the
+nursery and Boehm each keep for the other. `CycleFree` is the same with a
+continuation that does not hold the source. -}
+reader : Source Int -> Task Never {}
+reader source =
+    Source.next source |> Task.andThen (\_ -> Source.close source)
+
+
+garbage : Int -> Array Int
+garbage n =
+    Array.initialize 64 0 (\i -> i * n)
+
+
+loop : Int -> Int -> Task Never Int
+loop n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        Source.new
+            |> Task.andThen (\source -> Process.spawn (reader source))
+            |> Task.andThen (\_ -> loop (n - 1) (acc + Array.length (garbage n)))
+
+
+main : Task Never {}
+main =
+    loop 200000 0
+        |> Task.andThen (\total -> Console.write (String.fromInt total ++ "\n"))

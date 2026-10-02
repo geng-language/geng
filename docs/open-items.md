@@ -6329,9 +6329,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       whose chunk Boehm sees as a root. Precise layouts for the scheduler's
       structs, so they can be young and copied, would remove it. Not measured
       in any program; §MM12.1 question 3.
+      *Measured 2026-10-02 (§MM13): a reader parked on an abandoned `Source`
+      whose continuation holds the source leaks it, about 4 KB a reader;
+      `bench/memory`'s `CycleKept`, 200,000 of them, takes 2.05 s and 777 MB
+      where Boehm alone took 0.29 s and 11 MB (node 0.17 s, 58 MB). A program
+      heavy in tasks is slower too (`CycleFree`, no cycle: 0.29 s → 0.45).
+      Leaning (§MM13.1): precise, young scheduler and row structs with the
+      barrier on their stores, next.*
 - [ ] **Pretenuring for programs that keep what they make** (§MM12): `undo`
       copies every version once, 1.06 s → 1.48 with the nursery. A site whose
-      objects mostly survive could allocate them old. §MM12.1 question 2.
+      objects mostly survive could allocate them old. §MM12.1 question 2:
+      nothing now (Gilbert, 2026-10-02).
 - [ ] **Parallel marking** (§NA38.1): `GC_MARKERS=4` takes `MapSum` from
       1.80 s to 1.51 s wall (node 1.46), at 1.97 s of CPU where it was 1.74;
       as built Boehm marks on one thread. Could be set in `geng_main` as D520

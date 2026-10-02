@@ -649,3 +649,94 @@ day:
 4. **Next.** *Leaning: D518's survey (§NA33.2) over the nursery, as D556
    ordered; parallel marking (D558) stays not now, Boehm now collecting 7–22
    times a program.*
+
+### MM12.2 · The decisions, 2026-10-02
+
+Gilbert took §MM12.1's first two leanings, and asked for the third to be
+looked at now (§MM13):
+
+- **D563 · The nursery is kept** as the runtime's allocator;
+  `-DGENG_NO_NURSERY` stays as `bench/memory`'s control.
+- **D564 · Nothing now for `undo`**: a program that keeps every version pays
+  a copy of each; pretenuring stays in the register with `undo` as its
+  measure.
+
+## MM13 · The `ANY` cycle, measured (2026-10-02)
+
+Gilbert asked, after §MM12, whether a program can produce §MM12's `ANY`
+cycle. It can, and it is the worst thing the nursery does.
+
+**The cycle.** An `ANY` object is old and never moved, so what it points at in
+the nursery is pinned (§MM12, step 1), and a chunk holding a pinned object is
+pushed to Boehm as a root, so what that object points at in Boehm is kept. If
+the young object reaches the `ANY` object back, directly or through old
+objects, each collector keeps it for the other, and neither ever frees it.
+
+**What can form it.** A Geng value cannot contain itself, so the back edge
+needs one of the scheduler's objects with an identity that is written after
+it is made: a `Source` (its waiting reader, its queue) or a process (its
+root, its frames, its wait). The shapes:
+
+1. **A reader parked on a `Source` nothing will emit into, abandoned, whose
+   frames reach the source**: source → `waiting` → wait → process → frame
+   (all `ANY`) → the continuation's closure (young, pinned) → source. A
+   server handing each connection a source and dropping it when the client
+   goes, without closing it, is this shape once per connection.
+2. **A `Source` dropped with events still queued, one of which reaches the
+   source**: source → queue (`ANY`) → event (young) → source.
+3. **A process parked on a wait nothing will answer, whose frames reach its
+   own `Process.Id`**.
+
+None forms where something cancels the wait: a race's loser is killed, and a
+kill cancels its reader, which clears `waiting`. A timer or a descriptor is
+reachable from the scheduler's statics, so is kept on node as here.
+
+**Measured.** `bench/memory`'s `CycleKept` is shape 1, 200,000 times, each
+iteration also making a 64-element array; `CycleFree` is the same with a
+continuation that does not hold its source, so no cycle (best of three):
+
+| | node | before the nursery | nursery | nursery, 16 MB |
+|---|---:|---:|---:|---:|
+| `CycleKept` | 0.17 s, 58 MB | 0.29 s, 11 MB | **2.05 s, 777 MB** | 2.00 s, 779 MB |
+| `CycleFree` | 0.16 s, 59 MB | 0.29 s, 12 MB | 0.45 s, 12 MB | 1.11 s, 22 MB |
+
+`CycleKept` keeps every reader, about 4 KB each with its process, frames and
+source, and slows as it grows, since every minor collection scans every
+`ANY` object Boehm has not freed. `CycleFree` shows a second cost of the same
+design that §MM12 did not measure: a program heavy in tasks allocates every
+scheduler object in Boehm with a disappearing link, out of the nursery's
+reach, and scans all of them at each minor collection; at a 16 MB budget
+fewer collections each scan far more of them.
+
+**What would remove it.**
+
+- **The scheduler's and the rows' objects precise** (§MM12's register
+  item). Each struct gets a `LAYOUT` table whose entries may mark a slot (a
+  pointer when its shape is `P`); an array of slots is an `ARRAY` whose
+  `pointers` says slots; `Print`'s row environments with a slot member get
+  the same table; the six `ANY` sites in `os` and `core` get theirs. Then
+  they are allocated young and copied like everything else, a pin comes only
+  from the stack and the statics, which are real roots, and no cycle spans
+  the two collectors. The price is the barrier: of `geng_rt.c`'s 109 stores
+  through a pointer, those into an object that may be old by then (a
+  process's root and stack, a source's queue and reader, a scope's results,
+  the run queue, the timer heap, the descriptor list) pass
+  `geng_write_barrier`, and `geng-c-gc`'s barrier mutation holds them as it
+  holds the transient's. It also gives task-heavy programs the nursery
+  (`CycleFree`).
+- **Boehm told which `ANY` objects it marks** (a kind of Boehm's own whose
+  mark procedure pushes the young objects an `ANY` object pins). Not enough:
+  a promoted object pointing at a pinned one also keeps it, and Boehm has no
+  hook for an ordinary object being marked, so the young object's referents
+  could be freed under it.
+- **Leaving it**: every program that abandons a parked reader leaks it.
+
+### MM13.1 · For Gilbert
+
+1. **Make the scheduler's and rows' structs precise and young**, with the
+   barrier on their stores, and retire `ANY` (a row outside the tree that
+   still hands one in is old and conservative, with this section as its
+   caveat). *Leaning: yes, next, before D518's survey.*
+2. **A gate for it.** *Leaning: `CycleKept` as a corpus case whose
+   `case.json` bounds its peak memory, a key `run.py` does not have yet, so
+   that a leak through the two collectors fails the corpus on `geng-c`.*
