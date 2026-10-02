@@ -6336,6 +6336,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       heavy in tasks is slower too (`CycleFree`, no cycle: 0.29 s → 0.45).
       Leaning (§MM13.1): precise, young scheduler and row structs with the
       barrier on their stores, next.*
+      *Decided 2026-10-02 as D565 and D566 (§MM13.2): precise, young
+      scheduler and row structs with the barrier on their stores, and
+      `CycleKept` as a corpus case bounded in memory. Not yet built.*
 - [ ] **Pretenuring for programs that keep what they make** (§MM12): `undo`
       copies every version once, 1.06 s → 1.48 with the nursery. A site whose
       objects mostly survive could allocate them old. §MM12.1 question 2:

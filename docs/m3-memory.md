@@ -740,3 +740,22 @@ fewer collections each scan far more of them.
 2. **A gate for it.** *Leaning: `CycleKept` as a corpus case whose
    `case.json` bounds its peak memory, a key `run.py` does not have yet, so
    that a leak through the two collectors fails the corpus on `geng-c`.*
+
+### MM13.2 · The decisions, 2026-10-02
+
+Gilbert took both of §MM13.1's leanings; nothing is built yet:
+
+- **D565 · The scheduler's and the rows' structs are made precise and
+  young**, and `ANY` retired: each struct's `LAYOUT` table may mark a slot (a
+  pointer when its shape is `P`), an array of slots is an `ARRAY` whose
+  `pointers` says slots, `Print`'s row environments with a slot member get
+  the same table, and `os`'s and `core`'s `ANY` sites get theirs. Every
+  store into one of them that may be old by then passes
+  `geng_write_barrier`, held by `geng-c-gc`'s barrier mutation. A row
+  outside the tree that still hands in `ANY` is allocated old and scanned
+  conservatively, with §MM13 as its caveat. Next, before D518's survey
+  (D556).
+- **D566 · `CycleKept` becomes a corpus case bounded in memory**: a new
+  `case.json` key for the peak resident memory a run may reach, which
+  `run.py` enforces, so that a leak through the two collectors fails the
+  corpus on `geng-c`. Built with D565, and it fails before D565 is built.
