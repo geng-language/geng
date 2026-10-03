@@ -51,6 +51,13 @@
 %% supervised `Task Never {}` (D368).
 -export([run/1, run/2, spawn_tree/2, kill_tree/1]).
 
+%% D567 · a source's tag, and the pass's floor and its budget in words a
+%% source. A binary over 64 bytes is reference-counted rather than copied.
+-define(SOURCE_TAG, <<0:520>>).
+-define(SOURCE_TAG_BYTES, 65).
+-define(PASS_FLOOR, 100).
+-define(PASS_WORDS, 256).
+
 %% D412 · a top-level value that is not a constant, computed once.
 -export([memo/2]).
 
@@ -75,9 +82,14 @@
 %%   {map, F, T}             a function and a task (D477): F applied to T's
 %%                           value, as a frame `{map, F}` a failure passes
 %%
-%% and one the scheduler builds for itself, which a step reads as a `[V]`:
+%% and three for a `Source` (D567):
 %%
-%%   {source_answer, Pid, V} an event a source handed to a reader (D377)
+%%   {source_next, S}        a read of the source `S`, a wait whose process
+%%                           the scheduler marks as parked on it
+%%   {source_answer, Pid, V} an event a source handed to a reader (D377),
+%%                           which a step reads as a `[V]`
+%%   {source_pass, S}        a new source `S`, which a step answers after the
+%%                           pass that frees unreachable sources has run
 %%
 %% A continuation is a Geng function value and is applied to one argument.
 %% ---------------------------------------------------------------------------
@@ -182,6 +194,8 @@ extern_binding(Label, Start) ->
 %%   geng_one      a tree of one's answer given in this process (§TT19)
 %%   geng_inplace  `{Parent}` while the tree is a tree of one, whose waits
 %%                 may be made in place (D470)
+%%   {geng_src, Pid}  a source this process made, and its tag (D567)
+%%   geng_srcs     how many there are, and when the next pass runs (D567)
 %%
 %% The process dictionary is per Erlang process by construction, which is
 %% exactly one scheduler, and `run/2` refuses a second in the same process.
@@ -280,6 +294,11 @@ run_tree(Task, Stack, Context, Parent) ->
 
 one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
 one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
+one({source_next, {geng_source, Pid, _}}, S, P, Done, C) ->
+    one({binding, fun(Answer) -> next_from(Pid, Answer) end}, S, P, Done, C);
+one({source_pass, V}, S, P, Done, C) ->
+    source_pass([V, S, C]),
+    one_unwind(ok, V, S, P, Done, C);
 one({fail, E}, S, P, Done, C) -> one_unwind(error, E, S, P, Done, C);
 one({and_then, K, T}, S, P, Done, C) -> one(T, [{ok, K} | S], P, Done, C);
 one({map, F, T}, S, P, Done, C) -> one(T, [{map, F} | S], P, Done, C);
@@ -553,6 +572,8 @@ scheduler_key(geng_direct) -> true;
 scheduler_key(geng_adopt) -> true;
 scheduler_key(geng_adopt_sleep) -> true;
 scheduler_key(geng_ctx) -> true;
+scheduler_key({geng_src, _}) -> true;
+scheduler_key(geng_srcs) -> true;
 scheduler_key(_) -> false.
 
 %% D404 · A tree in a process the runtime started for it (`spawn_tree`) owns
@@ -977,7 +998,9 @@ system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 %% ---------------------------------------------------------------------------
 %% §E18.2 · The step, and §E18.1's per-process state
 %%
-%%   root    the task this process is working on, or none once it is finished
+%%   root    the task this process is working on, or none once it is finished;
+%%           `waiting` while it waits, or `{reading, Pid}` while it waits on
+%%           the source `Pid` (D567)
 %%   stack   frames, innermost first: {ok, K}, {error, K}, {map, F} (D477) or
 %%           {release, Rel}
 %%   wait    the identity of the wait in progress, or none
@@ -1009,6 +1032,13 @@ step(Gid, P, {succeed, V}, Stack) ->
 %% follows gives nothing back (D377).
 step(Gid, P, {source_answer, _, V}, Stack) ->
     unwind(Gid, P, ok, [V], Stack);
+%% D567 · A read is a binding whose process says what it is parked on, so the
+%% pass can tell a reader nothing reaches from any other wait.
+step(Gid, P, {source_next, {geng_source, Pid, _}}, Stack) ->
+    wait_on(Gid, P, fun(Answer) -> next_from(Pid, Answer) end, Stack, {reading, Pid});
+step(Gid, P, {source_pass, V}, Stack) ->
+    source_pass([P, V, Stack]),
+    unwind(Gid, P, ok, V, Stack);
 step(Gid, P, {fail, E}, Stack) ->
     unwind(Gid, P, error, E, Stack);
 step(Gid, P, {map, F, T}, Stack) ->
@@ -1032,8 +1062,11 @@ step(Gid, P, {extern, Label, Start, _}, Stack) ->
 step(Gid, P, {extern, Label, Start}, Stack) ->
     step(Gid, P, extern_binding(Label, Start), Stack);
 step(Gid, P, {binding, Start}, Stack) ->
+    wait_on(Gid, P, Start, Stack, waiting).
+
+wait_on(Gid, P, Start, Stack, Root) ->
     Token = make_ref(),
-    put({gp, Gid}, P#{root := waiting, stack := Stack, wait := Token, cancel := none}),
+    put({gp, Gid}, P#{root := Root, stack := Stack, wait := Token, cancel := none}),
     Self = self(),
     %% An answer given in this process -- by a start function before it
     %% returns, by an extern the scheduler's receive calls back, by another
@@ -1323,22 +1356,25 @@ call_blocking(Fun) ->
 %% emitted into it filled a queue nobody could read (m2-interop.md §EI27.2).
 %% The root and not the creator, because a `Task.parallel` child may make a
 %% source and answer it to its parent.
+
+%%
+%% D567 · and before then, once nothing can reach it: a source is
+%% `{geng_source, Pid, Tag}`, and the scheduler that made it frees it, and the
+%% readers parked on it, when its pass finds it unreachable (below).
 %% ---------------------------------------------------------------------------
 
 source_new() ->
     {binding, fun(Answer) ->
         Root = root(),
-        Pid = spawn(fun() -> monitor(process, Root), source_loop_entry() end),
-        Answer({succeed, {geng_source, Pid}}),
+        Tag = binary:copy(?SOURCE_TAG),
+        Pid = spawn(fun() -> monitor(process, Root), source_loop_entry(Tag) end),
+        Answer(registered({geng_source, Pid, Tag})),
         none
     end}.
 
 %% Answers `[V]`, or `[]` once the source is closed and drained. A list and not
 %% a `Maybe`, so that nothing here names a Geng constructor (D254).
-source_next({geng_source, Pid}) ->
-    {binding, fun(Answer) ->
-        next_from(Pid, Answer)
-    end}.
+source_next(S) -> {source_next, S}.
 
 %% D430 · A source that has ended answers as a closed and drained one does. Only
 %% a reader outside the root's tree can ask one, since the tree ended with it: a
@@ -1354,7 +1390,7 @@ next_from(Pid, Answer) ->
 
 next_parked(Pid, Answer) ->
     Ref = make_ref(),
-    Pid ! {next, Ref, Answer},
+    Pid ! {next, Ref, self(), Answer},
     %% Cancelling a parked read is a handshake: the source may already have
     %% answered this reader, whose kill would take the event with it, so the
     %% source says which it was and puts a taken event back first. A source
@@ -1369,22 +1405,26 @@ next_parked(Pid, Answer) ->
         end
     end.
 
-source_close({geng_source, Pid}) ->
+source_close({geng_source, Pid, _}) ->
     {binding, fun(Answer) -> Pid ! close, Answer({succeed, #{}}), none end}.
 
 %% What an `erlang` extern is handed in place of the source itself: the two
 %% things an implementation may do to one, and not the source (F4).
-source_handle({geng_source, Pid} = S) ->
+%% Both hold the whole source, tag and all, so that a handle kept elsewhere
+%% keeps the source (D567).
+source_handle(S) ->
     #{emit => fun(V) -> emit(S, V) end,
-      close => fun() -> Pid ! close, ok end}.
+      close => fun() -> close(S) end}.
 
 %% The same handle for a `Source` whose type checks something: each event
 %% passes through `Check` in the emitting process, so a bad one is a boundary
 %% crash in the implementation that emitted it rather than a value no Geng code
 %% expects in the reader's (F3, D401).
-source_handle({geng_source, Pid} = S, Check) ->
+source_handle(S, Check) ->
     #{emit => fun(V) -> emit(S, Check(V)) end,
-      close => fun() -> Pid ! close, ok end}.
+      close => fun() -> close(S) end}.
+
+close({geng_source, Pid, _}) -> Pid ! close, ok.
 
 %% Emitting into a closed source is a no-op rather than an error: an event that
 %% arrives while a program is shutting down is the ordinary case.
@@ -1393,7 +1433,7 @@ source_handle({geng_source, Pid} = S, Check) ->
 %% is there answers `ok`, so an implementation that emits for as long as it is
 %% let (`Time.every`'s ticker) knows when to stop. A source is on its root's
 %% node, so an emitter on another node is always answered `ok`.
-emit({geng_source, Pid}, V) ->
+emit({geng_source, Pid, _}, V) ->
     case ended(Pid) of
         true -> closed;
         false -> Pid ! {emit, V}, ok
@@ -1410,9 +1450,15 @@ root() ->
         Root -> Root
     end.
 
-source_loop_entry() -> source_loop(queue:new(), none, false, none).
+%% The source keeps its tag for as long as it runs, so that the tag's count
+%% is the root's heap, this one's, and whatever else holds the source (D567).
+source_loop_entry(Tag) ->
+    put(geng_source_tag, Tag),
+    source_loop(queue:new(), none, false, none).
 
-%% `Last` is the reader answered most recently and what it was given. Under
+%% `Parked` is the reader waiting, as its reference, the Erlang process it
+%% waits in and its answer. `Last` is the reader answered most recently and
+%% what it was given. Under
 %% structured concurrency a cancelled reader's unpark arrives before any other
 %% reader can ask, since whoever cancels it waits for it (D107), so one is
 %% enough.
@@ -1424,11 +1470,11 @@ source_loop(Q, Parked, Closed, Last) ->
             case Parked of
                 none ->
                     source_loop(queue:in(V, Q), none, false, Last);
-                {Ref, Answer} ->
+                {Ref, _, Answer} ->
                     Answer({source_answer, self(), V}),
                     source_loop(Q, none, false, {Ref, V})
             end;
-        {next, Ref, Answer} ->
+        {next, Ref, From, Answer} ->
             case queue:out(Q) of
                 {{value, V}, Q2} ->
                     Answer({source_answer, self(), V}),
@@ -1437,12 +1483,12 @@ source_loop(Q, Parked, Closed, Last) ->
                     Answer({succeed, []}),
                     source_loop(Q, Parked, Closed, Last);
                 {empty, _} ->
-                    source_loop(Q, {Ref, Answer}, Closed, Last)
+                    source_loop(Q, {Ref, From, Answer}, Closed, Last)
             end;
         {unpark, Ref, From} ->
             From ! {unparked, Ref},
             case {Parked, Last} of
-                {{Ref, _}, _} -> source_loop(Q, none, Closed, Last);
+                {{Ref, _, _}, _} -> source_loop(Q, none, Closed, Last);
                 {_, {Ref, V}} -> source_loop(queue:in_r(V, Q), Parked, Closed, none);
                 _ -> source_loop(Q, Parked, Closed, Last)
             end;
@@ -1451,7 +1497,7 @@ source_loop(Q, Parked, Closed, Last) ->
         %% was emitted before the close.
         {push_front, V} ->
             case Parked of
-                {Ref, Answer} ->
+                {Ref, _, Answer} ->
                     Answer({source_answer, self(), V}),
                     source_loop(Q, none, Closed, {Ref, V});
                 none ->
@@ -1459,17 +1505,163 @@ source_loop(Q, Parked, Closed, Last) ->
             end;
         close ->
             case Parked of
-                {_, Answer} -> Answer({succeed, []});
+                {_, _, Answer} -> Answer({succeed, []});
                 none -> ok
             end,
             source_loop(Q, none, true, Last);
-        %% The root is gone, and every reader in its tree with it (D430). A
-        %% reader parked from outside the tree is told the source is closed.
+        %% The root is gone, and every reader in its tree with it (D430); or
+        %% the root's pass found nothing reaches the source (D567). A reader
+        %% parked from outside the tree, which may be on another node, is told
+        %% the source is closed, where a kill would leave it waiting. One in
+        %% the root's tree is not: the pass has erased it, and an answer would
+        %% only fill a mailbox the root may not read until much later.
         {'DOWN', _, process, _, _} ->
-            case Parked of
-                {_, Answer} -> Answer({succeed, []});
-                none -> ok
+            source_end(Parked, none);
+        {geng_source_end, Root} ->
+            source_end(Parked, Root)
+    end.
+
+source_end({_, Root, _}, Root) -> ok;
+source_end({_, _, Answer}, _) -> Answer({succeed, []}), ok;
+source_end(none, _) -> ok.
+
+%% ---------------------------------------------------------------------------
+%% D567 · The pass that frees sources nothing reaches (m3-memory.md §MM16)
+%%
+%% A source is an Erlang process and a reader parked on it an entry in this
+%% process's dictionary, and both are roots to the BEAM's collector, so an
+%% abandoned reader whose frames hold its source, or a source made and dropped
+%% whether it was closed or not, is kept until the root ends (§MM15). The
+%% scheduler traces them itself:
+%%
+%% - **Roots**: every dictionary entry but the registry and the readers parked
+%%   on a registered source, this process's mailbox, and what the step that
+%%   runs the pass has in hand.
+%% - **Edges**: a registered source's pid reached makes the readers parked on
+%%   it roots, and a reader's `Gid` reached makes its entry one.
+%% - **Escape**: the source's tag is a binary off any heap, counted once for
+%%   each heap, queue or table that holds it. This process's heap and the
+%%   source's own are two; a source whose count is above that has escaped, to
+%%   a `Task.parallel` child, an extern's process, a message, a table, and is
+%%   reached. Another node holds no count, which the record says (D370).
+%% - **Garbage**: a registered source not reached and not escaped, which is
+%%   told to end, and a reader parked on one, whose entry is erased. A reader with a
+%%   `release` frame or an `on_done` is never one: a `Gid` that left the heap
+%%   is not counted, and a kill naming it must still find what it releases.
+%%
+%% It runs when a source is made and the sources registered have reached
+%% `Due`: twice those the last pass left, or that many and a hundred more. An
+%% Erlang walk cannot see sharing, so the mark is held to a budget of words for
+%% each source made since the last pass; a mark over it keeps everything, and
+%% the next pass waits for twice as many sources, with twice the budget.
+%% ---------------------------------------------------------------------------
+
+%% The new source, registered, as the answer its binding gives: one that runs
+%% the pass first once enough sources have been made.
+registered({geng_source, Pid, Tag} = S) ->
+    put({geng_src, Pid}, Tag),
+    {N, Due, Base} = case get(geng_srcs) of
+        undefined -> {0, ?PASS_FLOOR, 0};
+        Srcs -> Srcs
+    end,
+    put(geng_srcs, {N + 1, Due, Base}),
+    case N + 1 >= Due of
+        true -> {source_pass, S};
+        false -> {succeed, S}
+    end.
+
+source_pass(InHand) ->
+    {N, _, Base} = get(geng_srcs),
+    Dict = get(),
+    Sources = maps:from_list([{Pid, Tag} || {{geng_src, Pid}, Tag} <- Dict]),
+    {Parked, ByPid, Roots} = parked(Dict, Sources, #{}, #{}, []),
+    {messages, Mailbox} = process_info(self(), messages),
+    %% Reading the dictionary is part of the pass's cost, a few words an entry.
+    Budget = ?PASS_WORDS * max(?PASS_FLOOR, N - Base) - 4 * length(Dict),
+    St0 = #{sources => Sources, parked => Parked, by_pid => ByPid, reached => #{}},
+    case mark([InHand, Mailbox | Roots], Budget, St0) of
+        over ->
+            put(geng_srcs, {N, 2 * N, Base});
+        {Left, St1} ->
+            Reached1 = maps:get(reached, St1),
+            Unreached = [Pid || Pid <- maps:keys(Sources), not is_map_key(Pid, Reached1)],
+            Escaped = [Pid || Pid <- Unreached, escaped(Pid)],
+            %% An escaped source makes its readers roots, and what they reach.
+            case mark(Escaped, Left, St1) of
+                over ->
+                    put(geng_srcs, {N, 2 * N, Base});
+                {_, St2} ->
+                    Reached = maps:get(reached, St2),
+                    [erase({gp, Gid}) || Gid <- maps:keys(Parked), not is_map_key(Gid, Reached)],
+                    Dead = [Pid || Pid <- Unreached, not is_map_key(Pid, Reached)],
+                    [begin erase({geng_src, Pid}), Pid ! {geng_source_end, self()} end || Pid <- Dead],
+                    L = N - length(Dead),
+                    put(geng_srcs, {L, max(L + ?PASS_FLOOR, 2 * L), L})
             end
+    end,
+    ok.
+
+%% The readers parked on a registered source, by `Gid` and by the source's pid,
+%% and every other entry as a root.
+parked([], _, Parked, ByPid, Roots) ->
+    {Parked, ByPid, Roots};
+parked([{{geng_src, _}, _} | Rest], Sources, Parked, ByPid, Roots) ->
+    parked(Rest, Sources, Parked, ByPid, Roots);
+parked([{geng_srcs, _} | Rest], Sources, Parked, ByPid, Roots) ->
+    parked(Rest, Sources, Parked, ByPid, Roots);
+parked([{{gp, Gid}, #{root := {reading, Pid}, on_done := none, killed := false,
+                     stack := Stack} = P} = E | Rest], Sources, Parked, ByPid, Roots) ->
+    case is_map_key(Pid, Sources) andalso not lists:keymember(release, 1, Stack) of
+        true ->
+            parked(Rest, Sources, Parked#{Gid => P},
+                   ByPid#{Pid => [Gid | maps:get(Pid, ByPid, [])]}, Roots);
+        false ->
+            parked(Rest, Sources, Parked, ByPid, [E | Roots])
+    end;
+parked([E | Rest], Sources, Parked, ByPid, Roots) ->
+    parked(Rest, Sources, Parked, ByPid, [E | Roots]).
+
+%% The walk, over a list of terms still to visit, answering `over` once it has
+%% visited more words than `Budget`, or the budget left and the state.
+mark(_, B, _) when B < 0 -> over;
+mark([], B, St) -> {B, St};
+mark([T | Rest], B, St) when is_tuple(T) ->
+    mark(tuple_to_list(T) ++ Rest, B - tuple_size(T) - 1, St);
+mark([[H | Tl] | Rest], B, St) ->
+    mark([H, Tl | Rest], B - 2, St);
+mark([T | Rest], B, St) when is_map(T) ->
+    mark(maps:keys(T) ++ maps:values(T) ++ Rest, B - 2 * map_size(T) - 1, St);
+mark([T | Rest], B, St) when is_function(T) ->
+    {env, Env} = erlang:fun_info(T, env),
+    mark(Env ++ Rest, B - length(Env) - 1, St);
+mark([T | Rest], B, #{sources := Sources, reached := Reached} = St) when is_pid(T) ->
+    case is_map_key(T, Sources) andalso not is_map_key(T, Reached) of
+        true ->
+            %% Whoever holds the source may emit into it, and wake its readers.
+            Readers = maps:get(T, maps:get(by_pid, St), []),
+            mark(Readers ++ Rest, B - 1, St#{reached := Reached#{T => true}});
+        false ->
+            mark(Rest, B - 1, St)
+    end;
+mark([T | Rest], B, #{parked := Parked, reached := Reached} = St) when is_reference(T) ->
+    case Parked of
+        #{T := P} when not is_map_key(T, Reached) ->
+            mark([P | Rest], B - 1, St#{reached := Reached#{T => true}});
+        _ ->
+            mark(Rest, B - 1, St)
+    end;
+mark([_ | Rest], B, St) ->
+    mark(Rest, B - 1, St).
+
+%% Whether anything but this process and the source holds the source's tag. A
+%% source that has ended holds nothing, and another binary of the tag's size on
+%% the source's heap can only make the count larger, which keeps more.
+escaped(Pid) ->
+    case process_info(Pid, binary) of
+        {binary, Bins} ->
+            lists:max([0 | [Refc || {_, ?SOURCE_TAG_BYTES, Refc} <- Bins]]) > 2;
+        undefined ->
+            false
     end.
 
 %% ---------------------------------------------------------------------------

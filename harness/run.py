@@ -1450,7 +1450,8 @@ class Case:
         process of the run was resident in to `peak`, so that a leak the
         output cannot show fails the case: `accept/source-abandoned-readers`,
         whose readers a runtime that keeps them holds a few KB each of
-        (`m3-memory.md` §MM13, D566)."""
+        (`m3-memory.md` §MM13, D566), and `accept/source-closed-freed`, whose
+        closed sources the BEAM kept until D567 (§MM16)."""
         if self.meta.get("peak-resident-mb") is None:
             return cmd
         peak.unlink(missing_ok=True)

@@ -1,0 +1,118 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Source
+  2 String
+
+main task
+
+
+once : Task.Internal.Task Basics.Never Basics.Int
+once =
+  app
+    Task.map
+    \event ->
+      case
+        event
+      of
+        Maybe.Nothing#1 ->
+          1i32
+        (Maybe.Just#0 _) ->
+          0i32
+
+    app
+      Task.andThen
+      \source ->
+        app
+          Task.andThen
+          \$0 ->
+            app
+              Task.map
+              Array.first
+              app
+                Source.nextPrim
+                source
+          app
+            Source.close
+            source
+      Source.new
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    let
+      $m0 =
+        prim i32_eq
+          n
+          0i32
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed
+            acc
+        Basics.False#1 ->
+          app
+            Task.andThen
+            \ended ->
+              app
+                Main.loop
+                prim i32_sub
+                  n
+                  1i32
+                prim i32_add
+                  acc
+                  ended
+            Main.once
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen
+    \total ->
+      app
+        Console.write
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  total
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        total
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      total
+
+        in
+          prim str_append
+            $n1
+            "
+"
+    app
+      Main.loop
+      100000i32
+      0i32
+

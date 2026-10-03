@@ -6358,6 +6358,20 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       entries, with a refc-binary tag on each source as its escape test (its
       count is the number of heaps, queues and tables that hold it); a
       hibernated source is about 1,020 B. §MM15.1's three questions, open.
+      *Decided and built 2026-10-02 as D567 (§MM15.2, §MM16): a closed source
+      cannot end by itself, since a read may be on its way to it, so the pass
+      frees closed sources too. Sources are tagged and registered, a reader
+      parks as `{reading, Pid}`, and a pass every hundred sources or more
+      (doubling with what it leaves, a budget of 256 words a source) ends
+      what it does not reach. `accept/source-closed-freed`: 350–360 MB to
+      81–86 on `geng-beam`; `source-abandoned-readers`: 572–583 MB to
+      114–119, under the case's own 150, and its record is gone. Left: a
+      source's pid on another node, readers with release frames, sources a
+      `Task.parallel` child made.*
+- [ ] **Hibernating an idle source on the BEAM** (D568, `m3-memory.md`
+      §MM15): 2,824 B to 1,016–1,048 a source process; what waking costs an
+      event was not measured. Not now: since D567 it would shrink only the
+      sources a program really holds.
 - [ ] **Pretenuring for programs that keep what they make** (§MM12): `undo`
       copies every version once, 1.06 s → 1.48 with the nursery. A site whose
       objects mostly survive could allocate them old. §MM12.1 question 2:

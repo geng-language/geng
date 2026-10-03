@@ -1,0 +1,45 @@
+module Main exposing (main)
+
+import Console
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| A source made, closed, read once (a closed and drained source answers
+`Nothing`) and dropped, 100,000 times. Nothing holds any of them once the next
+is made, so a runtime that keeps a closed source until the tree that made it
+ends grows by a few KB a source, which `case.json`'s bound on peak memory
+catches (`docs/m3-memory.md` §MM15, D567).
+-}
+once : Task Never Int
+once =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Source.close source
+                    |> Task.andThen (\_ -> Source.next source)
+            )
+        |> Task.map
+            (\event ->
+                when event is
+                    Nothing ->
+                        1
+
+                    Just _ ->
+                        0
+            )
+
+
+loop : Int -> Int -> Task Never Int
+loop n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        once |> Task.andThen (\ended -> loop (n - 1) (acc + ended))
+
+
+main : Task Never {}
+main =
+    loop 100000 0
+        |> Task.andThen (\total -> Console.write (String.fromInt total ++ "\n"))

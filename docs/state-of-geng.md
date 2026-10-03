@@ -233,7 +233,7 @@ crashing (`warts.md` X16).
   `Time.cancel` (D260). A `Source` has one reader, which is not enforced
   (D245), and lasts as long as the tree that made it: on the BEAM it ends
   with the Erlang process running that tree, and a timer delivering into it
-  stops (D430).
+  stops (D430); before that if nothing can reach it (D567).
 - **`Console`** is `core`'s: `write` and `writeErr : String -> Task x {}`,
   adding no newline and completing when the write has landed (D259).
 - **`core` shrank.** `Crypto` and `Stream` are the packages

@@ -10,7 +10,8 @@ reuse, D518's transient and a nursery in front of Boehm would each move.
 | `runtime/mem.c`, `runtime/bump.h` | the variants that stand in front of the runtime's allocator |
 | `src/` | three programs of the survey's own, `Cache`, `Undo`, `Records`, and §MM13's two, `CycleKept` and `CycleFree`: readers abandoned on a `Source`, with and without a cycle through what were the scheduler's `ANY` objects until D565 (§MM14) |
 | `model/dict.c` | core's `Dict` by hand in C under all three arms, over `map_sum`, `cache` and `undo` |
-| `beam/` | §MM15's probes on the BEAM: `Parked.geng` (the case `accept/source-abandoned-readers`, then a sleep) and `Closed.geng` (sources made and closed), built by `beam/run.sh`, which runs `beam_parked.erl`'s `split`, `trace`, `procs`, `refc` and `closed` in a memory-capped `erl` |
+| `beam/` | §MM15's probes on the BEAM: `Parked.geng` (the case `accept/source-abandoned-readers`, then a sleep) and `Closed.geng` (sources made and closed), built by `beam/run.sh`, which runs `beam_parked.erl`'s `split`, `trace`, `procs`, `refc` and `closed` in a memory-capped `erl`; they ran against the runtime before D567 (§MM16), and `trace` reads that runtime's shapes |
+| `beam/` (§MM17) | `beam_remote.erl`, two nodes: a source whose `emit` only another node holds (Example A), and a reader on another node of a source the pass ends (Example B); `KilledLater.geng`, a bracketed reader whose `Process.Id` is kept only in an ETS table, killed after a pass. Built and run by hand, as §MM17 says |
 
 The programs are `bench/js-languages`' `MapSum` and `WordCount`,
 `bench/native-self`'s self-compile, `bench/native-fmt`'s formatter, and the

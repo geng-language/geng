@@ -564,7 +564,10 @@ Rules:
   §EI28). On the BEAM that is the Erlang process running the outermost tree — a
   server, `main`'s, a worker's, or the Erlang caller of a library root, and a
   `Task.parallel` child is handed its parent's — and the source ends with it,
-  open or not. Every Geng reader of it has ended too. An implementation's `emit`
+  open or not. Every Geng reader of it has ended too. It may end sooner, once
+  nothing can reach it: the scheduler that made it frees a source that no Geng
+  process, message, other process or table holds, and the readers parked on it
+  (D567, `m3-memory.md` §MM16), which no program on one node can observe. An implementation's `emit`
   into an ended source is dropped and answers `closed` where it answers `ok`
   otherwise, so an implementation that emits for as long as it is let —
   `Time.every`'s ticker — stops there instead of filling a queue nobody can

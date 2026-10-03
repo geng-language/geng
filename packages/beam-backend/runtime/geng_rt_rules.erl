@@ -206,7 +206,7 @@ lost_once(I) ->
     Meet = spawn_link(fun meet/0),
     {ok, R} =
         run(with_source(fun(S) ->
-            {geng_source, Source} = S,
+            {geng_source, Source, _} = S,
             Emit = geng_rt:binding(fun(A) ->
                 spawn(fun() ->
                     busy((I rem 100) * 4),
@@ -445,7 +445,7 @@ finish(Root) ->
     Root ! finish,
     receive {'DOWN', M, process, _, _} -> ok end.
 
-source_alive({geng_source, Pid}) ->
+source_alive({geng_source, Pid, _}) ->
     timer:sleep(20),
     is_process_alive(Pid).
 
@@ -502,6 +502,115 @@ lifetime_rows() ->
             exit(Root, kill),
             timer:sleep(200),
             is_process_alive(Child)
+        end).
+
+%% ---- D567 · the pass that frees sources nothing reaches -----------------------
+
+%% `N` sources made one after another in one tree, `Each` run on each, and every
+%% source's pid sent to this process, which holds no count of its tag. Answers
+%% how many of the pids are still alive once the tree has made them all, and
+%% how many Geng processes the tree's dictionary holds, `main`'s among them
+%% once it has more than one, before the root ends.
+sources_left(N, Each) -> sources_left(N, task_succeed(#{}), Each).
+
+%% The same, with `Before` run first, in the same tree.
+sources_left(N, Before, Each) ->
+    Self = self(),
+    Report = fun({geng_source, Pid, _} = S) ->
+        geng_rt:binding(fun(A) -> Self ! {made, Pid}, A(task_succeed(S)), none end)
+    end,
+    Loop = fun Loop(0) -> task_succeed(#{});
+               Loop(K) -> task_and_then(fun(S) -> then(Each(S), Loop(K - 1)) end,
+                                        task_and_then(Report, geng_rt:source_new()))
+           end,
+    Root = spawn(fun() ->
+        {ok, _} = run(then(Before, then(Loop(N), geng_rt:binding(fun(A) ->
+            Self ! {entries, length([K || {{gp, _} = K, _} <- get()])},
+            A(task_succeed(#{})),
+            none
+        end)))),
+        Self ! done,
+        receive finish -> ok end
+    end),
+    Pids = [receive {made, P} -> P after 5000 -> error(no_source) end || _ <- lists:seq(1, N)],
+    Entries = receive {entries, E} -> E after 5000 -> error(no_entries) end,
+    receive done -> ok after 5000 -> error(not_done) end,
+    timer:sleep(20),
+    Alive = length([P || P <- Pids, is_process_alive(P)]),
+    finish(Root),
+    {Alive, Entries}.
+
+pass_rows() ->
+    row("1,000 sources made and dropped in a tree of one: the pass at the last ends the rest",
+        {1, 0},
+        fun() -> sources_left(1000, fun(S) -> geng_rt:source_close(S) end) end),
+
+    %% The tree's entries are `main`'s and the sleeping process's.
+    row("1,000 sources made and dropped while another Geng process sleeps",
+        {1, 2},
+        fun() ->
+            sources_left(1000, geng_rt:task_spawn(sleep(1000)), fun(_) -> task_succeed(#{}) end)
+        end),
+
+    %% A process slept beside each source: by the last pass the dictionary is
+    %% more than a hundred sources' budget can walk, so the pass keeps
+    %% everything, and the sources since the one before it are left.
+    row("a pass over its budget keeps every source",
+        {99, 1001},
+        fun() ->
+            sources_left(1000, fun(_) -> geng_rt:task_spawn(sleep(1000)) end)
+        end),
+
+    row("a source another process holds is kept, its tag counted there",
+        {1000, 0},
+        fun() ->
+            sources_left(1000, fun(S) ->
+                geng_rt:binding(fun(A) ->
+                    spawn(fun() -> receive never -> S after 1000 -> ok end end),
+                    A(task_succeed(#{})),
+                    none
+                end)
+            end)
+        end),
+
+    %% `source-abandoned-readers`, in a tree: each reader's frames hold its
+    %% source, and the pass frees the readers and their sources alike. Left
+    %% are `main`'s entry and the last reader, whose source is the one the
+    %% pass ran for.
+    row("1,000 readers parked and abandoned: the pass ends their sources and erases them",
+        {1, 2},
+        fun() ->
+            sources_left(1000, fun(S) ->
+                geng_rt:task_spawn(task_and_then(fun(_) -> geng_rt:source_close(S) end,
+                                                 geng_rt:source_next(S)))
+            end)
+        end),
+
+    %% Whoever holds a source may emit into it, so a source reached, here by
+    %% its tag's count, keeps the readers parked on it.
+    row("readers parked on sources another process holds are kept",
+        {1000, 1001},
+        fun() ->
+            sources_left(1000, fun(S) ->
+                then(geng_rt:binding(fun(A) ->
+                         spawn(fun() -> receive never -> S after 1000 -> ok end end),
+                         A(task_succeed(#{})),
+                         none
+                     end),
+                     geng_rt:task_spawn(geng_rt:source_next(S)))
+            end)
+        end),
+
+    %% A kill naming the reader's Id, which may have left the heap, must still
+    %% find its release handler.
+    row("an abandoned reader with a release frame is kept, and its source",
+        {1000, 1001},
+        fun() ->
+            sources_left(1000, fun(S) ->
+                geng_rt:task_spawn(task_bracket(task_succeed(#{}),
+                                                fun(_) -> task_succeed(#{}) end,
+                                                fun(_) -> geng_rt:source_next(S) end))
+            end)
         end).
 
 %% ---- D283 · task_spawn and task_kill ------------------------------------------
@@ -1286,6 +1395,7 @@ main() ->
     process_flag(trap_exit, true),
     source_rows(),
     lifetime_rows(),
+    pass_rows(),
     scope_rows(),
     parallel_rows(),
     process_rows(),

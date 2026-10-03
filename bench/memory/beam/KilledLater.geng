@@ -1,0 +1,52 @@
+module KilledLater exposing (main)
+
+import Beam.Table as Table exposing (Table)
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| A reader inside a `Task.bracket`, parked on a source nothing emits into,
+whose `Process.Id` is kept only in an ETS table: the Geng heap holds neither the
+Id nor the source. 300 sources are made, so the pass runs, and then the Id is
+read back and killed, which must run the release handler and print `released`
+(`docs/m3-memory.md` §MM17). Run on the BEAM only: it uses `Beam.Table`.
+-}
+worker : Source Int -> Task Never {}
+worker source =
+    Task.bracket (Task.succeed {})
+        (\_ -> Console.write "released\n")
+        (\_ -> Source.next source |> Task.map (\_ -> {}))
+
+
+churn : Int -> Task Never {}
+churn n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Source.new |> Task.andThen (\_ -> churn (n - 1))
+
+
+main : Task Never {}
+main =
+    Table.new { access = Table.Protected, readConcurrency = False, writeConcurrency = False }
+        |> Task.andThen
+            (\table ->
+                Source.new
+                    |> Task.andThen (\source -> Process.spawn (worker source))
+                    |> Task.andThen (\id -> Table.set "worker" id table)
+                    |> Task.andThen (\_ -> churn 300)
+                    |> Task.andThen (\_ -> Table.get "worker" table)
+                    |> Task.andThen
+                        (\found ->
+                            when found is
+                                Just id ->
+                                    Console.write "killing\n" |> Task.andThen (\_ -> Process.kill id)
+
+                                Nothing ->
+                                    Console.write "no id\n"
+                        )
+                    |> Task.andThen (\_ -> Console.write "done\n")
+            )

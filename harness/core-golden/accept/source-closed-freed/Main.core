@@ -1,0 +1,97 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+main task
+
+
+once : Task.Internal.Task Basics.Never Basics.Int
+once =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Basics.apR
+            app
+              Source.close
+              source
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Source.next
+                  source
+    app
+      Task.map
+      \event ->
+        case
+          event
+        of
+          Maybe.Nothing#1 ->
+            1i32
+          (Maybe.Just#0 _) ->
+            0i32
+
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          acc
+      Basics.False#1 ->
+        app
+          Basics.apR
+          Main.once
+          app
+            Task.andThen
+            \ended ->
+              app
+                Main.loop
+                app
+                  Basics.$i$Num$Int$sub
+                  n
+                  1i32
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  ended
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Main.loop
+      100000i32
+      0i32
+    app
+      Task.andThen
+      \total ->
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              total
+            "
+"
+

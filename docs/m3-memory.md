@@ -864,7 +864,8 @@ about 10% slower on node, so the ratio to node is the comparison:
 ### What it does not do
 
 - **The BEAM** keeps an abandoned reader, as above, and always will; the
-  record says so.
+  record says so. *(It does not since D567: a pass of the scheduler's own
+  frees it, §MM16.)*
 - **A row outside the tree** that hands in `ANY` still forms the cycle.
 
 **Gates.** The ten other than `fmt-fuzz` pass (4,848 s), but for three on the
@@ -1048,3 +1049,398 @@ which was not measured.
    so its `divergence.txt` goes. *Leaning: yes, after 1. Until then the
    record's `resolved-by` should say §MM15 rather than "never".*
 3. **Hibernation.** *Leaning: no, not now; registered with its number.*
+
+### MM15.2 · The decisions, 2026-10-02
+
+Gilbert took the three leanings. The first one's premise failed when it was
+checked before building, and with his agreement it folded into the second:
+
+- **A closed, drained source cannot end by itself.** A read may already be on
+  its way: the reader asks `is_process_alive` and then sends `{next, ...}`, and
+  a source that ends between the two drops the message, so the reader waits
+  forever. It happens in one Erlang process too, in the ordinary order: emit,
+  close, then read until `Nothing`, with the `close` still in the source's
+  mailbox when the next read checks. Before this a source ended only with its
+  root, and every reader with it. Closing the gap means every read watching
+  its source with a monitor, which costs 0.28 µs on a bare 0.35 µs round trip
+  (`monitor` and `demonitor`, measured), on every read of every program. And
+  `Last` cannot tell when it has been consumed: every source that ever
+  delivered an event has it set, so keeping a source open while it is set
+  keeps nearly all of them.
+- **D567 · A pass of the scheduler's own frees the sources nothing reaches,
+  and the readers parked on them**, closed or not: a source nobody holds
+  cannot be sent a `next`, and a reader holding an event it has not stepped
+  reaches its source, so neither gap arises. As §MM15 laid it out: readers
+  recorded with their source when they park, sources tagged, a doubling
+  trigger with a floor, a budget on the mark, readers with release frames or
+  a waiter left alone. With it, a corpus case of 100,000 sources made and
+  closed under a `peak-resident-mb` that fails on `geng-beam` before it; and
+  `source-abandoned-readers` passes on `geng-beam` under its own bound, so its
+  `divergence.txt` goes.
+- **D568 · Hibernating an idle source: not now**, registered with §MM15's
+  number (2,824 B to 1,016–1,048 a source).
+
+## MM16 · The pass that frees unreachable sources (D567), 2026-10-02
+
+Built as §MM15.2 decided, in `geng_rt.erl`; nothing outside the BEAM's
+runtime changes.
+
+### How it is built
+
+- **A source is `{geng_source, Pid, Tag}`**, `Tag` a fresh 65-byte binary
+  (`binary:copy`), which the source process keeps in its dictionary for as long
+  as it runs. The scheduler that made it registers it, `{geng_src, Pid} =>
+  Tag` in its own dictionary, with a count. `source_handle`'s `close` holds the
+  whole source now, where it held the pid, so a handle kept elsewhere counts.
+- **A read is a node of its own**, `{source_next, S}`, a binding whose process
+  is entered with `root => {reading, Pid}` where any other wait has `waiting`.
+  The pass tells a parked reader by that, and §MM15's prototype's 205 ms of
+  classifying closures goes.
+- **When it runs.** `source_new` answers `{source_pass, S}` instead of
+  `{succeed, S}` once the sources registered reach the next due count; the step
+  that takes it runs the pass and then goes on with `S`, in a tree of one
+  (`one/5`) or in the scheduler (`step/4`), so it always runs at the top of a
+  step, with what that step has in hand as roots. Due is twice what the last
+  pass left, or that and 100 more. A program that makes no sources never runs
+  it.
+- **The mark** is §MM15's: roots are every dictionary entry but the registry
+  and the readers parked on a registered source (none with a `release` frame,
+  none with an `on_done`, none killed), the mailbox, and the step's own
+  values; a registered source's pid reached makes its readers roots, a
+  reader's `Gid` reached makes its entry one. Every source still unreached is
+  then asked for its tag's count (`process_info(Pid, binary)`); one above 2 has
+  escaped, is reached, and its readers are marked from too.
+- **The budget** is 256 words a source made since the last pass that finished
+  (at least the floor's), less four words for each dictionary entry read. A
+  mark over it keeps everything, and the next pass comes at twice the sources,
+  with the budget that many make.
+- **What it frees**: a reader's entry is erased; a source's registration is,
+  and the process is sent `{geng_source_end, Root}`, which it takes as it
+  takes its root's `'DOWN'`: a reader parked from outside the tree is answered
+  `Nothing` (D430), and it ends. A kill, as first built, left such a reader
+  waiting forever (§MM17, Example B). A reader in the root's own tree is not
+  answered: the pass has erased it. Answering it too, in a first version of
+  the fix, put an answer in the root's mailbox for every reader freed, and
+  `source-abandoned-readers`, whose `main` never waits and so never reads its
+  mailbox, peaked at 278–294 MB, every pass copying a mailbox that grew and
+  going over its budget. So a reader's `next` now says which Erlang process it
+  waits in, and the source answers only one that is not the root.
+
+### The floor
+
+§MM15 proposed a thousand; measured over `source-abandoned-readers` on this
+machine (16 schedulers), the floor decides the peak, not because the garbage
+is large (a hundred readers are 540 KB) but because the more sources are alive
+at once, the more of them run on other schedulers, each with allocator
+instances of its own:
+
+| floor | peak RSS, MB | wall, ms |
+|---:|---:|---:|
+| 100 | 116–118 | 1,198–1,216 |
+| 250 | 159–164 | 1,202–1,219 |
+| 500 | 139–150 | 1,310–1,311 |
+| 1,000 | 162–168 | 1,401–1,446 |
+
+At a floor of 1,000 the same program peaks at 87 MB under `+S 1`, 111 under
+`+S 4` and 182 under the default 16, with `erlang:memory` never above 69 MB.
+An idle `erl` is 79–84 MB. **The floor is 100.** The per-source bound on the
+pass's cost is the budget's, which the floor does not change.
+
+**The peak no longer grows with the readers**: at a floor of 1,000 it was
+155–158 MB at 30,000 readers, 173–182 at 100,000 and 172 at 300,000, where
+before it grew by 5.4 KB a reader.
+
+### How it is held
+
+| | before (core `7747ad7`'s runtime) | after |
+|---|---|---|
+| `accept/source-closed-freed`, new: 100,000 sources made, closed, read to `Nothing` | `geng-beam` fails, 350–360 MB, 0.56–0.58 s | 81–86 MB, 0.64–0.66 s |
+| `accept/source-abandoned-readers` | 572–583 MB, 1.34–1.35 s, under its `divergence.txt`'s 800 | 114–121 MB, 1.18–1.24 s, under the case's 150; the record is gone |
+
+Both under a bound of 150 MB; `geng-c` peaks at 13 MB on both, node at 56 and
+58. The closed case costs about 0.9 µs a source more: its tag, its
+registration and, once a hundred sources, the escape test of each.
+
+`geng_rt_rules` has seven rows more (98): a thousand sources made and dropped
+in a tree of one, and beside a sleeping process, leave one alive; a pass over
+its budget keeps everything (a process slept beside each source, so the last
+pass's hundred sources cannot walk them); a source another process holds is
+kept; a thousand abandoned readers are erased and their sources ended; readers
+parked on sources another process holds are kept; an abandoned reader with a
+release frame is kept, and its source. Broken on purpose, each against the
+rules:
+
+| broken | rows that fail |
+|---|---|
+| the escape test answers "not escaped" | a source another process holds |
+| a release frame does not keep a reader | the reader with a release frame |
+| a reached source does not reach its readers | readers on sources another process holds |
+| the pass never runs | the four that free something |
+
+### What it does not do
+
+- **Another node.** A source's pid sent to another node holds no count of its
+  tag here. If the pass ends it, an `emit` from there answers `ok` and is
+  lost and a read from there answers `Nothing`, as D430 already answers for a
+  source that has ended. A source handed on in a message is something nothing
+  promises (D370).
+- **A reader with a release frame or a waiter**, abandoned, is kept as before:
+  its `Gid` may have left the heap, and a kill naming it must still find its
+  release handler. Node keeps such a reader too, and never runs its handler.
+- **A source made by a `Task.parallel` child** is registered in the child's
+  scheduler, and only that scheduler's passes free it; once the child has
+  answered, the source is its parent's to hold, and is kept until the root
+  ends, as before.
+- **A shared structure a pass walks many times** goes over the budget, and
+  the program leaks as before until the doubling gives a pass enough.
+
+## MM17 · What D567 leaves: a source held on another node, and a reader with a release handler (report, 2026-10-02)
+
+Gilbert asked for these two explained with examples before deciding anything
+about them. Both come from the same fact: **the pass can only see what is on
+this node's heaps.** It decides that a source or a reader is garbage when
+nothing it can see holds it, and two kinds of holder are invisible to it. For
+the first kind, D567 as built can free something a program still uses. For the
+second, it already declines, at the price of a leak.
+
+Both programs below were run; `bench/memory/beam` keeps them
+(`beam_remote.erl`, `KilledLater.geng`).
+
+### How the pass decides, in one paragraph
+
+A source is garbage when (1) the mark does not reach it from anything in the
+tree — the Geng processes that are not parked readers, the scopes, the
+mailbox — and (2) its tag's count says nobody else holds it. The tag is a
+65-byte binary, which the BEAM keeps off any heap and counts: one for every
+process heap, message queue or ETS table on **this node** that holds it. The
+tree's own heap is one, the source's process is another, so a count above 2
+means a third holder: a `Task.parallel` child, an extern's process, a message
+in flight, a table. A reader parked on a garbage source is garbage too, unless
+it has a `release` frame (or is the tree's main process, the only one with an
+`on_done`).
+
+### 1 · A source held on another node
+
+**Why the count misses it.** When a term holding the tag is sent to another
+node, the binary is copied into that node's memory. The copy there has a count
+of its own; the count here does not change. So a source whose only holder
+outside the tree is on another node has a count of 2 and looks unreached.
+
+**How a source gets to another node.** Two ways, both ordinary:
+
+- **An extern is handed it.** An `erlang` row never receives the source
+  itself; it receives F4's handle, a map of `emit` and `close` functions, each
+  holding the whole source (`geng_rt:source_handle`). What the implementation
+  does with the handle is its own business, including giving `emit` to a
+  process on another node: a cluster-wide publish/subscribe, a registry, a
+  remote feed.
+- **Geng code sends it.** Every Geng type has an `Outbound` instance, so a
+  record holding a `Source` can go out with `Beam.Process.send`,
+  `Beam.Client.call` or `cast`, to a pid on any node. A `Source` crosses
+  `Outbound` as the term it is, `{geng_source, Pid, Tag}`; a function or a
+  `Task` crosses with whatever its closure holds, a source included.
+
+**Example A: a listener fed from another node (measured).** The program, in
+the shape an application would have it, with a hypothetical extern
+`Cluster.subscribe` whose implementation gives the handle's `emit` to a relay
+on another node:
+
+```
+main : Task Never {}
+main =
+    Source.new
+        |> Task.andThen
+            (\prices ->
+                Cluster.subscribe "prices" prices
+                    |> Task.andThen (\_ -> Process.spawn (printEach prices))
+            )
+        |> Task.andThen (\_ -> serveRequests)
+
+
+printEach : Source Price -> Task Never {}
+printEach prices =
+    Source.next prices
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just price ->
+                        Console.write (show price) |> Task.andThen (\_ -> printEach prices)
+
+                    Nothing ->
+                        Task.succeed {}
+            )
+```
+
+`main` drops the `Process.Id` of `printEach` and the source once both are
+started, which is the normal way to write a background listener. From then on
+only `printEach`'s own frames hold `prices`, and `printEach` is parked on it.
+On the node itself, then, the pair is exactly an abandoned reader:
+`printEach`'s `Id` is held by nobody, its source is reached only through it,
+and the tag's count is 2. The only holder is the relay on the other node,
+which the pass cannot see. When `serveRequests` has made enough sources for a
+pass to run, the pass erases `printEach` and kills the source. The relay's
+`emit` goes on answering `ok` (a pid on another node is never "ended" to it,
+D430), and the events vanish. **The listener stops, silently.**
+
+`beam_remote.erl` is that program written directly against `geng_rt`: node b
+keeps the `emit` function and calls it every 20 ms, and node a's tree counts
+the events its reader receives in the 300 ms before 300 sources are made and
+the 300 ms after:
+
+| runtime | holder of `emit` | events before the pass | events after |
+|---|---|---:|---:|
+| before D567 | node b only | 12 | 15 |
+| D567 | node b only | 12 | **0** |
+| D567 | node b, and a process on node a | 13 | 15 |
+
+The third row is why the first way is not always broken: an implementation
+that keeps a local process holding the handle (as `pg` needs a local pid to
+join a group) gives the tag a third count, and the source is kept.
+
+On node and natively there is no other node, so neither has this case.
+
+**Example B: a reader on another node (measured, and fixed).** Node a sends a
+source to node b (with `Beam.Process.send` in a program; `beam_remote:a_reader`
+sends it directly); node b's reader reads it, parked on node a's source
+process. Node a's tree no longer holds the source, makes 300 sources, and its
+root ends three seconds later. The pass on node a sees a count of 2 and ends
+the source. Node b's reader asked with a `{next, ...}` message and waits for
+the answer:
+
+| runtime | what node b's reader gets |
+|---|---|
+| before D567 | `Nothing`, when node a's root ends (3.26 s) |
+| D567 as first built, the source killed | nothing: still waiting at 5 s, and forever |
+| D567, the source told to end | `Nothing`, when the pass runs (0.27 s) |
+
+A kill skipped the clause in which a source answers a parked reader `Nothing`
+before it ends, which D430 runs when the root goes. The source is now sent
+`{geng_source_end, Root}` and runs that clause for a reader outside the root
+(§MM16, "What it frees"). Nothing on node a can tell the
+difference, since a parked reader there is an erased entry by then and its
+answer is dropped. This one was a defect in D567, and it is fixed in the same
+commit. The reader's events are still lost if node a meant to emit into the
+source from somewhere the pass cannot see, which is Example A.
+
+**What could be done.**
+
+- **Turn the pass off on a distributed node** (`erlang:is_alive()`). It is
+  sound and costs one call. But every Geng release starts with `-sname <app>`
+  (`geng_release.erl`), so it turns the pass off in every deployed program,
+  which is where a server that makes a source per request runs. Not this.
+- **Doors.** A source can only get to another node through a door the
+  runtime can see: the handle (`source_handle`), or a value going out through
+  `Outbound`. A source that passes a door is marked escaped in its registry
+  entry for good, and the pass treats it as reached. The handle's door costs
+  nothing to watch, since `source_handle` is the runtime's own function. The
+  `Outbound` door is generated per type: a type that can hold a source (a
+  record or custom type with a `Source` in it) walks the value as it converts
+  it, and every other type, the large majority, costs nothing. **The hole is
+  a function or a `Task` going out**, whose closure may hold a source that no
+  type shows; walking every function sent anywhere is the cost D567 avoided.
+  Marking every registered source escaped when any function or `Task` goes
+  out through `Outbound` is sound, and cheap where nothing like that is sent.
+- **Leave it, documented.** D370 already says a source handed on in a message
+  is something nothing promises. But Example A goes through no message the
+  program wrote: it is an extern doing what F4 lets it do.
+
+*Leaning: doors, the handle's first (it is Example A, and costs nothing),
+then `Outbound`'s, with any function or `Task` going out marking every source
+escaped.*
+
+### 2 · An abandoned reader with a release handler
+
+**What a `Process.Id` is on the BEAM.** A `make_ref()`, the key of the Geng
+process's entry in its tree's dictionary. A reference is not counted the way
+a large binary is: copies of it on other heaps, in queues or in tables leave
+no trace here. And like any value it can leave the heap: `Beam.Table.set`
+puts it in an ETS table, `Beam.Process.send` in another process's mailbox, an
+extern anywhere.
+
+**Why only a release handler matters.** The one thing a `Process.Id` lets
+anyone do is `Process.kill` it. Killing a parked reader with no release frame
+cancels its wait and does nothing else: if the pass has already erased it,
+the kill finds nothing and answers `{}`, and nobody can tell. Killing one with
+a release frame runs its release handler, which can be seen (a file closed, a
+line written). So a reader with a release frame is never taken by the pass:
+its `Id` may be somewhere the pass cannot see, waiting to be killed. (The
+tree's main process is never taken either: it is the only process with an
+`on_done`, someone waiting for its result.)
+
+**Example (measured).** `KilledLater.geng`, which runs on the BEAM only,
+since it uses `Beam.Table`:
+
+```
+worker : Source Int -> Task Never {}
+worker source =
+    Task.bracket (Task.succeed {})
+        (\_ -> Console.write "released\n")
+        (\_ -> Source.next source |> Task.map (\_ -> {}))
+
+
+main : Task Never {}
+main =
+    Table.new { access = Table.Protected, readConcurrency = False, writeConcurrency = False }
+        |> Task.andThen
+            (\table ->
+                Source.new
+                    |> Task.andThen (\source -> Process.spawn (worker source))
+                    |> Task.andThen (\id -> Table.set "worker" id table)
+                    |> Task.andThen (\_ -> churn 300)
+                    |> Task.andThen (\_ -> Table.get "worker" table)
+                    |> Task.andThen
+                        (\found ->
+                            when found is
+                                Just id ->
+                                    Console.write "killing\n" |> Task.andThen (\_ -> Process.kill id)
+
+                                Nothing ->
+                                    Console.write "no id\n"
+                        )
+                    |> Task.andThen (\_ -> Console.write "done\n")
+            )
+```
+
+`churn 300` makes and drops 300 sources, so the pass runs while `worker` is
+parked. At that moment the Geng heap holds neither `worker`'s `Id` (it is in
+the table) nor its source (only `worker`'s frames hold it), so without the rule
+`worker` is an abandoned reader like any other:
+
+| runtime | output |
+|---|---|
+| before D567 | `killing`, `released`, `done` |
+| D567 | `killing`, `released`, `done` |
+| D567 with the release-frame rule removed | `killing`, `done`: the kill found nothing, and the handler never ran |
+
+**What the rule costs.** A reader inside a `bracket` that a program abandons
+is kept, 5.4 KB of it (§MM15), as every reader was before D567. Node and
+native free it, and never run its handler: their collectors see every holder,
+the table's included, so a reader whose `Id` sits in a table is kept there
+too, and one that nothing holds is freed without its handler. Nothing in the
+corpus or in `bench/` abandons a reader inside a bracket.
+
+**What could be done.**
+
+- **Leave it.** It is sound, and the leak is only bracketed abandoned
+  readers, which no program we have makes.
+- **Doors for `Process.Id`**, as for sources: an `Id` that leaves through
+  `Outbound` or an extern is marked escaped for good, and a bracketed reader
+  whose `Id` never left can be freed without running its handler, as node
+  does. It has the same hole as sources: an `Id` inside a closure that goes
+  out.
+- **Run the handlers when freeing.** Rejected: it runs handlers that node
+  never runs, at a time nothing chose, possibly while the resource is still
+  shared.
+
+*Leaning: leave it, registered. If the doors are built for sources, the same
+doors would serve `Id`s, and this can be taken up then.*
+
+### MM17.1 · For Gilbert
+
+1. **The source's doors** (Example A): the handle's now, `Outbound`'s after,
+   with any function or `Task` going out marking every source escaped. *Leaning:
+   yes, before the end-of-tree pass (§MM16's third limit).*
+2. **Readers with release handlers**: kept, registered. *Leaning: leave.*
+
+Ending a source by message, which this report first put as a question, is not
+one: it was a defect in D567, fixed before D567 was committed (Example B).
