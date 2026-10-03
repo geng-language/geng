@@ -120,8 +120,10 @@ packages is a refusal the BEAM backend owes. The calling convention is D193's
 with the language changed: a `Task` extern takes its arguments, then `Succeed`
 and `Fail`, and answers a cancel `fun/0` or the atom `none`; a Geng function
 argument is a plain n-ary `fun` (D194); a `Source` argument is F4's
-`#{emit, close}` handle; and an implementation may not block the scheduler's
-process (D375).
+`#{emit, close}` handle, and a source a handle is made for is never freed by
+the scheduler's pass while it runs, since the implementation may keep the
+handle where no count sees it (D570, `m3-memory.md` §MM19); and an
+implementation may not block the scheduler's process (D375).
 
 *And by what the BEAM backend emits around one, 2026-09-20 (`m2-beam.md`
 §BM19.4).* The `Succeed` and `Fail` an implementation is handed are the

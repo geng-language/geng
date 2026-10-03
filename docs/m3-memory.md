@@ -1228,6 +1228,19 @@ node, the binary is copied into that node's memory. The copy there has a count
 of its own; the count here does not change. So a source whose only holder
 outside the tree is on another node has a count of 2 and looks unreached.
 
+**The hole is D567's, not the BEAM's.** That a node sees only its own holders
+is true for every BEAM language, and the BEAM has no distributed collector, by
+design. But Erlang, Elixir, Gleam and LFE never end a process because nothing
+holds its pid: a process lives until it exits or is killed, so a holder on
+another node is never left with one the runtime ended under it. What those
+languages get is the opposite, the leak §MM15 measured: a process waiting on a
+`receive` nothing will answer lives forever, and OTP's answer is lifetimes the
+program gives (links, monitors, supervisors). Geng answered that leak instead
+with reachability, which is sound only where the pass sees every holder, and on
+a distributed node it does not. Part of Example A below is ordinary Erlang: a
+send to a pid that has ended is silent, and a relay that cared would monitor
+it. The difference is that here the runtime ended it, not the program.
+
 **How a source gets to another node.** Two ways, both ordinary:
 
 - **An extern is handed it.** An `erlang` row never receives the source
@@ -1294,6 +1307,7 @@ the 300 ms after:
 | before D567 | node b only | 12 | 15 |
 | D567 | node b only | 12 | **0** |
 | D567 | node b, and a process on node a | 13 | 15 |
+| D570 (§MM19) | node b only | 12 | 15 |
 
 The third row is why the first way is not always broken: an implementation
 that keeps a local process holding the handle (as `pg` needs a local pid to
@@ -1445,6 +1459,11 @@ doors would serve `Id`s, and this can be taken up then.*
    Gilbert asked: §MM18.)
 2. **Readers with release handlers**: kept, registered. *Leaning: leave.*
 
+Gilbert's answer to the first, 2026-10-03: doors, the handle's first, since
+the aim is to collect sources as well as the other targets do, not to stop
+collecting them. That is D570, built in §MM19; `Outbound`'s door is next. The
+second is still open.
+
 Ending a source by message, which this report first put as a question, is not
 one: it was a defect in D567, fixed before D567 was committed (Example B).
 
@@ -1546,3 +1565,89 @@ tree left now count while the tree is running. Broken on purpose:
 | no pass at a tree's end | the three new rows |
 | a child's kept sources not adopted | the parallel row |
 | every source judged by "above 2", adopted ones included | no row; `source-parallel-children-freed`, at 152–170 MB and 2.8–3.6 s |
+
+## MM19 · The handle's door (D570), 2026-10-03
+
+§MM17.1's first question, answered: **D570 · A source a handle is made for has
+escaped, for as long as it runs.** The handle (`source_handle`, F4) is what an
+`erlang` extern is handed in place of a source, and what it does with it is
+its own business, another node included, where no count on this node sees it
+(§MM17). So making one is the door: from then on the pass treats the source as
+reached, and it lives until it is ended some other way (its root's end, or its
+tree's, does not count either, since the tag is still held). `Outbound`'s door,
+a source going out in a value Geng sends, is the second half of D570, and not
+built yet.
+
+### How it is built
+
+- **A table of the node's**, `geng_source_escaped`, named, public, a row
+  `{Pid, Tag}` for each escaped source. A row in a table is a holder the BEAM
+  counts in the tag's count and that no heap the pass compares with lists, so
+  `escaped/3` sees it as it sees any other holder, in both its tests (above 2
+  for a source the tree made, above the root's and the source's own
+  references for an adopted one). The pass itself does not change.
+- **The row is written by `source_handle`**, in the caller's process, before
+  the handle is handed on, so no pass can run between the two. A source on
+  another node (one handed on in a message, D370) is sent its tag instead and
+  writes its row on its own node; while that message is on its way, the
+  source's node does not count it. That path has no row and no program here
+  exercises it.
+- **The source deletes its row when it ends**, by its root's `'DOWN'` or by
+  `{geng_source_end, _}`, in `source_end`.
+- **The table's owner** is a process of its own, spawned the first time a
+  handle is made, so the table outlives whichever tree made it. Two trees
+  racing to make it each spawn one; the second's `ets:new` fails and its
+  process ends.
+
+A table per source, the first version, cost 2,560 bytes a source, nearly as
+much as the source's process (2,784); a row in one table costs 128.
+
+### What it costs, and what it changes
+
+| | |
+|---|---|
+| a handle made, the row included | 0.37–0.62 µs (10,000, three runs) |
+| what an escaped source keeps besides its process | 128 bytes, its row |
+| rows left once the sources end | 0 of 10,000 |
+
+Every extern in core and the packages that is handed a handle already keeps
+it in a process of its own (`Time.every`'s ticker, `Beam.Process.monitor`'s
+watcher, the test runner's mailbox), so their sources were already escaped by
+the count and D570 changes nothing for them. What it does change is an extern
+that uses the handle only while it is called and drops it: the source was
+freed by the next pass, and is now kept until its root ends.
+`interop/normalize`'s `boundary_ext:emit` is one; no corpus case makes enough
+of them to be measured by it.
+
+`beam_remote.erl`, Example A, on the runtime as built: 12 events before the
+pass and 15 after, three runs, where D567 gave 0 after; and 0 again with the
+row's insert taken out. Example B is unchanged: the reader on node b gets
+`[]` when the pass ends the source it read.
+
+`geng_rt_rules` has two rows more (103): a source a handle was made for, the
+handle dropped at once, is kept by the pass (1,000 kept of 1,000), and by its
+tree's end (10 of 10). With the row's insert taken out, both fail (1 and 0)
+and nothing else does.
+
+**The owner is outside every tree, and the gate saw it.** `interop/probe-server-stop`
+counts the processes a server's start makes and prints those alive after it
+stops; with D570 the first start made five, and the fifth, alive after every
+stop, was the table's owner (its current function `-escaped_table/0-fun-0-`,
+and `ets:info(geng_source_escaped, owner)` naming it). The driver kills what
+is left after each stop, so each start made it again. It is the node's, not
+the server's, and the driver now leaves it out of what a start made; the
+expected output does not change. Two things follow that are not fixed here:
+the owner is a bare `spawn` under no supervisor, so an OTP application sees a
+process no tree of its own accounts for; and whoever kills it takes the table
+and every row with it, after which the next pass frees an escaped source
+whose handle is still held, and an emit through that handle is the no-op
+emitting into a closed source is. Both are in the register.
+
+**Gates.** The ten gates other than `fmt-fuzz` pass. The first run found
+`Geng.Beam.Runtime` not regenerated (`./harness/beam.py --embed`), so its
+`geng-beam` runs were of the old runtime; with it regenerated, `run`, `wire`,
+`cache`, `suites` and `beam` ran again (3,933 s; `run` 2,651 case-runs, 2,251
+pass, 41 diverge, 359 skip, as before), `beam` failing only on the owner above,
+and `beam` once more after the driver's change (688 s). `core-golden`, `fmt`,
+`native`, `proto` and `resolve` read nothing the embedded runtime changes and
+passed in the first run (4,844 s).

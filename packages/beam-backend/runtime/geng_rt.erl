@@ -1420,7 +1420,12 @@ source_close({geng_source, Pid, _}) ->
 %% things an implementation may do to one, and not the source (F4).
 %% Both hold the whole source, tag and all, so that a handle kept elsewhere
 %% keeps the source (D567).
+%%
+%% D570 · Making a handle is a door: what an implementation does with it may
+%% take it to another node, where no count here sees it (m3-memory.md §MM17),
+%% so the source is told it has escaped, and keeps it for good.
 source_handle(S) ->
+    escape(S),
     #{emit => fun(V) -> emit(S, V) end,
       close => fun() -> close(S) end}.
 
@@ -1429,10 +1434,49 @@ source_handle(S) ->
 %% crash in the implementation that emitted it rather than a value no Geng code
 %% expects in the reader's (F3, D401).
 source_handle(S, Check) ->
+    escape(S),
     #{emit => fun(V) -> emit(S, Check(V)) end,
       close => fun() -> close(S) end}.
 
 close({geng_source, Pid, _}) -> Pid ! close, ok.
+
+%% A source escapes by a row in a table of the node's, `{Pid, Tag}`, which the
+%% BEAM counts as one more holder of the tag and no heap the pass compares
+%% with does (`escaped/3`); the source deletes it when it ends. The row is
+%% written here, before the handle is handed on, so no pass can run between
+%% the two. A source on another node is sent its tag, while the message is on
+%% its way, and writes its row on its own node.
+escape({geng_source, Pid, Tag}) when node(Pid) =:= node() ->
+    true = ets:insert(escaped_table(), {Pid, Tag}),
+    ok;
+escape({geng_source, Pid, Tag}) ->
+    Pid ! {geng_escaped, Tag},
+    ok.
+
+%% The table, made by a process of its own the first time a handle is, so that
+%% it outlives whichever tree made it. Two trees racing to make it each start
+%% one, and the second's `ets:new` fails and its process ends.
+escaped_table() ->
+    case ets:whereis(geng_source_escaped) of
+        undefined ->
+            Self = self(),
+            Owner = spawn(fun() ->
+                Made = try ets:new(geng_source_escaped, [named_table, public, set, {write_concurrency, true}]) of
+                    _ -> true
+                catch
+                    error:badarg -> false
+                end,
+                Self ! {geng_escaped_table, self()},
+                case Made of
+                    true -> receive never -> ok end;
+                    false -> ok
+                end
+            end),
+            receive {geng_escaped_table, Owner} -> ok end,
+            ets:whereis(geng_source_escaped);
+        Table ->
+            Table
+    end.
 
 %% Emitting into a closed source is a no-op rather than an error: an event that
 %% arrives while a program is shutting down is the ordinary case.
@@ -1526,12 +1570,22 @@ source_loop(Q, Parked, Closed, Last) ->
         {'DOWN', _, process, _, _} ->
             source_end(Parked, none);
         {geng_source_end, Root} ->
-            source_end(Parked, Root)
+            source_end(Parked, Root);
+        {geng_escaped, Tag} ->
+            true = ets:insert(escaped_table(), {self(), Tag}),
+            source_loop(Q, Parked, Closed, Last)
     end.
 
-source_end({_, Root, _}, Root) -> ok;
-source_end({_, _, Answer}, _) -> Answer({succeed, []}), ok;
-source_end(none, _) -> ok.
+source_end(Parked, Root) ->
+    case ets:whereis(geng_source_escaped) of
+        undefined -> ok;
+        Table -> ets:delete(Table, self())
+    end,
+    answer_end(Parked, Root).
+
+answer_end({_, Root, _}, Root) -> ok;
+answer_end({_, _, Answer}, _) -> Answer({succeed, []}), ok;
+answer_end(none, _) -> ok.
 
 %% ---------------------------------------------------------------------------
 %% D567 · The pass that frees sources nothing reaches (m3-memory.md §MM16)
@@ -1552,7 +1606,8 @@ source_end(none, _) -> ok.
 %%   count is above the references this process and the source have to it
 %%   has escaped, to a `Task.parallel` child, an extern's process, a message,
 %%   a table, and is reached (`escaped/3`). Another node holds no count
-%%   (m3-memory.md §MM17).
+%%   (m3-memory.md §MM17), so a source a handle is made for has a row in a
+%%   table for as long as it runs (`escape/1`, D570).
 %% - **Garbage**: a registered source not reached and not escaped, which is
 %%   told to end, and a reader parked on one, whose entry is erased. A reader with a
 %%   `release` frame or an `on_done` is never one: a `Gid` that left the heap

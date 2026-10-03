@@ -6378,8 +6378,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `geng-beam`. The escape test now counts references, not heaps.*
 - [ ] **The pass cannot see another node** (`m3-memory.md` §MM17): a source
       whose only holder outside its tree is on another node is freed, and a
-      listener fed from there stops (measured, `beam_remote.erl`). Leaning
-      (§MM17.1): doors, the handle's and `Outbound`'s. Open.
+      listener fed from there stops (measured, `beam_remote.erl`). Gilbert
+      chose doors (D570). *The handle's built 2026-10-03 (§MM19): a source a
+      handle is made for is kept, Example A 0 events after the pass to 15.*
+      Open: `Outbound`'s door, with any function or `Task` going out marking
+      every registered source escaped.
+- [ ] **The escaped table's owner is unsupervised and unguarded**
+      (`m3-memory.md` §MM19): a bare `spawn` the first handle starts, which
+      no OTP tree accounts for, and a kill of it drops every row, so the next
+      pass frees escaped sources whose handles are held and their emits are
+      lost silently. Found by `interop/probe-server-stop`, whose driver killed
+      it. Open: owned by an application of the runtime's, or the table
+      re-made and the rows re-written by their sources on the owner's
+      `'DOWN'`.
 - [ ] **A bracketed abandoned reader is kept on the BEAM** (§MM17): its
       `Process.Id` is an uncounted reference that may be in a table, and a
       kill must still run its handler. 5.4 KB each; no program we have makes

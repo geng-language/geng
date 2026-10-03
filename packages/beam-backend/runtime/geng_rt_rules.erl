@@ -681,6 +681,25 @@ pass_rows() ->
             {length(Pids), Before, Left}
         end),
 
+    %% D570 · An implementation handed the handle may give it to another node,
+    %% where no count here sees it, so a source a handle was made for is kept
+    %% even once the handle is dropped.
+    row("a source a handle was made for is kept, the handle dropped",
+        {1000, 0},
+        fun() ->
+            sources_left(1000, fun(S) ->
+                geng_rt:binding(fun(A) ->
+                    _ = geng_rt:source_handle(S),
+                    A(task_succeed(#{})),
+                    none
+                end)
+            end)
+        end),
+
+    row("a tree that ends keeps a source a handle was made for",
+        10,
+        fun() -> alive_after(10, fun(Sources) -> [geng_rt:source_handle(S) || S <- Sources], #{} end) end),
+
     %% A kill naming the reader's Id, which may have left the heap, must still
     %% find its release handler.
     row("an abandoned reader with a release frame is kept, and its source",

@@ -10,7 +10,10 @@
 %% Before D430 the source and the ticker were alive after every stop, the
 %% ticker filling a queue nobody could read (m2-interop.md §EI27.2). They end
 %% with the server now, and what is left is the process the erlang row
-%% started, which nothing of Geng's owns: that row's to link.
+%% started, which nothing of Geng's owns: that row's to link. The owner of
+%% the node's table of escaped sources, which the first handle starts and
+%% which outlives every tree (D570, m3-memory.md §MM19), is not the server's
+%% and is not counted.
 main() ->
     register(observer, self()),
     ok = logger:remove_handler(default),
@@ -35,7 +38,7 @@ stop_way(Sup, Name, Stop) ->
     }),
     Helper = receive {helper, H} -> H after 2000 -> none end,
     timer:sleep(30),
-    Made = erlang:processes() -- Before,
+    Made = erlang:processes() -- [ets:info(geng_source_escaped, owner) | Before],
     M = monitor(process, Server),
     Stop(Server),
     Why = receive {'DOWN', M, process, _, W} -> W after 2000 -> still_alive end,
