@@ -88,8 +88,10 @@
 %%                           the scheduler marks as parked on it
 %%   {source_answer, Pid, V} an event a source handed to a reader (D377),
 %%                           which a step reads as a `[V]`
-%%   {source_pass, S}        a new source `S`, which a step answers after the
-%%                           pass that frees unreachable sources has run
+%%   {source_pass, T}        the task `T`, stepped once the pass that frees
+%%                           unreachable sources has run: a new source's
+%%                           answer, or a `Task.parallel` child's that hands
+%%                           its parent sources (D569)
 %%
 %% A continuation is a Geng function value and is applied to one argument.
 %% ---------------------------------------------------------------------------
@@ -258,11 +260,15 @@ quick({with_context, C2, T}, S, C) -> quick(T, [{context, C} | S], C2);
 %% The stack is `one/5`'s, frame for frame, so the tree takes it as it is.
 quick(T, S, C) -> {wait, T, S, C}.
 
+%% D569 · A tree that ends frees the sources it made that its outcome does not
+%% hold (`tree_end/1`) before `forget/0` drops its registry.
 run_tree(Task, Stack, Context, Parent) ->
     put(geng_queue, []),
     put(geng_inplace, {Parent}),
-    try
-        one(Task, Stack, Parent, none, Context)
+    try one(Task, Stack, Parent, none, Context) of
+        Outcome -> tree_end(Outcome), Outcome
+    catch
+        Class:Reason:Trace -> tree_end(Reason), erlang:raise(Class, Reason, Trace)
     after
         forget()
     end.
@@ -296,9 +302,9 @@ one({succeed, V}, S, P, Done, C) -> one_unwind(ok, V, S, P, Done, C);
 one({source_answer, _, V}, S, P, Done, C) -> one_unwind(ok, [V], S, P, Done, C);
 one({source_next, {geng_source, Pid, _}}, S, P, Done, C) ->
     one({binding, fun(Answer) -> next_from(Pid, Answer) end}, S, P, Done, C);
-one({source_pass, V}, S, P, Done, C) ->
-    source_pass([V, S, C]),
-    one_unwind(ok, V, S, P, Done, C);
+one({source_pass, T}, S, P, Done, C) ->
+    source_pass([T, S, C]),
+    one(T, S, P, Done, C);
 one({fail, E}, S, P, Done, C) -> one_unwind(error, E, S, P, Done, C);
 one({and_then, K, T}, S, P, Done, C) -> one(T, [{ok, K} | S], P, Done, C);
 one({map, F, T}, S, P, Done, C) -> one(T, [{map, F} | S], P, Done, C);
@@ -515,7 +521,7 @@ one_wait(Token, Cancel, S, P, Done, C) ->
 
 %% What an answer steps: the task inside a wrapper that says who gave it.
 one_answer({extern_answer, _, T}) -> T;
-one_answer({remote_answer, Pid, T}) -> forget_child(Pid), T;
+one_answer({remote_answer, Pid, T, Kept}) -> forget_child(Pid), adopt(Kept, T);
 one_answer(T) -> T.
 
 %% The one process, written into the dictionary as the scheduler keeps a Geng
@@ -639,9 +645,9 @@ more_answers() ->
 %% token it was made for. A second answer, or one after a kill, is dropped
 %% (D286), except an extern's second answer to the wait its process last
 %% finished, which is reported (D447, `extern/2`).
-deliver(Gid, Token, {remote_answer, Pid, T}) ->
+deliver(Gid, Token, {remote_answer, Pid, T, Kept}) ->
     forget_child(Pid),
-    deliver(Gid, Token, T);
+    deliver(Gid, Token, adopt(Kept, T));
 deliver(Gid, Token, {extern_answer, Label, T}) ->
     case get({gp, Gid}) of
         #{wait := Token} = P -> answer(Gid, P, Token, T);
@@ -1036,9 +1042,9 @@ step(Gid, P, {source_answer, _, V}, Stack) ->
 %% pass can tell a reader nothing reaches from any other wait.
 step(Gid, P, {source_next, {geng_source, Pid, _}}, Stack) ->
     wait_on(Gid, P, fun(Answer) -> next_from(Pid, Answer) end, Stack, {reading, Pid});
-step(Gid, P, {source_pass, V}, Stack) ->
-    source_pass([P, V, Stack]),
-    unwind(Gid, P, ok, V, Stack);
+step(Gid, P, {source_pass, T}, Stack) ->
+    source_pass([P, T, Stack]),
+    step(Gid, P, T, Stack);
 step(Gid, P, {fail, E}, Stack) ->
     unwind(Gid, P, error, E, Stack);
 step(Gid, P, {map, F, T}, Stack) ->
@@ -1319,11 +1325,13 @@ remote(T) ->
                 {} -> ok;
                 _ -> put(geng_ctx, Context)
             end,
-            Answer({remote_answer, self(),
-                    case run(T, Owner) of
-                        {ok, V} -> {succeed, V};
-                        {error, E} -> {fail, E}
-                    end})
+            Outcome = case run(T, Owner) of
+                {ok, V} -> {succeed, V};
+                {error, E} -> {fail, E}
+            end,
+            %% D569 · the sources the child made that its answer may hold,
+            %% for the parent to register as its own.
+            Answer({remote_answer, self(), Outcome, kept_sources()})
         end),
         %% The cancel is a kill that waits for the child's release handlers,
         %% which run over there.
@@ -1540,10 +1548,11 @@ source_end(none, _) -> ok.
 %% - **Edges**: a registered source's pid reached makes the readers parked on
 %%   it roots, and a reader's `Gid` reached makes its entry one.
 %% - **Escape**: the source's tag is a binary off any heap, counted once for
-%%   each heap, queue or table that holds it. This process's heap and the
-%%   source's own are two; a source whose count is above that has escaped, to
-%%   a `Task.parallel` child, an extern's process, a message, a table, and is
-%%   reached. Another node holds no count, which the record says (D370).
+%%   each reference to it on a heap, in a queue or in a table. A source whose
+%%   count is above the references this process and the source have to it
+%%   has escaped, to a `Task.parallel` child, an extern's process, a message,
+%%   a table, and is reached (`escaped/3`). Another node holds no count
+%%   (m3-memory.md §MM17).
 %% - **Garbage**: a registered source not reached and not escaped, which is
 %%   told to end, and a reader parked on one, whose entry is erased. A reader with a
 %%   `release` frame or an `on_done` is never one: a `Gid` that left the heap
@@ -1566,7 +1575,7 @@ registered({geng_source, Pid, Tag} = S) ->
     end,
     put(geng_srcs, {N + 1, Due, Base}),
     case N + 1 >= Due of
-        true -> {source_pass, S};
+        true -> {source_pass, {succeed, S}};
         false -> {succeed, S}
     end.
 
@@ -1585,7 +1594,8 @@ source_pass(InHand) ->
         {Left, St1} ->
             Reached1 = maps:get(reached, St1),
             Unreached = [Pid || Pid <- maps:keys(Sources), not is_map_key(Pid, Reached1)],
-            Escaped = [Pid || Pid <- Unreached, escaped(Pid)],
+            Here = here([maps:get(Pid, Sources) || Pid <- Unreached]),
+            Escaped = [Pid || Pid <- Unreached, escaped(Pid, maps:get(Pid, Sources), Here)],
             %% An escaped source makes its readers roots, and what they reach.
             case mark(Escaped, Left, St1) of
                 over ->
@@ -1600,6 +1610,72 @@ source_pass(InHand) ->
             end
     end,
     ok.
+
+%% D569 · When a tree ends, the sources it made and registered are freed unless
+%% something still holds them: what the tree answers (`Held`, its outcome or the
+%% reason it crashed or was killed for), this process's own dictionary entries
+%% (the scheduler's are dropped with the tree), its mailbox, and, by the tag's
+%% count, anything else. Without it the registry went with the tree and every
+%% source it made lived until the root ended: a `Beam.Server`'s, a
+%% `Beam.Worker`'s and a `Task.parallel` child's, whose root is its parent's.
+%% A mark over the budget keeps them all, as before. A `Task.parallel` child
+%% hands what it keeps to its parent with its answer (`remote/1`), whose
+%% scheduler registers them as its own (`adopt/1`); any other tree's are left
+%% unregistered, since what it answers goes where no pass looks (a server's
+%% state, an Erlang caller's variables).
+tree_end(Held) ->
+    case get(geng_srcs) of
+        undefined ->
+            ok;
+        {N, _, _} ->
+            Dict = get(),
+            Sources = maps:from_list([{Pid, Tag} || {{geng_src, Pid}, Tag} <- Dict]),
+            Own = [E || {K, _} = E <- Dict, not scheduler_key(K)],
+            {messages, Mailbox} = process_info(self(), messages),
+            St0 = #{sources => Sources, parked => #{}, by_pid => #{}, reached => #{}},
+            Kept0 = case mark([Held, Own, Mailbox], ?PASS_WORDS * max(?PASS_FLOOR, N), St0) of
+                over ->
+                    maps:to_list(Sources);
+                {_, #{reached := Reached}} ->
+                    Here = here([E || {Pid, E} <- maps:to_list(Sources), not is_map_key(Pid, Reached)]),
+                    lists:filter(fun({Pid, E}) ->
+                        case is_map_key(Pid, Reached) orelse escaped(Pid, E, Here) of
+                            true -> true;
+                            false -> Pid ! {geng_source_end, self()}, false
+                        end
+                    end, maps:to_list(Sources))
+            end,
+            Kept = [{Pid, tag(E)} || {Pid, E} <- Kept0],
+            case get(geng_root) of
+                undefined -> ok;
+                _ -> put(geng_kept_sources, Kept)
+            end
+    end.
+
+kept_sources() ->
+    case erase(geng_kept_sources) of
+        undefined -> [];
+        Kept -> Kept
+    end.
+
+%% A `Task.parallel` child's sources, registered here as this tree's own, and
+%% its answer `T`, which runs the pass first once they bring the sources
+%% registered to the next due count, as a new source's does: a parent that
+%% makes none itself would otherwise never run one.
+adopt([], T) ->
+    T;
+adopt(Kept, T) ->
+    [put({geng_src, Pid}, {adopted, Tag}) || {Pid, Tag} <- Kept],
+    {N, Due, Base} = case get(geng_srcs) of
+        undefined -> {0, ?PASS_FLOOR, 0};
+        Srcs -> Srcs
+    end,
+    N2 = N + length(Kept),
+    put(geng_srcs, {N2, Due, Base}),
+    case N2 >= Due of
+        true -> {source_pass, T};
+        false -> T
+    end.
 
 %% The readers parked on a registered source, by `Gid` and by the source's pid,
 %% and every other entry as a root.
@@ -1654,15 +1730,54 @@ mark([_ | Rest], B, St) ->
     mark(Rest, B - 1, St).
 
 %% Whether anything but this process and the source holds the source's tag. A
-%% source that has ended holds nothing, and another binary of the tag's size on
-%% the source's heap can only make the count larger, which keeps more.
-escaped(Pid) ->
+%% binary's count is one for each reference to it, not for each heap: a term
+%% holding the tag twice adds two when a message copies it, and a heap keeps a
+%% reference it no longer uses until it is next collected (m3-memory.md §MM18).
+%%
+%% For a source this tree made, the registry's reference and the source's are
+%% two, and above 2 has escaped: a copy of the tag this heap no longer uses
+%% only keeps the source until the heap is collected, which is safe. A
+%% `Task.parallel` child's source (`{adopted, Tag}`) came in a message that
+%% held its tag twice, its source and the list of kept ones, so every one of
+%% them would be kept until then, and asked again at every pass. Its count is
+%% compared instead with the references this process's heap has to it
+%% (`Here`, by the binary's id) and the source's own, both of which
+%% `process_info(_, binary)` lists one by one. That lists every reference on
+%% the heap, old ones included, so it is asked only for those. A reference in
+%% a message not yet received is on no heap, and counts as someone else's. A
+%% source that has ended holds nothing; another binary of the tag's size on
+%% the source's heap is judged the same way, and can only keep more.
+escaped(Pid, Entry, Here) ->
     case process_info(Pid, binary) of
         {binary, Bins} ->
-            lists:max([0 | [Refc || {_, ?SOURCE_TAG_BYTES, Refc} <- Bins]]) > 2;
+            Tags = [B || {_, ?SOURCE_TAG_BYTES, _} = B <- Bins],
+            case Entry of
+                {adopted, _} ->
+                    Own = counts([Id || {Id, _, _} <- Tags]),
+                    lists:any(fun({Id, _, Refc}) -> Refc > maps:get(Id, Own) + maps:get(Id, Here, 0) end, Tags);
+                _ ->
+                    lists:any(fun({_, _, Refc}) -> Refc > 2 end, Tags)
+            end;
         undefined ->
             false
     end.
+
+tag({adopted, Tag}) -> Tag;
+tag(Tag) -> Tag.
+
+%% The references this process's heap has to each binary of the tag's size, by
+%% id, when some unreached source is adopted.
+here(Entries) ->
+    case lists:keymember(adopted, 1, [E || E <- Entries, is_tuple(E)]) of
+        false ->
+            #{};
+        true ->
+            {binary, Bins} = process_info(self(), binary),
+            counts([Id || {Id, ?SOURCE_TAG_BYTES, _} <- Bins])
+    end.
+
+counts(Ids) ->
+    lists:foldl(fun(Id, M) -> M#{Id => maps:get(Id, M, 0) + 1} end, #{}, Ids).
 
 %% ---------------------------------------------------------------------------
 %% §E18.7 · `main`, and how a program ends

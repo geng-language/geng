@@ -510,7 +510,8 @@ lifetime_rows() ->
 %% source's pid sent to this process, which holds no count of its tag. Answers
 %% how many of the pids are still alive once the tree has made them all, and
 %% how many Geng processes the tree's dictionary holds, `main`'s among them
-%% once it has more than one, before the root ends.
+%% once it has more than one, both counted while the tree is still running,
+%% since a tree that ends frees its sources too (D569).
 sources_left(N, Each) -> sources_left(N, task_succeed(#{}), Each).
 
 %% The same, with `Before` run first, in the same tree.
@@ -526,6 +527,7 @@ sources_left(N, Before, Each) ->
     Root = spawn(fun() ->
         {ok, _} = run(then(Before, then(Loop(N), geng_rt:binding(fun(A) ->
             Self ! {entries, length([K || {{gp, _} = K, _} <- get()])},
+            receive counted -> ok end,
             A(task_succeed(#{})),
             none
         end)))),
@@ -534,11 +536,36 @@ sources_left(N, Before, Each) ->
     end),
     Pids = [receive {made, P} -> P after 5000 -> error(no_source) end || _ <- lists:seq(1, N)],
     Entries = receive {entries, E} -> E after 5000 -> error(no_entries) end,
+    timer:sleep(20),
+    Alive = length([P || P <- Pids, is_process_alive(P)]),
+    Root ! counted,
     receive done -> ok after 5000 -> error(not_done) end,
+    finish(Root),
+    {Alive, Entries}.
+
+%% D569 · A tree that makes `N` sources and answers what `Answer` makes of
+%% them: how many of the sources are alive once it has answered, before its
+%% root ends.
+alive_after(N, Answer) ->
+    Self = self(),
+    Made = fun Made(0, Acc) -> task_succeed(Acc);
+               Made(K, Acc) -> task_and_then(fun(S) -> Made(K - 1, [S | Acc]) end, geng_rt:source_new())
+           end,
+    Root = spawn(fun() ->
+        {ok, _} = run(task_and_then(fun(Sources) ->
+                                        Self ! {made, [P || {geng_source, P, _} <- Sources]},
+                                        task_succeed(Answer(Sources))
+                                    end, Made(N, []))),
+        Self ! answered,
+        receive finish -> ok end
+    end),
+    Pids = receive {made, Ps} -> Ps after 5000 -> error(no_sources) end,
+    receive answered -> ok after 5000 -> error(no_answer) end,
     timer:sleep(20),
     Alive = length([P || P <- Pids, is_process_alive(P)]),
     finish(Root),
-    {Alive, Entries}.
+    Alive.
+
 
 pass_rows() ->
     row("1,000 sources made and dropped in a tree of one: the pass at the last ends the rest",
@@ -601,6 +628,59 @@ pass_rows() ->
             end)
         end),
 
+    row("a tree that ends frees the sources it made that its answer does not hold",
+        1,
+        fun() -> alive_after(10, fun([S | _]) -> S end) end),
+
+    row("a tree that ends keeps the sources its answer holds",
+        10,
+        fun() -> alive_after(10, fun(Sources) -> Sources end) end),
+
+    %% Each child makes two sources and answers one: the other ends with the
+    %% child's tree, and the parent registers the one it is handed, so its own
+    %% pass frees it once the parent drops it.
+    row("a parallel child's sources: the one it answers is its parent's, the other ends with it",
+        {10, 10, 0},
+        fun() ->
+            Self = self(),
+            Reported = fun(T) ->
+                task_and_then(fun({geng_source, P, _} = S) ->
+                                  geng_rt:binding(fun(A) -> Self ! {made, P}, A(task_succeed(S)), none end)
+                              end, T)
+            end,
+            Child = task_and_then(fun(S) -> map(fun(_) -> S end, Reported(geng_rt:source_new())) end,
+                                  Reported(geng_rt:source_new())),
+            Answered = fun(Sources) ->
+                geng_rt:binding(fun(A) ->
+                    Self ! {answered, [P || {geng_source, P, _} <- Sources]},
+                    A(task_succeed(#{})),
+                    none
+                end)
+            end,
+            Count = geng_rt:binding(fun(A) ->
+                timer:sleep(20),
+                Self ! count,
+                receive counted -> ok end,
+                A(task_succeed(#{})),
+                none
+            end),
+            Root = spawn(fun() ->
+                {ok, _} = run(then(task_and_then(Answered, geng_rt:parallel(lists:duplicate(10, Child))),
+                                   then(Count, then(sources_made(200), Count)))),
+                receive finish -> ok end
+            end),
+            Made = [receive {made, P} -> P after 5000 -> error(no_source) end || _ <- lists:seq(1, 20)],
+            Pids = receive {answered, Ps} -> Ps after 5000 -> error(no_answer) end,
+            receive count -> ok after 5000 -> error(no_count) end,
+            Before = length([P || P <- Made, is_process_alive(P)]),
+            Root ! counted,
+            receive count -> ok after 5000 -> error(no_count) end,
+            Left = length([P || P <- Pids, is_process_alive(P)]),
+            Root ! counted,
+            finish(Root),
+            {length(Pids), Before, Left}
+        end),
+
     %% A kill naming the reader's Id, which may have left the heap, must still
     %% find its release handler.
     row("an abandoned reader with a release frame is kept, and its source",
@@ -612,6 +692,9 @@ pass_rows() ->
                                                 fun(_) -> geng_rt:source_next(S) end))
             end)
         end).
+
+sources_made(0) -> task_succeed(#{});
+sources_made(N) -> then(geng_rt:source_new(), sources_made(N - 1)).
 
 %% ---- D283 · task_spawn and task_kill ------------------------------------------
 

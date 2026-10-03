@@ -1,0 +1,166 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Basics
+  3 String
+
+main task
+
+
+child : Task.Internal.Task Basics.Never (Source.Source Basics.Int)
+child =
+  let
+    $n2 =
+      Source.new$kI4P
+  in
+    app
+      Task.andThen$kPPP
+      \kept ->
+        let
+          $n0 =
+            Source.new$kUP
+        in
+          app
+            Task.map$kPPP
+            \$0 ->
+              kept
+            $n0
+      $n2
+
+round : Task.Internal.Task Basics.Never Basics.Int
+round =
+  let
+    $n5 =
+      app
+        Task.parallel$kPP
+        app
+          Array.repeat$kP
+          100i32
+          Main.child
+  in
+    app
+      Task.andThen$kPI4P
+      \sources ->
+        let
+          $n3 =
+            app
+              Task.concurrent$kUP
+              let
+                $n0 =
+                  Source.close$kI4P
+              in
+                let
+                  $n1 =
+                    prim arr_length
+                      sources
+                in
+                  let
+                    $n2 =
+                      app
+                        Array.mapHelp$kPP
+                        $n0
+                        sources
+                        0i32
+                        $n1
+                        prim tr_new
+                          $n1
+                  in
+                    prim tr_to_array
+                      $n2
+        in
+          app
+            Task.map$kPI4P
+            \$0 ->
+              prim arr_length
+                sources
+            $n3
+      $n5
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    let
+      $m0 =
+        prim i32_eq
+          n
+          0i32
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed$kI4P
+            acc
+        Basics.False#1 ->
+          let
+            $n0 =
+              Main.round
+          in
+            app
+              Task.andThen$kI4I4P
+              \made ->
+                app
+                  Main.loop
+                  prim i32_sub
+                    n
+                    1i32
+                  prim i32_add
+                    acc
+                    made
+              $n0
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  let
+    $n2 =
+      app
+        Main.loop
+        1000i32
+        0i32
+  in
+    app
+      Task.andThen$kI4UP
+      \total ->
+        app
+          Console.write
+          let
+            $n1 =
+              let
+                $m0 =
+                  prim i32_lt
+                    total
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n0 =
+                        app
+                          String.intDigits
+                          total
+                    in
+                      prim str_append
+                        "-"
+                        $n0
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        total
+
+          in
+            prim str_append
+              $n1
+              "
+"
+      $n2
+

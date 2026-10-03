@@ -1,0 +1,43 @@
+module Main exposing (main)
+
+import Console
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| A child of `Task.parallel` makes two sources, drops one and answers the
+other; the parent closes the ones it is answered and drops them too. On the
+BEAM a child is an Erlang process with a scheduler of its own, and a source
+lives until the tree's root ends unless a pass frees it: the child's tree,
+when it ends, for the one it dropped, and the parent's, for the one it was
+handed (`docs/m3-memory.md` §MM18, D569). 200,000 sources in all.
+-}
+child : Task Never (Source Int)
+child =
+    Source.new
+        |> Task.andThen (\kept -> Source.new |> Task.map (\_ -> kept))
+
+
+round : Task Never Int
+round =
+    Task.parallel (Array.repeat 100 child)
+        |> Task.andThen
+            (\sources ->
+                Task.concurrent (Array.map Source.close sources)
+                    |> Task.map (\_ -> Array.length sources)
+            )
+
+
+loop : Int -> Int -> Task Never Int
+loop n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        round |> Task.andThen (\made -> loop (n - 1) (acc + made))
+
+
+main : Task Never {}
+main =
+    loop 1000 0
+        |> Task.andThen (\total -> Console.write (String.fromInt total ++ "\n"))

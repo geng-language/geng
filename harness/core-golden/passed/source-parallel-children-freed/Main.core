@@ -1,0 +1,141 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 String
+
+main task
+
+
+child : Task.Internal.Task Basics.Never (Source.Source Basics.Int)
+child =
+  app
+    Task.andThen
+    \kept ->
+      app
+        Task.map
+        \$0 ->
+          kept
+        Source.new
+    Source.new
+
+round : Task.Internal.Task Basics.Never Basics.Int
+round =
+  app
+    Task.andThen
+    \sources ->
+      app
+        Task.map
+        \$0 ->
+          prim arr_length
+            sources
+        app
+          Task.concurrent
+          let
+            $n0 =
+              Source.close
+          in
+            let
+              $n1 =
+                prim arr_length
+                  sources
+            in
+              let
+                $n2 =
+                  app
+                    Array.mapHelp
+                    $n0
+                    sources
+                    0i32
+                    $n1
+                    prim tr_new
+                      $n1
+              in
+                prim tr_to_array
+                  $n2
+    app
+      Task.parallel
+      app
+        Array.repeat
+        100i32
+        Main.child
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    let
+      $m0 =
+        prim i32_eq
+          n
+          0i32
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed
+            acc
+        Basics.False#1 ->
+          app
+            Task.andThen
+            \made ->
+              app
+                Main.loop
+                prim i32_sub
+                  n
+                  1i32
+                prim i32_add
+                  acc
+                  made
+            Main.round
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen
+    \total ->
+      app
+        Console.write
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  total
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        total
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      total
+
+        in
+          prim str_append
+            $n1
+            "
+"
+    app
+      Main.loop
+      1000i32
+      0i32
+

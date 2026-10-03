@@ -1,0 +1,54 @@
+module Sourcer exposing (handleCall, init)
+
+{-| D569: a `gen_server` whose callbacks are Geng, each call making a
+`Source`. A `drop` closes it and lets it go; a `keep` puts it in the state;
+`open` counts the kept sources a read of which does not answer at once, which
+an open source nothing emits into does not, and one that has ended does
+(`Nothing`, D430). Each callback is a tree of its own, and before D569 every
+source one made lived until the server ended.
+-}
+
+import Beam.Server as Server exposing (Call, Init)
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type alias State =
+    { kept : Array (Source Int), drops : Int }
+
+
+init : {} -> Init State
+init _ =
+    Server.init (Task.succeed { kept = [], drops = 0 })
+
+
+handleCall : { op : String } -> Call State Int
+handleCall request =
+    Server.call
+        (\state ->
+            when request.op is
+                "drop" ->
+                    Source.new
+                        |> Task.andThen Source.close
+                        |> Task.map (\_ -> { reply = state.drops + 1, state = { state | drops = state.drops + 1 } })
+
+                "keep" ->
+                    Source.new
+                        |> Task.map
+                            (\source ->
+                                { reply = Array.length state.kept + 1
+                                , state = { state | kept = Array.pushLast source state.kept }
+                                }
+                            )
+
+                _ ->
+                    Task.concurrent (Array.map stillOpen state.kept)
+                        |> Task.map (\open -> { reply = Array.foldl (+) 0 open, state = state })
+        )
+
+
+stillOpen : Source Int -> Task Never Int
+stillOpen source =
+    Task.race (Source.next source |> Task.map (\_ -> 0))
+        [ Process.sleep 50 |> Task.map (\_ -> 1) ]

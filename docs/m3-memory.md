@@ -1190,7 +1190,9 @@ rules:
 - **A source made by a `Task.parallel` child** is registered in the child's
   scheduler, and only that scheduler's passes free it; once the child has
   answered, the source is its parent's to hold, and is kept until the root
-  ends, as before.
+  ends, as before. So is every source any tree made once the tree ends, a
+  `Beam.Server` callback's included. *(Since D569 a tree's end frees them,
+  and a child hands its parent those it keeps, §MM18.)*
 - **A shared structure a pass walks many times** goes over the budget, and
   the program leaks as before until the doubling gives a pass enough.
 
@@ -1438,9 +1440,109 @@ doors would serve `Id`s, and this can be taken up then.*
 ### MM17.1 · For Gilbert
 
 1. **The source's doors** (Example A): the handle's now, `Outbound`'s after,
-   with any function or `Task` going out marking every source escaped. *Leaning:
-   yes, before the end-of-tree pass (§MM16's third limit).*
+   with any function or `Task` going out marking every source escaped.
+   *Leaning: yes.* (The end-of-tree pass, §MM16's third limit, came first, as
+   Gilbert asked: §MM18.)
 2. **Readers with release handlers**: kept, registered. *Leaning: leave.*
 
 Ending a source by message, which this report first put as a question, is not
 one: it was a defect in D567, fixed before D567 was committed (Example B).
+
+## MM18 · The pass at a tree's end (D569), 2026-10-02
+
+§MM16's third limit, which Gilbert took when it was put to him with §MM17:
+**every tree that ended dropped its registry**, and every source it had made
+then lived until its root ended, held or not. That is a `Task.parallel` child
+(its root is its parent's), and also every `Beam.Server` callback, each of
+which is a tree of its own (`geng_server.erl` runs one per call): a server
+that makes a source per request kept one Erlang process per request.
+
+- **D569 · A tree that ends frees the sources it made that nothing holds**,
+  and a `Task.parallel` child hands those it keeps to its parent, whose
+  scheduler registers them as its own.
+
+### How it is built
+
+- **`tree_end/1`**, in `run_tree` before `forget/0`, whether the tree
+  answered, crashed or was killed. Its roots are what the tree answers (the
+  outcome, or the reason), the process's own dictionary entries (the
+  scheduler's go with the tree) and its mailbox. Every registered source it
+  does not reach and that has not escaped is sent `{geng_source_end, Root}`.
+  Its Geng processes go with the tree as they always did, so there are no
+  readers to find. A mark over the budget keeps everything.
+- **A child hands on what it keeps.** A `Task.parallel` child's answer is
+  `{remote_answer, Pid, Outcome, Kept}`, `Kept` the sources its end kept;
+  the parent registers them (`adopt/2`). A parent that makes no source of its
+  own would never run a pass, so an adoption that brings the registry to the
+  due count runs one first, as a new source does. `{source_pass, S}` became
+  `{source_pass, T}`, the pass and then the task `T`: a new source's
+  `{succeed, S}`, or the child's answer.
+- **Any other tree's** kept sources are left unregistered: what it answers
+  goes where no pass looks, a server's state or an Erlang caller's variables.
+  They live until the root ends, as before.
+
+### The escape test was wrong, in the safe direction
+
+§MM15 measured a tag's count as one for each heap that holds it ("still 2
+after storing it twice more in the dictionary, or sending it to itself and
+receiving it"). It is one for each **reference**. A `put` does not copy, so
+storing it twice adds nothing; a message copy adds one for every place the
+term holds the tag. Measured: a tuple holding the tag twice, sent to this
+process and kept, gives a count of 5 while the sender still has its copy and
+3 after it has gone, all three references on this heap. A heap also keeps a
+reference it no longer uses until it is next collected.
+
+D567's "above 2 has escaped" was therefore only ever too many, which keeps a
+source, and is sound. But a child's answer holds each kept tag twice (the
+source, and the list of kept ones), so the parent judged every adopted source
+escaped until its own heap was collected, and every pass asked again: over
+`source-parallel-children-freed`, `escaped` was called 934,000 times for
+200,000 sources, and the case took 2.8–3.6 s and peaked at 152–170 MB. The
+test now compares an **adopted** source's count with the references this
+process's heap has to the tag and the source's own, both of which
+`process_info(_, binary)` lists one by one; the registry marks an adopted
+source `{adopted, Tag}`. A reference in a message not yet received is on no
+heap, and counts as someone else's.
+
+Only adopted sources, because `process_info(self(), binary)` lists every
+reference on the heap, the old heap's included, and the tags of sources long
+ended stay there until a major collection: asked at every pass, it took
+`source-closed-freed` from 0.66 s to 1.08–1.12 and its peak from 85–90 MB to
+114–115, the cost of a pass growing with every source ever made. A source the
+tree made itself keeps D567's "above 2", which a stale reference only makes
+keep a source until the heap is collected.
+
+### What it costs
+
+`tree_end` over the 100,000 children of `source-parallel-children-freed`,
+timed inside it: 1.2 µs reading the dictionary, 0.1 µs the mailbox, 1.0 µs
+the mark, a child. A tree that registered no source pays one `get`.
+
+### How it is held
+
+| | before (D567) | after |
+|---|---|---|
+| `interop/server-sources-freed`, new: 10,000 `Beam.Server` calls each making a source and dropping it, then three kept in the state and 1,000 more dropped | 10,000 sources left, then 11,003 | 0, then 3, and the three kept still open |
+| `accept/source-parallel-children-freed`, new: 1,000 rounds of `Task.parallel` over 100 children that each make two sources, drop one and answer the other, which the parent closes and drops | `geng-beam` fails, 670–675 MB, 0.99–1.04 s | 117–123 MB, 1.48–1.63 s, under the case's 150 |
+| `accept/source-closed-freed` | 85–91 MB, 0.66 s | 85–87 MB, 0.66 s |
+| `accept/source-abandoned-readers` | 116–119 MB, 1.21–1.25 s | 117–119 MB, 1.23 s |
+
+Times are `erl` running the built program, three runs; peaks by
+`peak-resident.py`. The parallel case's half-second more is the end of
+100,000 child trees (2.3 µs each, above) and the parent's passes over what it
+adopts. Node peaks at 62 MB and native at 15 on the same case.
+
+**Gates.** The ten other than `fmt-fuzz` pass (4,615 s), with the new case's
+goldens recorded and `wire`'s `SIZES` and `COVERAGE` counting its module.
+
+`geng_rt_rules` has three rows more (101): a tree that ends frees the sources
+its answer does not hold, and keeps those it does; a parallel child's two
+sources, the one it answers alive in the parent and freed by the parent's
+pass once dropped, the other ended with the child. The rows that count what a
+tree left now count while the tree is running. Broken on purpose:
+
+| broken | what fails |
+|---|---|
+| no pass at a tree's end | the three new rows |
+| a child's kept sources not adopted | the parallel row |
+| every source judged by "above 2", adopted ones included | no row; `source-parallel-children-freed`, at 152–170 MB and 2.8–3.6 s |

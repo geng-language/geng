@@ -1,0 +1,108 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+main task
+
+
+child : Task.Internal.Task Basics.Never (Source.Source Basics.Int)
+child =
+  app
+    Basics.apR
+    Source.new
+    app
+      Task.andThen
+      \kept ->
+        app
+          Basics.apR
+          Source.new
+          app
+            Task.map
+            \$0 ->
+              kept
+
+round : Task.Internal.Task Basics.Never Basics.Int
+round =
+  app
+    Basics.apR
+    app
+      Task.parallel
+      app
+        Array.repeat
+        100i32
+        Main.child
+    app
+      Task.andThen
+      \sources ->
+        app
+          Basics.apR
+          app
+            Task.concurrent
+            app
+              Array.map
+              Source.close
+              sources
+          app
+            Task.map
+            \$0 ->
+              app
+                Array.length
+                sources
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          acc
+      Basics.False#1 ->
+        app
+          Basics.apR
+          Main.round
+          app
+            Task.andThen
+            \made ->
+              app
+                Main.loop
+                app
+                  Basics.$i$Num$Int$sub
+                  n
+                  1i32
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  made
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Main.loop
+      1000i32
+      0i32
+    app
+      Task.andThen
+      \total ->
+        app
+          Console.write
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              total
+            "
+"
+

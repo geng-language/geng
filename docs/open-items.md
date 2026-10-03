@@ -6368,6 +6368,22 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       114–119, under the case's own 150, and its record is gone. Left: a
       source's pid on another node, readers with release frames, sources a
       `Task.parallel` child made.*
+- [x] **A tree's sources outlived it on the BEAM** (`m3-memory.md` §MM16's
+      third limit): a tree's registry went with it, so a `Task.parallel`
+      child's sources and every `Beam.Server` callback's lived until the root
+      ended. *Built 2026-10-02 as D569 (§MM18): the tree's end frees what its
+      outcome does not hold, and a child hands its parent the rest.
+      `interop/server-sources-freed`: 10,000 calls left 10,000 sources, now
+      0; `accept/source-parallel-children-freed`: 670–674 MB to 119–121 on
+      `geng-beam`. The escape test now counts references, not heaps.*
+- [ ] **The pass cannot see another node** (`m3-memory.md` §MM17): a source
+      whose only holder outside its tree is on another node is freed, and a
+      listener fed from there stops (measured, `beam_remote.erl`). Leaning
+      (§MM17.1): doors, the handle's and `Outbound`'s. Open.
+- [ ] **A bracketed abandoned reader is kept on the BEAM** (§MM17): its
+      `Process.Id` is an uncounted reference that may be in a table, and a
+      kill must still run its handler. 5.4 KB each; no program we have makes
+      one. Leaning: leave. Open.
 - [ ] **Hibernating an idle source on the BEAM** (D568, `m3-memory.md`
       §MM15): 2,824 B to 1,016–1,048 a source process; what waking costs an
       event was not measured. Not now: since D567 it would shrink only the
