@@ -1576,7 +1576,7 @@ its own business, another node included, where no count on this node sees it
 reached, and it lives until it is ended some other way (its root's end, or its
 tree's, does not count either, since the tag is still held). `Outbound`'s door,
 a source going out in a value Geng sends, is the second half of D570, and not
-built yet.
+built yet. *Built 2026-10-04 at the node's edge, D572, §MM22.*
 
 ### How it is built
 
@@ -1722,7 +1722,7 @@ D570's second half, as §MM17 sketched it: a source going out in a value Geng
 sends is marked escaped, a type that can hold one walking the value, and any
 function or `Task` going out marking every registered source. Before building
 it, what the door is for and what it would cost. Nothing in the runtime or the
-backend changes in this section.
+backend changes in this section. *Gilbert chose the edge, built as D572, §MM22.*
 
 ### What a value going out already gets
 
@@ -1790,3 +1790,84 @@ nothing, which is every crossing the corpus makes.
 collect, the aim Gilbert gave in §MM17.1, and its hole is a relay of a value
 nobody is meant to relay; a corpus case (`interop/process-remote` grows a
 source sent to the peer and read there) would hold it.
+
+## MM22 · `Outbound`'s door is the node's edge (D572), 2026-10-04
+
+§MM21's choice, answered: Gilbert took the node's edge, the second way, with
+the reasons `m3-outbound-door-choice.md` gives by example. **D572 · A value
+Geng sends to a pid on another node is walked before it goes, and every source
+in it, a closure's captured ones included, escapes (D571's mark). A value sent
+to a pid on this node is not walked: its copy is counted there, and the source
+is freed once it is dropped, as on node and natively.**
+
+### How it is built
+
+- **`geng_rt:leaving/2`**, given the pid and the term: when `node(Pid)` is
+  this node, nothing; otherwise `sources_in/2` walks tuples, lists, maps and
+  each fun's `env` for `{geng_source, Pid, Tag}` with a 65-byte tag, by pid,
+  and `escape/1` is sent to each before the send. The escape's message counts
+  in the tag's count from the moment it is sent (§MM20), so a pass between
+  the walk and the send already sees the source held.
+- **Called from `geng_process:send/4` and `geng_client`'s `call/5`,
+  `call_direct/3` and `cast/4`**, with the pid the value goes to. The `beam`
+  package's `Beam.Process` and `Beam.Client` say what a source in a message
+  or a request does now.
+
+Three things in §MM21's list and the companion's §10 did not survive a look at
+the code:
+
+- **`sendAfter` needs no door, and is broken for another node.**
+  `erlang:send_after/3` answers `badarg` for a pid of another node (OTP
+  27.3.4.17, a peer started from this host), so nothing leaves through it, and
+  `Beam.Process.sendAfter` to such a pid crashes its tree where `send`
+  works. That is in the register.
+- **A server's or a state machine's reply needs no door.** Each callback is a
+  tree of its own, and D569's `tree_end` hands its kept sources on only to a
+  `Task.parallel` parent; any other tree's are left unregistered, so no pass
+  ever looks at the reply's source, sent anywhere. Example E of the companion
+  is kept today. If a server's sources are ever registered across callbacks,
+  the reply is where the door goes, with the caller's pid in `From`.
+- **The walk has no budget, and no fallback.** §MM21's fallback marked every
+  source the tree registered, which a reply's tree no longer has; and a send
+  to another node encodes every word of the term, sharing flattened, so a walk
+  of every word is the same order as the send itself
+  (`bench/memory/beam/beam_edge.erl`, three runs):
+
+| | walk | `term_to_iovec`, the encoding a send to another node makes |
+|---|---|---|
+| a record of four fields, one a source, in a tuple | 0.22–0.40 µs | 1.7–2.3 µs |
+| 10,000 small maps, 230,000 words | 0.94–1.0 ms | 0.65–0.68 ms (one run 14 ms) |
+
+A send to a pid on this node pays one `node/1` comparison, which a million
+of did not separate from a loop without it (−0.00 to 0.10 ns a send).
+
+### How it is held
+
+`interop/process-remote` grows two lines: a source sent to a process on the
+peer node, by `send` and by `cast`, a reader on this node handing each event
+to a collector, 300 sources made and dropped so the pass runs, then the peer
+told to emit three events with `geng_rt:emit/2` (not a handle, whose own door
+would keep the source). Before D572 both printed "nothing arrived", the pass
+having ended the source and erased its reader; now both get `[1,2,3]`.
+
+`geng_rt_rules` has two rows more (106): a source sent to a process on this
+node that drops it is freed (1 of 1,000 left, the one the last pass ran for),
+and a source inside a closure inside a map inside a list sent to a pid of
+another node, made from its external form, is kept (1,000 of 1,000). With the
+node comparison taken out the first fails; with the escape taken out, or
+closures not walked, the second; nothing else does.
+
+### What it leaves
+
+Erlang code on this node that is sent a source and relays it to another node
+(the companion's Example C): the send it was given was local, so nothing is
+marked, and once it drops its copy the pass frees the source. The raw term is
+nothing Erlang code is promised (D370; `Inbound` believes a `Source`,
+§EI23); the handle, which is how Erlang is meant to get a source, has its own
+door (D570). It is documented in `Beam.Process`, and it is the first entry of
+the register's item for each target's release notes, which Gilbert asked for
+on the same day.
+
+**Gates.** The ten gates other than `fmt-fuzz` pass, with the runtime
+regenerated and the fork rebuilt over it (4,749 s; `run` 2,651 case-runs,
+2,251 pass, 41 diverge, 359 skip, as before).

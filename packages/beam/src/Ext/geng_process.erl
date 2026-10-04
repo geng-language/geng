@@ -21,7 +21,9 @@ self(Succeed, _Fail) ->
     Succeed({pid, erlang:self()}),
     none.
 
+%% D572 · A source in a message to another node escapes before it is sent.
 send({pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P) ->
+    geng_rt:leaving(P, Message),
     erlang:send(P, Message),
     Succeed(#{}),
     none.

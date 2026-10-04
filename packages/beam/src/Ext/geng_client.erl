@@ -24,7 +24,9 @@
 %% both run in place (geng-lang m2-beam-toptier.md §TT46).
 -geng_direct([{call, 5, call_direct}, {cast, 4}]).
 
+%% D572 · A source in a request to another node escapes before it is sent.
 call(Milliseconds, {pid, Server}, Request, Succeed, Fail) ->
+    geng_rt:leaving(Server, Request),
     geng_rt:request(Server, Request, Milliseconds, fun(Answer) ->
         case answered(Answer) of
             {ok, Reply} -> Succeed(Reply);
@@ -35,6 +37,7 @@ call(Milliseconds, {pid, Server}, Request, Succeed, Fail) ->
 %% The call's direct function: the same call, waited for where it is made, its
 %% outcome answered rather than handed to a continuation.
 call_direct(Milliseconds, {pid, Server}, Request) ->
+    geng_rt:leaving(Server, Request),
     answered(geng_rt:call(Server, Request, Milliseconds)).
 
 answered({reply, Reply}) -> {ok, Reply};
@@ -44,6 +47,7 @@ answered({error, {noconnection, _}}) -> {error, noServer};
 answered({error, {Reason, _}}) -> {error, {crashed, printed(Reason)}}.
 
 cast({pid, Server}, Request, Succeed, _Fail) ->
+    geng_rt:leaving(Server, Request),
     gen_server:cast(Server, Request),
     Succeed(#{}),
     none.

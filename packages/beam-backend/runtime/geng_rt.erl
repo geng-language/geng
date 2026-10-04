@@ -40,6 +40,9 @@
 -export([binding/1, extern/2, extern/3, direct_succeed/1, direct_fail/1,
          direct_ok/1, direct_error/1, direct_outcome/3, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
+%% D572 · what the `beam` package's externs call before a value leaves for a pid.
+-export([leaving/2]).
+
 %% D445 · a `gen_server` request this scheduler waits on itself; D470 · a
 %% sleep, which a tree of one makes in place.
 -export([request/4, sleep/2, call/3]).
@@ -1451,6 +1454,45 @@ close({geng_source, Pid, _}) -> Pid ! close, ok.
 escape({geng_source, Pid, Tag}) ->
     Pid ! {geng_escaped, Tag},
     ok.
+
+%% D572 · `Outbound`'s door is the node's edge (m3-memory.md §MM22). A value
+%% Geng sends to a process on this node holds each source's tag where the
+%% source's count sees it, so the pass keeps the source while it is held there
+%% and frees it once it is dropped; one sent to a process on another node is a
+%% copy whose tag is another binary there, so every source in it escapes,
+%% before the send. The `beam` package's externs that send (`send`, `call`,
+%% `cast`) call this with the pid the value goes to. A server's or a state
+%% machine's reply needs no call: its callback is a tree whose kept sources
+%% are left unregistered when it ends (D569), so no pass looks at them. The
+%% walk has no budget: a send to another node encodes every
+%% word of the term, sharing flattened, and the walk is the same order.
+%% Erlang code on this node that relays to another node a source it was sent
+%% is not seen; the raw term is nothing it is promised (D370), and the handle
+%% has its own door (D570).
+leaving(Dest, _Term) when node(Dest) =:= node() ->
+    ok;
+leaving(_Dest, Term) ->
+    [escape(S) || S <- maps:values(sources_in(Term, #{}))],
+    ok.
+
+%% Every source in a term, by pid, a closure's captured terms included.
+sources_in({geng_source, Pid, Tag} = S, Found)
+  when is_pid(Pid), is_binary(Tag), byte_size(Tag) =:= ?SOURCE_TAG_BYTES ->
+    Found#{Pid => S};
+sources_in(T, Found) when is_tuple(T) ->
+    sources_in_tuple(T, tuple_size(T), Found);
+sources_in([H | Tl], Found) ->
+    sources_in(Tl, sources_in(H, Found));
+sources_in(T, Found) when is_map(T) ->
+    maps:fold(fun(K, V, F) -> sources_in(V, sources_in(K, F)) end, Found, T);
+sources_in(T, Found) when is_function(T) ->
+    {env, Env} = erlang:fun_info(T, env),
+    sources_in(Env, Found);
+sources_in(_, Found) ->
+    Found.
+
+sources_in_tuple(_, 0, Found) -> Found;
+sources_in_tuple(T, I, Found) -> sources_in_tuple(T, I - 1, sources_in(element(I, T), Found)).
 
 %% Emitting into a closed source is a no-op rather than an error: an event that
 %% arrives while a program is shutting down is the ordinary case.

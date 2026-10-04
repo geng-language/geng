@@ -37,6 +37,15 @@ fields in alphabetical order (D443): `Put { key = "k", value = 1 }` is
 `{put, <<"k">>, 1}`. An Erlang program that hands Geng a `Pid` hands it in that
 shape too.
 
+**A [`Source`](Source) in a message stays open while it is used.** Sent to a
+process on this node, it is kept for as long as that process holds it and
+freed once nothing does, as any source is. Sent to a process on another node,
+where nothing on this one can see it held, it is kept until the process that
+runs the task that made it ends (D572). Erlang code on this node that is sent a
+source and forwards it to another node is not seen, and the source may be
+closed while it is used there: Erlang code is meant to get a source through an
+`erlang` row, as a handle that keeps it open (D570).
+
 **A Geng process is not an address.** The process [`self`](#self) answers
 is the Erlang process that runs the whole tree, and what arrives there goes
 to Geng code only when that process is a `Beam.Server`, whose `handleInfo` is

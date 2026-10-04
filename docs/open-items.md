@@ -6376,13 +6376,27 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `interop/server-sources-freed`: 10,000 calls left 10,000 sources, now
       0; `accept/source-parallel-children-freed`: 670–674 MB to 119–121 on
       `geng-beam`. The escape test now counts references, not heaps.*
-- [ ] **The pass cannot see another node** (`m3-memory.md` §MM17): a source
+- [x] **The pass cannot see another node** (`m3-memory.md` §MM17): a source
       whose only holder outside its tree is on another node is freed, and a
       listener fed from there stops (measured, `beam_remote.erl`). Gilbert
       chose doors (D570). *The handle's built 2026-10-03 (§MM19): a source a
       handle is made for is kept, Example A 0 events after the pass to 15.*
-      Open: `Outbound`'s door, with any function or `Task` going out marking
-      every registered source escaped.
+      *`Outbound`'s door built 2026-10-04 as D572 (§MM22), the node's edge
+      Gilbert chose from §MM21: `send`, `call` and `cast` to a pid on another
+      node walk the value, closures included, and mark each source in it.
+      `interop/process-remote`'s source sent to the peer: nothing arrived,
+      now three events, by `send` and by `cast`. Left, and documented: Erlang
+      code on this node that relays a source it was sent to another node
+      (`m3-outbound-door-choice.md` Example C), for the BEAM's release notes
+      (below, M7).*
+- [ ] **`Beam.Process.sendAfter` to a pid on another node crashes**
+      (`m3-memory.md` §MM22): `erlang:send_after/3` takes only a pid of this
+      node or a name, and answers `badarg` for any other (OTP 27.3.4.17), so
+      the extern crashes the tree where `send` to the same pid works. Found
+      while placing D572's door; no corpus case sends after a delay to
+      another node. Fixing it is a timer of the extern's own that sends when
+      it fires, with `cancelTimer` cancelling that; or the documentation
+      saying so. Open.
 - [x] **The escaped table's owner is unsupervised and unguarded**
       (`m3-memory.md` §MM19): a bare `spawn` the first handle starts, which
       no OTP tree accounts for, and a kill of it drops every row, so the next
@@ -6779,6 +6793,18 @@ platforms as they are by then.
       `accept/os-euc-kr` runs under `LC_ALL=ko_KR.EUC-KR`. Left: `node`,
       whose `process.argv` and `process.env` are strings before Geng sees
       them, the BEAM under a UTF-8 locale (above), and a codec (above).*
+
+- [ ] **Each target's release notes: what to consider before using it.**
+      Recorded 2026-10-04 at Gilbert's request. As the first release nears,
+      every target (JavaScript, the BEAM, native, and any after them) gets a
+      document of what a person using it must know that the language does not
+      show: where the target behaves differently from the others, what it
+      cannot see, and what it leaves to the program. Gathered from the
+      register and the milestone documents as they stand then. Known entries:
+      - *The BEAM:* a source Geng sends to Erlang code on this node, which
+        forwards it to another node, can be closed while it is used there
+        (D572, `m3-outbound-door-choice.md` Example C); Erlang code is meant
+        to be handed a source as a handle (D570).
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

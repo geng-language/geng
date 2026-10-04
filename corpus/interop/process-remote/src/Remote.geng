@@ -1,5 +1,7 @@
 module Remote exposing
-    ( Note(..)
+    ( Feed(..)
+    , Note(..)
+    , feed
     , tell
     , watch
     )
@@ -8,7 +10,9 @@ module Remote exposing
 monitors of processes there, whose `Down`s cross the distribution link.
 -}
 
+import Beam.Client as Client
 import Beam.Process as Process exposing (Down, Pid, Reason(..))
+import Process as Spawn
 import Source exposing (Source)
 import Task exposing (Task)
 
@@ -21,6 +25,64 @@ type Note
 tell : Pid -> Note -> Task Never {}
 tell pid note =
     Process.send pid note
+
+
+type Feed
+    = Subscribe { into : Source Int }
+    | Start
+
+
+{-| D572: a source sent to a process on another node, by `send` or by `cast`,
+which emits into it once it is told to start. A reader here hands each event
+to `collector`, and nothing else on this node holds the source. Before the
+peer is told, 300 sources are made and dropped, so the pass runs; without the
+door the source's count says nothing but the reader holds it, and it is ended.
+The root then waits, and the driver ends the program.
+-}
+feed : Bool -> Pid -> Pid -> Task Never {}
+feed byCast peer collector =
+    let
+        send message =
+            if byCast then
+                Client.cast peer message
+
+            else
+                Process.send peer message
+    in
+    Source.new
+        |> Task.andThen
+            (\prices ->
+                send (Subscribe { into = prices })
+                    |> Task.andThen (\_ -> Spawn.spawn (forward prices collector))
+            )
+        |> Task.andThen (\_ -> Spawn.sleep 50)
+        |> Task.andThen (\_ -> churn 300)
+        |> Task.andThen (\_ -> send Start)
+        |> Task.andThen (\_ -> Spawn.sleep 60000)
+
+
+forward : Source Int -> Pid -> Task Never {}
+forward prices collector =
+    Source.next prices
+        |> Task.andThen
+            (\next ->
+                when next is
+                    Just price ->
+                        Process.send collector price
+                            |> Task.andThen (\_ -> forward prices collector)
+
+                    Nothing ->
+                        Task.succeed {}
+            )
+
+
+churn : Int -> Task Never {}
+churn n =
+    if n <= 0 then
+        Task.succeed {}
+
+    else
+        Source.new |> Task.andThen (\_ -> churn (n - 1))
 
 
 {-| Watches every process into one source and answers each `Down` in the order

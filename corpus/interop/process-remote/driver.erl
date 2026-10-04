@@ -37,6 +37,19 @@ main() ->
     io:format("watch, in the order the Downs arrived:~n"),
     [io:format("  ~ts~n", [S]) || S <- tuple_to_list(Seen)],
 
+    %% D572 · A source sent to a process on the peer, by `send` and by `cast`,
+    %% and emitted into from there once this node's pass has run. A reader here
+    %% hands each event to a collector.
+    [begin
+         Feeder = erpc:call(Node, erlang, spawn, [fun feeder/0]),
+         Collector = spawn(fun() -> collect(Self, []) end),
+         Tree = spawn(fun() -> geng_rt:run(R:feed(ByCast, {pid, Feeder}, {pid, Collector})) end),
+         receive {fed, Got} -> io:format("a source sent to the peer by ~s: the reader here got ~0kp~n", [How, Got])
+         after 5000 -> io:format("a source sent to the peer by ~s: nothing arrived~n", [How])
+         end,
+         exit(Tree, kill)
+     end || {How, ByCast} <- [{"send", false}, {"cast", true}]],
+
     %% The peer goes away while one of its processes is watched.
     Lost = waiter(Node),
     spawn(fun() -> await_watched(Node, Lost), peer:stop(Peer) end),
@@ -55,6 +68,17 @@ distributed() ->
         {ok, _} -> ok;
         {error, Why} -> {no_distribution, Why}
     end.
+
+%% On the peer: takes the source, and once told to start emits three events
+%% into it. `geng_rt:emit/2` is what a handle's `emit` calls, without making a
+%% handle, whose own door (D570) would keep the source whatever this one did.
+feeder() ->
+    S = receive {subscribe, S0} -> S0; {'$gen_cast', {subscribe, S0}} -> S0 end,
+    receive start -> ok; {'$gen_cast', start} -> ok end,
+    [geng_rt:emit(S, V) || V <- [1, 2, 3]].
+
+collect(Main, Got) when length(Got) =:= 3 -> Main ! {fed, lists:reverse(Got)};
+collect(Main, Got) -> receive V -> collect(Main, [V | Got]) end.
 
 waiter(Node) ->
     erpc:call(Node, erlang, spawn, [fun() -> receive {exit, Why} -> exit(Why) end end]).

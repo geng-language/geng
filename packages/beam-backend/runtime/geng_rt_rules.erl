@@ -543,6 +543,12 @@ sources_left(N, Before, Each) ->
     finish(Root),
     {Alive, Entries}.
 
+%% D572 · A pid of another node, made from its external form, which this node
+%% need not be distributed to hold. Nothing is sent to it.
+elsewhere() ->
+    Node = <<"elsewhere@nohost">>,
+    binary_to_term(<<131, 88, 119, (byte_size(Node)), Node/binary, 1:32, 0:32, 1:32>>).
+
 %% D569 · A tree that makes `N` sources and answers what `Answer` makes of
 %% them: how many of the sources are alive once it has answered, before its
 %% root ends.
@@ -690,6 +696,37 @@ pass_rows() ->
             sources_left(1000, fun(S) ->
                 geng_rt:binding(fun(A) ->
                     _ = geng_rt:source_handle(S),
+                    A(task_succeed(#{})),
+                    none
+                end)
+            end)
+        end),
+
+    %% D572 · Outbound's door is the node's edge: a source sent to a process
+    %% on this node is counted there and freed once dropped, as on node and
+    %% natively; one sent to another node escapes, wherever in the term it is.
+    row("a source sent to a process on this node, which drops it, is freed",
+        {1, 0},
+        fun() ->
+            sources_left(1000, fun(S) ->
+                geng_rt:binding(fun(A) ->
+                    P = spawn(fun() -> receive _ -> ok end end),
+                    Message = {note, S},
+                    geng_rt:leaving(P, Message),
+                    P ! Message,
+                    A(task_succeed(#{})),
+                    none
+                end)
+            end)
+        end),
+
+    row("a source in a closure in a map in a list sent to another node is kept",
+        {1000, 0},
+        fun() ->
+            Elsewhere = elsewhere(),
+            sources_left(1000, fun(S) ->
+                geng_rt:binding(fun(A) ->
+                    geng_rt:leaving(Elsewhere, {note, [#{emit => fun() -> S end}]}),
                     A(task_succeed(#{})),
                     none
                 end)
