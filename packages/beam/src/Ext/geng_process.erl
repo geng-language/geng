@@ -145,12 +145,40 @@ name(Name, ToAtom) ->
 
 %% A timer is Erlang's own, `{timer, Ref}`: it is not the tree's, and ends
 %% only if the process it sends to does (D416).
-send_after(Ms, {pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P) ->
+%%
+%% D573 · Erlang's timer takes only a pid of this node, and answers `badarg`
+%% for another node's, which ended the tree (m2-interop.md §EI29). A timer to
+%% another node's pid is `{timer, Pid}`, a process of this node's that waits
+%% and then sends, as `send/4` does, D572's door included; it ends without
+%% sending if the process it sends to ends first, or its node goes away, as
+%% Erlang's timer does when its process ends.
+send_after(Ms, {pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P), erlang:node(P) =:= erlang:node() ->
     Succeed({timer, erlang:send_after(Ms, P, Message)}),
+    none;
+send_after(Ms, {pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P) ->
+    Succeed({timer, erlang:spawn(fun() -> remote_timer(Ms, P, Message) end)}),
     none.
+
+remote_timer(Ms, P, Message) ->
+    M = erlang:monitor(process, P),
+    receive
+        {'DOWN', M, process, _, _} -> ok
+    after Ms ->
+        geng_rt:leaving(P, Message),
+        erlang:send(P, Message)
+    end.
 
 cancel_timer({timer, Ref}, Succeed, _Fail) when erlang:is_reference(Ref) ->
     _ = erlang:cancel_timer(Ref, [{async, false}, {info, false}]),
+    Succeed(#{}),
+    none;
+%% A process timer is stopped and waited for, so that nothing is sent once
+%% this answers, as `{async, false}` waits for Erlang's: the wait is for a
+%% kill of a process on this node, not for anything another node does.
+cancel_timer({timer, Timer}, Succeed, _Fail) when erlang:is_pid(Timer) ->
+    M = erlang:monitor(process, Timer),
+    erlang:exit(Timer, kill),
+    receive {'DOWN', M, process, _, _} -> ok end,
     Succeed(#{}),
     none.
 

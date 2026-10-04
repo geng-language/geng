@@ -6389,14 +6389,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       code on this node that relays a source it was sent to another node
       (`m3-outbound-door-choice.md` Example C), for the BEAM's release notes
       (below, M7).*
-- [ ] **`Beam.Process.sendAfter` to a pid on another node crashes**
+- [x] **`Beam.Process.sendAfter` to a pid on another node crashes**
       (`m3-memory.md` §MM22): `erlang:send_after/3` takes only a pid of this
       node or a name, and answers `badarg` for any other (OTP 27.3.4.17), so
       the extern crashes the tree where `send` to the same pid works. Found
       while placing D572's door; no corpus case sends after a delay to
       another node. Fixing it is a timer of the extern's own that sends when
       it fires, with `cancelTimer` cancelling that; or the documentation
-      saying so. Open.
+      saying so. *Fixed 2026-10-04 as D573 (`m2-interop.md` §EI29), the
+      timer of the extern's own, Gilbert's rule being that a crash is worse
+      than anything else: `interop/process-remote`'s `tellLater` crashed with
+      `badarg` and now delivers, and its cancelled one delivers nothing.*
 - [x] **The escaped table's owner is unsupervised and unguarded**
       (`m3-memory.md` §MM19): a bare `spawn` the first handle starts, which
       no OTP tree accounts for, and a kill of it drops every row, so the next

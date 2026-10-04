@@ -37,6 +37,15 @@ main() ->
     io:format("watch, in the order the Downs arrived:~n"),
     [io:format("  ~ts~n", [S]) || S <- tuple_to_list(Seen)],
 
+    %% `sendAfter` to the peer, and the same cancelled before it fires.
+    [begin
+         Later = erpc:call(Node, erlang, spawn, [fun() -> receive M -> Self ! {echoed, node(), M} end end]),
+         Ran = try geng_rt:run(R:Fn({pid, Later}, {plain, <<"later">>})) catch C:E -> {C, E} end,
+         receive {echoed, _, Got} -> io:format("~s: ~0kp, the peer received ~0kp~n", [Fn, Ran, Got])
+         after 400 -> io:format("~s: ~0kp, nothing arrived~n", [Fn, Ran])
+         end
+     end || Fn <- [tellLater, tellLaterCancelled]],
+
     %% D572 · A source sent to a process on the peer, by `send` and by `cast`,
     %% and emitted into from there once this node's pass has run. A reader here
     %% hands each event to a collector.

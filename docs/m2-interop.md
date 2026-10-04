@@ -3250,3 +3250,38 @@ would change, and a case is rewritten when a decision does.
 rules at 46 and 14 rows, 24 interop cases and the link at 138 of 138.
 `fmt-fuzz` left out, since no syntax moved; `geng fmt --check` holds
 `Beam/Server.geng` and `Beam/Process.geng`.
+
+## EI29 · `sendAfter` to a pid on another node (D573) — 2026-10-04
+
+Found while placing D572's door (`m3-memory.md` §MM22): `erlang:send_after/3`
+takes only a pid of this node, or a name, and answers `badarg` for another
+node's (OTP 27.3.4.17). `Beam.Process.sendAfter` called it with whatever pid
+it was given, so a delayed send to a process on another node ended the tree
+with `badarg`, where `send` to the same pid works and the type, `Task x Timer`,
+promises nothing can go wrong. Run through Geng in `interop/process-remote`,
+`tellLater` and `tellLaterCancelled` each answered `{error,badarg}` and nothing
+arrived. Gilbert's rule, given with the fix: a crash is the worst outcome, and
+a leak the next worst.
+
+**D573 · A timer to another node's pid is a process of this node's that waits
+and then sends.** `geng_process:send_after/5` keeps Erlang's timer for a pid
+of this node, `{timer, Ref}`, and for any other spawns one, `{timer, Pid}`,
+that monitors the target and either takes its `'DOWN'` and ends without
+sending, which a target that ends, or a node that goes away (`noconnection`),
+gives, or waits the delay, calls `geng_rt:leaving/2` (D572) and sends. So it
+ends when its target does, as Erlang's timer does, and a source in its message
+is counted here while it waits and marked only once it goes. `cancel_timer/3`
+kills it and waits for its `'DOWN'`, so nothing is sent once the cancel
+answers, which is what `{async, false}` gives Erlang's; the wait is for a kill
+of a process on this node, not for anything the other node does.
+
+**How it is held.** `interop/process-remote`: `tellLater` answers `{ok,#{}}`
+and the peer receives the message; `tellLaterCancelled` (100 ms, cancelled at
+once) answers `{ok,#{}}` and nothing arrives in 400 ms, and with the cancel
+made to do nothing, the message arrives and the case fails. Run by hand
+against a peer, the timer process is gone 100 ms after its target ends, and
+100 ms after the peer is stopped. `Beam.Process.sendAfter`'s documentation
+says what a timer to another node is.
+
+**Gates.** The ten gates other than `fmt-fuzz` pass (4,628 s; `run` 2,651
+case-runs, 2,251 pass, 41 diverge, 359 skip, as before).

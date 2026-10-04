@@ -1820,7 +1820,9 @@ the code:
   `erlang:send_after/3` answers `badarg` for a pid of another node (OTP
   27.3.4.17, a peer started from this host), so nothing leaves through it, and
   `Beam.Process.sendAfter` to such a pid crashes its tree where `send`
-  works. That is in the register.
+  works. That is in the register. *Fixed the same day as D573
+  (`m2-interop.md` §EI29): a timer to another node is a process here, which
+  calls this door when it sends.*
 - **A server's or a state machine's reply needs no door.** Each callback is a
   tree of its own, and D569's `tree_end` hands its kept sources on only to a
   `Task.parallel` parent; any other tree's are left unregistered, so no pass

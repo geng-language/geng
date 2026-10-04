@@ -3,6 +3,8 @@ module Remote exposing
     , Note(..)
     , feed
     , tell
+    , tellLater
+    , tellLaterCancelled
     , watch
     )
 
@@ -83,6 +85,22 @@ churn n =
 
     else
         Source.new |> Task.andThen (\_ -> churn (n - 1))
+
+
+{-| `sendAfter` to a pid on another node, which Erlang's own timer refuses.
+-}
+tellLater : Pid -> Note -> Task Never {}
+tellLater pid note =
+    Process.sendAfter 10 pid note
+        |> Task.map (\_ -> {})
+
+
+{-| The same, cancelled before it fires: nothing arrives.
+-}
+tellLaterCancelled : Pid -> Note -> Task Never {}
+tellLaterCancelled pid note =
+    Process.sendAfter 100 pid note
+        |> Task.andThen Process.cancelTimer
 
 
 {-| Watches every process into one source and answers each `Down` in the order
