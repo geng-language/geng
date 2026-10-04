@@ -6383,14 +6383,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       handle is made for is kept, Example A 0 events after the pass to 15.*
       Open: `Outbound`'s door, with any function or `Task` going out marking
       every registered source escaped.
-- [ ] **The escaped table's owner is unsupervised and unguarded**
+- [x] **The escaped table's owner is unsupervised and unguarded**
       (`m3-memory.md` §MM19): a bare `spawn` the first handle starts, which
       no OTP tree accounts for, and a kill of it drops every row, so the next
       pass frees escaped sources whose handles are held and their emits are
       lost silently. Found by `interop/probe-server-stop`, whose driver killed
-      it. Open: owned by an application of the runtime's, or the table
-      re-made and the rows re-written by their sources on the owner's
-      `'DOWN'`.
+      it. *Fixed 2026-10-03 as D571 (§MM20): there is no table and no owner;
+      the handle sends the source a copy of its tag, the source marks itself
+      escaped, and the pass asks for the mark. A handle 0.22–0.38 µs, where
+      the row cost 0.37–0.62.*
 - [ ] **A bracketed abandoned reader is kept on the BEAM** (§MM17): its
       `Process.Id` is an uncounted reference that may be in a table, and a
       kill must still run its handler. 5.4 KB each; no program we have makes

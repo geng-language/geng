@@ -1440,43 +1440,17 @@ source_handle(S, Check) ->
 
 close({geng_source, Pid, _}) -> Pid ! close, ok.
 
-%% A source escapes by a row in a table of the node's, `{Pid, Tag}`, which the
-%% BEAM counts as one more holder of the tag and no heap the pass compares
-%% with does (`escaped/3`); the source deletes it when it ends. The row is
-%% written here, before the handle is handed on, so no pass can run between
-%% the two. A source on another node is sent its tag, while the message is on
-%% its way, and writes its row on its own node.
-escape({geng_source, Pid, Tag}) when node(Pid) =:= node() ->
-    true = ets:insert(escaped_table(), {Pid, Tag}),
-    ok;
+%% D571 · A source escapes by being sent a copy of its tag, before the handle is
+%% handed on. The copy counts in the tag's count from the moment it is sent,
+%% on this node, so a pass between the send and its arrival sees one more
+%% holder than the tree and the source (`escaped/3`); the source marks itself
+%% when it takes the message, and the pass asks for the mark from then on.
+%% The mark is the source's own, so it ends with the source and nothing else
+%% can take it away. A source on another node is not counted on its own node
+%% while the message is on its way.
 escape({geng_source, Pid, Tag}) ->
     Pid ! {geng_escaped, Tag},
     ok.
-
-%% The table, made by a process of its own the first time a handle is, so that
-%% it outlives whichever tree made it. Two trees racing to make it each start
-%% one, and the second's `ets:new` fails and its process ends.
-escaped_table() ->
-    case ets:whereis(geng_source_escaped) of
-        undefined ->
-            Self = self(),
-            Owner = spawn(fun() ->
-                Made = try ets:new(geng_source_escaped, [named_table, public, set, {write_concurrency, true}]) of
-                    _ -> true
-                catch
-                    error:badarg -> false
-                end,
-                Self ! {geng_escaped_table, self()},
-                case Made of
-                    true -> receive never -> ok end;
-                    false -> ok
-                end
-            end),
-            receive {geng_escaped_table, Owner} -> ok end,
-            ets:whereis(geng_source_escaped);
-        Table ->
-            Table
-    end.
 
 %% Emitting into a closed source is a no-op rather than an error: an event that
 %% arrives while a program is shutting down is the ordinary case.
@@ -1568,20 +1542,13 @@ source_loop(Q, Parked, Closed, Last) ->
         %% the root's tree is not: the pass has erased it, and an answer would
         %% only fill a mailbox the root may not read until much later.
         {'DOWN', _, process, _, _} ->
-            source_end(Parked, none);
+            answer_end(Parked, none);
         {geng_source_end, Root} ->
-            source_end(Parked, Root);
-        {geng_escaped, Tag} ->
-            true = ets:insert(escaped_table(), {self(), Tag}),
+            answer_end(Parked, Root);
+        {geng_escaped, _} ->
+            put(geng_source_escaped, true),
             source_loop(Q, Parked, Closed, Last)
     end.
-
-source_end(Parked, Root) ->
-    case ets:whereis(geng_source_escaped) of
-        undefined -> ok;
-        Table -> ets:delete(Table, self())
-    end,
-    answer_end(Parked, Root).
 
 answer_end({_, Root, _}, Root) -> ok;
 answer_end({_, _, Answer}, _) -> Answer({succeed, []}), ok;
@@ -1606,8 +1573,8 @@ answer_end(none, _) -> ok.
 %%   count is above the references this process and the source have to it
 %%   has escaped, to a `Task.parallel` child, an extern's process, a message,
 %%   a table, and is reached (`escaped/3`). Another node holds no count
-%%   (m3-memory.md §MM17), so a source a handle is made for has a row in a
-%%   table for as long as it runs (`escape/1`, D570).
+%%   (m3-memory.md §MM17), so a source a handle is made for keeps a mark of
+%%   its own for as long as it runs (`escape/1`, D570, D571).
 %% - **Garbage**: a registered source not reached and not escaped, which is
 %%   told to end, and a reader parked on one, whose entry is erased. A reader with a
 %%   `release` frame or an `on_done` is never one: a `Gid` that left the heap
@@ -1784,8 +1751,9 @@ mark([T | Rest], B, #{parked := Parked, reached := Reached} = St) when is_refere
 mark([_ | Rest], B, St) ->
     mark(Rest, B - 1, St).
 
-%% Whether anything but this process and the source holds the source's tag. A
-%% binary's count is one for each reference to it, not for each heap: a term
+%% Whether the source has escaped by a handle made for it (D570, the mark
+%% `escape/1` leaves, D571), or anything but this process and the source holds the
+%% source's tag. A binary's count is one for each reference to it, not for each heap: a term
 %% holding the tag twice adds two when a message copies it, and a heap keeps a
 %% reference it no longer uses until it is next collected (m3-memory.md §MM18).
 %%
@@ -1803,8 +1771,10 @@ mark([_ | Rest], B, St) ->
 %% source that has ended holds nothing; another binary of the tag's size on
 %% the source's heap is judged the same way, and can only keep more.
 escaped(Pid, Entry, Here) ->
-    case process_info(Pid, binary) of
-        {binary, Bins} ->
+    case process_info(Pid, [{dictionary, geng_source_escaped}, binary]) of
+        [{_, true}, _] ->
+            true;
+        [_, {binary, Bins}] ->
             Tags = [B || {_, ?SOURCE_TAG_BYTES, _} = B <- Bins],
             case Entry of
                 {adopted, _} ->

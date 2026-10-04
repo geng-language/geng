@@ -700,6 +700,43 @@ pass_rows() ->
         10,
         fun() -> alive_after(10, fun(Sources) -> [geng_rt:source_handle(S) || S <- Sources], #{} end) end),
 
+    %% An adopted source's count is compared with the references its own heap
+    %% has, the copy of its tag the handle sent it among them, so only the
+    %% mark it keeps says it has escaped.
+    row("a parallel child's source a handle was made for is kept by its parent's pass",
+        10,
+        fun() ->
+            Self = self(),
+            Child = task_and_then(fun(S) ->
+                                      geng_rt:binding(fun(A) -> _ = geng_rt:source_handle(S), A(task_succeed(S)), none end)
+                                  end, geng_rt:source_new()),
+            Answered = fun(Sources) ->
+                geng_rt:binding(fun(A) ->
+                    Self ! {answered, [P || {geng_source, P, _} <- Sources]},
+                    A(task_succeed(#{})),
+                    none
+                end)
+            end,
+            Count = geng_rt:binding(fun(A) ->
+                timer:sleep(20),
+                Self ! count,
+                receive counted -> ok end,
+                A(task_succeed(#{})),
+                none
+            end),
+            Root = spawn(fun() ->
+                {ok, _} = run(then(task_and_then(Answered, geng_rt:parallel(lists:duplicate(10, Child))),
+                                   then(sources_made(200), Count))),
+                receive finish -> ok end
+            end),
+            Pids = receive {answered, Ps} -> Ps after 5000 -> error(no_answer) end,
+            receive count -> ok after 5000 -> error(no_count) end,
+            Left = length([P || P <- Pids, is_process_alive(P)]),
+            Root ! counted,
+            finish(Root),
+            Left
+        end),
+
     %% A kill naming the reader's Id, which may have left the heap, must still
     %% find its release handler.
     row("an abandoned reader with a release frame is kept, and its source",

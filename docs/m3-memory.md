@@ -1580,6 +1580,9 @@ built yet.
 
 ### How it is built
 
+*The table and its owner below were replaced by a mark the source keeps
+itself, D571, §MM20.*
+
 - **A table of the node's**, `geng_source_escaped`, named, public, a row
   `{Pid, Tag}` for each escaped source. A row in a table is a holder the BEAM
   counts in the tag's count and that no heap the pass compares with lists, so
@@ -1651,3 +1654,64 @@ pass, 41 diverge, 359 skip, as before), `beam` failing only on the owner above,
 and `beam` once more after the driver's change (688 s). `core-golden`, `fmt`,
 `native`, `proto` and `resolve` read nothing the embedded runtime changes and
 passed in the first run (4,844 s).
+
+## MM20 · The escape is the source's own mark (D571), 2026-10-03
+
+§MM19 left two things in the register about the table's owner: a bare `spawn`
+no OTP tree accounts for, and a kill of it dropping every row, after which the
+next pass frees escaped sources whose handles are held and their emits are
+lost without a word. Either fix the register named keeps an owner (an
+application's child, which an escript has none of, since only a release
+starts `geng_app`; or rows rewritten on the owner's `'DOWN'`, which leaves a
+pass between the two free to end them). The table is not needed at all: what
+it gave the pass was one more count of the tag, and the source can say for
+itself that it has escaped.
+
+**D571 · A source a handle is made for is sent a copy of its tag, and marks
+itself escaped when it takes it; the pass asks for the mark.** `escape/1`
+sends `{geng_escaped, Tag}` to the source before the handle is handed on; the
+source puts `geng_source_escaped` in its dictionary; `escaped/3` asks
+`process_info(Pid, [{dictionary, geng_source_escaped}, binary])` and answers
+yes for a marked source before it looks at counts. While the message is on its
+way it is a reference in a queue, counted in the tag's count from the send
+(measured: 2 before, 3 in flight), so a pass between the send and the mark sees
+the source escaped by its count. A source on another node is sent the same
+message, and is not counted on its own node while it travels, as before. The
+mark ends with the source, so there is nothing to delete when it ends, no
+process of the node's, and nothing outside the source whose loss frees it.
+
+| | §MM19's table | D571's mark |
+|---|---|---|
+| a handle made (10,000, three runs) | 0.37–0.62 µs | 0.22–0.38 µs |
+| what an escaped source keeps besides its process | 128 B, its row | nothing measured: 2,784 B a source marked or not (1,000, three runs) |
+| processes of the node's | the table's owner | none |
+
+`beam_remote.erl`, Example A: 12 events before the pass and 15 after, three
+runs, as with the table. With the send taken out, 0 after; with the send kept
+and the mark taken out, also 0 after, since the copy the source received is
+garbage on its heap and its count goes when the heap is collected.
+
+`geng_rt_rules` has one row more (104): a `Task.parallel` child makes a
+source, makes a handle for it and drops the handle, and answers the source;
+its parent drops it and makes 200 sources, and the pass keeps all ten. An
+adopted source is judged by its count against the references its own heap and
+its parent's have (§MM18), and the copy is on the source's own heap, so only
+the mark keeps it: with the mark taken out this row fails and §MM19's two do
+not (their sources still had the copy on their heaps); with the send taken
+out all three fail.
+
+`interop/probe-server-stop`'s driver no longer leaves the owner out; its
+expected output is unchanged, four processes a start made, the helper alive
+after each stop.
+
+The run that first failed that case had the old runtime in it: `geng make`
+builds the BEAM backend from `packages/beam-backend` as a path source of the
+fork's (`geng.toml`), so a regenerated `Geng.Beam.Runtime` reaches a corpus
+build only once the fork is rebuilt (`devbox run build`), and `beam.py`'s
+"the carried runtime" row compares the file with the runtime, not with what
+the built compiler carries.
+
+
+**Gates.** The ten gates other than `fmt-fuzz` pass, with the fork rebuilt
+over the regenerated runtime (4,652 s; `run` 2,651 case-runs, 2,251 pass, 41
+diverge, 359 skip, as before).
