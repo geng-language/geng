@@ -1,0 +1,73 @@
+module Kept exposing (main)
+
+import Beam.Table as Table exposing (Table)
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| `KilledLater` at 10,000 workers: each a reader inside a `Task.bracket`,
+parked on a source nothing emits into, its `Id` kept only in an ETS table.
+30,000 sources are made and dropped, so the pass runs many times while every
+worker is a reader it does not reach; then every `Id` is read back and killed,
+and each handler must run. §MM23's counted Id must ask about each worker's tag
+and keep it (`docs/m3-memory.md` §MM23).
+-}
+worker : Source Int -> Task Never {}
+worker source =
+    Task.bracket (Task.succeed {})
+        (\_ -> Console.write "released\n")
+        (\_ -> Source.next source |> Task.map (\_ -> {}))
+
+
+start : Table Int Process.Id -> Int -> Task Never {}
+start table n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Source.new
+            |> Task.andThen (\source -> Process.spawn (worker source))
+            |> Task.andThen (\id -> Table.set n id table)
+            |> Task.andThen (\_ -> start table (n - 1))
+
+
+churn : Int -> Task Never {}
+churn n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Source.new |> Task.andThen (\_ -> churn (n - 1))
+
+
+killAll : Table Int Process.Id -> Int -> Task Never {}
+killAll table n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Table.get n table
+            |> Task.andThen
+                (\found ->
+                    when found is
+                        Just id ->
+                            Process.kill id
+
+                        Nothing ->
+                            Console.write "no id\n"
+                )
+            |> Task.andThen (\_ -> killAll table (n - 1))
+
+
+main : Task Never {}
+main =
+    Table.new { access = Table.Protected, readConcurrency = False, writeConcurrency = False }
+        |> Task.andThen
+            (\table ->
+                start table 10000
+                    |> Task.andThen (\_ -> churn 30000)
+                    |> Task.andThen (\_ -> killAll table 10000)
+                    |> Task.andThen (\_ -> Console.write "done\n")
+            )

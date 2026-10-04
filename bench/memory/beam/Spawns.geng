@@ -1,0 +1,23 @@
+module Spawns exposing (main)
+
+import Console
+import Process
+import Task exposing (Task)
+
+
+{-| 2,000,000 `Process.spawn`s of a task that does nothing, so that what a
+spawn costs is most of the run: §MM23's counted Id makes every spawn's `Id` a
+tag of its own (`docs/m3-memory.md` §MM23).
+-}
+loop : Int -> Task Never Int
+loop n =
+    if n == 0 then
+        Task.succeed 0
+
+    else
+        Process.spawn (Task.succeed {}) |> Task.andThen (\_ -> loop (n - 1))
+
+
+main : Task Never {}
+main =
+    loop 2000000 |> Task.andThen (\_ -> Console.write "done\n")

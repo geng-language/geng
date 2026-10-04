@@ -6413,6 +6413,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Process.Id` is an uncounted reference that may be in a table, and a
       kill must still run its handler. 5.4 KB each; no program we have makes
       one. Leaning: leave. Open.
+      *Doors measured 2026-10-04 (§MM23): a walk at every door costs about
+      the copy the door makes (+75% on a `Table.set` loop) and is ruled out;
+      a counted `Id`, a 66-byte tag the BEAM counts, costs a `Process.spawn`
+      0.2 µs and nothing at any door, and takes 100,000 abandoned bracketed
+      readers from 7.4 s and 688–765 MB to 1.45 s and 118–130 MB. Leaning: the
+      counted `Id`; Gilbert's to decide (§MM23.1).*
 - [ ] **Hibernating an idle source on the BEAM** (D568, `m3-memory.md`
       §MM15): 2,824 B to 1,016–1,048 a source process; what waking costs an
       event was not measured. Not now: since D567 it would shrink only the

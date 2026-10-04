@@ -1,0 +1,30 @@
+module Sets exposing (main)
+
+import Beam.Table as Table exposing (Table)
+import Console
+import Task exposing (Task)
+
+
+{-| 5,000,000 `Table.set`s of a record of four fields over a thousand keys, so
+that what the door costs is most of the run: §MM23's walk at every door walks
+each key and value before the insert (`docs/m3-memory.md` §MM23).
+-}
+type alias Note =
+    { name : String, count : Int, tags : Array String, flag : Bool }
+
+
+loop : Table Int Note -> Int -> Task Never {}
+loop table n =
+    if n == 0 then
+        Task.succeed {}
+
+    else
+        Table.set (modBy 1000 n) { name = "x", count = n, tags = [ "a", "b", "c" ], flag = True } table
+            |> Task.andThen (\_ -> loop table (n - 1))
+
+
+main : Task Never {}
+main =
+    Table.new { access = Table.Protected, readConcurrency = False, writeConcurrency = False }
+        |> Task.andThen (\table -> loop table 5000000)
+        |> Task.andThen (\_ -> Console.write "done\n")

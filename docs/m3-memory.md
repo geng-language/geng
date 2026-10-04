@@ -1462,7 +1462,7 @@ doors would serve `Id`s, and this can be taken up then.*
 Gilbert's answer to the first, 2026-10-03: doors, the handle's first, since
 the aim is to collect sources as well as the other targets do, not to stop
 collecting them. That is D570, built in §MM19; `Outbound`'s door is next. The
-second is still open.
+second is still open; what its doors would cost is measured in §MM23.
 
 Ending a source by message, which this report first put as a question, is not
 one: it was a defect in D567, fixed before D567 was committed (Example B).
@@ -1873,3 +1873,150 @@ on the same day.
 **Gates.** The ten gates other than `fmt-fuzz` pass, with the runtime
 regenerated and the fork rebuilt over it (4,749 s; `run` 2,651 case-runs,
 2,251 pass, 41 diverge, 359 skip, as before).
+
+## MM23 · Doors for a `Process.Id`: what they cost (survey, 2026-10-04)
+
+§MM17.1's second question. Today a reader with a `release` frame is never
+taken by the pass, since its `Process.Id` is a reference no count sees and a
+kill naming it must still run its handler (§MM17, part 2). §MM17 leaned
+towards leaving that alone, and said the doors built for sources might serve
+`Id`s too. Gilbert asked what doors for an `Id` would really cost. They do
+not serve as they are: a door for a source needs only the node's edge, and
+one for an `Id` needs every exit. Two ways to build them were measured end to
+end, each as a patch to a built program's copy of the runtime
+(`bench/memory/beam/id_doors.sh`, `id_doors_patch.py`, `beam_id_doors.erl`).
+Nothing in `packages/` changes in this section.
+
+### What a door for an `Id` has to watch
+
+**A `Process.Id` matters only in its own tree.** `task_kill/1` looks the
+`Gid` up in the calling process's dictionary (`rawkill/1`), so a kill from
+any other tree, or from a `Task.parallel` child, finds nothing and answers
+`{}`. A freed reader can be told apart only by an `Id` that leaves the tree
+and comes back to be killed. Every place an `Id` can wait outside the tree's
+heap is therefore a door. D572 needed only the node's edge, since a source's
+tag is counted on every heap of this node (§MM21). A reference is counted
+nowhere, so for an `Id` every exit from the tree's process is a door, the
+local ones included:
+
+| door | how a value crosses |
+|---|---|
+| `Beam.Process.send`, `sendAfter`, `monitorMessage`; `Beam.Client.call`, `callWithin`, `cast`; a server's and a state machine's reply | `Outbound` |
+| `Beam.Table.set`, `setIfAbsent` | `Outbound`; the row is kept |
+| `Log.log`, `Beam.Supervisor.startChild` | `Outbound` |
+| an `erlang` row handed a function or a type variable | 7 of core's and the packages' 54 `erlang` rows take a function (`Time.everyWith`'s message function is kept by its ticker), 5 more a type variable |
+| `Task.parallel` | the child's task, closure and all, is copied to another process |
+| a root answering Erlang | `outward` in `Emit` |
+
+What is not a door: `Process.spawn` and the scopes (`concurrent`, `race`,
+`map2`), which stay in the tree's process; a `Source`, which Geng code cannot
+emit into (it exposes `new`, `next` and `close`), so that only an extern puts
+values in its queue; and the keys `Table.get`, `member` and `remove` look up,
+which are copied for the lookup and not kept.
+
+### A · A walk at every door
+
+Every value crossing a door is walked for references, closures included, as
+D572's walk looks for sources, and each reference naming a Geng process of
+the tree marks that process escaped for good. A local send is walked too,
+where D572 pays one node comparison.
+
+| `beam_id_doors.erl`, three runs | walk | what the door already does |
+|---|---|---|
+| a record of four fields, one an `Id` | 0.13–0.15 µs | send 0.16–0.21 µs, ETS insert 0.08–0.10 µs |
+| the same with no `Id` in it | 0.08–0.11 µs | |
+| the record inside a closure | 0.14–0.16 µs | |
+| 10,000 small maps, 230,000 words | 650–830 µs | send 430–660 µs, ETS insert 480–550 µs |
+
+**The walk costs as much as the copy the door already makes.** Measured end to
+end, `Sets.geng`'s 5,000,000 `Table.set`s of a four-field record take
+1.20–1.23 s and 1.96–2.06 s with the walk in `geng_table:set/5`: 0.16 µs
+more a set, +75% of the run after start-up (about 0.16 s). Every program that
+sends or stores pays it at every crossing, whether or not it ever spawns.
+
+What the walk would still miss: an extern taking a function or a type variable
+must be walked too, or it is a hole, and every new extern is another. The
+mark is for good, so an `Id` that was ever sent anywhere keeps its reader for
+the rest of the tree's life, as today's rule keeps every bracketed reader.
+
+### B · A counted `Id`
+
+**`Process.spawn` answers `{geng_id, Gid, Tag}`**, where `Tag` is a 66-byte
+binary of its own (a size no source's tag has) that the process's entry also
+keeps. The BEAM then counts every reference to it on this node, on any heap,
+in any queue, in any table, as it counts a source's tag (§MM16). A bracketed
+reader parked on a garbage source, and not reached by the mark, is a
+candidate. It is kept only if its tag has a reference that is not on this
+heap. `process_info(_, binary)` lists binaries by address and not by
+content, so a helper process holding nothing else is sent each candidate's
+tag, to learn its address and count, and this heap's references to those
+addresses are counted once a pass. An escaped candidate is marked for good
+and is a root from then on. Any other candidate is freed with its source, its
+handler not run, as on node and natively. D572's walk at the node's edge finds
+`{geng_id, ...}` as it finds sources, and marks it. Scope children and the
+tree's main process are as before; only `Process.spawn`'s `Id`s carry a tag.
+
+The count sees every holder on this node (the tag alone 1, in a table 2, in
+another process's queue 2, once that process has gone 1).
+
+| `beam_id_doors.erl`, three runs | as built | counted |
+|---|---|---|
+| making the `Id` | 0.008–0.010 µs (`make_ref`) | 0.125–0.128 µs |
+| making the entry and the `Id` | 0.057–0.065 µs | 0.177–0.190 µs |
+| a live spawned process's entry and `Id` | 36 words | 58 words, and 128 B off the heap |
+| the pass, a pass with candidates | — | the heap's list once: 7 µs, 39 µs, 11.8 ms with 0, 1,000, 100,000 other `Id`s on the heap |
+| the pass, a candidate | — | 0.66–0.99 µs, once, since the verdict is kept |
+
+End to end, three runs each, wall time of `erl` running the built program and
+its peak resident set:
+
+| program | as built | B | A |
+|---|---|---|---|
+| `Spawns.geng`: 2,000,000 `Process.spawn`s of a task that does nothing | 0.91–0.93 s | 1.29–1.35 s | |
+| `Sets.geng`: 5,000,000 `Table.set`s | 1.20–1.23 s | 1.18–1.21 s | 1.96–2.06 s |
+| `Bracketed.geng`: 100,000 bracketed readers abandoned | 7.36–7.49 s, 688–765 MB | 1.45–1.46 s, 118–130 MB, no handler runs | |
+| `KilledLater.geng` (§MM17): the `Id` kept in a table, killed | `killing`, `released`, `done` | the same | |
+| `Kept.geng`: 10,000 of those workers, 30,000 sources made, all killed | 0.91–0.97 s, 215–230 MB, 10,000 `released` | 1.10–1.15 s, 10,000 `released` | |
+
+**B costs a spawn about 0.2 µs**: 0.38 µs a spawn after start-up as built,
+0.58 counted, more than the 0.12 µs the tag costs alone, since the binaries
+off the heap also make the scheduler's process collect sooner. A program pays
+nothing more at any door. `Kept.geng` is the worst case found: every worker is
+a candidate at the pass after it starts, asked about once (about 17 µs a
+worker, the heap's list included) and kept.
+
+What B leaves: the hole D572 leaves for a source. Erlang code on this node
+that is sent an `Id` and relays it to another node holds no count once it
+drops its copy (`m3-outbound-door-choice.md` Example C), and neither does an
+`Id` that Erlang code turns into bytes and back. `Inbound` believes a
+`Process.Id`, as it believes a `Source`, and Erlang code is promised nothing
+about either. A copy that is garbage on another heap keeps a reader until that
+heap is collected, which is the safe direction.
+
+### What leaving it costs
+
+`Bracketed.geng` is `accept/source-abandoned-readers` with the reader inside
+a `bracket`. As built it keeps all 100,000 readers: 5.7–6.5 KB each
+(§MM15 had 5.4 KB without the bracket), and about 60 µs each in time, because
+every kept reader is a root that every later pass walks. With B it runs as
+the case without the bracket does (1.21–1.25 s, 116–119 MB, §MM18). No corpus
+case, bench or package abandons a reader inside a bracket.
+
+### MM23.1 · For Gilbert
+
+| | every spawn | every door | an abandoned bracketed reader | a reader whose `Id` is somewhere no count sees |
+|---|---|---|---|---|
+| leave it | — | — | kept: 5.7–6.5 KB, 60 µs of passes | kept |
+| A, a walk at every door | — | about the copy again, +75% on a table loop | freed if its `Id` never crossed | kept, if every door and extern is walked |
+| B, a counted `Id` | +0.2 µs, 22 words and 128 B while it runs | — | freed | freed; a later kill finds nothing and its handler does not run |
+
+A pays at the place every program goes through, more than the copy it sits
+beside, to free only readers whose `Id` never crossed a door. It is ruled
+out. That leaves leaving the reader alone against B.
+
+*Leaning: B.* It frees what node and native free, at the one place `Id`s are
+made, and costs nothing at any door. Its hole is D572's: a value relayed by
+Erlang code, which is promised nothing about it. Two things weigh against it.
+In that hole the failure is a release handler that never runs, where leaving
+the rule as it is fails only by a leak. And the leak B fixes is in no program
+we have, while its 0.2 µs lands on every `Process.spawn`.

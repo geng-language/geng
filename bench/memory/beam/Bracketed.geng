@@ -1,0 +1,41 @@
+module Bracketed exposing (main)
+
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| `corpus/accept/source-abandoned-readers` with each reader inside a
+`Task.bracket`: 100,000 readers parked on sources nothing emits into, each
+abandoned, whose `Id`s are dropped at once. D567 keeps every one, since a
+`release` frame's `Id` may be somewhere no count sees; §MM23's counted Id frees
+them, and none of their handlers runs, as on node (`docs/m3-memory.md` §MM23).
+-}
+reader : Source Int -> Task Never {}
+reader source =
+    Task.bracket (Task.succeed {})
+        (\_ -> Console.write "released\n")
+        (\_ -> Source.next source |> Task.map (\_ -> {}))
+
+
+garbage : Int -> Array Int
+garbage n =
+    Array.initialize 64 0 (\i -> i * n)
+
+
+loop : Int -> Int -> Task Never Int
+loop n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        Source.new
+            |> Task.andThen (\source -> Process.spawn (reader source))
+            |> Task.andThen (\_ -> loop (n - 1) (acc + Array.length (garbage n)))
+
+
+main : Task Never {}
+main =
+    loop 100000 0
+        |> Task.andThen (\total -> Console.write (String.fromInt total ++ "\n"))
