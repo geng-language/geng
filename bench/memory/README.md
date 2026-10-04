@@ -11,6 +11,7 @@ reuse, D518's transient and a nursery in front of Boehm would each move.
 | `src/` | three programs of the survey's own, `Cache`, `Undo`, `Records`, and §MM13's two, `CycleKept` and `CycleFree`: readers abandoned on a `Source`, with and without a cycle through what were the scheduler's `ANY` objects until D565 (§MM14) |
 | `model/dict.c` | core's `Dict` by hand in C under all three arms, over `map_sum`, `cache` and `undo` |
 | `beam/` | §MM15's probes on the BEAM: `Parked.geng` (the case `accept/source-abandoned-readers`, then a sleep) and `Closed.geng` (sources made and closed), built by `beam/run.sh`, which runs `beam_parked.erl`'s `split`, `trace`, `procs`, `refc` and `closed` in a memory-capped `erl`; they ran against the runtime before D567 (§MM16), and `trace` reads that runtime's shapes |
+| `transient/` | `docs/m3-inplace.md`, D518's survey: `patch.py` patches `dict_t.h` and `dict_t.js`, a `Dict` transient by hand, into `map_sum`'s, `word_count`'s and `cache`'s emitted C and JavaScript (variants `transient`, `transient-nn`, `node-transient`), and builds the owner's costs alone (`owner-bits`, `owner-word`, `node-owner`, `node-transient-poly`); `check.js` holds `dict_t.js` to leaving a shared `Dict` alone; `census/` is §IP2's census by caller and its scripts, which write their output beside themselves |
 | `beam/` (§MM17) | `beam_remote.erl`, two nodes: a source whose `emit` only another node holds (Example A), and a reader on another node of a source the pass ends (Example B); `KilledLater.geng`, a bracketed reader whose `Process.Id` is kept only in an ETS table, killed after a pass. Built and run by hand, as §MM17 says |
 
 The programs are `bench/js-languages`' `MapSum` and `WordCount`,
@@ -37,7 +38,8 @@ once per variant:
 everything in a 20 GB memory scope, since `bump` keeps all it allocates. Its
 columns are the variants and `m4` (`boehm` with `GC_MARKERS=4`), `nogc`
 (`GC_DONT_GC=1`), `bump-pre` (the arena faulted in before the program
-starts), and `stock` again with the nursery's budget at 1, 16 or 64 MB
+starts), and `node-<v>` (the JavaScript `transient/patch.py` wrote as `<v>`), and
+`stock` again with the nursery's budget at 1, 16 or 64 MB
 (`n1m`, `n16m`, `n64m`; `GENG_NURSERY`), for which `minors` and `prom MB`
 are the nursery's collections and what they copied into Boehm. Every
 variant is built with `-DGENG_NO_NURSERY`, so stands in front of Boehm as

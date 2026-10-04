@@ -6461,6 +6461,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       unshared. Survey first (§NA33.2): whether the analysis fires, a
       hand-written prototype, and the tag word's cost; compare it with the
       reference-counting survey above.
+      *Surveyed 2026-10-04 (`m3-inplace.md`): the transient by hand takes
+      `map_sum`, `word_count` and `cache` to 0.62, 0.72 and 0.93 s over the
+      nursery (from 1.03, 1.11, 2.34), and the owner costs nothing in the
+      colour's spare bits, but must not wrap. The analysis reaches 0.31% of
+      the self-compile's bytes: folds are not specialised on their lambdas,
+      and its largest `Dict` site is `core-wire` calling `Set.union` the
+      wrong way round (81.6 MB, quadratic). Four questions wait on Gilbert
+      (§IP8); leaning: a fold-specialising pass first.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

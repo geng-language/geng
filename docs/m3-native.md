@@ -2561,6 +2561,11 @@ two objects), 200,000 inserts allocate about 16 MB a round, where
    and `Array.set` on a dead array without the explicit transient. List them
    from the same programs, and do not build any of them yet.
 
+*Surveyed 2026-10-04 as `m3-inplace.md`: by hand, the transient takes
+`cache` from 2.34 s to 0.93 over the nursery and from 4.33 to 1.85 on node,
+but the analysis fires on 0.31% of the self-compile's bytes, since no fold is
+specialised on its lambda; four questions for Gilbert (§IP8).*
+
 ## NA34 · One application, several runtimes (D519)
 
 Decided 2026-09-28, answering what §NA28 left open. Nothing is built.

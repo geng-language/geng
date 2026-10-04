@@ -242,6 +242,10 @@ def command(p: Program, column: str) -> tuple[list[str], dict[str, str]]:
     elif column == "node":
         cmd = [str(run.devbox_bin() / "node"), str(WORK / p.name / "node" / "program")]
         extra = {}
+    elif column.startswith("node-"):
+        # A variant of the JavaScript, as transient/patch.py writes them.
+        cmd = [str(run.devbox_bin() / "node"), str(WORK / p.name / "node-variants" / column[5:] / "program")]
+        extra = {}
     else:
         variant, extra = COLUMNS[column] if column in COLUMNS else (column, {})
         cmd = [str(WORK / p.name / "variants" / variant / "program")]
