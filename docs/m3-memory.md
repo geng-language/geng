@@ -1715,3 +1715,78 @@ the built compiler carries.
 **Gates.** The ten gates other than `fmt-fuzz` pass, with the fork rebuilt
 over the regenerated runtime (4,652 s; `run` 2,651 case-runs, 2,251 pass, 41
 diverge, 359 skip, as before).
+
+## MM21 · `Outbound`'s door: where a source leaves the node (survey, 2026-10-03)
+
+D570's second half, as §MM17 sketched it: a source going out in a value Geng
+sends is marked escaped, a type that can hold one walking the value, and any
+function or `Task` going out marking every registered source. Before building
+it, what the door is for and what it would cost. Nothing in the runtime or the
+backend changes in this section.
+
+### What a value going out already gets
+
+**A source that goes to a process or table on this node is already counted.**
+The copy on another heap, in a mailbox or in an ETS row is a reference to the
+tag, and the pass keeps the source for as long as it is held (§MM16;
+`geng_rt_rules`' "a source another process holds is kept, its tag counted
+there"), and frees it once it is dropped, as node and the native runtime do.
+**The count is lost only when the value leaves the node**: a message to a pid on
+another node is a copy whose tag is another binary there. That is Example B
+(§MM17), measured: the reader on node b gets `Nothing` once node a's pass runs.
+
+### The ways a Geng value leaves for Erlang
+
+| where | what crosses | who sees the destination |
+|---|---|---|
+| `Beam.Process.send`, `sendAfter` | the message, through `Outbound` | `geng_process`, which has the pid |
+| `Beam.Client.call`, `cast` | the request, through `Outbound` | `geng_client`, which has the pid |
+| `Beam.Server`'s and `Beam.StateMachine`'s reply | the reply, through `Outbound` (D427) | `geng_server`/`geng_statem`, which has the caller's `From` |
+| `Beam.Table` | keys and values, through `Outbound` | nobody needs to: an ETS row is on this node |
+| an `erlang` row handed a value through `Outbound.out` (ffi.md's `Handle`) | the value | the row's implementation only |
+| a root answering Erlang (`outward` in `Emit`: a value, a function's result, a `Task`'s outcome) | the answer | the Erlang caller only |
+
+No corpus case and no package sends a value holding a `Source` through any of
+them: the cases that make sources (`interop/process`, `process-remote`,
+`probe-app-stop`) send `Down`s, notes and replies with none in them.
+
+### What a walk costs
+
+A generic walk of an Erlang term for `{geng_source, Pid, Tag}`, through
+tuples, lists, maps and a closure's captured terms (`erlang:fun_info(F, env)`,
+so a function or a `Task` going out need not mark every source: its closure
+can be walked), `bench/memory/beam/beam_walk.erl`:
+
+| term | walk |
+|---|---|
+| a record of four fields, one a source | 0.16–0.27 µs |
+| 10,000 small maps, 230,000 words | 0.53–1.07 ms, 2.3–4.7 ns a word |
+| a closure holding a source | found |
+
+and each source found is one `escape/1`, 0.22–0.38 µs (§MM20). A generated walk
+at a type that cannot hold a source, a function or a type variable costs
+nothing, which is every crossing the corpus makes.
+
+### The choice
+
+1. **At every `Outbound` crossing** (§MM17's sketch). A walk generated per
+   type; at a function, a `Task` or a type variable, the runtime walk of that
+   subterm. Sound against Erlang code that relays what it was handed to
+   another node. But the mark is for good, so **a source sent to a process on
+   this node is kept until its root ends**, where today it is freed once
+   dropped: a server that sends each request's source to a local worker would
+   keep them all, which neither node nor the native runtime does.
+2. **At the node's edge.** `geng_process:send`/`send_after`,
+   `geng_client:call`/`cast` and the server's and state machine's reply walk the
+   term only when the pid is on another node, and mark what they find. Exact:
+   local traffic is counted as now and costs nothing more; a remote send pays
+   the walk, beside a network send that costs more. It leaves out a row's
+   implementation or an Erlang caller that relays to another node a value it
+   was handed. For a source, that is a term D370 already says nothing promises
+   and the representation note (`Inbound` believes a `Source`) says only Geng
+   can use. The handle, which is what a row is meant to keep, has its door.
+
+*Leaning: 2.* It is the one that keeps collecting where the other targets
+collect, the aim Gilbert gave in §MM17.1, and its hole is a relay of a value
+nobody is meant to relay; a corpus case (`interop/process-remote` grows a
+source sent to the peer and read there) would hold it.
