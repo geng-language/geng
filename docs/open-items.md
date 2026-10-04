@@ -6409,7 +6409,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the handle sends the source a copy of its tag, the source marks itself
       escaped, and the pass asks for the mark. A handle 0.22–0.38 µs, where
       the row cost 0.37–0.62.*
-- [ ] **A bracketed abandoned reader is kept on the BEAM** (§MM17): its
+- [x] **A bracketed abandoned reader is kept on the BEAM** (§MM17): its
       `Process.Id` is an uncounted reference that may be in a table, and a
       kill must still run its handler. 5.4 KB each; no program we have makes
       one. Leaning: leave. Open.
@@ -6419,6 +6419,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       0.2 µs and nothing at any door, and takes 100,000 abandoned bracketed
       readers from 7.4 s and 688–765 MB to 1.45 s and 118–130 MB. Leaning: the
       counted `Id`; Gilbert's to decide (§MM23.1).*
+      *Fixed 2026-10-04 as D574 (§MM24): Gilbert took the counted `Id`.*
 - [ ] **Hibernating an idle source on the BEAM** (D568, `m3-memory.md`
       §MM15): 2,824 B to 1,016–1,048 a source process; what waking costs an
       event was not measured. Not now: since D567 it would shrink only the
@@ -6814,6 +6815,11 @@ platforms as they are by then.
         forwards it to another node, can be closed while it is used there
         (D572, `m3-outbound-door-choice.md` Example C); Erlang code is meant
         to be handed a source as a handle (D570).
+      - *The BEAM:* a `Process.Id` that leaves this node without passing
+        Geng's own sends, relayed by Erlang code it was sent to or by a
+        `Task.parallel` child of its tree, is not counted, so once nothing on
+        this node holds it a reader inside a `bracket` it names is freed, and
+        a later kill finds nothing and runs no handler (D574, §MM24).
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

@@ -1,0 +1,152 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Basics
+  3 Source
+  4 String
+
+main task
+
+
+garbage : (Basics.Int -> Array.Array Basics.Int)
+garbage =
+  \n ->
+    let
+      $n2 =
+        app
+          Array.initializeHelp
+          \$n1 ->
+            prim i32_mul
+              $n1
+              n
+          0i32
+          0i32
+          64i32
+          prim tr_new
+            64i32
+    in
+      prim tr_to_array
+        $n2
+
+reader : (Source.Source Basics.Int -> Task.Internal.Task Basics.Never {  })
+reader =
+  \source ->
+    app
+      Task.bracket
+      app
+        Task.succeed
+        record
+      \$0 ->
+        app
+          Console.write
+          "released
+"
+      \$0 ->
+        app
+          Task.map
+          \$0 ->
+            record
+          app
+            Task.map
+            Array.first
+            app
+              Source.nextPrim
+              source
+
+loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
+loop =
+  \n, acc ->
+    let
+      $m0 =
+        prim i32_eq
+          n
+          0i32
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Task.succeed
+            acc
+        Basics.False#1 ->
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Main.loop
+                prim i32_sub
+                  n
+                  1i32
+                let
+                  $n0 =
+                    app
+                      Main.garbage
+                      n
+                  $n1 =
+                    prim arr_length
+                      $n0
+                in
+                  prim i32_add
+                    acc
+                    $n1
+            app
+              Task.andThen
+              \source ->
+                app
+                  Process.spawn
+                  app
+                    Main.reader
+                    source
+              Source.new
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen
+    \total ->
+      app
+        Console.write
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  total
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
+                        total
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      total
+
+        in
+          prim str_append
+            $n1
+            "
+"
+    app
+      Main.loop
+      100000i32
+      0i32
+

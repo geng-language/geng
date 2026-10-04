@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# docs/m3-memory.md §MM23: the two doors for a Process.Id, end to end. Builds
+# docs/m3-memory.md §MM23: the two doors for a Process.Id, end to end, against
+# the runtime before D574 (§MM24), which built B; its patches no longer apply. Builds
 # four programs for the BEAM with the fork, then runs each on the runtime as
 # built and on a copy patched by id_doors_patch.py, three times each, and
 # prints the wall time and the peak resident set of every run.

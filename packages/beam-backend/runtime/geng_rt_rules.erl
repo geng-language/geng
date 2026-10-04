@@ -587,9 +587,11 @@ pass_rows() ->
 
     %% A process slept beside each source: by the last pass the dictionary is
     %% more than a hundred sources' budget can walk, so the pass keeps
-    %% everything, and the sources since the one before it are left.
+    %% everything, and the sources since the one before it are left. Since
+    %% D574 each sleeping process's entry keeps its `Id`'s tag, a few words
+    %% more to walk, and the pass before the last is over its budget too.
     row("a pass over its budget keeps every source",
-        {99, 1001},
+        {199, 1001},
         fun() ->
             sources_left(1000, fun(_) -> geng_rt:task_spawn(sleep(1000)) end)
         end),
@@ -774,17 +776,95 @@ pass_rows() ->
             Left
         end),
 
-    %% A kill naming the reader's Id, which may have left the heap, must still
-    %% find its release handler.
-    row("an abandoned reader with a release frame is kept, and its source",
+    %% D574 · A reader with a release frame is freed like any other once
+    %% nothing holds its `Id`, and its handler does not run, as on node: the
+    %% `Id`'s tag is counted on every heap, queue and table of this node.
+    row("1,000 bracketed readers abandoned, their Ids dropped: freed, no handler run",
+        {{1, 2}, 0},
+        fun() ->
+            Self = self(),
+            Left = sources_left(1000, fun(S) -> geng_rt:task_spawn(bracketed(Self, S)) end),
+            {Left, released(0)}
+        end),
+
+    row("bracketed readers whose Ids another process holds are kept, and their sources",
         {1000, 1001},
         fun() ->
+            Self = self(),
             sources_left(1000, fun(S) ->
-                geng_rt:task_spawn(task_bracket(task_succeed(#{}),
-                                                fun(_) -> task_succeed(#{}) end,
-                                                fun(_) -> geng_rt:source_next(S) end))
+                held(geng_rt:task_spawn(bracketed(Self, S)), fun(Id) ->
+                    spawn(fun() -> receive never -> Id after 2000 -> ok end end)
+                end)
             end)
+        end),
+
+    row("bracketed readers whose Ids are in a table are kept",
+        {1000, 1001},
+        fun() ->
+            Self = self(),
+            Table = ets:new(ids, [public]),
+            sources_left(1000, fun(S) ->
+                held(geng_rt:task_spawn(bracketed(Self, S)), fun(Id) -> ets:insert(Table, {Id}) end)
+            end)
+        end),
+
+    row("bracketed readers whose Ids in a closure went to another node are kept",
+        {1000, 1001},
+        fun() ->
+            Self = self(),
+            Elsewhere = elsewhere(),
+            sources_left(1000, fun(S) ->
+                held(geng_rt:task_spawn(bracketed(Self, S)), fun(Id) ->
+                    geng_rt:leaving(Elsewhere, {note, [#{f => fun() -> Id end}]})
+                end)
+            end)
+        end),
+
+    row("bracketed readers whose Ids a timer will send to another node are kept",
+        {1000, 1001},
+        fun() ->
+            Self = self(),
+            Elsewhere = elsewhere(),
+            sources_left(1000, fun(S) ->
+                held(geng_rt:task_spawn(bracketed(Self, S)), fun(Id) -> geng_rt:ids_leaving(Elsewhere, Id) end)
+            end)
+        end),
+
+    %% `KilledLater` (m3-memory.md §MM17): the pass runs while the `Id` is
+    %% only in the table, and the kill must still find the handler.
+    row("a bracketed reader killed by an Id read back from a table runs its handler",
+        {1, 1},
+        fun() ->
+            Self = self(),
+            Table = ets:new(ids, [public]),
+            Kill = geng_rt:binding(fun(A) ->
+                [{_, Id}] = ets:lookup(Table, worker),
+                A(geng_rt:task_kill(Id)),
+                none
+            end),
+            {ok, _} = run(task_and_then(fun(S) ->
+                              then(held(geng_rt:task_spawn(bracketed(Self, S)),
+                                        fun(Id) -> ets:insert(Table, {worker, Id}) end),
+                                   then(sources_made(300), Kill))
+                          end, geng_rt:source_new())),
+            {released(0), ets:info(Table, size)}
         end).
+
+%% D574 · A reader inside a bracket whose handler tells `Self`.
+bracketed(Self, S) ->
+    task_bracket(task_succeed(#{}),
+                 fun(_) -> geng_rt:binding(fun(A) -> Self ! released, A(task_succeed(#{})), none end) end,
+                 fun(_) -> geng_rt:source_next(S) end).
+
+%% `Spawn`, its `Id` handed to `Keep`, and then dropped.
+held(Spawn, Keep) ->
+    task_and_then(fun(Id) ->
+                      geng_rt:binding(fun(A) -> _ = Keep(Id), A(task_succeed(#{})), none end)
+                  end, Spawn).
+
+%% How many handlers have told this process they ran.
+released(N) ->
+    receive released -> released(N + 1) after 50 -> N end.
 
 sources_made(0) -> task_succeed(#{});
 sources_made(N) -> then(geng_rt:source_new(), sources_made(N - 1)).

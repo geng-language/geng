@@ -1367,7 +1367,8 @@ escaped.*
 ### 2 · An abandoned reader with a release handler
 
 **What a `Process.Id` is on the BEAM.** A `make_ref()`, the key of the Geng
-process's entry in its tree's dictionary. A reference is not counted the way
+process's entry in its tree's dictionary. *Since D574 (§MM24) it is
+`{geng_id, Gid, Tag}`, the tag counted as a source's is.* A reference is not counted the way
 a large binary is: copies of it on other heaps, in queues or in tables leave
 no trace here. And like any value it can leave the heap: `Beam.Table.set`
 puts it in an ETS table, `Beam.Process.send` in another process's mailbox, an
@@ -1462,7 +1463,8 @@ doors would serve `Id`s, and this can be taken up then.*
 Gilbert's answer to the first, 2026-10-03: doors, the handle's first, since
 the aim is to collect sources as well as the other targets do, not to stop
 collecting them. That is D570, built in §MM19; `Outbound`'s door is next. The
-second is still open; what its doors would cost is measured in §MM23.
+second is still open; what its doors would cost is measured in §MM23, and
+Gilbert took the counted `Id` there, built as D574 in §MM24.
 
 Ending a source by message, which this report first put as a question, is not
 one: it was a defect in D567, fixed before D567 was committed (Example B).
@@ -1885,7 +1887,9 @@ not serve as they are: a door for a source needs only the node's edge, and
 one for an `Id` needs every exit. Two ways to build them were measured end to
 end, each as a patch to a built program's copy of the runtime
 (`bench/memory/beam/id_doors.sh`, `id_doors_patch.py`, `beam_id_doors.erl`).
-Nothing in `packages/` changes in this section.
+Nothing in `packages/` changes in this section. *Gilbert chose B, the counted
+`Id`, built as D574, §MM24; `id_doors.sh` patches the runtime as it was before
+it.*
 
 ### What a door for an `Id` has to watch
 
@@ -2020,3 +2024,98 @@ Erlang code, which is promised nothing about it. Two things weigh against it.
 In that hole the failure is a release handler that never runs, where leaving
 the rule as it is fails only by a leak. And the leak B fixes is in no program
 we have, while its 0.2 µs lands on every `Process.spawn`.
+
+## MM24 · A counted `Process.Id` (D574), 2026-10-04
+
+§MM23.1 answered: Gilbert took B. **D574 · A `Process.Id` on the BEAM is
+`{geng_id, Gid, Tag}`, where `Tag` is a binary of the process's own that the
+BEAM counts. A reader inside a `bracket`, parked on a source the pass frees
+and not reached by the mark, is freed with it unless something other than its
+tree's heap holds its `Id`. Its handler does not run, as on node and
+natively.**
+
+### How it is built
+
+- **`task_spawn/1`** makes the `Gid` and a 66-byte tag (`?ID_TAG`, a size no
+  source's 65-byte tag has), puts the tag in the entry as `id_tag`
+  (`new_proc/4`), and answers the triple. `task_kill/1` takes the triple.
+  Scope children and the tree's main process have no tag, and are as before.
+- **`parked/5`** treats a reader with a `release` frame as parked when its
+  entry has a tag and no `id_escaped` mark. After the first mark,
+  **`ids_escaped/1`** is asked about the bracketed parked readers the mark did
+  not reach. A helper that monitors the tree is handed each tag in turn, and
+  answers its binary's address and count from its own `process_info(_,
+  binary)`, collecting between questions so that it holds one tag at a time.
+  This heap's references to those addresses are then counted once. A count
+  above them and the helper's own one has escaped. The reader is marked
+  `id_escaped`, goes into the second mark with the escaped sources, and is a
+  root at every later pass. Any other is erased with the readers the pass
+  frees.
+- **The node's edge** (`leaving/2`, D572) finds `{geng_id, ...}` in the term
+  as it finds sources, and marks each `Id` of this tree escaped.
+  `geng_process:send_after/5` to another node's pid marks the message's `Id`s
+  when the timer is set (`ids_leaving/2`), since the timer sends later from a
+  process of its own (D573), where the tree's entries are not. A timer
+  cancelled after that keeps those readers, which errs towards a leak.
+- `Geng.Beam.Inbound` already believed a `Process.Id`, and `Geng.Beam.Spec`
+  gives it `any()`, so the backend does not change.
+
+### What it costs
+
+The built runtime, three runs each, the programs of §MM23 (wall time of `erl`
+running the built program, and its peak resident set):
+
+| program | before | D574 |
+|---|---|---|
+| `Spawns.geng`, 2,000,000 spawns | 0.91–0.93 s | 1.23–1.32 s |
+| `Sets.geng`, 5,000,000 `Table.set`s | 1.20–1.23 s | 1.21–1.23 s |
+| `Bracketed.geng`, 100,000 bracketed readers abandoned | 7.36–7.49 s, 688–765 MB | 1.45–1.48 s, 111–124 MB, no handler run |
+| `KilledLater.geng` | `killing`, `released`, `done` | the same |
+| `Kept.geng`, 10,000 workers' `Id`s in a table | 0.91–0.97 s, 10,000 `released` | 1.13–1.14 s, 10,000 `released` |
+
+That is 0.17–0.2 µs more for a spawn, and 22 words and 128 bytes off the
+heap for each spawned process while it runs (`beam_id_doors.erl`, §MM23). A
+door costs nothing more.
+
+### How it is held
+
+`accept/source-bracketed-readers-freed` is `Bracketed.geng` under a 150 MB
+bound on peak memory, as `source-abandoned-readers` is: before D574 the BEAM
+peaked at 688–765 MB on it. It passes on every target. Node and native free
+the readers without their handlers, so the expected output is the total
+alone.
+
+`geng_rt_rules` has 111 rows. The row that kept every abandoned reader with a
+release frame gives way to six:
+
+| row | what it holds | fails when |
+|---|---|---|
+| 1,000 bracketed readers abandoned, their `Id`s dropped: freed, no handler run | the rule | readers with a tag are not parked |
+| … whose `Id`s another process holds are kept, and their sources | the count, another heap | the verdict is always "not escaped" |
+| … whose `Id`s are in a table are kept | the count, a table | the same |
+| … whose `Id`s in a closure went to another node are kept | the edge | `leaving/2` does not mark `Id`s |
+| … whose `Id`s a timer will send to another node are kept | `ids_leaving/2` | it marks nothing |
+| a bracketed reader killed by an `Id` read back from a table runs its handler | `KilledLater` | the verdict is always "not escaped" |
+
+Each part taken out fails its rows and no others. One old row moves: "a pass
+over its budget keeps every source" leaves 199 sources where it left 99. Each
+sleeping process's entry keeps its tag, a few words more for the mark, and
+the pass before the last is now over its budget too. With the tag left out
+of the entry, the row gives 99 again.
+
+### What it leaves
+
+An `Id` that leaves the node without passing Geng's own sends is not counted
+there. That is the case when Erlang code it was handed relays it to another
+node, as for a source (§MM22), or when a `Task.parallel` child sends its
+parent's `Id` there, since the child's dictionary has no entry to mark. Once
+nothing on this node holds such an `Id`, a bracketed reader it names is freed
+and a later kill finds nothing. Both are in the register's release-notes
+item. An `Id` turned into bytes by Erlang code is nothing Erlang is promised.
+
+**Gates.** The ten gates other than `fmt-fuzz` pass, with the runtime
+regenerated and the fork rebuilt over it (4,719 s; `run` 2,662 case-runs,
+2,261 pass, 41 diverge, 360 skip, the new case's eleven runs ten passes and a
+skip). `core-golden` and `fmt` first failed only on the new case's missing
+goldens; with them recorded, and `wire`'s `SIZES` and `COVERAGE` counting its
+module, both pass (1,686 s).

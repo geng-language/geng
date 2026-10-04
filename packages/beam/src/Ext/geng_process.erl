@@ -156,6 +156,9 @@ send_after(Ms, {pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P), erlang:
     Succeed({timer, erlang:send_after(Ms, P, Message)}),
     none;
 send_after(Ms, {pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P) ->
+    %% D574 · The timer sends from a process of its own, where this tree's
+    %% `Process.Id`s are not, so they escape here.
+    geng_rt:ids_leaving(P, Message),
     Succeed({timer, erlang:spawn(fun() -> remote_timer(Ms, P, Message) end)}),
     none.
 

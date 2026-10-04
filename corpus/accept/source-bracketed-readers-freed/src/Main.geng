@@ -1,0 +1,44 @@
+module Main exposing (main)
+
+import Console
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+{-| `source-abandoned-readers` with each reader inside a `Task.bracket`:
+100,000 readers parked on sources nothing emits into, each abandoned, its
+`Process.Id` dropped at once. Nothing can kill one, so each is garbage as on
+node and natively, and none of their handlers runs. The BEAM kept every one
+before D574, since a reader with a release frame might be named by an `Id`
+somewhere no count saw; a `Process.Id` now carries a tag the BEAM counts, and
+`case.json`'s bound on peak memory catches a runtime that keeps them
+(`docs/m3-memory.md` §MM23, §MM24).
+-}
+reader : Source Int -> Task Never {}
+reader source =
+    Task.bracket (Task.succeed {})
+        (\_ -> Console.write "released\n")
+        (\_ -> Source.next source |> Task.map (\_ -> {}))
+
+
+garbage : Int -> Array Int
+garbage n =
+    Array.initialize 64 0 (\i -> i * n)
+
+
+loop : Int -> Int -> Task Never Int
+loop n acc =
+    if n == 0 then
+        Task.succeed acc
+
+    else
+        Source.new
+            |> Task.andThen (\source -> Process.spawn (reader source))
+            |> Task.andThen (\_ -> loop (n - 1) (acc + Array.length (garbage n)))
+
+
+main : Task Never {}
+main =
+    loop 100000 0
+        |> Task.andThen (\total -> Console.write (String.fromInt total ++ "\n"))

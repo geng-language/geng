@@ -41,7 +41,7 @@
          direct_ok/1, direct_error/1, direct_outcome/3, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
 %% D572 · what the `beam` package's externs call before a value leaves for a pid.
--export([leaving/2]).
+-export([leaving/2, ids_leaving/2]).
 
 %% D445 · a `gen_server` request this scheduler waits on itself; D470 · a
 %% sleep, which a tree of one makes in place.
@@ -58,6 +58,9 @@
 %% source. A binary over 64 bytes is reference-counted rather than copied.
 -define(SOURCE_TAG, <<0:520>>).
 -define(SOURCE_TAG_BYTES, 65).
+%% D574 · a `Process.Id`'s tag, a size no source's tag has.
+-define(ID_TAG, <<0:528>>).
+-define(ID_TAG_BYTES, 66).
 -define(PASS_FLOOR, 100).
 -define(PASS_WORDS, 256).
 
@@ -1021,10 +1024,12 @@ system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 new_proc(Task) -> new_proc(Task, none).
 
 new_proc(Task, OnDone) ->
-    Gid = make_ref(),
-    put({gp, Gid}, #{root => Task, stack => [], wait => none, cancel => none,
-                     done => none, killed => false, on_done => OnDone,
-                     ctx => current_context()}),
+    new_proc(make_ref(), Task, OnDone, #{}).
+
+new_proc(Gid, Task, OnDone, Extra) ->
+    put({gp, Gid}, Extra#{root => Task, stack => [], wait => none, cancel => none,
+                          done => none, killed => false, on_done => OnDone,
+                          ctx => current_context()}),
     enqueue(Gid),
     Gid.
 
@@ -1197,7 +1202,9 @@ seq([T]) -> T;
 seq([T | Ts]) -> {and_then, fun(_) -> seq(Ts) end, T}.
 
 %% §E18.5 as a primitive: `Process.kill` answers when the cancellation is
-%% finished (D283).
+%% finished (D283). Its argument is `Process.spawn`'s answer (D574).
+task_kill({geng_id, Gid, _}) ->
+    task_kill(Gid);
 task_kill(Gid) ->
     {binding, fun(Answer) ->
         case rawkill(Gid) of
@@ -1212,8 +1219,22 @@ task_kill(Gid) ->
     end}.
 
 %% `Process.spawn`: a fiber of this scheduler, answered at once (D283).
+%%
+%% D574 · The answer is `{geng_id, Gid, Tag}`, `Tag` a binary of the process's
+%% own that its entry keeps too. A `Gid` is a reference, which nothing counts,
+%% so where a copy of it went once it left the heap was not known, and a
+%% reader with a release frame was never freed, since a kill naming it had to
+%% find its handler. The tag is counted as a source's is, once for each
+%% reference to it on every heap, queue and table of this node, so the pass can
+%% ask whether anything but this heap holds the `Id` (`ids_escaped/1`).
 task_spawn(Task) ->
-    {binding, fun(Answer) -> Answer({succeed, new_proc(Task)}), none end}.
+    {binding, fun(Answer) ->
+        Gid = make_ref(),
+        Tag = binary:copy(?ID_TAG),
+        new_proc(Gid, Task, none, #{id_tag => Tag}),
+        Answer({succeed, {geng_id, Gid, Tag}}),
+        none
+    end}.
 
 %% ---------------------------------------------------------------------------
 %% §E18.6 · Scopes: `concurrent` and `race`
@@ -1469,16 +1490,40 @@ escape({geng_source, Pid, Tag}) ->
 %% Erlang code on this node that relays to another node a source it was sent
 %% is not seen; the raw term is nothing it is promised (D370), and the handle
 %% has its own door (D570).
+%%
+%% D574 · A `Process.Id` of this tree in the term escapes too, for good: its
+%% tag's copy on the other node is not counted here.
 leaving(Dest, _Term) when node(Dest) =:= node() ->
     ok;
 leaving(_Dest, Term) ->
-    [escape(S) || S <- maps:values(sources_in(Term, #{}))],
+    Found = sources_in(Term, #{}),
+    [escape(S) || {geng_source, _, _} = S <- maps:values(Found)],
+    [id_escapes(Gid) || {geng_id, Gid, _} <- maps:values(Found)],
     ok.
 
-%% Every source in a term, by pid, a closure's captured terms included.
+%% D574 · The `Process.Id`s of this tree in a term, marked escaped, for a timer
+%% that sends it to another node later from a process of its own, where this
+%% tree's entries are not (`geng_process:send_after/5`).
+ids_leaving(Dest, _Term) when node(Dest) =:= node() ->
+    ok;
+ids_leaving(_Dest, Term) ->
+    [id_escapes(Gid) || {geng_id, Gid, _} <- maps:values(sources_in(Term, #{}))],
+    ok.
+
+id_escapes(Gid) ->
+    case get({gp, Gid}) of
+        #{} = P -> put({gp, Gid}, P#{id_escaped => true});
+        undefined -> ok
+    end.
+
+%% Every source in a term, by pid, and every `Process.Id`, by `Gid`, a
+%% closure's captured terms included.
 sources_in({geng_source, Pid, Tag} = S, Found)
   when is_pid(Pid), is_binary(Tag), byte_size(Tag) =:= ?SOURCE_TAG_BYTES ->
     Found#{Pid => S};
+sources_in({geng_id, Gid, Tag} = I, Found)
+  when is_reference(Gid), is_binary(Tag), byte_size(Tag) =:= ?ID_TAG_BYTES ->
+    Found#{Gid => I};
 sources_in(T, Found) when is_tuple(T) ->
     sources_in_tuple(T, tuple_size(T), Found);
 sources_in([H | Tl], Found) ->
@@ -1618,9 +1663,12 @@ answer_end(none, _) -> ok.
 %%   (m3-memory.md §MM17), so a source a handle is made for keeps a mark of
 %%   its own for as long as it runs (`escape/1`, D570, D571).
 %% - **Garbage**: a registered source not reached and not escaped, which is
-%%   told to end, and a reader parked on one, whose entry is erased. A reader with a
-%%   `release` frame or an `on_done` is never one: a `Gid` that left the heap
-%%   is not counted, and a kill naming it must still find what it releases.
+%%   told to end, and a reader parked on one, whose entry is erased. A reader with
+%%   an `on_done` is never one. A reader with a `release` frame is one only if
+%%   `Process.spawn` gave it an `Id` (D574) and the `Id`'s tag has no reference
+%%   but this heap's (`ids_escaped/1`), since a kill naming an `Id` that left
+%%   the heap must still find what it releases; a scope's child, whose `Gid`
+%%   only the runtime holds, is kept as before.
 %%
 %% It runs when a source is made and the sources registered have reached
 %% `Due`: twice those the last pass left, or that many and a hundred more. An
@@ -1659,8 +1707,12 @@ source_pass(InHand) ->
             Reached1 = maps:get(reached, St1),
             Unreached = [Pid || Pid <- maps:keys(Sources), not is_map_key(Pid, Reached1)],
             Here = here([maps:get(Pid, Sources) || Pid <- Unreached]),
-            Escaped = [Pid || Pid <- Unreached, escaped(Pid, maps:get(Pid, Sources), Here)],
-            %% An escaped source makes its readers roots, and what they reach.
+            Escaped = [Pid || Pid <- Unreached, escaped(Pid, maps:get(Pid, Sources), Here)]
+                ++ ids_escaped([{Gid, P} || {Gid, #{id_tag := _, stack := Stack} = P} <- maps:to_list(Parked),
+                                            not is_map_key(Gid, Reached1),
+                                            lists:keymember(release, 1, Stack)]),
+            %% An escaped source makes its readers roots, and what they reach,
+            %% and an escaped reader is a root (D574).
             case mark(Escaped, Left, St1) of
                 over ->
                     put(geng_srcs, {N, 2 * N, Base});
@@ -1751,7 +1803,9 @@ parked([{geng_srcs, _} | Rest], Sources, Parked, ByPid, Roots) ->
     parked(Rest, Sources, Parked, ByPid, Roots);
 parked([{{gp, Gid}, #{root := {reading, Pid}, on_done := none, killed := false,
                      stack := Stack} = P} = E | Rest], Sources, Parked, ByPid, Roots) ->
-    case is_map_key(Pid, Sources) andalso not lists:keymember(release, 1, Stack) of
+    case is_map_key(Pid, Sources) andalso
+         (not lists:keymember(release, 1, Stack) orelse
+          (is_map_key(id_tag, P) andalso not is_map_key(id_escaped, P))) of
         true ->
             parked(Rest, Sources, Parked#{Gid => P},
                    ByPid#{Pid => [Gid | maps:get(Pid, ByPid, [])]}, Roots);
@@ -1845,6 +1899,54 @@ here(Entries) ->
 
 counts(Ids) ->
     lists:foldl(fun(Id, M) -> M#{Id => maps:get(Id, M, 0) + 1} end, #{}, Ids).
+
+%% D574 · Which of these bracketed readers, not reached by the mark, have an
+%% `Id` something other than this heap holds: a table, another process, a
+%% message, by their tags' counts. `process_info(_, binary)` names a binary by
+%% its address, not its content, so a helper holding nothing else is handed
+%% each tag in turn and answers the address and the count; this heap's
+%% references to those addresses are then counted, once. A count above them
+%% and the helper's one has escaped. The verdict is kept in the entry, so each
+%% reader is asked once and an escaped one is a root from then on (m3-memory.md
+%% §MM23, §MM24). A reader on another node's heap is not counted; D572's edge
+%% marks an `Id` sent there (`leaving/2`).
+ids_escaped([]) ->
+    [];
+ids_escaped(Readers) ->
+    Me = self(),
+    H = spawn(fun() -> M = monitor(process, Me), id_helper(M) end),
+    Asked = [{Gid, P, id_address(H, maps:get(id_tag, P))} || {Gid, P} <- Readers],
+    H ! stop,
+    {binary, Bins} = process_info(self(), binary),
+    Want = maps:from_list([{A, 0} || {_, _, {A, _}} <- Asked]),
+    Here = lists:foldl(fun({A, ?ID_TAG_BYTES, _}, Cs) when is_map_key(A, Cs) -> Cs#{A := map_get(A, Cs) + 1};
+                          (_, Cs) -> Cs
+                       end, Want, Bins),
+    [begin put({gp, Gid}, P#{id_escaped => true}), Gid end
+     || {Gid, P, {A, Refc}} <- Asked, Refc > 1 + map_get(A, Here)].
+
+id_address(H, Tag) ->
+    H ! {geng_id_ask, self(), Tag},
+    receive {geng_id_answer, H, [{A, ?ID_TAG_BYTES, Refc}]} -> {A, Refc} end.
+
+%% The tag handed over is dropped and collected before the next is taken, so
+%% the helper's heap holds one at a time. It ends with the tree that asks.
+id_helper(M) ->
+    receive
+        {geng_id_ask, From, Tag} ->
+            {binary, Bins} = process_info(self(), binary),
+            From ! {geng_id_answer, self(), [B || {_, ?ID_TAG_BYTES, _} = B <- Bins]},
+            _ = byte_size(Tag),
+            id_helper_next(M);
+        stop ->
+            ok;
+        {'DOWN', M, process, _, _} ->
+            ok
+    end.
+
+id_helper_next(M) ->
+    garbage_collect(),
+    id_helper(M).
 
 %% ---------------------------------------------------------------------------
 %% §E18.7 · `main`, and how a program ends
