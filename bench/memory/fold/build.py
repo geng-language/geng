@@ -84,7 +84,7 @@ def main() -> int:
     parser.add_argument("--census", action="store_true")
     parser.add_argument("--variant", default="fold", choices=sorted(VARIANTS), help="the passes, and the column's name")
     args = parser.parse_args()
-    only = args.only.split(",") if args.only else ["map_sum", "word_count", "cache", "undo", "records", "self", "fmt"]
+    only = args.only.split(",") if args.only else ["map_sum", "word_count", "cache", "seen", "undo", "records", "self", "fmt"]
     native = mem.run.TARGETS["geng-c"]
     js = mem.run.TARGETS["geng-hs"]
     (HERE / "census").mkdir(exist_ok=True)

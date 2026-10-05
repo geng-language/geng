@@ -108,6 +108,7 @@ PROGRAMS = [
     Program("map_sum", LANG, "MapSum"),
     Program("word_count", LANG, "WordCount"),
     Program("cache", HERE / "src", "Cache"),
+    Program("seen", HERE / "src", "Seen"),
     Program("undo", HERE / "src", "Undo"),
     Program("records", HERE / "src", "Records"),
     Program("cycle-kept", HERE / "src", "CycleKept"),

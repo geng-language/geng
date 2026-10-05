@@ -8,7 +8,7 @@ reuse, D518's transient and a nursery in front of Boehm would each move.
 |---|---|
 | `run.py` | builds the programs, compiles their C again against each variant, times them, and runs the census |
 | `runtime/mem.c`, `runtime/bump.h` | the variants that stand in front of the runtime's allocator |
-| `src/` | three programs of the survey's own, `Cache`, `Undo`, `Records`, and §MM13's two, `CycleKept` and `CycleFree`: readers abandoned on a `Source`, with and without a cycle through what were the scheduler's `ANY` objects until D565 (§MM14) |
+| `src/` | four programs of the survey's own, `Cache`, `Seen` (a `Set`'s, `m3-fold.md` §FL11), `Undo`, `Records`, and §MM13's two, `CycleKept` and `CycleFree`: readers abandoned on a `Source`, with and without a cycle through what were the scheduler's `ANY` objects until D565 (§MM14) |
 | `model/dict.c` | core's `Dict` by hand in C under all three arms, over `map_sum`, `cache` and `undo` |
 | `beam/` | §MM15's probes on the BEAM: `Parked.geng` (the case `accept/source-abandoned-readers`, then a sleep) and `Closed.geng` (sources made and closed), built by `beam/run.sh`, which runs `beam_parked.erl`'s `split`, `trace`, `procs`, `refc` and `closed` in a memory-capped `erl`; they ran against the runtime before D567 (§MM16), and `trace` reads that runtime's shapes |
 | `transient/` | `docs/m3-inplace.md`, D518's survey: `patch.py` patches `dict_t.h` and `dict_t.js`, a `Dict` transient by hand, into `map_sum`'s, `word_count`'s and `cache`'s emitted C and JavaScript (variants `transient`, `transient-nn`, `node-transient`), and builds the owner's costs alone (`owner-bits`, `owner-word`, `node-owner`, `node-transient-poly`); `check.js` holds `dict_t.js` to leaving a shared `Dict` alone; `census/` is §IP2's census by caller and its scripts, which write their output beside themselves |
@@ -17,7 +17,7 @@ reuse, D518's transient and a nursery in front of Boehm would each move.
 
 The programs are `bench/js-languages`' `MapSum` and `WordCount`,
 `bench/native-self`'s self-compile, `bench/native-fmt`'s formatter, and the
-three in `src/`. Each is built as `geng make` builds it, through a `GENG_CC`
+four in `src/`. Each is built as `geng make` builds it, through a `GENG_CC`
 that records the compiler's command; `run.py` then compiles the same C again
 with `runtime/mem.c` beside a copy of `geng.c` whose `geng_alloc` it renames,
 once per variant:

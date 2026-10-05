@@ -8,6 +8,7 @@ writes and compares the trees they answer.
 -}
 
 import Dict exposing (Dict)
+import Set exposing (Set)
 
 
 {-| `modBy` on the non-negative numbers this case makes, which stock Gren
@@ -258,3 +259,103 @@ extendKept i n d =
 
     else
         extendKept (i + 1) n (keep (Dict.set (scramble i) (i * 3) d))
+
+
+-- SET (D584)
+
+
+keepSet : Set Int -> Set Int
+keepSet s =
+    s
+
+
+sfill : Int -> Int -> Set Int -> Set Int
+sfill i n s =
+    if i >= n then
+        s
+
+    else
+        sfill (i + 1) n (Set.set (scramble i) s)
+
+
+sfillKept : Int -> Int -> Set Int -> Set Int
+sfillKept i n s =
+    if i >= n then
+        s
+
+    else
+        sfillKept (i + 1) n (keepSet (Set.set (scramble i) s))
+
+
+sthin : Int -> Int -> Set Int -> Set Int
+sthin i n s =
+    if i >= n then
+        s
+
+    else
+        sthin (i + 2) n (Set.remove (scramble i) s)
+
+
+sthinKept : Int -> Int -> Set Int -> Set Int
+sthinKept i n s =
+    if i >= n then
+        s
+
+    else
+        sthinKept (i + 2) n (keepSet (Set.remove (scramble i) s))
+
+
+sflip : Int -> Int -> Set Int -> Set Int
+sflip i n s =
+    if i >= n then
+        s
+
+    else
+        sflip (i + 1) n (Set.toggle (md 389 (scramble i)) s)
+
+
+sflipKept : Int -> Int -> Set Int -> Set Int
+sflipKept i n s =
+    if i >= n then
+        s
+
+    else
+        sflipKept (i + 1) n (keepSet (Set.toggle (md 389 (scramble i)) s))
+
+
+ssquares : Int -> Set Int
+ssquares n =
+    Array.foldl (\x acc -> Set.set (md 100003 (x * x)) acc) Set.empty (Array.range 0 (n - 1))
+
+
+ssquaresKept : Int -> Set Int
+ssquaresKept n =
+    Array.foldl (\x acc -> keepSet (Set.set (md 100003 (x * x)) acc)) Set.empty (Array.range 0 (n - 1))
+
+
+type alias SetRuns =
+    { name : String, t : Set Int, p : Set Int }
+
+
+setRuns : {} -> Array SetRuns
+setRuns _ =
+    [ { name = "Set.set", t = sfill 0 3000 Set.empty, p = sfillKept 0 3000 Set.empty }
+    , { name = "Set.remove, then set", t = sfill 3000 4500 (sthin 0 3000 (sfill 0 3000 Set.empty)), p = sfillKept 3000 4500 (sthinKept 0 3000 (sfillKept 0 3000 Set.empty)) }
+    , { name = "Set.toggle", t = sflip 0 3000 Set.empty, p = sflipKept 0 3000 Set.empty }
+    , { name = "Set, foldl", t = ssquares 2000, p = ssquaresKept 2000 }
+    ]
+
+
+setBase : {} -> Set Int
+setBase _ =
+    sfill 0 1000 Set.empty
+
+
+setExtendT : Set Int -> Set Int
+setExtendT s =
+    sfill 1000 3000 s
+
+
+setExtendP : Set Int -> Set Int
+setExtendP s =
+    sfillKept 1000 3000 s

@@ -1,0 +1,48 @@
+module Seen exposing (main)
+
+{-| A `Set` a loop threads (`docs/m3-fold.md` §FL11): 500,000 values set at
+keys spread over twice that, then 3,000,000 toggles at keys spread over all
+of them, each old version dropped as the next is made, as a graph walk's
+`seen` is.
+-}
+
+import Console
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+size : Int
+size =
+    500000
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+build : Int -> Int -> Set Int -> Set Int
+build i x s =
+    if i == size then
+        s
+
+    else
+        build (i + 1) (next x) (Set.set x s)
+
+
+churn : Int -> Int -> Set Int -> Set Int
+churn k x s =
+    if k == 0 then
+        s
+
+    else
+        churn (k - 1) (next x) (Set.toggle x s)
+
+
+main : Task Never {}
+main =
+    let
+        s =
+            churn 3000000 7 (build 0 1 Set.empty)
+    in
+    Console.write (String.fromInt (Set.count s) ++ " " ++ String.fromInt (Set.foldl (\v t -> modBy 1000003 (t + v)) 0 s) ++ "\n")

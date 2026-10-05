@@ -1,7 +1,8 @@
 # M3 · A loop copied for the function it is handed: a survey (D575)
 
 Status: **survey, written 2026-10-04, before any pass is built; the pass and
-the `Dict` transient built 2026-10-05 (§FL10).** This is
+the `Dict` transient built 2026-10-05 (§FL10), and the transient for a `Set`
+the same day (§FL11).** This is
 §IP8.1's second step (`m3-inplace.md`): D575 asks for a pass that specialises
 `Array.foldl`, `indexedFoldl`, `foldr` and `Dict.foldl` on a lambda or known
 function at the call, measured on its own on `bench/memory`'s seven programs
@@ -497,7 +498,7 @@ loops is copied by each where it changes. `GENG_TRANSIENT_CENSUS` writes each
 function that calls itself and takes a `Dict`, and whether it was taken.
 
 **What it does not take**, by this rule: a `Set` (`Set.set` wraps
-`Dict.set`, and is not a twin), a loop that is a `let` in another function,
+`Dict.set`, and is not a twin; taken since §FL11), a loop that is a `let` in another function,
 a `Dict` in a record or `Result` accumulator (§IP2's 32%), and an update
 through a function of the program's own. Each is registered.
 
@@ -636,3 +637,116 @@ only once this was measured; it is.
   loops the pass does not take as what would win it back.
 - **The BEAM** runs the fold pass and not the transient, and was not measured
   here (`bench/memory` does not run there).
+
+
+## FL11 · A `Set` the same way (D584)
+
+Built 2026-10-05, the register's first item after §FL10.10: a loop that
+threads a `Set` and keeps no old version of it now writes the `Set`'s tree in
+place, as one that threads a `Dict` does. Measured on the machine of §FL1, as
+§FL10 was.
+
+- **D584 · `Set`'s twins are made by the pass, from `Set`'s own copies, by
+  the rule** (§FL11.1). `core` gains nothing new: `Dict`'s twins stay
+  unexposed, since an owner a program could name is one it could forge, and
+  `Set` cannot call them from its source. A `Set` is a version as a `Dict` is.
+
+### FL11.1 · The twins
+
+A `Set` is `Set_gren_builtin (Dict a {})`, and `Set.set$s…`, as the
+specializer copies it, is
+
+    \key, $1 -> case $1 of Set_gren_builtin dict -> Set_gren_builtin (Dict.set$s… key {} dict)
+
+where the specializer has also copied `Dict.setT$s…` beside the `Dict.set$s…`
+it calls (§FL10.3). `Core.Pass.Transient` takes each copy of `Set`'s `set`,
+`remove` and `toggle` and runs D583's rule over its body with the `Set`
+parameter as the version, with two steps the rule did not have:
+
+- **taking a `Set` apart**: `case v of Set_gren_builtin d -> b`, with `v` a
+  version and `b` naming none of its names, makes `d` the version in `b`;
+- **wrapping one**: `Set_gren_builtin x` is a version when `x` is.
+
+Where the rule passes and an update was made a twin, the body is the twin,
+`setT$s…`, `removeT$s…` or `toggleT$s…`, which takes the owner first; it is
+added to `Set` before the loops are looked at, and a twin nothing calls is one
+the linker drops. A loop's rule then treats `Set`'s three as updates with
+those twins, and `member`, `count`, `isEmpty`, `first`, `last` and `toArray`
+as readers, as it treats `Dict`'s. `Set`'s two steps are only reachable from
+`Set`'s own code, which is the only place its constructor can be named.
+
+`Set.toggle` was `Set_gren_builtin <| Dict.remove key dict`, which reaches
+Core as `Basics.apL` handed a lambda, a use the rule refuses. It is written
+`Set_gren_builtin (Dict.remove key dict)` now (`core`), the same function
+without the closure.
+
+### FL11.2 · How it is held
+
+- **`accept/set-transient`**, on every target: seven rows in
+  `accept/dict-transient`'s shape, each a loop the pass takes beside the same
+  work where every version also goes to `keep`. `set` over scrambled values,
+  `remove` of half and `set` again, `toggle`, reads by `member` and `count`
+  before the update, `Array.foldl` handed a lambda that sets, a `Set String`,
+  and one `Set` handed to two loops, which must come back unchanged. The
+  expected output is stock Gren's. It passes on all eleven targets.
+- **`bench/memory/transient/shape.py`** gains four `Set` rows and a shared
+  `Set`, walked on node through the `Set`'s `Dict`: the transient's trees are
+  the persistent ones node for node, every node of them carries `$o`, no
+  persistent one does, and the shared base is the same objects afterwards.
+- `GENG_TRANSIENT_CENSUS` lists a loop over a `Set` as it does one over a
+  `Dict`. A line still says whether the loop was taken, not the parameter.
+
+### FL11.3 · What it reaches
+
+`fold/build.py --variant all --census`, against §FL10.6's census:
+
+| program | newly taken |
+|---|---|
+| `self` | `Link.walkComponent`, `Set.fromArray`'s copy of `foldlHelp`, a fold in `Geng.C.Print` |
+| `fmt` | `Set.fromArray`'s copy of `foldlHelp` |
+| the other five | none |
+
+`Set.fromArray` is `Array.foldl set empty`, which the fold pass copies for
+`set` (§FL10.1) and which is now a loop the transient takes; it is why
+`accept/eq-at-a-dict`, `inferred-constraint`, `inspect-annotated-arrays`,
+`inspect-format` and `outbound-round-trip` moved in `core-golden`'s `mono`
+goldens, which run native's passes. The self-compile's other `Set` loops are
+refused (§FL11.4).
+
+### FL11.4 · What it saves
+
+`./run.py time --runs 5`, best of five by wall time, every answer held to
+node's. `prev` is each program as §FL10's compiler built it (its
+self-compile reading this one's stage, whose format did not change), `stock`
+and `node` as this one does; `fold` is this compiler with the fold pass and
+no transient. `seen` is new in `bench/memory/src`: 500,000 values set into a
+`Set` and 3,000,000 toggles, as a graph walk's `seen` is.
+
+| s | node, prev | node | prev | stock |
+|---|---:|---:|---:|---:|
+| `map_sum` | 1.18 | 1.18 | 0.61 | 0.61 |
+| `word_count` | 2.15 | 2.15 | 0.75 | 0.74 |
+| `cache` | 1.91 | 1.91 | 0.88 | 0.88 |
+| `self` | 2.53 | 2.51 | 0.84 | 0.84 |
+| `fmt` | 4.24 | 4.19 | 1.22 | 1.19 |
+| `undo` | 3.25 | 3.31 | 1.49 | 1.48 |
+| `records` | 1.19 | 1.22 | 0.56 | 0.54 |
+
+| s | node, fold | node | fold | stock |
+|---|---:|---:|---:|---:|
+| `seen` | 6.31 | **4.29** | 3.08 | **1.90** |
+
+- **A `Set` loop gains what a `Dict` loop did**: `seen` 3.08 to 1.90 s
+  natively, its nursery promoting 69 MB where it promoted 993, and 6.31 to
+  4.29 on node. The twins add 13 KB of C to it, 2 KB of text.
+- **The seven programs do not move.** None has `Set` work worth counting:
+  the self-compile's `Dict` and `Set` bytes were 1.7% of what it allocates
+  (§FL10.8), and the loops taken here are a part of that.
+- The self-compile's `Set` loops that are refused say what is next, and both
+  are registered: `Link.walkFinish` reads `seen` in a lambda handed to
+  `Array.keepIf` before it sets into it, and the rule refuses a lambda that
+  names the version, since it cannot know the lambda is dropped; and
+  `Link.walk` and `collectComponents` add to `seen` with `Set.union`, which is
+  not an update, so its fold takes an owner of its own each time and copies
+  `seen`'s paths again.
+

@@ -1258,23 +1258,24 @@ foldlHelp$q77 =
       index
       len
 
-foldlHelp$q84 : (Set.Set Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Set.Set Basics.Int)
-foldlHelp$q84 =
-  \acc, array, index, len ->
+foldlHelp$q84$tr : (Basics.Int, Set.Set Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Set.Set Basics.Int)
+foldlHelp$q84$tr =
+  \$owner, acc, array, index, len ->
     join
       $t0 =
-        \acc, array, index, len ->
+        \$owner, acc, array, index, len ->
           let
-            $m8 =
+            $m5 =
               prim i32_lt
                 index
                 len
           in
             case
-              $m8
+              $m5
             of
               Basics.True#0 ->
                 jump $t0
+                  $owner
                   let
                     $n0 =
                       prim arr_get
@@ -1291,57 +1292,47 @@ foldlHelp$q84 =
                               record
                           in
                             let
-                              $m0 =
+                              $n3 =
                                 app
-                                  Dict.setHelp$s62f97623$kU
+                                  Dict.setHelpT$s1dd9e6c4$kU
+                                  $owner
                                   $n0
                                   $n2
                                   $n1
                             in
                               join
-                                $j1 =
-                                  case
-                                    $m0
-                                  of
-                                    $n7 ->
-                                      $n7
-
+                                $j0 =
+                                  $n3
                               in
                                 case
-                                  $m0
+                                  $n3
                                 of
-                                  (Dict.RBNode_gren_builtin#0 $m2) ->
+                                  (Dict.RBNode_gren_builtin#0 $m1) ->
                                     case
-                                      $m2
+                                      $m1
                                     of
-                                      { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                      { color = $m2, left = $m3, right = $m4 } ->
                                         case
-                                          $m3
+                                          $m2
                                         of
                                           Dict.Red#0 ->
                                             case
-                                              $m0
+                                              $n3
                                             of
-                                              (Dict.RBNode_gren_builtin#0 { key = $n3, left = $n4, right = $n5, value = $n6 }) ->
-                                                Dict.RBNode_gren_builtin#0
-                                                  record
-                                                    .color =
-                                                      Dict.Black#1
-                                                    .key =
-                                                      $n3
-                                                    .left =
-                                                      $n4
-                                                    .right =
-                                                      $n5
-                                                    .value =
-                                                      $n6
+                                              (Dict.RBNode_gren_builtin#0 { left = $n4, right = $n5 }) ->
+                                                prim dict_edit
+                                                  $owner
+                                                  $n3
+                                                  Dict.Black#1
+                                                  $n4
+                                                  $n5
 
                                           _ ->
-                                            jump $j1
+                                            jump $j0
 
 
                                   _ ->
-                                    jump $j1
+                                    jump $j0
 
 
                   array
@@ -1354,10 +1345,23 @@ foldlHelp$q84 =
 
     in
       jump $t0
+        $owner
         acc
         array
         index
         len
+
+foldlHelp$q84 : (Set.Set Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Set.Set Basics.Int)
+foldlHelp$q84 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q84$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
 
 keyChanged : Dict.Dict Basics.Int String.String
 keyChanged =
@@ -1806,13 +1810,23 @@ setDown =
         2i32
         1i32
   in
-    app
-      Case.foldlHelp$q84
-      Set.empty$kI4
-      $q82
-      0i32
-      prim arr_length
-        $q82
+    let
+      $n0 =
+        Set.empty$kI4
+    in
+      let
+        $n1 =
+          prim arr_length
+            $q82
+      in
+        app
+          Case.foldlHelp$q84$tr
+          prim dict_owner
+            record
+          $n0
+          $q82
+          0i32
+          $n1
 
 setUp : Set.Set Basics.Int
 setUp =
@@ -1828,13 +1842,23 @@ setUp =
         7i32
         8i32
   in
-    app
-      Case.foldlHelp$q84
-      Set.empty$kI4
-      $q87
-      0i32
-      prim arr_length
-        $q87
+    let
+      $n0 =
+        Set.empty$kI4
+    in
+      let
+        $n1 =
+          prim arr_length
+            $q87
+      in
+        app
+          Case.foldlHelp$q84$tr
+          prim dict_owner
+            record
+          $n0
+          $q87
+          0i32
+          $n1
 
 small : Dict.Dict Basics.Int String.String
 small =

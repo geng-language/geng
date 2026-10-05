@@ -6544,6 +6544,24 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Set`; the self-compile's `Link` loops are `Set` loops. Twins for
       `Set`'s two, or a rule that sees through the wrapper, and the census
       again.
+      *Built 2026-10-05 (§FL11, D584): the pass makes `Set`'s twins of
+      `set`, `remove` and `toggle` itself, from each copy's body, by its own
+      rule with the `Set` as the version. The self-compile's
+      `Link.walkComponent` and `Set.fromArray`'s fold are taken; its other
+      `Set` loops are not, for the two reasons registered below.*
+- [ ] **A version read in a lambda a known function applies and drops**
+      (§FL11.4): `Link.walkFinish` reads `seen` in `Array.keepIf (\c -> not
+      (Set.member c seen))` before it sets into it, and D583's rule refuses
+      any lambda that names the version, since it cannot know the lambda is
+      not kept. A list of `core`'s functions that apply their function
+      argument only while they run (`keepIf`, `map`, the folds) would take
+      it.
+- [ ] **`Set.union` and `Dict.union` are not updates** (§FL11.4):
+      `Link.walk` and `Link.collectComponents` add to `seen` with
+      `Set.union`, whose fold is a transient loop of its own with its own
+      owner, so `seen`'s nodes are copied once per union rather than kept
+      by one owner across the loop. A twin of `union` taking the caller's
+      owner would.
 - [ ] **A loop bound by a `let` is not taken by the transient pass**
       (§FL10.4): D583's rule is checked on top-level functions only, so `let
       go i d = … in go 0 Dict.empty` keeps every version. Extend it to a

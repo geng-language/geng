@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """D582's transient against the persistent `Dict`, node for node, on node
-(docs/m3-fold.md §FL10).
+(docs/m3-fold.md §FL10), and D584's `Set` the same way (§FL11).
 
     ./transient/shape.py
 
@@ -20,7 +20,9 @@ pass does not fire (`p`):
 Then it takes `Check.base {}`, snapshots it, hands it to the transient loop
 `Check.extendT` and to the persistent `Check.extendP`, and holds the snapshot
 to the base again, object for object: a loop must copy what it did not make.
-It exits 0 when all of that holds.
+`Check.setRuns` and `Check.setBase` are the same again for a `Set`, whose
+`Dict` the walker takes out of its `Set_gren_builtin`; a `Set` row whose
+transient made no node in place fails too. It exits 0 when all of that holds.
 """
 
 import importlib.util
@@ -79,6 +81,34 @@ for (var j = 0; j < nodes.length; j++) {
 check(et, problems, 'extendT');
 if (JSON.stringify(shapeOf(et)) !== JSON.stringify(shapeOf(ep))) problems.push('extendT and extendP differ');
 console.log('base: ' + nodes.length + ' nodes, unchanged by both loops');
+// D584: a Set is its Dict, wrapped.
+function inner(s) {
+  if (s.$ !== 'Set_gren_builtin') { problems.push('a Set is not Set_gren_builtin'); return s; }
+  return s.a;
+}
+var srows = $app$$Check$setRuns({});
+for (var i = 0; i < srows.length; i++) {
+  var row = srows[i], td = inner(row.t), pd = inner(row.p);
+  var t = check(td, problems, row.name + ' (transient)');
+  var p = check(pd, problems, row.name + ' (persistent)');
+  if (JSON.stringify(shapeOf(td)) !== JSON.stringify(shapeOf(pd))) problems.push(row.name + ': the two trees differ');
+  if (p.owned !== 0) problems.push(row.name + ': ' + p.owned + ' persistent nodes carry an owner');
+  if (t.owned === 0) problems.push(row.name + ': no node was made in place');
+  console.log(row.name + ': ' + (t.owned + t.plain) + ' nodes, ' + t.owned + ' made in place');
+}
+var sbase = $app$$Check$setBase({});
+var snodes = [];
+(function collect(n) { if (n.$ === 'RBNode_gren_builtin') { snodes.push([n, n.color, n.key, n.value, n.left, n.right]); collect(n.left); collect(n.right); } })(inner(sbase));
+var sbefore = JSON.stringify(shapeOf(inner(sbase)));
+var st = $app$$Check$setExtendT(sbase), sp = $app$$Check$setExtendP(sbase);
+if (JSON.stringify(shapeOf(inner(sbase))) !== sbefore) problems.push('the Set base changed shape');
+for (var j = 0; j < snodes.length; j++) {
+  var s = snodes[j], n = s[0];
+  if (n.color !== s[1] || n.key !== s[2] || n.value !== s[3] || n.left !== s[4] || n.right !== s[5]) { problems.push('a node of the Set base was written'); break; }
+}
+check(inner(st), problems, 'setExtendT');
+if (JSON.stringify(shapeOf(inner(st))) !== JSON.stringify(shapeOf(inner(sp)))) problems.push('setExtendT and setExtendP differ');
+console.log('Set base: ' + snodes.length + ' nodes, unchanged by both loops');
 if (problems.length) { console.log('FAIL\n  ' + problems.slice(0, 20).join('\n  ')); process.exit(1); }
 console.log('ok');
 """
