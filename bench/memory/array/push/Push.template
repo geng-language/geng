@@ -1,0 +1,41 @@
+module Push exposing (main)
+
+{-| Arrays of `len` elements built by a fold `total / len` times, each way. -}
+
+import Array.Builder
+import Console
+import Task exposing (Task)
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+persistent : Int -> Int -> Array Int
+persistent len seed =
+    Array.foldl (\i acc -> Array.pushLast (next (seed + i)) acc) [] (Array.range 1 len)
+
+
+builder : Int -> Int -> Array Int
+builder len seed =
+    Array.foldl (\i acc -> Array.Builder.pushLast (next (seed + i)) acc) (Array.Builder.empty 0) (Array.range 1 len)
+        |> Array.Builder.toArray
+
+
+loop : (Int -> Int -> Array Int) -> Int -> Int -> Int -> Int
+loop make len k sum =
+    if k == 0 then
+        sum
+
+    else
+        let
+            a =
+                make len k
+        in
+        loop make len (k - 1) (modBy 1000003 (sum + Array.length a + Maybe.withDefault 0 (Array.last a)))
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (loop MAKE LEN (TOTAL // LEN) 0) ++ "\n")

@@ -1,0 +1,151 @@
+diff -ruN orig/core-wire/src/Geng/Core/Wire.geng builder/core-wire/src/Geng/Core/Wire.geng
+--- orig/core-wire/src/Geng/Core/Wire.geng	2026-10-01 12:25:21.007732825 -0500
++++ builder/core-wire/src/Geng/Core/Wire.geng	2026-10-05 13:26:35.773035006 -0500
+@@ -67,6 +67,7 @@
+ 
+ -}
+ 
++import Array.Builder
+ import Bitwise
+ import Bytes exposing (Bytes)
+ import Bytes.Encode as E
+@@ -429,18 +430,19 @@
+ not Core. -}
+ each : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Array a -> Result Failure (Array b)
+ each name check ctx items =
+-    Array.foldl
+-        (\item acc ->
++    Array.indexedFoldl
++        (\i item acc ->
+             when acc is
+                 Ok built ->
+-                    check (at (name ++ "[" ++ String.fromInt (Array.length built) ++ "]") ctx) item
+-                        |> Result.map (\value -> Array.pushLast value built)
++                    check (at (name ++ "[" ++ String.fromInt i ++ "]") ctx) item
++                        |> Result.map (\value -> Array.Builder.pushLast value built)
+ 
+                 Err e ->
+                     Err e
+         )
+-        (Ok [])
++        (Ok (Array.Builder.empty (Array.length items)))
+         items
++        |> Result.map Array.Builder.toArray
+ 
+ 
+ required : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Maybe a -> Result Failure b
+@@ -912,12 +914,13 @@
+                             { height = 0, key = [] }
+             in
+             { heights = Array.pushLast content.height acc.heights
+-            , keys = Array.pushLast ([ content.height ] ++ content.key) acc.keys
++            , keys = Array.Builder.pushLast ([ content.height ] ++ content.key) acc.keys
+             }
+         )
+-        { heights = [], keys = [] }
++        { heights = [], keys = Array.Builder.empty (Array.length types) }
+         types
+         |> .keys
++        |> Array.Builder.toArray
+ 
+ 
+ -- DECLARATIONS
+diff -ruN orig/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng builder/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng
+--- orig/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng	2026-09-19 09:14:15.237506400 -0500
++++ builder/gren-format-lib/src/Formatter/Logical/InsertExpressions.geng	2026-10-05 13:26:58.144580407 -0500
+@@ -9,6 +9,7 @@
+ 
+ -}
+ 
++import Array.Builder
+ import Compiler.Ast.Source as Src
+ import Compiler.Parse.Number as PN
+ import Compiler.SourcePosition exposing (Located)
+@@ -365,7 +366,8 @@
+             -- absorbed the comment into the surrounding field on reparse
+             -- (non-idempotent: `{ z | next0 = [] } -- c` re-broken as
+             -- `{ z | next0 = [] -- c }` collapsed back to one line).
+-            resultFoldl folderInsertExprAsItem [] exprArray
++            resultFoldl folderInsertExprAsItem (Array.Builder.empty (Array.length exprArray)) exprArray
++                |> Result.map Array.Builder.toArray
+                 |> Result.map
+                     (\itemNodes ->
+                         [ authoredBracketList ListSquare (itemsSpanRows exprArray || itemsAlwaysBreak exprArray) locExpr.start locExpr.end (lpnBracketNode (EmptyBracketed { start = locExpr.start, end = locExpr.end, value = ListSquare }) locExpr.end []) itemNodes ]
+@@ -819,7 +821,8 @@
+     insertExpression fnExpr
+         |> Result.andThen
+             (\fnNodes ->
+-                resultFoldl folderInsertExprAsItem fnNodes argsExprs
++                resultFoldl folderInsertExprAsItem (Array.Builder.fromArray fnNodes) argsExprs
++                    |> Result.map Array.Builder.toArray
+                     |> Result.map
+                         (\allNodes ->
+                             let
+@@ -1282,10 +1285,10 @@
+ function-call arguments alike: every container literal now derives its
+ inline-vs-vertical shape from the author's layout, so an argument needs no
+ position-specific rewriting. -}
+-folderInsertExprAsItem : Src.Expression -> Array LPNode -> Result String (Array LPNode)
++folderInsertExprAsItem : Src.Expression -> Array.Builder.Builder LPNode -> Result String (Array.Builder.Builder LPNode)
+ folderInsertExprAsItem expr accNodes =
+     insertExpressionAsItem expr
+-        |> Result.map (\node -> Array.pushLast node accNodes)
++        |> Result.map (\node -> Array.Builder.pushLast node accNodes)
+ 
+ 
+ {-| Wrap an expression as a single block node of the given kind.
+diff -ruN orig/gren-format-lib/src/Formatter/Render/Box.geng builder/gren-format-lib/src/Formatter/Render/Box.geng
+--- orig/gren-format-lib/src/Formatter/Render/Box.geng	2026-09-06 12:12:53.579603713 -0500
++++ builder/gren-format-lib/src/Formatter/Render/Box.geng	2026-10-05 13:26:58.143580427 -0500
+@@ -41,6 +41,7 @@
+ first-slice comparison is against elm's actual arithmetic, not an approximation.
+ -}
+ 
++import Array.Builder
+ import Json.Encode as Json
+ 
+ 
+@@ -275,13 +276,14 @@
+                 Ok ls ->
+                     when test b is
+                         Ok l ->
+-                            Ok (Array.pushLast l ls)
++                            Ok (Array.Builder.pushLast l ls)
+ 
+                         Err _ ->
+                             Err boxes
+         )
+-        (Ok [])
++        (Ok (Array.Builder.empty (Array.length boxes)))
+         boxes
++        |> Result.map Array.Builder.toArray
+ 
+ 
+ {-| Add the prefix to the first line, pad the other lines with spaces of the
+diff -ruN orig/gren-format-lib/src/Formatter/RenderTree.geng builder/gren-format-lib/src/Formatter/RenderTree.geng
+--- orig/gren-format-lib/src/Formatter/RenderTree.geng	2026-09-07 14:36:00.537769162 -0500
++++ builder/gren-format-lib/src/Formatter/RenderTree.geng	2026-10-05 13:26:58.143580427 -0500
+@@ -92,6 +92,7 @@
+ 
+ -}
+ 
++import Array.Builder
+ import Formatter.Logical.LogicalPrintingTree as LPT exposing
+     ( CommentFacts
+     , CommentRole(..)
+@@ -316,12 +317,13 @@
+ 
+                 else
+                     Just child
+-            , out = Array.pushLast (lowerNode (startsOnRowOf acc.prev child) child) acc.out
++            , out = Array.Builder.pushLast (lowerNode (startsOnRowOf acc.prev child) child) acc.out
+             }
+         )
+-        { prev = Nothing, out = [] }
++        { prev = Nothing, out = Array.Builder.empty (Array.length children) }
+         children
+     ).out
++        |> Array.Builder.toArray
+ 
+ 
+ {-| Do `prev` and `node` share the source row their first positioned tokens sit

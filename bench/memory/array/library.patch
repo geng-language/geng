@@ -1,0 +1,92 @@
+diff -ruN orig/core-wire/src/Geng/Core/Wire.geng library/core-wire/src/Geng/Core/Wire.geng
+--- orig/core-wire/src/Geng/Core/Wire.geng	2026-10-01 12:25:21.007732825 -0500
++++ library/core-wire/src/Geng/Core/Wire.geng	2026-10-05 13:30:21.297434683 -0500
+@@ -397,7 +397,7 @@
+ 
+ 
+ type alias Ctx =
+-    { path : Array String
++    { path : Path
+     , strings : Array String
+     , names : Array Core.QualName
+     , types : Array Core.Type
+@@ -415,14 +415,31 @@
+     { row = Int64.fromInt 0, col = Int64.fromInt 0, endCol = Int64.fromInt 0 }
+ 
+ 
++{-| Where a check is, innermost segment first: made into the failure's array
++only when a check fails, since siblings share their parent's. -}
++type Path
++    = PathRoot
++    | PathAt { segment : String, parent : Path }
++
++
+ fail : Ctx -> Rule -> Result Failure a
+ fail ctx rule =
+-    Err { path = ctx.path, rule = rule }
++    Err { path = pathSegments ctx.path [], rule = rule }
++
++
++pathSegments : Path -> Array String -> Array String
++pathSegments path segments =
++    when path is
++        PathRoot ->
++            segments
++
++        PathAt { segment, parent } ->
++            pathSegments parent (Array.pushFirst segment segments)
+ 
+ 
+ at : String -> Ctx -> Ctx
+ at segment ctx =
+-    { ctx | path = Array.pushLast segment ctx.path }
++    { ctx | path = PathAt { segment = segment, parent = ctx.path } }
+ 
+ 
+ {-| A repeated field, each element at `name[i]`, stopping at the first that is
+@@ -598,7 +615,7 @@
+ moduleFrom (V7.Module m) =
+     let
+         empty =
+-            { path = [], strings = [], names = [], types = [], enclosing = origin }
++            { path = PathRoot, strings = [], names = [], types = [], enclosing = origin }
+     in
+     stringTable empty m.strings
+         |> Result.andThen
+@@ -1624,7 +1641,7 @@
+ programFrom (V7.Program p) =
+     let
+         ctx =
+-            { path = [], strings = [], names = [], types = [], enclosing = origin }
++            { path = PathRoot, strings = [], names = [], types = [], enclosing = origin }
+     in
+     target ctx p.target
+         |> Result.andThen
+diff -ruN orig/gren-format-lib/src/Compiler/Ast/Compare.geng library/gren-format-lib/src/Compiler/Ast/Compare.geng
+--- orig/gren-format-lib/src/Compiler/Ast/Compare.geng	2026-09-30 17:55:07.026770614 -0500
++++ library/gren-format-lib/src/Compiler/Ast/Compare.geng	2026-10-05 13:27:28.990952901 -0500
+@@ -733,17 +733,19 @@
+ 
+ compareArrayItems : (a -> a -> Result String {}) -> Array a -> Array a -> Result String {}
+ compareArrayItems cmp a_array b_array =
+-    when { fst = Array.popFirst a_array, snd = Array.popFirst b_array } is
+-        { fst = Nothing, snd = Nothing } ->
+-            Ok {}
++    compareArrayItemsFrom cmp a_array b_array 0
++
+ 
+-        { fst = Just { first = a, rest = aRest }, snd = Just { first = b, rest = bRest } } ->
++compareArrayItemsFrom : (a -> a -> Result String {}) -> Array a -> Array a -> Int -> Result String {}
++compareArrayItemsFrom cmp a_array b_array i =
++    when { fst = Array.get i a_array, snd = Array.get i b_array } is
++        { fst = Just a, snd = Just b } ->
+             when cmp a b is
+                 Err e ->
+                     Err e
+ 
+                 Ok {} ->
+-                    compareArrayItems cmp aRest bRest
++                    compareArrayItemsFrom cmp a_array b_array (i + 1)
+ 
+         _ ->
+             Ok {}

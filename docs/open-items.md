@@ -6538,7 +6538,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the inliner. The inliner's opening of `Array.get`'s body under a nested
       constructor pattern gives the inner `Maybe Int` the wrong shape. No
       corpus case holds it yet.
-- [ ] **A `Set` threaded through a loop is not updated in place**
+- [x] **A `Set` threaded through a loop is not updated in place**
       (`m3-fold.md` §FL10.4): `Set.set` and `Set.remove` wrap `Dict.set` and
       `Dict.remove` and are not twins, so D583's rule refuses a loop over a
       `Set`; the self-compile's `Link` loops are `Set` loops. Twins for
@@ -6580,6 +6580,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       not surveyed until D575's pass exists. The large programs' array bytes
       are pushes into arrays held in a fold's record or `Result`
       accumulator; `Array.set` has no live call site in them.
+      *Surveyed 2026-10-05 (`m3-array.md`): five sites a pass could reach,
+      167 MB of the self-compile's 762 MB of arrays and 456 of `geng fmt`'s
+      2,039, if it followed an array into `Ok`, a record's field, a lambda
+      `Result.map` applies and a library's own fold. Written by hand with
+      `Array.Builder`, they take the self-compile from 0.84 to 0.82 s natively
+      and move nothing else, native or node. `core-wire`'s `Wire.at`, which no
+      pass reaches, takes 264 MB and 5% of the self-compile on both as a
+      library change. A long array pushed in a fold is quadratic (210× a
+      `Builder` natively at 10,000 elements), and native is slower than node
+      there. Five questions wait on Gilbert (§AR9); leaning: no pass now,
+      `pushLast`'s documentation says what it costs, `Wire.at` changed now.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

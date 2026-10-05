@@ -24,3 +24,9 @@ the numbers can be made again; each writes its output beside itself
    `swap_census.py self`.
 
 `callers.py <program.c>` lists C call sites with their `#line`.
+
+`arraysites.py <program> <arrays>`, for `docs/m3-array.md` §AR2: the array
+bytes of step 3's `GENG_Q1_ARRAYS` by the Geng line that made them, the first
+frame outside `core` in `addr2line`'s chain of inlined frames. Step 3 has
+`build_census2.py`'s binaries in `census2/`; `../../array/build.py --census`
+writes a variant's into `census2-<variant>/`.
