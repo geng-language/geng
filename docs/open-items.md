@@ -6595,7 +6595,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       says what it costs; D586, `Wire.at`'s path a chain; D587,
       `compareArrayItems` by index, in the fork and upstream; D588 and D589
       below. The pass stays registered with §AR4's ceiling.*
-- [ ] **Native is slower than node on a long array** (D588, `m3-array.md`
+- [x] **Native is slower than node on a long array** (D588, `m3-array.md`
       §AR11): an array too large for a chunk is allocated in Boehm, whose
       heap stays small when nothing survives, so it collects every ~470 KB
       and scans the nursery as a root each time: 65% of the time at 10,000
@@ -6604,6 +6604,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       100,000 (node 386), slows none of the eight programs and takes `undo`
       from 1.51 to 1.22. Four ideas, one waiting on Gilbert; leaning: build
       the floor.
+      *Built 2026-10-05 (§AR12, D590): `set_budget` floors Boehm's bytes
+      between collections at the nursery's budget.*
+- [ ] **What else would make a large short-lived block cheaper natively**
+      (`m3-array.md` §AR12, kept to revisit with D590): a larger fixed heap
+      or floor (measured: no quicker, costs its size everywhere); a minor
+      collection before a full one, so the nursery is not a root (not
+      measured); young large objects a minor collection frees, as V8's
+      young large-object space does (not measured). Revisit when a program's
+      full collections, not its copies, are its cost under D590's floor,
+      such as large short-lived blocks beside a large live heap.
 - [ ] **`Array.pushLast` allocates a singleton to append** (D589,
       `m3-array.md` §AR6): `primAppend array [ value ]`, so two allocations a
       push, and on node a `concat` that costs 3× a `Builder` push at 10

@@ -498,6 +498,11 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
   collection, by which time it is built; an `ANY` object is kept in a list of
   disappearing links Boehm clears when it frees one, and every collection
   scans each live one.
+- **Boehm collects no more often than the budget** (D590, `m3-array.md`
+  §AR11, added 2026-10-05): a full collection scans every chunk in use as a
+  root, so wherever the budget is set, `GC_set_min_bytes_allocd` is set to it.
+  Without it, a program whose blocks too large for a chunk all die kept
+  Boehm's heap at 1.5 MB and collected every ~470 KB of them.
 - **The roots are conservative and pin.** Every word of the program thread's
   stack and registers, of the program's own static data and of every live
   `ANY` object that falls in a chunk in use pins the object it falls in (a

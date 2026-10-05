@@ -596,6 +596,16 @@ static void neutralize(size_t k) {
     }
 }
 
+/* The nursery's budget, in chunks, and Boehm's floor with it (D590,
+ * m3-array.md §AR11). A full collection scans every chunk in use as a root,
+ * so one that frees less than the budget spends more scanning than it frees:
+ * left to itself Boehm sizes its heap by what survives, and a program whose
+ * large blocks all die collects every few hundred KB of them. */
+static void set_budget(size_t chunks) {
+    N.budget = chunks;
+    GC_set_min_bytes_allocd(chunks * CHUNK);
+}
+
 static void take_stock(void) {
     size_t free_count = 0;
     for (size_t k = 0; k < N.active; k++) free_count += N.state[k] == CHUNK_FREE;
@@ -714,7 +724,7 @@ static __attribute__((noinline)) void minor_scan(void) {
     N.remembered_next.count = 0;
 
     size_t roots = N.scanned_roots / CHUNK + 1;
-    N.budget = roots > N.least ? roots : N.least;
+    set_budget(roots > N.least ? roots : N.least);
     take_stock();
 }
 
@@ -775,7 +785,7 @@ static void nursery_start(void) {
     const char *budget = getenv("GENG_NURSERY");
     size_t bytes = budget ? strtoull(budget, NULL, 10) : BUDGET;
     N.least = bytes / CHUNK > 0 ? bytes / CHUNK : 1;
-    N.budget = N.least;
+    set_budget(N.least);
     char *reserve = mmap(NULL, RESERVE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
     if (reserve == MAP_FAILED) geng_crash("the nursery: no reservation");
     N.state = calloc(CHUNKS, 1);

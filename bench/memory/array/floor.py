@@ -10,7 +10,9 @@ the nursery's budget, `GC_set_min_bytes_allocd(N.budget * CHUNK)` wherever
         §AR6's persistent push at LEN elements, TOTAL in all, as built, with
         the floor, and on node, one run each under /usr/bin/time
 
-The push program is built in `push/progs/floor-LEN/` (ignored by git)."""
+The push program is built in `push/progs/floor-LEN/` (ignored by git). The
+floor is in the runtime since D590 (§AR12), so this measures it only against a
+`geng.c` from before, and stops at one that already sets it."""
 
 import argparse
 import importlib.util

@@ -1,8 +1,8 @@
 # M3 · An array transient the compiler inserts: a survey (D578)
 
 Status: **survey, written 2026-10-05, before anything is built; decided the
-same day (§AR10, D585–D589), and why native is slower than node on a long
-array looked into (§AR11).** D578
+same day (§AR10, D585–D589), why native is slower than node on a long
+array looked into (§AR11), and the floor that answers it built (§AR12, D590).** D578
 registered a compiler-inserted array transient and held its survey until
 D575's fold pass existed, since every large array site sat behind a fold or in
 a record or `Result` accumulator (`m3-inplace.md` §IP6, §IP9). The fold pass
@@ -375,3 +375,39 @@ floor a variant of each program's own C):
    copies would still be what the program costs. *Not now; registered with
    the nursery's items if a program shows large short-lived blocks beside a
    large live heap, where the floor would not help.*
+
+## AR12 · The floor, built (D590)
+
+Gilbert took §AR11's first idea, and asked for the other three to be kept as
+things to revisit:
+
+- **D590 · Boehm's bytes between collections are floored at the nursery's
+  budget.** `geng.c`'s `set_budget` sets `N.budget` and
+  `GC_set_min_bytes_allocd(N.budget * CHUNK)` together, where `nursery_start`
+  sets the budget and where a minor collection sets it again; a build with
+  `GENG_NO_NURSERY` has no budget and no floor. §MM12 says so beside the
+  nursery's other rules.
+
+Over `bench/memory`'s eight programs rebuilt with it, best of five, `stock`
+is now §AR11's `floor` column: `undo` 1.22 s, the others where they were;
+the self-compile 0.81 s, with D586's `Wire.at` as well.
+§AR6's 10,000-element array, built by the compiler with D590: 15.40 s natively,
+41.28 on node. The ten gates other than `fmt-fuzz` pass (5,036 s).
+`bench/memory/array/floor.py` measures the floor against a runtime without it
+and so stops at D590's `geng.c`, which no longer has the lines it patches.
+
+**Kept to revisit** (registered in `open-items.md`):
+
+- **A larger fixed heap or floor** (§AR11 idea 2): no quicker on the long
+  array than the budget's floor, at its size in resident memory on every
+  program. Worth measuring again if a program's full collections, rather
+  than its copies, are its cost under the floor.
+- **A minor collection before a full one** (idea 3), so the nursery is empty
+  and not a root: not measured. Under the floor, marking is 32% of the long
+  array's profile, but a 16 MB floor that brings it to 10% does not move the
+  time.
+- **Young large objects** (idea 4), freed by a minor collection when
+  unreached, as V8's young large-object space is: not measured. The case is a
+  program with large short-lived blocks beside a large live heap, where each
+  full collection marks the live heap and the floor at 4 MB does not space
+  them far enough apart.
