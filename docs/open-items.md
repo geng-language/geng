@@ -6453,6 +6453,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `slow <<"slow done">>, quick <<"quick done">>` where `{exit,shutdown}`
       was expected, the callers having finished before the stop reached them.
       Neither case reads `Bytes` or `os`.*
+      *2026-10-04, D577's run: both failed again under the ten gates, the
+      same rows, and passed with `beam` alone (695 s).*
 - [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
       family of optimisations natively and on JavaScript, never on the BEAM
       and never a complexity contract. The first case is a `Dict` threaded
@@ -6469,6 +6471,20 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and its largest `Dict` site is `core-wire` calling `Set.union` the
       wrong way round (81.6 MB, quadratic). Four questions wait on Gilbert
       (§IP8); leaning: a fold-specialising pass first.*
+      *Decided 2026-10-04 (§IP9): D575, a pass that specialises a fold on its
+      lambda first, then this counted again; D576, where the owner lives;
+      D577, `core-wire`'s unions swapped (built, §IP9.1); D578, an array
+      transient registered, below.*
+- [ ] **A pass that specialises a fold on its lambda** (D575,
+      `m3-inplace.md` §IP9): `Array.foldl`, `indexedFoldl`, `foldr` and
+      `Dict.foldl` at a lambda or known function become loops of their own.
+      Survey first: the call sites it reaches in `bench/memory`'s seven
+      programs, what the code grows by, what it saves before anything is
+      done in place.
+- [ ] **An array transient the compiler inserts** (D578, §IP6): registered,
+      not surveyed until D575's pass exists. The large programs' array bytes
+      are pushes into arrays held in a fold's record or `Result`
+      accumulator; `Array.set` has no live call site in them.
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

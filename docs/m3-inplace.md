@@ -388,3 +388,37 @@ So an array transient inserted by the compiler would meet both of question
    anything is updated in place.
 3. That pass, measured.
 4. §IP2 counted again over it, and the `Dict` transient decided then.
+
+## IP9 · The decisions, 2026-10-04
+
+Gilbert took every leaning of §IP8:
+
+- **D575 · No `Dict` transient pass yet; a pass that specialises a fold on
+  its lambda first.** `Array.foldl`, `indexedFoldl`, `foldr` and `Dict.foldl`
+  called with a lambda or a known function become loops of their own, and are
+  measured as such on the seven programs before anything is updated in place.
+  §IP2 is counted again over that pass, and the transient decided then.
+- **D576 · If the transient is built, the owner lives in the colour's spare
+  bits natively**, every colour read in `core`'s `Dict` masked, an owner taken
+  only at a loop's first copy and no transient made once 2^31 are spent; **on
+  node, in a property only a transient's nodes carry**, once a program that
+  mixes the two shapes in the same `Dict` code has been measured.
+- **D577 · `core-wire`'s two `Set.union`s are swapped now**, apart from D518,
+  and `core`'s `Set.union` and `Dict.union` say that they cost the size of
+  their first argument.
+- **D578 · A compiler-inserted array transient is registered**, not surveyed
+  further until D575's pass exists, since every large array site sits behind
+  a fold or in a record or `Result` accumulator.
+
+### IP9.1 · The unions swapped (D577)
+
+`Link.collectComponents` now writes `Set.union (Set.fromArray reachedFrom)
+seen` and `Link.walk` `Set.union fresh seen`; the third union there,
+`Array.foldl (\r acc -> Set.union r.globals acc)`, already walks the small
+set into the growing one. `core`'s `Set.union` and `Dict.union` say that each
+value of the first is inserted into the second.
+
+`bench/memory/run.py`, the self-compile built again: 2,791 MB in 64.50 M
+allocations where §IP2 counted 2,875 MB in 66.59 M; `Dict` 3% of its bytes by
+the census, where it was 6%; 0.77 s by its own clock and 0.81 wall, best of
+five (§MM12: 0.79), at 181 MB; its C is node's byte for byte.

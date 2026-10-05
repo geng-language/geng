@@ -500,7 +500,7 @@ walk defined refs seen frontier =
             fresh =
                 next |> Set.keepIf (\k -> not (Set.member k seen) && Set.member k defined)
         in
-        walk defined refs (Set.union seen fresh) (Set.toArray fresh)
+        walk defined refs (Set.union fresh seen) (Set.toArray fresh)
 
 
 {-| The recursive groups of the reachable program: the strongly connected
@@ -629,7 +629,7 @@ collectComponents adjacency order seen out =
                 in
                 collectComponents adjacency
                     popped.rest
-                    (Set.union seen (Set.fromArray reachedFrom))
+                    (Set.union (Set.fromArray reachedFrom) seen)
                     (Array.pushLast reachedFrom out)
 
 
