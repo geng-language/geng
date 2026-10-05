@@ -1,0 +1,15 @@
+# targets: stock-gren
+# why: stock writes a self tail call as a `while (true)` loop whose bindings
+# are `var`s of the whole function, reassigned each time round, so every
+# closure made in the loop sees the last time round's values. It is
+# gren-lang/compiler#90 (open, from elm/compiler#2268); the fork makes such a
+# closure by a function of what it captures (D580, m3-fold.md §FL6).
+# resolved-by: upstream, if compiler#90 is fixed
+a let in the loop = 30,30,30
+the loop's parameters = 47,47,47
+a name a when binds = 9,9,9
+a recursive function bound in the loop = 204,204,204
+an outer loop's parameter, from an inner loop = 13,13,23,23
+two closures over one let = 6,7,6,7
+made inside a lambda |> applies = 14,24,34
+nothing the loop binds = 100,100,100

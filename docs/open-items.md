@@ -6490,7 +6490,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and moves only `records` (8% natively, 14% on node). Three questions
       wait on Gilbert (§FL8); leaning: build it for the folds, with the
       transient rather than alone, after the item below.*
-- [ ] **A closure made in a self-tail-recursive loop shares the loop's
+      *Decided 2026-10-04 (§FL9): D579, the pass for the six folds, built
+      with the transient; D580, #90 fixed first (below); D581, the pass
+      opens its own wrapper copies.*
+- [x] **A closure made in a self-tail-recursive loop shares the loop's
       variables on JavaScript** (`m3-fold.md` §FL6): the backend writes the
       loop as `while (true)` with the body's `let`s as `var`s and the
       parameters reassigned, so every closure built in it sees the last time
@@ -6501,6 +6504,30 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Generate.CoreJS` (per-iteration bindings where the body makes a
       closure), with a corpus case that fails without it, and measure what
       it costs a loop on V8 first.
+      *Decided 2026-10-04 (`m3-fold.md` §FL9, D580): fixed first, before
+      D579's pass.*
+      *Built 2026-10-04 (§FL9.1): a lambda in a loop's body that names a
+      variable the loop binds is made by a function declared before the loop
+      (+32% on a loop that only makes closures, against +44% for one made on
+      the spot and +68% for `let`s); 7 loops in the self-compile and `geng
+      fmt`, whose times do not move. `accept/closure-in-tail-loop` holds it,
+      with `stock-gren`'s divergence naming #90. The ten gates other than
+      `fmt-fuzz` pass (4,706 s).*
+- [ ] **`Refs.freeLocals` counts a name a `let` binds as free when a later
+      binding of the same `let` names it** (`m3-fold.md` §FL9.1), where its
+      comment says it treats a `let`'s bindings as sequential. Its callers in
+      `Specialize`, `Inline` and the lowering use it to ask whether something
+      is closed or still used, where a name too many keeps what could go;
+      each was not checked further. D580's makers count free names
+      themselves. Make it exact and see what moves in the goldens.
+- [ ] **Natively, `when Array.get k items is Just (Just v)` does not compile**
+      (`m3-fold.md` §FL9.1): clang refuses a `switch` on a `void *` and an
+      `int32_t` answered from a pointer, through `Array.get` or
+      `Array.first`, while the same `when` on a `Maybe (Maybe Int)`
+      parameter compiles, and all of them compile and answer right without
+      the inliner. The inliner's opening of `Array.get`'s body under a nested
+      constructor pattern gives the inner `Maybe Int` the wrong shape. No
+      corpus case holds it yet.
 - [ ] **An array transient the compiler inserts** (D578, §IP6): registered,
       not surveyed until D575's pass exists. The large programs' array bytes
       are pushes into arrays held in a fold's record or `Result`

@@ -1,0 +1,486 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+inner : (Basics.Int, Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+inner =
+  \i, j, m, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        j
+        m
+    of
+      Basics.True#0 ->
+        app
+          Case.inner
+          i
+          app
+            Basics.$i$Num$Int$add
+            j
+            1i32
+          m
+          app
+            Array.pushLast
+            \$0 ->
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  10i32
+                j
+            acc
+      Basics.False#1 ->
+        acc
+
+
+outer : (Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+outer =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        app
+          Case.outer
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.inner
+            i
+            1i32
+            3i32
+            acc
+      Basics.False#1 ->
+        acc
+
+
+overLet : (Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+overLet =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        let
+          y =
+            app
+              Basics.$i$Num$Int$mul
+              i
+              10i32
+        in
+          app
+            Case.overLet
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            n
+            app
+              Array.pushLast
+              \$0 ->
+                y
+              acc
+      Basics.False#1 ->
+        acc
+
+
+overNothing : (Basics.Int, Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+overNothing =
+  \base, i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        app
+          Case.overNothing
+          base
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            \$0 ->
+              base
+            acc
+      Basics.False#1 ->
+        acc
+
+
+overParams : (Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+overParams =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        app
+          Case.overParams
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            \$0 ->
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  11i32
+                app
+                  Array.length
+                  acc
+            acc
+      Basics.False#1 ->
+        acc
+
+
+overRec : (Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+overRec =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        letrec
+          down =
+            \wit $w0, $w1 ->
+              \k ->
+                case
+                  app
+                    access .eq
+                      $w0
+                    k
+                    app
+                      access .fromInt
+                        $w1
+                      0i32
+                of
+                  Basics.True#0 ->
+                    i
+                  Basics.False#1 ->
+                    app
+                      Basics.$i$Num$Int$add
+                      100i32
+                      app
+                        witapp
+                          down
+                          $w0
+                          $w1
+                        app
+                          access .sub
+                            $w1
+                          k
+                          app
+                            access .fromInt
+                              $w1
+                            1i32
+
+        in
+          app
+            Case.overRec
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            n
+            app
+              Array.pushLast
+              \$0 ->
+                app
+                  witapp
+                    down
+                    Basics.$i$Eq$Int
+                    Basics.$i$Num$Int
+                  2i32
+              acc
+      Basics.False#1 ->
+        acc
+
+
+overWhen : (Array.Array Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+overWhen =
+  \items, k, acc ->
+    case
+      app
+        Array.get
+        k
+        items
+    of
+      (Maybe.Just#0 v) ->
+        case
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            v
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Case.overWhen
+              items
+              app
+                Basics.$i$Num$Int$add
+                k
+                1i32
+              acc
+          Basics.False#1 ->
+            app
+              Case.overWhen
+              items
+              app
+                Basics.$i$Num$Int$add
+                k
+                1i32
+              app
+                Array.pushLast
+                \$0 ->
+                  v
+                acc
+
+      Maybe.Nothing#1 ->
+        acc
+
+
+show : (Array.Array (({  } -> Basics.Int)) -> String.String)
+show =
+  \thunks ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        thunks
+        app
+          Array.map
+          \f ->
+            app
+              String.fromInt
+              app
+                f
+                record
+      app
+        String.join
+        ","
+
+throughPipe : (Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+throughPipe =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        app
+          Case.throughPipe
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Basics.apR
+              app
+                Basics.$i$Num$Int$mul
+                i
+                10i32
+              \x ->
+                \$0 ->
+                  app
+                    Basics.$i$Num$Int$add
+                    x
+                    i
+            acc
+      Basics.False#1 ->
+        acc
+
+
+twoOverOne : (Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
+twoOverOne =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        let
+          y =
+            app
+              Basics.$i$Num$Int$mul
+              i
+              3i32
+        in
+          app
+            Case.twoOverOne
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            n
+            app
+              Basics.apR
+              app
+                Basics.apR
+                acc
+                app
+                  Array.pushLast
+                  \$0 ->
+                    y
+              app
+                Array.pushLast
+                \$0 ->
+                  app
+                    Basics.$i$Num$Int$add
+                    y
+                    1i32
+      Basics.False#1 ->
+        acc
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a let in the loop"
+      .value =
+        app
+          Case.show
+          app
+            Case.overLet
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "the loop's parameters"
+      .value =
+        app
+          Case.show
+          app
+            Case.overParams
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "a name a when binds"
+      .value =
+        app
+          Case.show
+          app
+            Case.overWhen
+            array
+              5i32
+              -1i32
+              7i32
+              9i32
+            0i32
+            array
+    record
+      .name =
+        "a recursive function bound in the loop"
+      .value =
+        app
+          Case.show
+          app
+            Case.overRec
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "an outer loop's parameter, from an inner loop"
+      .value =
+        app
+          Case.show
+          app
+            Case.outer
+            1i32
+            3i32
+            array
+    record
+      .name =
+        "two closures over one let"
+      .value =
+        app
+          Case.show
+          app
+            Case.twoOverOne
+            1i32
+            3i32
+            array
+    record
+      .name =
+        "made inside a lambda |> applies"
+      .value =
+        app
+          Case.show
+          app
+            Case.throughPipe
+            1i32
+            4i32
+            array
+    record
+      .name =
+        "nothing the loop binds"
+      .value =
+        app
+          Case.show
+          app
+            Case.overNothing
+            100i32
+            1i32
+            4i32
+            array
+

@@ -277,4 +277,89 @@ loop on V8 is unmeasured.
    inliner does not run on node, which takes most of the JavaScript's growth
    away.*
 
----
+## FL9 · The decisions, 2026-10-04
+
+Gilbert took every leaning of §FL8, #90 first:
+
+- **D579 · The pass is built for the folds**: `Array.foldl`, `indexedFoldl`,
+  `foldr`, `indexedFoldr`, `Dict.foldl` and `Dict.foldr`, and the wrappers
+  that hand them a function. It is built with the `Dict` transient (D518,
+  D576), not alone, since alone it saves nothing measurable (§FL5). Every
+  loop that takes a function is not taken until a program shows it pays for
+  its size.
+- **D580 · gren-lang/compiler#90 is fixed in `Generate.CoreJS` first**, as its
+  own piece of work, before D579's pass: a closure made in a
+  self-tail-recursive loop sees that time round's values. A corpus case that
+  fails on `geng-hs` without the fix comes with it, and what per-iteration
+  bindings cost a loop on V8 is measured before the way is chosen. Not filed
+  upstream again: #90 is open.
+- **D581 · The pass opens its own wrapper copies** (`foldl`'s into
+  `foldlHelp`'s) on every target, since the inliner does not run on
+  JavaScript (D487) and the wrappers are most of the JavaScript's growth
+  (§FL4).
+
+### FL9.1 · #90 fixed (D580)
+
+`Generate.CoreJS` makes a closure in a self-tail-recursive loop by a function
+of what it captures. Before the loop's `while (true)` it declares one maker
+per lambda in the loop's body that names a variable the loop binds (its
+parameters, or a name a `let`, a `when` or a join binds in it),
+`var $t0$mk0 = function (i, y) { return function (_) { … }; };`, and the
+lambda becomes a plain call, `$t0$mk0(i, y)`, so the closure has variables
+of its own. A recursive group bound in the loop gets one maker per member,
+each binding the whole group and answering that member. Nothing inside a
+lambda is looked at, and a loop that makes no such closure is written as it
+was. A lambda applied on the spot, `(\x -> …) a` or `a |> \x -> …`, runs
+that time round and nothing keeps it, so it stays where it is and only its
+body is looked at.
+
+**A maker's call is exactly its captures.** The first build lifted a lambda
+that `|>` applied, and `apply` writes `x |> f a` as the call `f a x`; with
+`f a` a maker's call, the closure's argument was handed to the maker
+(`$t0$mk2(c, found)`), which answered the closure instead of its result. The
+compiler's own BEAM backend, which runs as JavaScript, met it in
+`Geng.Beam.Range.branch` and the BEAM gates failed on it. A call to a maker now
+takes as many arguments as the lambda captures and applies what it answers to
+the rest, and a lambda applied on the spot is no longer lifted at all.
+
+**A maker takes what the lambda names and does not bind, exactly.** The
+second build passed every name `Refs.freeLocals` gave, and that function
+counts a name a `let` binds as free when a later binding of the same `let`
+names it, which its own comment says it does not. A lambda whose body is the
+inliner's run of `$nK` bindings got a maker that took `$n24` at a call where
+no `$n24` was in scope: `ReferenceError` in seven cases on `geng-hs-mono`,
+the one JavaScript target that runs the inliner. The backend now counts free
+names itself, `let` by `let`; `Refs.freeLocals` is left as it is, since its
+other callers ask only whether something is closed, and the register carries
+it.
+
+**Why a maker.** On a loop that does nothing but make closures and call them
+afterwards (5,000,000 of them, best of seven, three runs), against the wrong
+code at 347–374 ms: the maker 468–489 ms (+32%), a function made and called on
+the spot for each closure 510–531 (+44%), `let` bindings and the parameters
+copied each time round 591–621 (+68%). The maker allocates what a correct
+closure must, one context each time round, and no function besides.
+
+**What it costs the programs.** In `bench/memory`'s seven, 7 loops make such
+a closure (5 in the self-compile, 2 in `geng fmt`); the other five programs'
+JavaScript is byte for byte the same. Best of five on node, with the fix as
+committed: the self-compile 2.41 → 2.42 s, `geng fmt` 4.39 → 4.38, within what
+the machine drifts.
+
+**Held by `accept/closure-in-tail-loop`**: a closure over a `let`, over the
+loop's parameters, over a name a `when` binds, over a recursive function
+bound in the loop, over an outer loop's parameter from an inner loop, two
+over one `let`, one made inside a lambda `|>` applies, and one over nothing
+the loop binds. Without the fix seven of
+its eight rows fail on `geng-hs` (`30,30,30` and the like); with it every
+target passes, and `stock-gren` has a `divergence.txt` naming #90.
+
+**Found while writing it, natively**: `when Array.get k items is Just (Just v)`
+does not compile on `geng-c` (clang: a `switch` on a `void *`, an `int32_t`
+answered from a pointer), nor does the same through `Array.first`, while the
+same `when` on a `Maybe (Maybe Int)` parameter does, and all three compile
+and answer right without the inliner. The inliner's opening of `Array.get`'s
+body under a nested pattern gives the inner `Maybe Int` the wrong shape. The
+case binds its `when` row from an `Array Int` instead, and the register
+carries the bug.
+
