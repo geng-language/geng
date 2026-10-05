@@ -397,7 +397,7 @@ type alias Failure =
 
 
 type alias Ctx =
-    { path : Array String
+    { path : Path
     , strings : Array String
     , names : Array Core.QualName
     , types : Array Core.Type
@@ -415,14 +415,31 @@ origin =
     { row = Int64.fromInt 0, col = Int64.fromInt 0, endCol = Int64.fromInt 0 }
 
 
+{-| Where a check is, innermost segment first: made into the failure's array
+only when a check fails, since siblings share their parent's. -}
+type Path
+    = PathRoot
+    | PathAt { segment : String, parent : Path }
+
+
 fail : Ctx -> Rule -> Result Failure a
 fail ctx rule =
-    Err { path = ctx.path, rule = rule }
+    Err { path = pathSegments ctx.path [], rule = rule }
+
+
+pathSegments : Path -> Array String -> Array String
+pathSegments path segments =
+    when path is
+        PathRoot ->
+            segments
+
+        PathAt { segment, parent } ->
+            pathSegments parent (Array.pushFirst segment segments)
 
 
 at : String -> Ctx -> Ctx
 at segment ctx =
-    { ctx | path = Array.pushLast segment ctx.path }
+    { ctx | path = PathAt { segment = segment, parent = ctx.path } }
 
 
 {-| A repeated field, each element at `name[i]`, stopping at the first that is
@@ -598,7 +615,7 @@ moduleFrom : V7.Module -> Result Failure Core.Module
 moduleFrom (V7.Module m) =
     let
         empty =
-            { path = [], strings = [], names = [], types = [], enclosing = origin }
+            { path = PathRoot, strings = [], names = [], types = [], enclosing = origin }
     in
     stringTable empty m.strings
         |> Result.andThen
@@ -1624,7 +1641,7 @@ programFrom : V7.Program -> Result Failure Core.Program
 programFrom (V7.Program p) =
     let
         ctx =
-            { path = [], strings = [], names = [], types = [], enclosing = origin }
+            { path = PathRoot, strings = [], names = [], types = [], enclosing = origin }
     in
     target ctx p.target
         |> Result.andThen

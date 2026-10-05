@@ -1,6 +1,8 @@
 # M3 · An array transient the compiler inserts: a survey (D578)
 
-Status: **survey, written 2026-10-05, before anything is built.** D578
+Status: **survey, written 2026-10-05, before anything is built; decided the
+same day (§AR10, D585–D589), and why native is slower than node on a long
+array looked into (§AR11).** D578
 registered a compiler-inserted array transient and held its survey until
 D575's fold pass existed, since every large array site sat behind a fold or in
 a record or `Result` accumulator (`m3-inplace.md` §IP6, §IP9). The fold pass
@@ -260,3 +262,116 @@ A pass is not built and nothing here is measured; this is what reading
 5. **`pushLast` on node** (§AR6): 3× a `Builder` push at 10 elements, from
    `concat` with a new singleton. *Leaning: register a `pushLast` that copies
    once without the singleton on every target, measured first.*
+
+## AR10 · The decisions, 2026-10-05
+
+Gilbert took the leanings of §AR9, and for the fourth asked for more than a
+register line:
+
+- **D585 · No array transient pass now.** It stays registered with §AR4's
+  ceiling. `core`'s `Array.pushLast` says that each push copies the array and
+  that `Array.Builder` is the way to build a long one (`core`, as D577 had
+  `union` say what it costs).
+- **D586 · `core-wire`'s `Wire.at` keeps its path as a chain**,
+  `PathAt { segment, parent }`, made into the failure's `Array String` only
+  when a check fails, as `library.patch` has it.
+- **D587 · `compareArrayItems` walks both arrays by index**, in the
+  `gren-format-lib` fork's `geng` branch and upstream on its `main`, with a
+  CHANGELOG entry under `[Unreleased]`. `main`'s suite passes, 415 tests.
+- **D588 · Native slower than node on a long array is looked into, with ideas
+  for a fix** (§AR11), not only registered.
+- **D589 · A `pushLast` that copies once, without the singleton, is
+  registered** on every target, to be measured first.
+
+## AR11 · Why native is slower than node on a long array (D588)
+
+`persistent-10000` of §AR6 under `perf`: **65% of the time is Boehm's
+`GC_mark_from`, in full collections started by `GC_alloc_large`; the copying
+itself, `memmove`, is 11%.** A 10,000-element array is 40 KB, too large for a
+32 KB chunk, so every push allocates it old (`old_object_alloc`), and almost
+none of it survives. `GC_PRINT_STATS` shows why that costs so much:
+
+- **Boehm's heap stays at 1.5 MB, and it collects every ~470 KB of
+  allocation**: 20,739 full collections in the first five seconds, about
+  850,000 over the run. The free-space divisor of 1 (§NA32.7) does not set
+  this: Boehm's trigger is `min_bytes_allocd()`, its estimate of what a
+  collection must scan, in which pointer-free data counts a quarter. Every
+  collection here frees everything, so the heap never grows to raise it.
+- **Each collection scans the nursery as a root.** `push_nursery` pushes
+  every chunk in use, up to the 4 MB budget, word by word: 45–170 µs a
+  collection, to free 470 KB. A collection scans about eight times what it
+  frees.
+
+V8 has the same garbage and collects it far less often, so node, though it
+copies more slowly, came out ahead.
+
+**What was tried**, on a fifth of the run (200 arrays of 10,000) and then the
+whole of it, each a copy of the program's own C with one line added to
+`geng.c` (the fixed heaps and floors by hand; the floor at the budget is
+`bench/memory/array/floor.py`, whose `programs` and `push` make the two tables
+after this one):
+
+| `geng.c` | fifth of the run | RSS |
+|---|---:|---:|
+| as built | 5.56 s | 8.5 MB |
+| `GC_INITIAL_HEAP_SIZE=64M` | 1.64 | 73 MB |
+| `GC_INITIAL_HEAP_SIZE=256M` | 1.69 | 272 MB |
+| `GC_set_min_bytes_allocd`, 1 MB | 3.19 | 10 MB |
+| the same, 2 MB | 2.08 | 10 MB |
+| **the same, the nursery's budget (4 MB)** | **1.49** | **13 MB** |
+| the same, 16 MB | 1.56 | 28 MB |
+| the same, 64 MB | 1.60 | 86 MB |
+| node | 4.24 | 115 MB |
+
+The floor at the nursery's budget, set where `nursery_start` sets the budget
+and again where a minor collection sets it, makes a full collection free at
+least what it scans of the nursery. Over the whole run, best of one each:
+
+| elements an array | as built | floor at the budget | node |
+|---:|---:|---:|---:|
+| 1,000 | 0.79 s | 0.80 | 4.84 |
+| 10,000 | 60.15 | **15.51** | 41.40 |
+| 100,000 (2,000,000 elements in all) | 85.14 | **26.06** | 386.32 |
+
+And over `bench/memory`'s eight programs, best of five (`run.py time`, the
+floor a variant of each program's own C):
+
+| s | as built | floor |
+|---|---:|---:|
+| `map_sum` | 0.62 | 0.62 |
+| `word_count` | 0.76 | 0.78 |
+| `cache` | 0.94 | 0.95 |
+| `seen` | 1.92 | 1.91 |
+| `undo` | **1.51** | **1.22** |
+| `records` | 0.56 | 0.56 |
+| self-compile | 0.87 | 0.86 |
+| `geng fmt` | 1.24 | 1.25 |
+
+- **The floor takes native from slower than node to 2.7× quicker at 10,000
+  elements and 15× at 100,000**, for 4.6 MB more resident; nothing else moves
+  but `undo`, 19% quicker with two fewer full collections, whose live data
+  is small beside what it allocates. `geng fmt`'s resident set went from 52 MB
+  to 58, `seen`'s from 61 to 54.
+- **What is left is the copying.** Under the floor, `memmove` is 45% of the
+  profile and marking 32%; a 16 MB floor brings marking to 10% but the time
+  does not move (15.71 s; 64 MB, 15.83), the copies being slower over a heap
+  that large. 400 GB copied in 15 s is near what this machine copies; only
+  not copying goes further, which is `Array.Builder` (D585).
+
+**Ideas for a fix, and the leaning:**
+
+1. **The floor at the nursery's budget** (measured above): two lines in
+   `geng.c`, `GC_set_min_bytes_allocd(N.budget * CHUNK)` wherever the budget
+   is set. *Leaning: build it, with the gates, and a line in §MM12 saying
+   why the nursery's budget is the floor.*
+2. **A larger fixed heap or floor** (measured): no quicker than the budget,
+   and it costs its size on every program, `hello` included. *Not this.*
+3. **A minor collection before a full one**, so that the nursery is empty and
+   not a root: not measured, and under the floor the marking left is not what
+   the time is. *Not now.*
+4. **Large young objects**, a list of blocks too large for a chunk that a
+   minor collection frees when unreached, as V8's young large-object space
+   does: not measured; it would spare Boehm the garbage altogether, but the
+   copies would still be what the program costs. *Not now; registered with
+   the nursery's items if a program shows large short-lived blocks beside a
+   large live heap, where the floor would not help.*

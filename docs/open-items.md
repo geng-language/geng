@@ -6591,6 +6591,24 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Builder` natively at 10,000 elements), and native is slower than node
       there. Five questions wait on Gilbert (§AR9); leaning: no pass now,
       `pushLast`'s documentation says what it costs, `Wire.at` changed now.*
+      *Decided 2026-10-05 (§AR10): D585, no pass now, and `Array.pushLast`
+      says what it costs; D586, `Wire.at`'s path a chain; D587,
+      `compareArrayItems` by index, in the fork and upstream; D588 and D589
+      below. The pass stays registered with §AR4's ceiling.*
+- [ ] **Native is slower than node on a long array** (D588, `m3-array.md`
+      §AR11): an array too large for a chunk is allocated in Boehm, whose
+      heap stays small when nothing survives, so it collects every ~470 KB
+      and scans the nursery as a root each time: 65% of the time at 10,000
+      elements. A floor on Boehm's bytes between collections at the nursery's
+      budget takes 60.15 s to 15.51 (node 41.40) and 85.14 to 26.06 at
+      100,000 (node 386), slows none of the eight programs and takes `undo`
+      from 1.51 to 1.22. Four ideas, one waiting on Gilbert; leaning: build
+      the floor.
+- [ ] **`Array.pushLast` allocates a singleton to append** (D589,
+      `m3-array.md` §AR6): `primAppend array [ value ]`, so two allocations a
+      push, and on node a `concat` that costs 3× a `Builder` push at 10
+      elements. A primitive that copies once with the value at the end, on
+      every target. Measure first.
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt
