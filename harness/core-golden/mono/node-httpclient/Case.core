@@ -5,12 +5,11 @@ module Case
 
 -- files
   0 Case
-  1 Basics
-  2 Bytes
-  3 HttpClient
-  4 Maybe
-  5 Stream
-  6 String
+  1 Bytes
+  2 HttpClient
+  3 Maybe
+  4 Stream
+  5 String
 
 describe : (HttpClient.Error -> String.String)
 describe =
@@ -90,46 +89,89 @@ run =
     let
       row =
         \name, task ->
-          let
-            $n2 =
+          app
+            Task.andThen$kPUP
+            \answer ->
               app
-                Task.onError$kPPP
-                \error ->
-                  app
-                    Task.succeed$kPP
-                    app
-                      Case.describe
-                      error
-                task
-          in
-            app
-              Task.andThen$kPUP
-              \answer ->
-                app
-                  write
-                  let
-                    $n1 =
-                      prim str_append
-                        ": "
-                        answer
-                  in
+                write
+                let
+                  $n0 =
                     prim str_append
-                      name
-                      $n1
-              $n2
+                      ": "
+                      answer
+                in
+                  prim str_append
+                    name
+                    $n0
+            app
+              Task.onError$kPPP
+              \error ->
+                app
+                  Task.succeed$kPP
+                  app
+                    Case.describe
+                    error
+              task
     in
-      let
-        $n26 =
+      app
+        Task.andThen$kUUP
+        \$0 ->
           app
             row
-            "a string"
-            let
-              $n6 =
+            "a header"
+            app
+              Task.map$kPPP
+              \r ->
+                let
+                  $q73 =
+                    app
+                      Dict.get$sa649b667$kP
+                      "content-type"
+                      access .headers
+                        r
+                  $n1 =
+                    app
+                      String.join
+                      " | "
+                  $n3 =
+                    case
+                      $q73
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $q73
+                        of
+                          (Maybe.Just#0 $n2) ->
+                            Maybe.Just#0
+                              app
+                                $n1
+                                $n2
+
+                      Maybe.Nothing#1 ->
+                        Maybe.Nothing#1
+
+                in
+                  case
+                    $n3
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $n3
+                      of
+                        (Maybe.Just#0 $n4) ->
+                          $n4
+
+                    Maybe.Nothing#1 ->
+                      "none"
+
+              app
+                HttpClient.send$kU
+                http
                 record
                   .body =
                     HttpClient.BodyEmpty#0
                   .expect =
-                    HttpClient.ExpectString#2
+                    HttpClient.ExpectAnything#1
                   .headers =
                     Dict.RBEmpty_gren_builtin#1
                   .method =
@@ -137,310 +179,29 @@ run =
                   .timeout =
                     10000i32
                   .url =
-                    "data:text/plain,hello"
-              $n16 =
-                app
-                  HttpClient.send$kP
-                  http
-                  $n6
-            in
+                    "data:text/plain,x"
+        app
+          Task.andThen$kUUP
+          \$0 ->
+            app
+              row
+              "a bad header name"
               app
                 Task.map$kPPP
-                \r ->
-                  let
-                    $n8 =
-                      access .statusCode
-                        r
-                    $n14 =
-                      let
-                        $m0 =
-                          prim i32_lt
-                            $n8
-                            0i32
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n9 =
-                                app
-                                  String.intDigits
-                                  $n8
-                            in
-                              prim str_append
-                                "-"
-                                $n9
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                $n8
-
-                  in
-                    let
-                      $n11 =
-                        access .statusText
-                          r
-                      $n10 =
-                        access .data
-                          r
-                      $n12 =
-                        prim str_append
-                          " "
-                          $n10
-                      $n13 =
-                        prim str_append
-                          $n11
-                          $n12
-                      $n15 =
-                        prim str_append
-                          " "
-                          $n13
-                    in
-                      prim str_append
-                        $n14
-                        $n15
-                $n16
-        $n35 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "json"
-                let
-                  $n18 =
+                \$0 ->
+                  "sent"
+                app
+                  HttpClient.send$kU
+                  http
+                  app
+                    HttpClient.withHeader$kU
+                    "bad name"
+                    "x"
                     record
                       .body =
                         HttpClient.BodyEmpty#0
                       .expect =
                         HttpClient.ExpectAnything#1
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:application/json,{"a":7}"
-                  $n19 =
-                    app
-                      HttpClient.expectJson$kI4U
-                      app
-                        Json.Decode.field$kI4
-                        "a"
-                        Json.Decode.int
-                  $n20 =
-                    app
-                      $n19
-                      $n18
-                  $n24 =
-                    app
-                      HttpClient.send$kI4
-                      http
-                      $n20
-                in
-                  app
-                    Task.map$kPPP
-                    \r ->
-                      let
-                        $n22 =
-                          access .data
-                            r
-                      in
-                        let
-                          $m1 =
-                            prim i32_lt
-                              $n22
-                              0i32
-                        in
-                          case
-                            $m1
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n23 =
-                                  app
-                                    String.intDigits
-                                    $n22
-                              in
-                                prim str_append
-                                  "-"
-                                  $n23
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n22
-
-                    $n24
-            $n26
-        $n43 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "json that does not parse"
-                let
-                  $n30 =
-                    Json.Decode.int
-                  $n31 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectJson#3
-                          $n30
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:application/json,nope"
-                  $n33 =
-                    app
-                      HttpClient.send$kI4
-                      http
-                      $n31
-                in
-                  app
-                    Task.map$kPPP
-                    \$0 ->
-                      "decoded"
-                    $n33
-            $n35
-        $n54 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "json of another shape"
-                let
-                  $n37 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectAnything#1
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:application/json,{"b":7}"
-                  $n38 =
-                    app
-                      HttpClient.expectJson$kI4U
-                      app
-                        Json.Decode.field$kI4
-                        "a"
-                        Json.Decode.int
-                  $n39 =
-                    app
-                      $n38
-                      $n37
-                  $n41 =
-                    app
-                      HttpClient.send$kI4
-                      http
-                      $n39
-                in
-                  app
-                    Task.map$kPPP
-                    \$0 ->
-                      "decoded"
-                    $n41
-            $n43
-        $n64 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "bytes"
-                let
-                  $n47 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectBytes#4
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:application/octet-stream;base64,AAEC"
-                  $n52 =
-                    app
-                      HttpClient.send$kP
-                      http
-                      $n47
-                in
-                  app
-                    Task.map$kPPP
-                    \r ->
-                      let
-                        $n49 =
-                          app
-                            Bytes.length
-                            access .data
-                              r
-                        $n51 =
-                          let
-                            $m2 =
-                              prim i32_lt
-                                $n49
-                                0i32
-                          in
-                            case
-                              $m2
-                            of
-                              Basics.True#0 ->
-                                let
-                                  $n50 =
-                                    app
-                                      String.intDigits
-                                      $n49
-                                in
-                                  prim str_append
-                                    "-"
-                                    $n50
-                              Basics.False#1 ->
-                                app
-                                  String.intDigits
-                                  prim i32_neg
-                                    $n49
-
-                      in
-                        prim str_append
-                          $n51
-                          " bytes"
-                    $n52
-            $n54
-        $n74 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "nothing, and nothing came"
-                let
-                  $n58 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectNothing#0
                       .headers =
                         Dict.RBEmpty_gren_builtin#1
                       .method =
@@ -449,269 +210,19 @@ run =
                         10000i32
                       .url =
                         "data:,"
-                  $n62 =
-                    app
-                      HttpClient.send$kU
-                      http
-                      $n58
-                in
-                  app
-                    Task.map$kPPP
-                    \r ->
-                      let
-                        $n60 =
-                          access .statusCode
-                            r
-                      in
-                        let
-                          $m3 =
-                            prim i32_lt
-                              $n60
-                              0i32
-                        in
-                          case
-                            $m3
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n61 =
-                                  app
-                                    String.intDigits
-                                    $n60
-                              in
-                                prim str_append
-                                  "-"
-                                  $n61
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n60
-
-                    $n62
-            $n64
-        $n84 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "nothing, and something came"
-                let
-                  $n68 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectNothing#0
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:text/plain,x"
-                  $n72 =
-                    app
-                      HttpClient.send$kU
-                      http
-                      $n68
-                in
-                  app
-                    Task.map$kPPP
-                    \r ->
-                      let
-                        $n70 =
-                          access .statusCode
-                            r
-                      in
-                        let
-                          $m4 =
-                            prim i32_lt
-                              $n70
-                              0i32
-                        in
-                          case
-                            $m4
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n71 =
-                                  app
-                                    String.intDigits
-                                    $n70
-                              in
-                                prim str_append
-                                  "-"
-                                  $n71
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n70
-
-                    $n72
-            $n74
-        $n99 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "anything"
-                let
-                  $n78 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectAnything#1
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:text/plain,x"
-                  $n82 =
-                    app
-                      HttpClient.send$kU
-                      http
-                      $n78
-                in
-                  app
-                    Task.map$kPPP
-                    \r ->
-                      let
-                        $n80 =
-                          access .statusCode
-                            r
-                      in
-                        let
-                          $m5 =
-                            prim i32_lt
-                              $n80
-                              0i32
-                        in
-                          case
-                            $m5
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n81 =
-                                  app
-                                    String.intDigits
-                                    $n80
-                              in
-                                prim str_append
-                                  "-"
-                                  $n81
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n80
-
-                    $n82
-            $n84
-        $n105 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "a stream"
-                let
-                  $n88 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectStream#5
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:text/plain,streamed"
-                  $n97 =
-                    app
-                      HttpClient.send$kI4
-                      http
-                      $n88
-                in
-                  app
-                    Task.andThen$kPPP
-                    \r ->
-                      let
-                        $n94 =
-                          access .data
-                            r
-                        $n95 =
-                          app
-                            Stream.readUntilClosedHelper$kPP
-                            \chunk, acc ->
-                              Result.Ok#0
-                                let
-                                  $n90 =
-                                    let
-                                      $m6 =
-                                        prim str_utf8_valid
-                                          chunk
-                                    in
-                                      case
-                                        $m6
-                                      of
-                                        Basics.True#0 ->
-                                          Maybe.Just#0
-                                            prim str_from_utf8
-                                              chunk
-                                        Basics.False#1 ->
-                                          Maybe.Nothing#1
-
-                                  $n93 =
-                                    case
-                                      $n90
-                                    of
-                                      (Maybe.Just#0 _) ->
-                                        case
-                                          $n90
-                                        of
-                                          (Maybe.Just#0 $n92) ->
-                                            $n92
-
-                                      Maybe.Nothing#1 ->
-                                        "?"
-
-                                in
-                                  prim str_append
-                                    acc
-                                    $n93
-                            ""
-                            $n94
-                      in
-                        app
-                          Task.onError$kPPP
-                          \$0 ->
-                            app
-                              Task.succeed$kPP
-                              "<stream failed>"
-                          $n95
-                    $n97
-            $n99
-        $n113 =
           app
             Task.andThen$kUUP
             \$0 ->
               app
                 row
                 "not a url"
-                let
-                  $n101 =
+                app
+                  Task.map$kPPP
+                  \$0 ->
+                    "sent"
+                  app
+                    HttpClient.send$kU
+                    http
                     record
                       .body =
                         HttpClient.BodyEmpty#0
@@ -725,131 +236,511 @@ run =
                         10000i32
                       .url =
                         "not a url"
-                  $n103 =
-                    app
-                      HttpClient.send$kU
-                      http
-                      $n101
-                in
-                  app
-                    Task.map$kPPP
-                    \$0 ->
-                      "sent"
-                    $n103
-            $n105
-        $n126 =
-          app
-            Task.andThen$kUUP
-            \$0 ->
-              app
-                row
-                "a bad header name"
-                let
-                  $n107 =
-                    record
-                      .body =
-                        HttpClient.BodyEmpty#0
-                      .expect =
-                        HttpClient.ExpectAnything#1
-                      .headers =
-                        Dict.RBEmpty_gren_builtin#1
-                      .method =
-                        HttpServer.GET#0
-                      .timeout =
-                        10000i32
-                      .url =
-                        "data:,"
-                  $n109 =
-                    app
-                      HttpClient.withHeader$kU
-                      "bad name"
-                      "x"
-                      $n107
-                  $n111 =
-                    app
-                      HttpClient.send$kU
-                      http
-                      $n109
-                in
-                  app
-                    Task.map$kPPP
-                    \$0 ->
-                      "sent"
-                    $n111
-            $n113
-      in
-        app
-          Task.andThen$kUUP
-          \$0 ->
             app
-              row
-              "a header"
-              let
-                $n115 =
-                  record
-                    .body =
-                      HttpClient.BodyEmpty#0
-                    .expect =
-                      HttpClient.ExpectAnything#1
-                    .headers =
-                      Dict.RBEmpty_gren_builtin#1
-                    .method =
-                      HttpServer.GET#0
-                    .timeout =
-                      10000i32
-                    .url =
-                      "data:text/plain,x"
-                $n124 =
-                  app
-                    HttpClient.send$kU
-                    http
-                    $n115
-              in
+              Task.andThen$kUUP
+              \$0 ->
                 app
-                  Task.map$kPPP
-                  \r ->
-                    let
-                      $n117 =
-                        app
-                          Dict.get$sa649b667$kP
-                          "content-type"
-                          access .headers
-                            r
-                      $n119 =
-                        app
-                          String.join
-                          " | "
-                      $n121 =
-                        case
-                          $n117
-                        of
-                          (Maybe.Just#0 _) ->
+                  row
+                  "a stream"
+                  app
+                    Task.andThen$kPPP
+                    \r ->
+                      app
+                        Task.onError$kPPP
+                        \$0 ->
+                          app
+                            Task.succeed$kPP
+                            "<stream failed>"
+                        let
+                          $n8 =
+                            access .data
+                              r
+                        in
+                          app
+                            Stream.readUntilClosedHelper$kPP
+                            \chunk, acc ->
+                              Result.Ok#0
+                                let
+                                  $n5 =
+                                    let
+                                      $m0 =
+                                        prim str_utf8_valid
+                                          chunk
+                                    in
+                                      case
+                                        $m0
+                                      of
+                                        Basics.True#0 ->
+                                          Maybe.Just#0
+                                            prim str_from_utf8
+                                              chunk
+                                        Basics.False#1 ->
+                                          Maybe.Nothing#1
+
+                                  $n7 =
+                                    case
+                                      $n5
+                                    of
+                                      (Maybe.Just#0 _) ->
+                                        case
+                                          $n5
+                                        of
+                                          (Maybe.Just#0 $n6) ->
+                                            $n6
+
+                                      Maybe.Nothing#1 ->
+                                        "?"
+
+                                in
+                                  prim str_append
+                                    acc
+                                    $n7
+                            ""
+                            $n8
+                    app
+                      HttpClient.send$kI4
+                      http
+                      record
+                        .body =
+                          HttpClient.BodyEmpty#0
+                        .expect =
+                          HttpClient.ExpectStream#5
+                        .headers =
+                          Dict.RBEmpty_gren_builtin#1
+                        .method =
+                          HttpServer.GET#0
+                        .timeout =
+                          10000i32
+                        .url =
+                          "data:text/plain,streamed"
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  app
+                    row
+                    "anything"
+                    app
+                      Task.map$kPPP
+                      \r ->
+                        let
+                          $n11 =
+                            access .statusCode
+                              r
+                        in
+                          let
+                            $m1 =
+                              prim i32_lt
+                                $n11
+                                0i32
+                          in
                             case
-                              $n117
+                              $m1
                             of
-                              (Maybe.Just#0 $n120) ->
-                                Maybe.Just#0
+                              Basics.True#0 ->
+                                let
+                                  $n12 =
+                                    app
+                                      String.intDigits
+                                      $n11
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n12
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n11
+
+                      app
+                        HttpClient.send$kU
+                        http
+                        record
+                          .body =
+                            HttpClient.BodyEmpty#0
+                          .expect =
+                            HttpClient.ExpectAnything#1
+                          .headers =
+                            Dict.RBEmpty_gren_builtin#1
+                          .method =
+                            HttpServer.GET#0
+                          .timeout =
+                            10000i32
+                          .url =
+                            "data:text/plain,x"
+                app
+                  Task.andThen$kUUP
+                  \$0 ->
+                    app
+                      row
+                      "nothing, and something came"
+                      app
+                        Task.map$kPPP
+                        \r ->
+                          let
+                            $n15 =
+                              access .statusCode
+                                r
+                          in
+                            let
+                              $m2 =
+                                prim i32_lt
+                                  $n15
+                                  0i32
+                            in
+                              case
+                                $m2
+                              of
+                                Basics.True#0 ->
+                                  let
+                                    $n16 =
+                                      app
+                                        String.intDigits
+                                        $n15
+                                  in
+                                    prim str_append
+                                      "-"
+                                      $n16
+                                Basics.False#1 ->
                                   app
-                                    $n119
-                                    $n120
+                                    String.intDigits
+                                    prim i32_neg
+                                      $n15
 
-                          Maybe.Nothing#1 ->
-                            Maybe.Nothing#1
+                        app
+                          HttpClient.send$kU
+                          http
+                          record
+                            .body =
+                              HttpClient.BodyEmpty#0
+                            .expect =
+                              HttpClient.ExpectNothing#0
+                            .headers =
+                              Dict.RBEmpty_gren_builtin#1
+                            .method =
+                              HttpServer.GET#0
+                            .timeout =
+                              10000i32
+                            .url =
+                              "data:text/plain,x"
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        row
+                        "nothing, and nothing came"
+                        app
+                          Task.map$kPPP
+                          \r ->
+                            let
+                              $n19 =
+                                access .statusCode
+                                  r
+                            in
+                              let
+                                $m3 =
+                                  prim i32_lt
+                                    $n19
+                                    0i32
+                              in
+                                case
+                                  $m3
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n20 =
+                                        app
+                                          String.intDigits
+                                          $n19
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n20
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n19
 
-                    in
-                      case
-                        $n121
-                      of
-                        (Maybe.Just#0 _) ->
-                          case
-                            $n121
-                          of
-                            (Maybe.Just#0 $n123) ->
-                              $n123
+                          app
+                            HttpClient.send$kU
+                            http
+                            record
+                              .body =
+                                HttpClient.BodyEmpty#0
+                              .expect =
+                                HttpClient.ExpectNothing#0
+                              .headers =
+                                Dict.RBEmpty_gren_builtin#1
+                              .method =
+                                HttpServer.GET#0
+                              .timeout =
+                                10000i32
+                              .url =
+                                "data:,"
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          row
+                          "bytes"
+                          app
+                            Task.map$kPPP
+                            \r ->
+                              let
+                                $n23 =
+                                  app
+                                    Bytes.length
+                                    access .data
+                                      r
+                                $n25 =
+                                  let
+                                    $m4 =
+                                      prim i32_lt
+                                        $n23
+                                        0i32
+                                  in
+                                    case
+                                      $m4
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n24 =
+                                            app
+                                              String.intDigits
+                                              $n23
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n24
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n23
 
-                        Maybe.Nothing#1 ->
-                          "none"
+                              in
+                                prim str_append
+                                  $n25
+                                  " bytes"
+                            app
+                              HttpClient.send$kP
+                              http
+                              record
+                                .body =
+                                  HttpClient.BodyEmpty#0
+                                .expect =
+                                  HttpClient.ExpectBytes#4
+                                .headers =
+                                  Dict.RBEmpty_gren_builtin#1
+                                .method =
+                                  HttpServer.GET#0
+                                .timeout =
+                                  10000i32
+                                .url =
+                                  "data:application/octet-stream;base64,AAEC"
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            row
+                            "json of another shape"
+                            app
+                              Task.map$kPPP
+                              \$0 ->
+                                "decoded"
+                              app
+                                HttpClient.send$kI4
+                                http
+                                let
+                                  $n28 =
+                                    app
+                                      Json.Decode.field$kI4
+                                      "a"
+                                      Json.Decode.int
+                                in
+                                  record
+                                    .body =
+                                      HttpClient.BodyEmpty#0
+                                    .expect =
+                                      HttpClient.ExpectJson#3
+                                        $n28
+                                    .headers =
+                                      Dict.RBEmpty_gren_builtin#1
+                                    .method =
+                                      HttpServer.GET#0
+                                    .timeout =
+                                      10000i32
+                                    .url =
+                                      "data:application/json,{"b":7}"
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              row
+                              "json that does not parse"
+                              app
+                                Task.map$kPPP
+                                \$0 ->
+                                  "decoded"
+                                app
+                                  HttpClient.send$kI4
+                                  http
+                                  let
+                                    $n29 =
+                                      Json.Decode.int
+                                  in
+                                    record
+                                      .body =
+                                        HttpClient.BodyEmpty#0
+                                      .expect =
+                                        HttpClient.ExpectJson#3
+                                          $n29
+                                      .headers =
+                                        Dict.RBEmpty_gren_builtin#1
+                                      .method =
+                                        HttpServer.GET#0
+                                      .timeout =
+                                        10000i32
+                                      .url =
+                                        "data:application/json,nope"
+                          app
+                            Task.andThen$kUUP
+                            \$0 ->
+                              app
+                                row
+                                "json"
+                                app
+                                  Task.map$kPPP
+                                  \r ->
+                                    let
+                                      $n31 =
+                                        access .data
+                                          r
+                                    in
+                                      let
+                                        $m5 =
+                                          prim i32_lt
+                                            $n31
+                                            0i32
+                                      in
+                                        case
+                                          $m5
+                                        of
+                                          Basics.True#0 ->
+                                            let
+                                              $n32 =
+                                                app
+                                                  String.intDigits
+                                                  $n31
+                                            in
+                                              prim str_append
+                                                "-"
+                                                $n32
+                                          Basics.False#1 ->
+                                            app
+                                              String.intDigits
+                                              prim i32_neg
+                                                $n31
 
-                  $n124
-          $n126
+                                  app
+                                    HttpClient.send$kI4
+                                    http
+                                    let
+                                      $n33 =
+                                        app
+                                          Json.Decode.field$kI4
+                                          "a"
+                                          Json.Decode.int
+                                    in
+                                      record
+                                        .body =
+                                          HttpClient.BodyEmpty#0
+                                        .expect =
+                                          HttpClient.ExpectJson#3
+                                            $n33
+                                        .headers =
+                                          Dict.RBEmpty_gren_builtin#1
+                                        .method =
+                                          HttpServer.GET#0
+                                        .timeout =
+                                          10000i32
+                                        .url =
+                                          "data:application/json,{"a":7}"
+                            app
+                              row
+                              "a string"
+                              app
+                                Task.map$kPPP
+                                \r ->
+                                  let
+                                    $n34 =
+                                      access .statusCode
+                                        r
+                                    $n40 =
+                                      let
+                                        $m6 =
+                                          prim i32_lt
+                                            $n34
+                                            0i32
+                                      in
+                                        case
+                                          $m6
+                                        of
+                                          Basics.True#0 ->
+                                            let
+                                              $n35 =
+                                                app
+                                                  String.intDigits
+                                                  $n34
+                                            in
+                                              prim str_append
+                                                "-"
+                                                $n35
+                                          Basics.False#1 ->
+                                            app
+                                              String.intDigits
+                                              prim i32_neg
+                                                $n34
+
+                                  in
+                                    let
+                                      $n37 =
+                                        access .statusText
+                                          r
+                                      $n36 =
+                                        access .data
+                                          r
+                                      $n38 =
+                                        prim str_append
+                                          " "
+                                          $n36
+                                      $n39 =
+                                        prim str_append
+                                          $n37
+                                          $n38
+                                      $n41 =
+                                        prim str_append
+                                          " "
+                                          $n39
+                                    in
+                                      prim str_append
+                                        $n40
+                                        $n41
+                                app
+                                  HttpClient.send$kP
+                                  http
+                                  record
+                                    .body =
+                                      HttpClient.BodyEmpty#0
+                                    .expect =
+                                      HttpClient.ExpectString#2
+                                    .headers =
+                                      Dict.RBEmpty_gren_builtin#1
+                                    .method =
+                                      HttpServer.GET#0
+                                    .timeout =
+                                      10000i32
+                                    .url =
+                                      "data:text/plain,hello"
 

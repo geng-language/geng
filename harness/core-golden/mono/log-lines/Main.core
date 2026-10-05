@@ -5,151 +5,142 @@ module Main
 
 -- files
   0 Main
-  1 Basics
-  2 Log
+  1 Log
 
 main task
 
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  let
-    $n2 =
+  app
+    Task.andThen$kPUP
+    \$0 ->
       app
-        Task.sequence$kUP
-        array
-          app
-            Log.emergency$kP
-            "one"
-          app
-            Log.alert$kP
-            "two"
-          app
-            Log.critical$kP
-            "three"
-          app
-            Log.error$kP
-            "four"
-          app
-            Log.warning$kP
-            "five"
-          app
-            Log.notice$kP
-            "six"
-          app
-            Log.info$kP
-            "dropped: below notice"
-          app
-            Log.debug$kP
-            "dropped: below notice"
-          app
-            Log.logWith$kP
-            Log.Warning#4
-            "job rejected"
-            array
-              Log.Field#0
-                record
-                  .key =
-                    "job"
-                  .value =
-                    Log.Text#0
-                      "j-17"
-              Log.Field#0
-                record
-                  .key =
-                    "queued"
-                  .value =
-                    Log.Whole#1
-                      4i32
-              Log.Field#0
-                record
-                  .key =
-                    "load"
-                  .value =
-                    Log.Real#2
-                      0.5f64
-              Log.Field#0
-                record
-                  .key =
-                    "retry"
-                  .value =
-                    Log.Truth#3
-                      Basics.False#1
-              Log.Field#0
-                record
-                  .key =
-                    "why"
-                  .value =
-                    Log.Text#0
-                      "no room = full"
-          app
-            Log.withFields$kUP
-            array
-              Log.Field#0
-                record
-                  .key =
-                    "request"
-                  .value =
-                    Log.Text#0
-                      "r1"
-              Log.Field#0
-                record
-                  .key =
-                    "attempt"
-                  .value =
-                    Log.Whole#1
-                      2i32
-            let
-              $n0 =
-                app
-                  Task.concurrent$kUP
-                  array
-                    app
-                      Log.warning$kP
-                      "inside a request"
-                    app
-                      Log.logWith$kP
-                      Log.Warning#4
-                      "a line's own field wins"
-                      array
-                        Log.Field#0
-                          record
-                            .key =
-                              "request"
-                            .value =
-                              Log.Text#0
-                                "mine"
-            in
-              app
-                Task.map$kPUP
-                \$0 ->
-                  record
-                $n0
-          app
-            Log.warning$kP
-            "outside it"
-          app
-            Log.setLevel$kP
-            Log.Debug#7
-          app
-            Log.debug$kP
-            "kept after setLevel Debug"
-          app
-            Log.setLevel$kP
-            Log.Error#3
-          app
-            Log.warning$kP
-            "dropped: below error"
-          app
-            Log.error$kP
-            "kept at error"
-  in
-    app
-      Task.andThen$kPUP
-      \$0 ->
-        app
-          Console.write
-          "done
+        Console.write
+        "done
 "
-      $n2
+    app
+      Task.sequence$kUP
+      array
+        app
+          Log.emergency$kP
+          "one"
+        app
+          Log.alert$kP
+          "two"
+        app
+          Log.critical$kP
+          "three"
+        app
+          Log.error$kP
+          "four"
+        app
+          Log.warning$kP
+          "five"
+        app
+          Log.notice$kP
+          "six"
+        app
+          Log.info$kP
+          "dropped: below notice"
+        app
+          Log.debug$kP
+          "dropped: below notice"
+        app
+          Log.logWith$kP
+          Log.Warning#4
+          "job rejected"
+          array
+            Log.Field#0
+              record
+                .key =
+                  "job"
+                .value =
+                  Log.Text#0
+                    "j-17"
+            Log.Field#0
+              record
+                .key =
+                  "queued"
+                .value =
+                  Log.Whole#1
+                    4i32
+            Log.Field#0
+              record
+                .key =
+                  "load"
+                .value =
+                  Log.Real#2
+                    0.5f64
+            Log.Field#0
+              record
+                .key =
+                  "retry"
+                .value =
+                  Log.Truth#3
+                    Basics.False#1
+            Log.Field#0
+              record
+                .key =
+                  "why"
+                .value =
+                  Log.Text#0
+                    "no room = full"
+        app
+          Log.withFields$kUP
+          array
+            Log.Field#0
+              record
+                .key =
+                  "request"
+                .value =
+                  Log.Text#0
+                    "r1"
+            Log.Field#0
+              record
+                .key =
+                  "attempt"
+                .value =
+                  Log.Whole#1
+                    2i32
+          app
+            Task.map$kPUP
+            \$0 ->
+              record
+            app
+              Task.concurrent$kUP
+              array
+                app
+                  Log.warning$kP
+                  "inside a request"
+                app
+                  Log.logWith$kP
+                  Log.Warning#4
+                  "a line's own field wins"
+                  array
+                    Log.Field#0
+                      record
+                        .key =
+                          "request"
+                        .value =
+                          Log.Text#0
+                            "mine"
+        app
+          Log.warning$kP
+          "outside it"
+        app
+          Log.setLevel$kP
+          Log.Debug#7
+        app
+          Log.debug$kP
+          "kept after setLevel Debug"
+        app
+          Log.setLevel$kP
+          Log.Error#3
+        app
+          Log.warning$kP
+          "dropped: below error"
+        app
+          Log.error$kP
+          "kept at error"
 

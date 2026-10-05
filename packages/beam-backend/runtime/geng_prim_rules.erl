@@ -778,6 +778,16 @@ tr_rows() ->
         fun() -> geng_prim:tr_to_array(geng_prim:tr_from_array({10, 20, 30})) end),
     row("tr_get: is 0-based", 20,
         fun() -> geng_prim:tr_get(geng_prim:tr_from_array({10, 20, 30}), 1) end),
+    row("dict_owner: 0, no loop's, since nothing is written in place", 0,
+        fun() -> geng_prim:dict_owner(#{}) end),
+    row("dict_edit: a node built anew with the key and value, the old one unchanged",
+        {{rBNode_gren_builtin, black, 1, l2, r2, 10}, {rBNode_gren_builtin, red, 1, l, r, 10}},
+        fun() ->
+            N = geng_prim:dict_node(0, red, 1, 10, l, r),
+            {geng_prim:dict_edit(0, N, black, l2, r2), N}
+        end),
+    row("dict_edit_value: a node built anew with the value", {rBNode_gren_builtin, red, 1, l, r, 20},
+        fun() -> geng_prim:dict_edit_value(0, geng_prim:dict_node(0, red, 1, 10, l, r), 20) end),
     row("tr_length: is what has been pushed and not the capacity", 1,
         fun() -> geng_prim:tr_length(geng_prim:tr_push(geng_prim:tr_new(8), 1)) end),
     %% **`tr_set` does not move `live`.** `Array.sort` writes a whole merge

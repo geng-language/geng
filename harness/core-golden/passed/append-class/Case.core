@@ -9,6 +9,47 @@ module Case
   2 Helper
   3 String
 
+foldlHelp$q77 : (String.String, Array.Array String.String, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim str_append
+                      $n0
+                      acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
@@ -186,30 +227,25 @@ results =
         "operator as a value"
       .value =
         let
-          $n21 =
-            String.$i$Appendable$String$append
+          $q75 =
+            array
+              "a"
+              "b"
+              "c"
         in
-          let
-            $n22 =
-              array
-                "a"
-                "b"
-                "c"
-          in
-            app
-              Array.foldlHelp
-              $n21
-              ""
-              $n22
-              0i32
-              prim arr_length
-                $n22
+          app
+            Case.foldlHelp$q77
+            ""
+            $q75
+            0i32
+            prim arr_length
+              $q75
     record
       .name =
         "mixed, total"
       .value =
         let
-          $n23 =
+          $n21 =
             access .total
               record
                 .text =
@@ -222,7 +258,7 @@ results =
           let
             $m0 =
               prim i32_lt
-                $n23
+                $n21
                 0i32
           in
             case
@@ -230,19 +266,19 @@ results =
             of
               Basics.True#0 ->
                 let
-                  $n24 =
+                  $n22 =
                     app
                       String.intDigits
-                      $n23
+                      $n21
                 in
                   prim str_append
                     "-"
-                    $n24
+                    $n22
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n23
+                    $n21
 
     record
       .name =
@@ -261,13 +297,13 @@ results =
         "++ agrees with prepend"
       .value =
         let
-          $n25 =
+          $n23 =
             prim str_append
               "he"
               "llo"
         in
           let
-            $n26 =
+            $n24 =
               app
                 String.prepend
                 "he"
@@ -276,8 +312,8 @@ results =
             let
               $m1 =
                 prim str_eq
-                  $n25
-                  $n26
+                  $n23
+                  $n24
             in
               case
                 $m1
@@ -285,21 +321,21 @@ results =
                 Basics.True#0 ->
                   prim str_append
                     "yes, "
-                    $n25
+                    $n23
                 Basics.False#1 ->
                   let
-                    $n27 =
+                    $n25 =
                       prim str_append
                         " /= "
-                        $n26
-                    $n28 =
+                        $n24
+                    $n26 =
                       prim str_append
+                        $n23
                         $n25
-                        $n27
                   in
                     prim str_append
                       "no, "
-                      $n28
+                      $n26
 
     record
       .name =

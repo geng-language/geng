@@ -6,10 +6,12 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Char
-  4 Dict
-  5 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Char
+  6 Dict
+  7 String
 
 ascii : Char.Char
 ascii =
@@ -78,6 +80,103 @@ codes =
           prim tr_to_array
             $n3
 
+foldlHelp$q77 : (Dict.Dict Char.Char Basics.Int, Array.Array Char.Char, Basics.Int, Basics.Int -> Dict.Dict Char.Char Basics.Int)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m8 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                let
+                  $q80 =
+                    prim arr_get
+                      array
+                      index
+                  $q81 =
+                    acc
+                  $q82 =
+                    let
+                      $m0 =
+                        app
+                          Dict.setHelp$s3458945a
+                          $q80
+                          0i32
+                          $q81
+                    in
+                      join
+                        $j1 =
+                          case
+                            $m0
+                          of
+                            $n4 ->
+                              $n4
+
+                      in
+                        case
+                          $m0
+                        of
+                          (Dict.RBNode_gren_builtin#0 $m2) ->
+                            case
+                              $m2
+                            of
+                              { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                case
+                                  $m3
+                                of
+                                  Dict.Red#0 ->
+                                    case
+                                      $m0
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 { key = $n0, left = $n1, right = $n2, value = $n3 }) ->
+                                        Dict.RBNode_gren_builtin#0
+                                          record
+                                            .color =
+                                              Dict.Black#1
+                                            .key =
+                                              $n0
+                                            .left =
+                                              $n1
+                                            .right =
+                                              $n2
+                                            .value =
+                                              $n3
+
+                                  _ ->
+                                    jump $j1
+
+
+                          _ ->
+                            jump $j1
+
+                  $q83 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q82
+                    array
+                    $q83
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
 order : (Basics.Order -> String.String)
 order =
   \o ->
@@ -106,71 +205,17 @@ unsorted =
 
 asKeys : Dict.Dict Char.Char Basics.Int
 asKeys =
-  let
-    $n5 =
-      Case.unsorted
-  in
-    app
-      Array.foldlHelp
-      \key, dict ->
-        let
-          $m0 =
-            app
-              Dict.setHelp$s3458945a
-              key
-              0i32
-              dict
-        in
-          join
-            $j1 =
-              case
-                $m0
-              of
-                $n4 ->
-                  $n4
-
-          in
-            case
-              $m0
-            of
-              (Dict.RBNode_gren_builtin#0 $m2) ->
-                case
-                  $m2
-                of
-                  { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
-                    case
-                      $m3
-                    of
-                      Dict.Red#0 ->
-                        case
-                          $m0
-                        of
-                          (Dict.RBNode_gren_builtin#0 { key = $n0, left = $n1, right = $n2, value = $n3 }) ->
-                            Dict.RBNode_gren_builtin#0
-                              record
-                                .color =
-                                  Dict.Black#1
-                                .key =
-                                  $n0
-                                .left =
-                                  $n1
-                                .right =
-                                  $n2
-                                .value =
-                                  $n3
-
-                      _ ->
-                        jump $j1
-
-
-              _ ->
-                jump $j1
-
-      Dict.RBEmpty_gren_builtin#1
-      $n5
-      0i32
+  app
+    Case.foldlHelp$q77
+    Dict.RBEmpty_gren_builtin#1
+    Case.unsorted
+    0i32
+    let
+      $n0 =
+        Case.unsorted
+    in
       prim arr_length
-        $n5
+        $n0
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -395,7 +440,18 @@ results =
       .value =
         app
           Case.codes
-          app
-            Dict.keys
-            Case.asKeys
+          let
+            $n13 =
+              Case.asKeys
+          in
+            let
+              $n14 =
+                app
+                  Dict.foldl$q155
+                  prim tr_new
+                    0i32
+                  $n13
+            in
+              prim tr_to_array
+                $n14
 

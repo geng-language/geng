@@ -5,7 +5,6 @@ module Case
 
 -- files
   0 Case
-  1 Basics
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
@@ -13,42 +12,32 @@ run =
     let
       say$kP =
         \text ->
-          let
-            $n0 =
-              app
-                write
-                text
-          in
+          app
+            Task.onError$kUPP
+            Basics.never$kP
             app
-              Task.onError$kUPP
-              Basics.never$kP
-              $n0
+              write
+              text
     in
       let
         caught$kU =
           \task ->
-            let
-              $n3 =
+            app
+              Task.onError$kUPP
+              Basics.never$kP
+              app
+                Task.onError$kUPP
+                \error ->
+                  app
+                    say$kP
+                    prim str_append
+                      "caught: "
+                      error
                 app
                   Task.map$kUUP
                   \$0 ->
                     record
                   task
-              $n5 =
-                app
-                  Task.onError$kUPP
-                  \error ->
-                    app
-                      say$kP
-                      prim str_append
-                        "caught: "
-                        error
-                  $n3
-            in
-              app
-                Task.onError$kUPP
-                Basics.never$kP
-                $n5
       in
         let
           acquireFails =
@@ -56,19 +45,15 @@ run =
               caught$kU
               app
                 Task.bracket$kUUP
-                let
-                  $n7 =
+                app
+                  Task.andThen$kUUP
+                  \$0 ->
                     app
-                      say$kP
-                      "acquiring"
-                in
+                      Task.fail$kUP
+                      "acquire failed"
                   app
-                    Task.andThen$kUUP
-                    \$0 ->
-                      app
-                        Task.fail$kUP
-                        "acquire failed"
-                    $n7
+                    say$kP
+                    "acquiring"
                 \$0 ->
                   app
                     write
@@ -87,77 +72,26 @@ run =
                   app
                     write
                     "cleanup"
-                  let
-                    $n9 =
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
                       app
-                        say$kP
-                        "body"
-                  in
+                        Task.fail$kUP
+                        "still the body's error"
                     app
-                      Task.andThen$kUUP
-                      \$0 ->
-                        app
-                          Task.fail$kUP
-                          "still the body's error"
-                      $n9
+                      say$kP
+                      "body"
           in
             let
               fails =
                 app
                   caught$kU
-                  let
-                    $n13 =
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
                       app
-                        Task.bracket$kUUP
-                        app
-                          say$kP
-                          "acquire"
-                        \$0 ->
-                          app
-                            write
-                            "release"
-                        \$0 ->
-                          let
-                            $n11 =
-                              app
-                                say$kP
-                                "use"
-                          in
-                            app
-                              Task.andThen$kUUP
-                              \$0 ->
-                                app
-                                  Task.fail$kUP
-                                  "the body's error"
-                              $n11
-                  in
-                    app
-                      Task.andThen$kUUP
-                      \$0 ->
-                        app
-                          say$kP
-                          "unreachable: the body failed"
-                      $n13
-            in
-              let
-                section =
-                  \name, task ->
-                    let
-                      $n15 =
-                        app
-                          write
-                          prim str_append
-                            "-- "
-                            name
-                    in
-                      app
-                        Task.andThen$kUUP
-                        \$0 ->
-                          task
-                        $n15
-              in
-                let
-                  $n17 =
+                        say$kP
+                        "unreachable: the body failed"
                     app
                       Task.bracket$kUUP
                       app
@@ -169,29 +103,67 @@ run =
                           "release"
                       \$0 ->
                         app
-                          say$kP
-                          "use"
-                  $n19 =
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              Task.fail$kUP
+                              "the body's error"
+                          app
+                            say$kP
+                            "use"
+            in
+              let
+                section =
+                  \name, task ->
                     app
                       Task.andThen$kUUP
                       \$0 ->
-                        app
-                          say$kP
-                          "the body's value"
-                      $n17
+                        task
+                      app
+                        write
+                        prim str_append
+                          "-- "
+                          name
+              in
+                let
                   succeeds =
                     app
                       Task.onError$kUPP
                       Basics.never$kP
-                      $n19
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            say$kP
+                            "the body's value"
+                        app
+                          Task.bracket$kUUP
+                          app
+                            say$kP
+                            "acquire"
+                          \$0 ->
+                            app
+                              write
+                              "release"
+                          \$0 ->
+                            app
+                              say$kP
+                              "use"
                 in
-                  let
-                    $n21 =
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
                       app
                         section
-                        "success"
-                        succeeds
-                    $n23 =
+                        "acquire fails"
+                        acquireFails
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          section
+                          "finally"
+                          cleansUp
                       app
                         Task.andThen$kUUP
                         \$0 ->
@@ -199,23 +171,8 @@ run =
                             section
                             "failure"
                             fails
-                        $n21
-                    $n25 =
-                      app
-                        Task.andThen$kUUP
-                        \$0 ->
-                          app
-                            section
-                            "finally"
-                            cleansUp
-                        $n23
-                  in
-                    app
-                      Task.andThen$kUUP
-                      \$0 ->
                         app
                           section
-                          "acquire fails"
-                          acquireFails
-                      $n25
+                          "success"
+                          succeeds
 

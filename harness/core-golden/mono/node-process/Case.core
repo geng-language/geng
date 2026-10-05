@@ -11,153 +11,133 @@ module Case
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    let
-      $n1 =
-        Node.getPlatform$kP
-      $n3 =
+    app
+      Task.andThen$kUUP
+      \$0 ->
         app
-          Task.andThen$kPUP
-          \platform ->
-            app
-              write
-              let
-                $n0 =
-                  case
-                    platform
-                  of
-                    (Node.UnknownPlatform#7 _) ->
-                      "False"
-                    _ ->
-                      "True"
-
-              in
-                prim str_append
-                  "platform is named: "
-                  $n0
-          $n1
-      $n6 =
-        app
-          Task.andThen$kUPP
-          \$0 ->
-            Node.getCpuArchitecture$kP
-          $n3
-      $n8 =
-        app
-          Task.andThen$kPUP
-          \arch ->
-            app
-              write
-              let
-                $n5 =
-                  case
-                    arch
-                  of
-                    (Node.UnknownArchitecture#10 _) ->
-                      "False"
-                    _ ->
-                      "True"
-
-              in
-                prim str_append
-                  "architecture is named: "
-                  $n5
-          $n6
-      $n15 =
-        app
-          Task.andThen$kUPP
-          \$0 ->
-            Node.getEnvironmentVariables$kP
-          $n8
-      $n17 =
-        app
-          Task.andThen$kPUP
-          \env ->
-            let
-              $n13 =
-                app
-                  write
-                  let
-                    $n10 =
-                      case
-                        env
-                      of
-                        Dict.RBEmpty_gren_builtin#1 ->
-                          "True"
-                        (Dict.RBNode_gren_builtin#0 _) ->
-                          "False"
-
-                  in
-                    prim str_append
-                      "environment is empty: "
-                      $n10
-            in
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    write
-                    let
-                      $n12 =
-                        let
-                          $m1 =
-                            app
-                              Dict.get$sa649b667$kP
-                              "PATH"
-                              env
-                        in
-                          case
-                            $m1
-                          of
-                            (Maybe.Just#0 _) ->
-                              case
-                                $m1
-                              of
-                                (Maybe.Just#0 path) ->
-                                  let
-                                    $n11 =
-                                      prim str_find
-                                        path
-                                        "/"
-                                        0i32
-                                  in
-                                    let
-                                      $m0 =
-                                        prim i32_lt
-                                          $n11
-                                          0i32
-                                    in
-                                      case
-                                        $m0
-                                      of
-                                        Basics.True#0 ->
-                                          "False"
-                                        Basics.False#1 ->
-                                          "True"
-
-
-                            Maybe.Nothing#1 ->
-                              "no PATH"
-
-                    in
-                      prim str_append
-                        "PATH holds a directory: "
-                        $n12
-                $n13
-          $n15
-      $n19 =
-        app
-          Task.andThen$kUUP
-          \$0 ->
-            app
-              Node.setExitCode$kP
-              0i32
-          $n17
-    in
+          write
+          "exit code set"
       app
         Task.andThen$kUUP
         \$0 ->
           app
-            write
-            "exit code set"
-        $n19
+            Node.setExitCode$kP
+            0i32
+        app
+          Task.andThen$kPUP
+          \env ->
+            app
+              Task.andThen$kUUP
+              \$0 ->
+                app
+                  write
+                  let
+                    $n1 =
+                      let
+                        $m1 =
+                          app
+                            Dict.get$sa649b667$kP
+                            "PATH"
+                            env
+                      in
+                        case
+                          $m1
+                        of
+                          (Maybe.Just#0 _) ->
+                            case
+                              $m1
+                            of
+                              (Maybe.Just#0 path) ->
+                                let
+                                  $n0 =
+                                    prim str_find
+                                      path
+                                      "/"
+                                      0i32
+                                in
+                                  let
+                                    $m0 =
+                                      prim i32_lt
+                                        $n0
+                                        0i32
+                                  in
+                                    case
+                                      $m0
+                                    of
+                                      Basics.True#0 ->
+                                        "False"
+                                      Basics.False#1 ->
+                                        "True"
+
+
+                          Maybe.Nothing#1 ->
+                            "no PATH"
+
+                  in
+                    prim str_append
+                      "PATH holds a directory: "
+                      $n1
+              app
+                write
+                let
+                  $n2 =
+                    case
+                      env
+                    of
+                      Dict.RBEmpty_gren_builtin#1 ->
+                        "True"
+                      (Dict.RBNode_gren_builtin#0 _) ->
+                        "False"
+
+                in
+                  prim str_append
+                    "environment is empty: "
+                    $n2
+          app
+            Task.andThen$kUPP
+            \$0 ->
+              Node.getEnvironmentVariables$kP
+            app
+              Task.andThen$kPUP
+              \arch ->
+                app
+                  write
+                  let
+                    $n3 =
+                      case
+                        arch
+                      of
+                        (Node.UnknownArchitecture#10 _) ->
+                          "False"
+                        _ ->
+                          "True"
+
+                  in
+                    prim str_append
+                      "architecture is named: "
+                      $n3
+              app
+                Task.andThen$kUPP
+                \$0 ->
+                  Node.getCpuArchitecture$kP
+                app
+                  Task.andThen$kPUP
+                  \platform ->
+                    app
+                      write
+                      let
+                        $n4 =
+                          case
+                            platform
+                          of
+                            (Node.UnknownPlatform#7 _) ->
+                              "False"
+                            _ ->
+                              "True"
+
+                      in
+                        prim str_append
+                          "platform is named: "
+                          $n4
+                  Node.getPlatform$kP
 

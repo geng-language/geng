@@ -6,109 +6,153 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Set
-  4 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Dict
+  6 Set
+  7 String
+
+foldlHelp$q77 : ({ found : Basics.Int, i : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { found : Basics.Int, i : Basics.Int })
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m2 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $q80 =
+                    prim arr_get
+                      array
+                      index
+                  $q81 =
+                    acc
+                  $n0 =
+                    access .found
+                      $q81
+                  $q82 =
+                    let
+                      $m1 =
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n0
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              prim i32_lt
+                                $q80
+                                6i32
+                            Basics.False#1 ->
+                              Basics.True#0
+
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          update
+                            $q81
+                            .i =
+                              let
+                                $n1 =
+                                  access .i
+                                    $q81
+                              in
+                                prim i32_add
+                                  $n1
+                                  1i32
+                        Basics.False#1 ->
+                          record
+                            .found =
+                              access .i
+                                $q81
+                            .i =
+                              let
+                                $n2 =
+                                  access .i
+                                    $q81
+                              in
+                                prim i32_add
+                                  $n2
+                                  1i32
+
+                  $q83 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q82
+                    array
+                    $q83
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
 
 firstOver : Basics.Int
 firstOver =
   let
-    $n3 =
+    $q74 =
       record
         .found =
           -1i32
         .i =
           0i32
-    $n4 =
+    $q75 =
       array
         4i32
         5i32
         9i32
         2i32
-    $n6 =
+    $n1 =
       app
-        Array.foldlHelp
-        \item, acc ->
-          let
-            $n0 =
-              access .found
-                acc
-          in
-            let
-              $m1 =
-                let
-                  $m0 =
-                    prim i32_lt
-                      $n0
-                      0i32
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      prim i32_lt
-                        item
-                        6i32
-                    Basics.False#1 ->
-                      Basics.True#0
-
-            in
-              case
-                $m1
-              of
-                Basics.True#0 ->
-                  update
-                    acc
-                    .i =
-                      let
-                        $n1 =
-                          access .i
-                            acc
-                      in
-                        prim i32_add
-                          $n1
-                          1i32
-                Basics.False#1 ->
-                  record
-                    .found =
-                      access .i
-                        acc
-                    .i =
-                      let
-                        $n2 =
-                          access .i
-                            acc
-                      in
-                        prim i32_add
-                          $n2
-                          1i32
-
-        $n3
-        $n4
+        Case.foldlHelp$q77
+        $q74
+        $q75
         0i32
         prim arr_length
-          $n4
+          $q75
   in
     let
-      $n7 =
+      $n2 =
         access .found
-          $n6
+          $n1
     in
       let
-        $m2 =
+        $m0 =
           prim i32_lt
-            $n7
+            $n2
             0i32
       in
         case
-          $m2
+          $m0
         of
           Basics.True#0 ->
             access .i
-              $n6
+              $n1
           Basics.False#1 ->
             access .found
-              $n6
+              $n1
 
 
 show : (Array.Array Basics.Int -> String.String)
@@ -178,26 +222,28 @@ sorted =
         1i32
         2i32
     $n1 =
-      Set.set$s2518dbb5
-    $n2 =
-      Set.empty
-    $n3 =
       app
-        Array.foldlHelp
-        $n1
-        $n2
+        Set.foldlHelp$q561
+        Set.empty
         $n0
         0i32
         prim arr_length
           $n0
   in
     case
-      $n3
+      $n1
     of
-      (Set.Set_gren_builtin#0 $n4) ->
-        app
-          Dict.keys
-          $n4
+      (Set.Set_gren_builtin#0 $n2) ->
+        let
+          $n3 =
+            app
+              Dict.foldl$q155
+              prim tr_new
+                0i32
+              $n2
+        in
+          prim tr_to_array
+            $n3
 
 
 results : Array.Array { name : String.String, value : String.String }

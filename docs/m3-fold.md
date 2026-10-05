@@ -1,6 +1,7 @@
 # M3 · A loop copied for the function it is handed: a survey (D575)
 
-Status: **survey, written 2026-10-04, before any pass is built.** This is
+Status: **survey, written 2026-10-04, before any pass is built; the pass and
+the `Dict` transient built 2026-10-05 (§FL10).** This is
 §IP8.1's second step (`m3-inplace.md`): D575 asks for a pass that specialises
 `Array.foldl`, `indexedFoldl`, `foldr` and `Dict.foldl` on a lambda or known
 function at the call, measured on its own on `bench/memory`'s seven programs
@@ -363,3 +364,275 @@ body under a nested pattern gives the inner `Maybe Int` the wrong shape. The
 case binds its `when` row from an `Array Int` instead, and the register
 carries the bug.
 
+
+## FL10 · The fold pass and the `Dict` transient, built (D579, D581–D583)
+
+Built 2026-10-05, together, as D579 asked: `Core.Pass.FoldSpec` for the six
+folds, opening the wrappers it can (D581); four `dict_` primitives (D582);
+`core`'s twins of `Dict.set`, `update`, `updateWithDefault` and `remove` over
+them; and `Core.Pass.Transient`, which calls the twins where a loop keeps no
+old version of the `Dict` it threads (D583). Both passes are in the defaults
+natively and on JavaScript; on the BEAM the fold pass is and the transient is
+not (D518). Measured on the machine of §FL1, natively under clang 21.1.8 at
+`-O2` with the nursery, and on node v22.23.2. Two decisions were taken in
+building it:
+
+- **D582 · A `Dict` node's owner gets four primitives** (§FL10.2), and
+  `core.md` C13's membership rule says so: the tree's algorithms stay Geng,
+  and each primitive answers the node it made or wrote, so where nothing is
+  written in place they are the persistent code.
+- **D583 · The transient's rule is linearity of the version** (§FL10.4),
+  checked on a top-level loop: consumed once on every path, read only before
+  that, and named nowhere else; the twins are found by the specializer's own
+  names.
+
+### FL10.1 · The fold pass
+
+The prototype's pass (§FL2), with five changes:
+
+- **The loops are D579's six**, by name, in `core`: `Array`'s `foldlHelp`,
+  `foldrHelp`, `indexedFoldlHelp` and `indexedFoldrHelp`, and `Dict.foldl`
+  and `Dict.foldr`. A function that hands its own parameter on to one of
+  them, to a fixed point, is a wrapper of it, `Array.foldl` among them. Every other loop that takes a function is left alone.
+- **A wrapper of 24 nodes or fewer is opened where it is called** (D581):
+  its body is written at the call with its parameters bound as a call binds
+  them, a value written where the parameter was used once, everything else
+  bound by a `let` in order, and the loop it calls is copied from there. No
+  copy of `Array.foldl` is made, natively or on JavaScript; a larger wrapper
+  is copied as the loop is.
+- **`x |> f a` and `f a <| x`** are the call `f a x` when `f` is a fold or a
+  wrapper, with `x` bound first when it would otherwise move after `a`, as
+  the JavaScript backend writes a pipe.
+- **A copy's root has the span of the call that made it**, as an inlined
+  body's has (D514). The prototype's copies named the caller's file with the
+  callee's rows; natively, a copy's `#line`s now say where it was called, and
+  the nodes under it, from `Array.geng`, stand where their parent does.
+- **What a lambda captures is counted exactly**, `let` by `let`, as D580's
+  makers count it, not by `Refs.freeLocals` (§FL9.1).
+
+`GENG_FOLDSPEC_CENSUS` still writes the census; a site the pass opened says
+`opened`.
+
+### FL10.2 · Four primitives (D582)
+
+`core.md` C13's membership rule gains a `Dict` node's owner, which the backend
+keeps where it chooses (D576): `dict_owner {}`, a number never handed out
+before; `dict_node o c k v l r`, a node carrying `o`; `dict_edit o n c l r`,
+`n` with its colour and children replaced; and `dict_edit_value o n v`, its
+value. An edit writes `n` when `n` carries `o` and `o` is not 0, answers `n`
+when nothing would change, and otherwise answers a new node carrying `o` with
+`n`'s key and value. **Each answers the node it made or wrote, and only that
+answer is used**, so where nothing is written in place they are what `core`
+did before: a node built anew. Owner 0 is no loop's.
+
+- **Natively** the owner is the colour field's 31 spare bits (D576), and every
+  read of a `Dict` node's colour is masked to its low bit: `Geng.C.Low` marks
+  the payload read of `core:Dict.RBNode_gren_builtin`'s first field, which is
+  where every pattern on a colour reads it. The printer writes the three node
+  primitives once per layout a program has, beside the constructor's maker,
+  each pointer written through the nursery's barrier, a subtree that comes
+  back the same pointer not written. `dict_owner` is an atomic 64-bit count
+  answered while it is under 2^31, and 0 after: the owner cannot wrap and the
+  count cannot either (§IP4's first way).
+- **On JavaScript** the owner is a property `$o` that only a transient's
+  nodes carry, which no field `--optimize` renames can be; the helpers are
+  written with the program's own spelling of a node, its tag and its fields,
+  which `--optimize` changes. Owners count from 1.
+- **On the BEAM** they are their plain meaning: `dict_owner` answers 0 and
+  every edit builds a node anew, `geng_prim_rules` holding three rows of it.
+  The pass is not among the BEAM's defaults (D518), but a stage another
+  target's passes wrote may hold the twins: the first gate run found it,
+  `beam.py`'s `-file` check handing the BEAM backend a stage written with
+  JavaScript's passes, which it refused for want of the four.
+
+### FL10.3 · The twins
+
+`setT`, `updateT`, `updateWithDefaultT` and `removeT` are `set`, `update`,
+`updateWithDefault` and `remove` case for case, each taking the owner first,
+with `node c k v l r` replaced by an edit of the node the case took apart and
+a new node by `dict_node`. Two rules make them safe whatever order a backend
+evaluates arguments in: **every argument handed to an edit is a name bound
+where a node was matched**, never a field read after a write, and an edit's
+nested edits are of different nodes. `balance`'s colour is read where `set`
+matched the node and handed in, since case 2 writes the node it was read from.
+
+- **`update` answers no `Updated`**: its twin's help answers the empty
+  dictionary where `updateHelp` answers `Unchanged` or `Removed`, and
+  `member` tells them apart at the top, since `alter` has been called and must
+  not be again. Nothing is written before that answer.
+- **A removal that takes a key from the right** makes the node that carries
+  it with `dict_node`, since an edit keeps a node's key, and balances that.
+
+`Core.Pass.Specialize` copies each twin whenever it copies its original, for
+the same witnesses, and names the copy by the original's: `set$s1a2b3c4d`'s
+twin is `setT$s1a2b3c4d` (`Specialize.twins`). A twin's copy nothing calls is
+one the linker drops.
+
+### FL10.4 · The pass (D583)
+
+`Core.Pass.Transient` runs after the fold pass and before `mono`. It takes a
+top-level function that calls itself, every use of its own name a saturated
+call outside any lambda, with a parameter of type `Dict k v`: the *version*.
+The rule, checked over the body, is that the version, and each name a `let`
+binds it or what is made of it to, is
+
+- **consumed once on every path**: handed to an update as its dictionary,
+  handed back to the loop in the parameter's place, or the result; an update
+  of it, or the loop's own answer, is the version in turn, which is how the
+  copy of `Dict.foldl`, `set k v (foldl acc left)`, reads;
+- **read only before it is consumed**: as the dictionary of `get`, `member`,
+  `count`, `isEmpty`, `first`, `last`, `keys` or `values`, whose answers hold
+  no node of it, in a `let` or a `when`'s subject before what consumes it, or
+  in an update's other arguments when the dictionary it is handed is the
+  version itself and so nothing else is evaluated with them;
+- **never anywhere else**: not in a lambda, a record, a constructor, a field,
+  a pattern, or a call to any other function.
+
+A loop that passes keeps its name as its entry, `fill i n d = fill$tr
+(dict_owner {}) i n d`, and its body moves to `fill$tr`, which hands the owner
+to each of its own calls and to each twin it calls. An owner is never handed
+out twice, so a finished loop's nodes are any later loop's foreign nodes, an
+entry from inside the loop is a loop of its own, and a `Dict` handed to two
+loops is copied by each where it changes. `GENG_TRANSIENT_CENSUS` writes each
+function that calls itself and takes a `Dict`, and whether it was taken.
+
+**What it does not take**, by this rule: a `Set` (`Set.set` wraps
+`Dict.set`, and is not a twin), a loop that is a `let` in another function,
+a `Dict` in a record or `Result` accumulator (§IP2's 32%), and an update
+through a function of the program's own. Each is registered.
+
+### FL10.5 · How it is held
+
+- **`accept/dict-transient`**, on every target: nine rows, each a loop the
+  pass takes beside the same work where every version also goes to a
+  function `keep`, which the rule refuses; a row prints both digests (the
+  count, a fold over every pair, and whether every key comes back in order and
+  is found again) and whether they agree. `set` over scrambled keys, `update`
+  removing some keys, `updateWithDefault`, `remove` of half and `set` again,
+  all three in one time round, reads before the update, `Array.foldl` handed
+  a lambda that sets, `Dict.union`, and one `Dict` handed to two loops, which
+  must come back unchanged. Its loops are shallow enough for
+  `geng-hs-nopasses`, which has no tail calls; it passes on all eleven
+  targets, `geng-c-gc`'s collection every 250 allocations among them, which
+  is what holds the barrier on a write into an old node.
+- **`bench/memory/transient/shape.py`**, on node, node for node: the
+  transient's trees and the persistent ones for the same work have the same
+  colours, keys, values and shape, every one is a red-black tree, every node
+  a transient made carries `$o` and no persistent one does, and a `Dict`
+  handed to two loops is the same objects with the same fields afterwards.
+- `accept/prim-coverage`'s `prims-unreachable` list (D337) gains the four
+  `dict_` primitives: no function `core` exposes calls them, only the pass,
+  and the goldens' passes are the BEAM's, which do not include it.
+- The corpus passes on every target with both passes on (2,684 case-runs:
+  2,273 pass, 42 known divergences, 360 skips; the nine failures of the first
+  run were this case's, whose expected file was being rewritten).
+
+### FL10.6 · What it reaches
+
+`fold/build.py --variant all --census` and `fold/census.py`, the code `main`
+reaches for the fold pass and every module for the transient:
+
+| program | fold sites | opened | copied | copies reached | loops the transient takes |
+|---|---:|---:|---:|---:|---|
+| `map_sum` | 2 | 1 | 1 | 2 | `fill` |
+| `word_count` | 2 | 2 | 0 | 2 | `Work`'s copy of `foldlHelp`, the fold that counts |
+| `cache` | 1 | 0 | 1 | 1 | `build`, `churn` |
+| `undo` | 0 | | | | none of its own: `edit`'s `Dict` goes into the history |
+| `records` | 1 | 1 | 0 | 1 | none of its own |
+| `self` | 78 | 65 | 13 | 80 | 38, among them 13 copies in `Geng.C.Low` and 9 in `Geng.Core.Link` |
+| `fmt` | 114 | 112 | 2 | 109 | 9, two of its own in `Compiler.Dependencies` |
+
+Every program's count includes `core`'s own copies its packages make (`Dict`'s
+union, `Json.Decode`, `Log`, `Os.Env`, `Task.Context`), whether `main` reaches
+them or not. Of the self-compile's sites, the ones the prototype copied are
+opened where the wrapper is small, which is all of `Array.foldl`'s.
+
+### FL10.7 · What the code grows by
+
+Against the same compiler with neither pass (`--variant base`):
+
+| | C KB | | | text KB | | | JS KB | | |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| | base | fold | both | base | fold | both | base | fold | both |
+| `map_sum` | 81 | 72 | 69 | 54 | 53 | 52 | 49 | 49 | 50 |
+| `word_count` | 168 | 167 | 159 | 60 | 60 | 58 | 65 | 66 | 65 |
+| `cache` | 144 | 139 | 129 | 57 | 56 | 55 | 58 | 58 | 58 |
+| `self` | 10,988 | 11,186 | 11,264 | 799 | 773 | 775 | 866 | 923 | 951 |
+| `fmt` | 16,796 | 17,456 | 17,456 | 1,221 | 1,168 | 1,168 | 1,270 | 1,384 | 1,384 |
+
+- **The JavaScript grows 9.8% and 9.0%** in the two large programs, as the
+  prototype's four folds did (8.8% and 10.5%, §FL4): opening the wrappers
+  (D581) took `foldl`'s copies away, and what is left is the loops copied
+  once per lambda, which is the pass. The transient adds 3% to the
+  self-compile's (the twins and the loops' entries) and nothing to `geng
+  fmt`'s.
+- **Natively the binary's text shrinks** 3.0% and 4.3%: a copied loop opens
+  its lambda and the inliner opens what is left of it. The emitted C grows
+  2.5% and 3.9%.
+
+### FL10.8 · What it saves
+
+`./run.py time --runs 5`, best of five by wall time, every answer held to
+node's. `base` is the compiler with neither pass, `fold` with the fold pass
+alone, `both` the defaults; `old` is the programs as the compiler before this
+work built them.
+
+| s | node, old | node, base | node, fold | node, both | old | base | fold | both |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `map_sum` | 1.47 | 1.48 | 1.47 | **1.20** | 0.99 | 0.95 | 0.93 | **0.61** |
+| `word_count` | 2.59 | 2.56 | 2.58 | **2.15** | 1.07 | 1.08 | 1.12 | **0.76** |
+| `cache` | 4.24 | 4.24 | 4.19 | **1.91** | 2.25 | 2.34 | 2.22 | **0.88** |
+| `undo` | 3.27 | 3.24 | 3.24 | 3.27 | 1.47 | 1.47 | 1.47 | 1.47 |
+| `records` | 1.23 | 1.25 | 1.18 | 1.17 | 0.54 | 0.54 | 0.55 | 0.53 |
+| `self` | | 2.46 | 2.44 | 2.49 | | 0.84 | 0.84 | 0.83 |
+| `fmt` | 4.27 | 4.26 | 4.21 | 4.18 | 1.24 | 1.25 | 1.20 | 1.21 |
+
+- **The three `Dict` programs land where the hand-written transient did**
+  (§IP3: 0.62, 0.72, 0.93 natively; 1.11, 2.12, 1.85 on node). `cache` peaks
+  at 34 MB natively where it took 60, and 146 MB on node where it took 355;
+  `map_sum`'s nursery collects 62 times where it collected 775.
+- **The self-compile and `geng fmt` do not move.** The self-compile's `Dict`
+  and `Set` bytes are 50 MB of its 2,911, 1.7%, where §IP9.1 counted 3% (its
+  input is the C backend, which this work grew, so the totals are not the
+  same program's); 25 MB of the 50 are the twins', first touches of trees
+  the loops were handed. `geng fmt` makes no `Dict` worth counting. What they
+  allocate is arrays and strings (§IP6).
+- **The colour mask costs persistent `Dict` code about 3% natively** where it
+  is most of the work: `cache` with neither pass is 2.32–2.34 s against
+  2.26–2.27 for `old`, in two interleaved runs of seven, and `map_sum` 0.97
+  against 0.98. §IP4 called its 3% within the spread; measured again it is
+  not, and it is what a loop the pass does not take pays.
+- `self`'s `old` columns are missing: its input is the stage the current
+  build writes, which the old program cannot read. The `cycle-` programs are
+  not among the seven and were not built in every variant.
+
+### FL10.9 · Two shapes on node (D576's condition)
+
+`bench/memory/transient/mixed.py`: persistent `Dict.get` of every key and
+`Dict.foldl` over 200,000 keys, ten times each, best of seven, on a tree
+whose every node a persistent loop made, one whose every node the transient
+made, and a persistent tree half of whose paths a transient then copied.
+
+| ms | `get`, together | `foldl`, together | `get`, alone | `foldl`, alone |
+|---|---:|---:|---:|---:|
+| persistent | 377.5 | 61.3 | 387.2 | 65.0 |
+| transient | 144.7 | 33.3 | 237.9 | 40.3 |
+| mixed | 193.9 | 58.8 | 283.1 | 58.6 |
+
+"Together" is one process timing all three, so the code that reads them sees
+both shapes; "alone" is a process per tree. **The second shape costs nothing
+measurable**: persistent code reading persistent nodes is no slower beside the
+other shape (377 against 387 ms). The transient's own trees read faster
+still, which is where their nodes are rather than their shape: a loop that
+writes in place leaves a tree allocated together, where a persistent one is
+spread among the paths it copied away. D576 put `$o` on a transient's nodes
+only once this was measured; it is.
+
+### FL10.10 · What is left
+
+- **`Set`**, a `let`-bound loop and a `Dict` in a record accumulator are not
+  taken (§FL10.4); each is registered.
+- **The colour mask's 3%** on persistent native code, registered with the
+  loops the pass does not take as what would win it back.
+- **The BEAM** runs the fold pass and not the transient, and was not measured
+  here (`bench/memory` does not run there).

@@ -49,9 +49,12 @@ buffer =
             $n4
           .width =
             app
-              Bytes.Encode.getLengths
+              Bytes.Encode.foldlHelp$q55
               0i32
               $n4
+              0i32
+              prim arr_length
+                $n4
   in
     let
       $n9 =
@@ -82,38 +85,34 @@ buffer =
 body : Bytes.Bytes
 body =
   let
-    $n2 =
-      app
-        Bytes.Decode.decode$kP
-        let
-          $n0 =
+    $n0 =
+      Bytes.empty
+  in
+    let
+      $n1 =
+        app
+          Bytes.Decode.decode$kP
+          app
+            Bytes.Decode.andThen$kI4P
+            Bytes.Decode.bytes
             app
               Bytes.Decode.map$kI1I4
               UInt8.toInt
               Bytes.Decode.unsignedInt8
-        in
-          app
-            Bytes.Decode.andThen$kI4P
-            Bytes.Decode.bytes
-            $n0
-        Case.buffer
-  in
-    let
-      $n4 =
-        Bytes.empty
+          Case.buffer
     in
       case
-        $n2
+        $n1
       of
         (Maybe.Just#0 _) ->
           case
-            $n2
+            $n1
           of
-            (Maybe.Just#0 $n5) ->
-              $n5
+            (Maybe.Just#0 $n2) ->
+              $n2
 
         Maybe.Nothing#1 ->
-          $n4
+          $n0
 
 
 ints : (Bytes.Bytes -> String.String)
@@ -124,21 +123,21 @@ ints =
         app
           Bytes.Decode.decode$kP
           let
-            $n4 =
+            $n9 =
               array
           in
             Bytes.Decode.Decoder#0
               app
                 Bytes.Decode.loopHelp$kPP
-                $n4
+                $n9
                 \acc ->
                   let
-                    $n0 =
+                    $n5 =
                       prim arr_length
                         acc
                   in
                     let
-                      $n1 =
+                      $n6 =
                         app
                           Bytes.length
                           bytes
@@ -146,8 +145,8 @@ ints =
                       let
                         $m0 =
                           prim i32_eq
-                            $n0
-                            $n1
+                            $n5
+                            $n6
                       in
                         case
                           $m0
@@ -163,22 +162,22 @@ ints =
                               \b ->
                                 Bytes.Decode.Loop#0
                                   let
-                                    $n2 =
+                                    $n7 =
                                       prim u8_to_i32
                                         b
                                   in
                                     let
-                                      $n3 =
+                                      $n8 =
                                         array
-                                          $n2
+                                          $n7
                                     in
                                       prim arr_append
                                         acc
-                                        $n3
+                                        $n8
                               Bytes.Decode.unsignedInt8
 
           bytes
-      $n18 =
+      $n17 =
         case
           $n10
         of
@@ -186,57 +185,57 @@ ints =
             case
               $n10
             of
-              (Maybe.Just#0 $n12) ->
+              (Maybe.Just#0 $n11) ->
                 Maybe.Just#0
                   let
-                    $n16 =
+                    $n15 =
                       app
                         String.join
                         ", "
                         let
-                          $n13 =
+                          $n12 =
                             String.fromInt
                         in
                           let
-                            $n14 =
+                            $n13 =
                               prim arr_length
-                                $n12
+                                $n11
                           in
                             let
-                              $n15 =
+                              $n14 =
                                 app
                                   Array.mapHelp$kI4P
-                                  $n13
                                   $n12
+                                  $n11
                                   0i32
-                                  $n14
+                                  $n13
                                   prim tr_new
-                                    $n14
+                                    $n13
                             in
                               prim tr_to_array
-                                $n15
-                    $n17 =
+                                $n14
+                    $n16 =
                       prim str_append
-                        $n16
+                        $n15
                         "]"
                   in
                     prim str_append
                       "["
-                      $n17
+                      $n16
 
           Maybe.Nothing#1 ->
             Maybe.Nothing#1
 
     in
       case
-        $n18
+        $n17
       of
         (Maybe.Just#0 _) ->
           case
-            $n18
+            $n17
           of
-            (Maybe.Just#0 $n20) ->
-              $n20
+            (Maybe.Just#0 $n18) ->
+              $n18
 
         Maybe.Nothing#1 ->
           "?"
@@ -551,25 +550,35 @@ results =
         "a slice of the slice, then bytes 2"
       .value =
         let
-          $n24 =
+          $q73 =
             app
               Bytes.Decode.decode$kP
               app
                 Bytes.Decode.bytes
                 1i32
               Case.body
-          $n25 =
+          $n24 =
             app
-              Maybe.andThen$kPP
+              Bytes.Decode.decode$kP
               app
-                Bytes.Decode.decode$kP
-                app
-                  Bytes.Decode.bytes
-                  2i32
+                Bytes.Decode.bytes
+                2i32
           $n26 =
-            app
-              $n25
-              $n24
+            case
+              $q73
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $q73
+                of
+                  (Maybe.Just#0 $n25) ->
+                    app
+                      $n24
+                      $n25
+
+              Maybe.Nothing#1 ->
+                Maybe.Nothing#1
+
         in
           case
             $n26

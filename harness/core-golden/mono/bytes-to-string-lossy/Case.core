@@ -6,15 +6,13 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Array.Builder
-  3 Array.Transient
-  4 Basics
-  5 Bytes
-  6 Bytes.Encode
-  7 Bytes.Transient
-  8 Maybe
-  9 String
-  10 UInt8
+  2 Basics
+  3 Bytes
+  4 Bytes.Encode
+  5 Bytes.Transient
+  6 Maybe
+  7 String
+  8 UInt8
 
 bytes : (Array.Array Basics.Int -> Bytes.Bytes)
 bytes =
@@ -89,9 +87,12 @@ bytes =
               $n3
             .width =
               app
-                Bytes.Encode.getLengths
+                Bytes.Encode.foldlHelp$q55
                 0i32
                 $n3
+                0i32
+                prim arr_length
+                  $n3
     in
       let
         $n8 =
@@ -229,10 +230,13 @@ hex =
 codePoints : (String.String -> String.String)
 codePoints =
   \text ->
-    let
-      $n2 =
-        array
-      $n3 =
+    app
+      String.join
+      " "
+      let
+        $n2 =
+          array
+      in
         prim str_foldl
           text
           $n2
@@ -252,11 +256,365 @@ codePoints =
                 prim arr_append
                   found
                   $n1
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "empty, its length"
+      .value =
+        let
+          $n0 =
+            app
+              String.count
+              app
+                Bytes.toStringLossy
+                Bytes.empty
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    let
+      $n2 =
+        array
+          99i32
+          97i32
+          102i32
+          195i32
+          169i32
     in
-      app
-        String.join
-        " "
-        $n3
+      record
+        .name =
+          "café, UTF-8"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n2
+    let
+      $n3 =
+        array
+          240i32
+          159i32
+          152i32
+          128i32
+    in
+      record
+        .name =
+          "an emoji, four bytes"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n3
+    let
+      $n4 =
+        array
+          226i32
+          130i32
+    in
+      record
+        .name =
+          "E2 82, a three-byte character cut short"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n4
+    let
+      $n5 =
+        array
+          226i32
+          130i32
+          33i32
+    in
+      record
+        .name =
+          "E2 82 21"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n5
+    let
+      $n6 =
+        array
+          97i32
+          240i32
+          159i32
+          152i32
+    in
+      record
+        .name =
+          "F0 9F 98 at the end"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n6
+    let
+      $n7 =
+        array
+          255i32
+    in
+      record
+        .name =
+          "FF"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n7
+    let
+      $n8 =
+        array
+          128i32
+    in
+      record
+        .name =
+          "80, a continuation alone"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n8
+    let
+      $n9 =
+        array
+          192i32
+          175i32
+    in
+      record
+        .name =
+          "C0 AF, overlong"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n9
+    let
+      $n10 =
+        array
+          224i32
+          128i32
+          175i32
+    in
+      record
+        .name =
+          "E0 80 AF, overlong"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n10
+    let
+      $n11 =
+        array
+          237i32
+          160i32
+          128i32
+    in
+      record
+        .name =
+          "ED A0 80, a surrogate"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n11
+    let
+      $n12 =
+        array
+          240i32
+          128i32
+          128i32
+          128i32
+    in
+      record
+        .name =
+          "F0 80 80 80, overlong"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n12
+    let
+      $n13 =
+        array
+          244i32
+          144i32
+          128i32
+          128i32
+    in
+      record
+        .name =
+          "F4 90 80 80, above U+10FFFF"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n13
+    let
+      $n14 =
+        array
+          97i32
+          241i32
+          128i32
+          128i32
+          225i32
+          128i32
+          194i32
+          98i32
+          128i32
+          99i32
+          128i32
+          191i32
+          100i32
+    in
+      record
+        .name =
+          "Table 3-8's example"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n14
+    let
+      $n15 =
+        array
+          199i32
+          209i32
+          177i32
+          185i32
+    in
+      record
+        .name =
+          "EUC-KR's 한국, C7 D1 B1 B9"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n15
+    let
+      $n16 =
+        array
+          99i32
+          97i32
+          102i32
+          233i32
+    in
+      record
+        .name =
+          "Latin-1's café"
+        .value =
+          app
+            Case.codePoints
+            app
+              Bytes.toStringLossy
+              app
+                Case.bytes
+                $n16
+    record
+      .name =
+        "toString of E2 82 is Nothing"
+      .value =
+        let
+          $n17 =
+            app
+              Case.bytes
+              array
+                226i32
+                130i32
+          $n18 =
+            let
+              $m1 =
+                prim str_utf8_valid
+                  $n17
+            in
+              case
+                $m1
+              of
+                Basics.True#0 ->
+                  Maybe.Just#0
+                    prim str_from_utf8
+                      $n17
+                Basics.False#1 ->
+                  Maybe.Nothing#1
+
+        in
+          case
+            $n18
+          of
+            (Maybe.Just#0 _) ->
+              "False"
+            Maybe.Nothing#1 ->
+              "True"
+
 
 row : (String.String, Array.Array Basics.Int -> { name : String.String, value : String.String })
 row =
@@ -267,263 +625,9 @@ row =
       .value =
         app
           Case.codePoints
-          let
-            $n0 =
-              app
-                Case.bytes
-                octets
-          in
-            let
-              $m0 =
-                prim str_utf8_valid
-                  $n0
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  prim str_from_utf8
-                    $n0
-                Basics.False#1 ->
-                  let
-                    $n1 =
-                      app
-                        Bytes.flatten
-                        app
-                          Bytes.lossyFrom
-                          $n0
-                          prim bytes_length
-                            $n0
-                          0i32
-                          0i32
-                          prim tr_new
-                            8i32
-                  in
-                    prim str_from_utf8
-                      $n1
-
-
-results : Array.Array { name : String.String, value : String.String }
-results =
-  array
-    record
-      .name =
-        "empty, its length"
-      .value =
-        let
-          $n2 =
-            app
-              String.count
-              let
-                $n0 =
-                  Bytes.empty
-              in
-                let
-                  $m0 =
-                    prim str_utf8_valid
-                      $n0
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      prim str_from_utf8
-                        $n0
-                    Basics.False#1 ->
-                      let
-                        $n1 =
-                          app
-                            Bytes.flatten
-                            app
-                              Bytes.lossyFrom
-                              $n0
-                              prim bytes_length
-                                $n0
-                              0i32
-                              0i32
-                              prim tr_new
-                                8i32
-                      in
-                        prim str_from_utf8
-                          $n1
-
-        in
-          let
-            $m1 =
-              prim i32_lt
-                $n2
-                0i32
-          in
-            case
-              $m1
-            of
-              Basics.True#0 ->
-                let
-                  $n3 =
-                    app
-                      String.intDigits
-                      $n2
-                in
-                  prim str_append
-                    "-"
-                    $n3
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
-                    $n2
-
-    app
-      Case.row
-      "café, UTF-8"
-      array
-        99i32
-        97i32
-        102i32
-        195i32
-        169i32
-    app
-      Case.row
-      "an emoji, four bytes"
-      array
-        240i32
-        159i32
-        152i32
-        128i32
-    app
-      Case.row
-      "E2 82, a three-byte character cut short"
-      array
-        226i32
-        130i32
-    app
-      Case.row
-      "E2 82 21"
-      array
-        226i32
-        130i32
-        33i32
-    app
-      Case.row
-      "F0 9F 98 at the end"
-      array
-        97i32
-        240i32
-        159i32
-        152i32
-    app
-      Case.row
-      "FF"
-      array
-        255i32
-    app
-      Case.row
-      "80, a continuation alone"
-      array
-        128i32
-    app
-      Case.row
-      "C0 AF, overlong"
-      array
-        192i32
-        175i32
-    app
-      Case.row
-      "E0 80 AF, overlong"
-      array
-        224i32
-        128i32
-        175i32
-    app
-      Case.row
-      "ED A0 80, a surrogate"
-      array
-        237i32
-        160i32
-        128i32
-    app
-      Case.row
-      "F0 80 80 80, overlong"
-      array
-        240i32
-        128i32
-        128i32
-        128i32
-    app
-      Case.row
-      "F4 90 80 80, above U+10FFFF"
-      array
-        244i32
-        144i32
-        128i32
-        128i32
-    app
-      Case.row
-      "Table 3-8's example"
-      array
-        97i32
-        241i32
-        128i32
-        128i32
-        225i32
-        128i32
-        194i32
-        98i32
-        128i32
-        99i32
-        128i32
-        191i32
-        100i32
-    app
-      Case.row
-      "EUC-KR's 한국, C7 D1 B1 B9"
-      array
-        199i32
-        209i32
-        177i32
-        185i32
-    app
-      Case.row
-      "Latin-1's café"
-      array
-        99i32
-        97i32
-        102i32
-        233i32
-    record
-      .name =
-        "toString of E2 82 is Nothing"
-      .value =
-        let
-          $n4 =
+          app
+            Bytes.toStringLossy
             app
               Case.bytes
-              array
-                226i32
-                130i32
-          $n5 =
-            let
-              $m2 =
-                prim str_utf8_valid
-                  $n4
-            in
-              case
-                $m2
-              of
-                Basics.True#0 ->
-                  Maybe.Just#0
-                    prim str_from_utf8
-                      $n4
-                Basics.False#1 ->
-                  Maybe.Nothing#1
-
-        in
-          case
-            $n5
-          of
-            (Maybe.Just#0 _) ->
-              "False"
-            Maybe.Nothing#1 ->
-              "True"
-
+              octets
 

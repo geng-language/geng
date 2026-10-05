@@ -1,6 +1,7 @@
 # M3 · Updating in place: a survey (D518)
 
-Status: **survey, written 2026-10-04, before any pass or `core` change.** This
+Status: **survey, written 2026-10-04, before any pass or `core` change; the
+transient built 2026-10-05 over D575's pass (`m3-fold.md` §FL10, §IP10).** This
 is §NA33.2's survey (`m3-native.md`) of D518's first case, a `Dict` threaded
 through a loop and updated in place through a transient the compiler inserts.
 D556 (`m3-memory.md` §MM10) put it after the nursery and asked for the nursery
@@ -427,3 +428,23 @@ five (§MM12: 0.79), at 181 MB; its C is node's byte for byte.
 prototype, the four folds reach every fold site in the two large programs,
 `word_count`'s among them, for 3–6% more C, and save nothing measurable
 alone.*
+
+## IP10 · The transient, built (D579, D582, D583)
+
+§IP8.1's third and fourth steps, together, as D579 asked: `m3-fold.md` §FL10.
+The fold pass makes a fold handed a lambda a loop of its own; `core` has twins
+of `Dict.set`, `update`, `updateWithDefault` and `remove` over four `dict_`
+primitives (D582); and `Core.Pass.Transient` calls them where a loop keeps no
+old version of the `Dict` it threads (D583). The owner is where D576 put it:
+natively the colour's spare bits, every colour read masked, an owner taken at
+each entry and 0 once 2^31 − 1 are spent; on node a property `$o` only a
+transient's nodes carry, which §FL10.9 measured to cost the persistent code
+nothing.
+
+Over the nursery, `map_sum`, `word_count` and `cache` take 0.61, 0.76 and 0.88
+s natively where they took 0.95, 1.08 and 2.34 with neither pass, and 1.20,
+2.15 and 1.91 on node where they took 1.48, 2.56 and 4.24: what §IP3's hand
+patch reached. §IP2 counted again: the self-compile's `Dict` and `Set` bytes
+are 1.7% of what it allocates, and its time and `geng fmt`'s do not move. The
+mask is not free after all: 3% on `cache`'s persistent build, natively
+(§FL10.8).

@@ -5,21 +5,18 @@ module Case
 
 -- files
   0 Case
-  1 Basics
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
     let
-      $n0 =
-        app
-          Process.sleep
-          5000.0f64
       blocked$kP =
         app
           Task.onError$kUPP
           Basics.never$kP
-          $n0
+          app
+            Process.sleep
+            5000.0f64
     in
       let
         held$kU =
@@ -41,118 +38,92 @@ run =
         let
           say$kP =
             \text ->
-              let
-                $n2 =
-                  app
-                    write
-                    text
-              in
+              app
+                Task.onError$kUPP
+                Basics.never$kP
                 app
-                  Task.onError$kUPP
-                  Basics.never$kP
-                  $n2
+                  write
+                  text
         in
           let
             caught$kU =
               \task ->
-                let
-                  $n5 =
+                app
+                  Task.onError$kUPP
+                  Basics.never$kP
+                  app
+                    Task.onError$kUPP
+                    \error ->
+                      app
+                        say$kP
+                        prim str_append
+                          "caught: "
+                          error
                     app
                       Task.map$kUUP
                       \$0 ->
                         record
                       task
-                  $n7 =
-                    app
-                      Task.onError$kUPP
-                      \error ->
-                        app
-                          say$kP
-                          prim str_append
-                            "caught: "
-                            error
-                      $n5
-                in
-                  app
-                    Task.onError$kUPP
-                    Basics.never$kP
-                    $n7
             caught$kP =
               \task ->
-                let
-                  $n10 =
+                app
+                  Task.onError$kUPP
+                  Basics.never$kP
+                  app
+                    Task.onError$kUPP
+                    \error ->
+                      app
+                        say$kP
+                        prim str_append
+                          "caught: "
+                          error
                     app
                       Task.map$kPUP
                       \$0 ->
                         record
                       task
-                  $n12 =
-                    app
-                      Task.onError$kUPP
-                      \error ->
-                        app
-                          say$kP
-                          prim str_append
-                            "caught: "
-                            error
-                      $n10
-                in
-                  app
-                    Task.onError$kUPP
-                    Basics.never$kP
-                    $n12
           in
             let
               section =
                 \name, task ->
-                  let
-                    $n14 =
-                      app
-                        write
-                        prim str_append
-                          "-- "
-                          name
-                  in
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      task
                     app
-                      Task.andThen$kUUP
-                      \$0 ->
-                        task
-                      $n14
+                      write
+                      prim str_append
+                        "-- "
+                        name
             in
               let
                 uncancelled =
                   app
                     caught$kU
-                    let
-                      $n16 =
+                    app
+                      Task.andThen$kPUP
+                      \$0 ->
                         app
-                          Task.concurrent$kUP
-                          array
-                            app
-                              held$kU
-                              "the only child"
-                              app
-                                say$kP
-                                "used"
-                    in
+                          say$kP
+                          "concurrent answered"
                       app
-                        Task.andThen$kPUP
-                        \$0 ->
+                        Task.concurrent$kUP
+                        array
                           app
-                            say$kP
-                            "concurrent answered"
-                        $n16
+                            held$kU
+                            "the only child"
+                            app
+                              say$kP
+                              "used"
               in
                 let
-                  $n18 =
-                    app
-                      Process.sleep
-                      0.0f64
                   yield$kP =
                     app
                       Task.onError$kUPP
                       Basics.never$kP
-                      $n18
+                      app
+                        Process.sleep
+                        0.0f64
                 in
                   let
                     cancelled =
@@ -167,19 +138,15 @@ run =
                                 Task.succeed$kUP
                                 record
                               \$0 ->
-                                let
-                                  $n20 =
+                                app
+                                  Task.andThen$kUUP
+                                  \$0 ->
                                     app
                                       write
-                                      "released, first line"
-                                in
+                                      "released, second line"
                                   app
-                                    Task.andThen$kUUP
-                                    \$0 ->
-                                      app
-                                        write
-                                        "released, second line"
-                                    $n20
+                                    write
+                                    "released, first line"
                               \$0 ->
                                 blocked$kP
                             app
@@ -200,21 +167,17 @@ run =
                               app
                                 held$kU
                                 "outer"
-                                let
-                                  $n23 =
-                                    app
-                                      Task.concurrent$kUP
-                                      array
-                                        app
-                                          held$kU
-                                          "inner"
-                                          blocked$kP
-                                in
+                                app
+                                  Task.map$kPUP
+                                  \$0 ->
+                                    record
                                   app
-                                    Task.map$kPUP
-                                    \$0 ->
-                                      record
-                                    $n23
+                                    Task.concurrent$kUP
+                                    array
+                                      app
+                                        held$kU
+                                        "inner"
+                                        blocked$kP
                               app
                                 Task.andThen$kUUP
                                 \$0 ->
@@ -223,28 +186,22 @@ run =
                                     "from the top"
                                 yield$kP
                     in
-                      let
-                        $n26 =
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
                           app
                             section
-                            "no cancellation"
-                            uncancelled
-                        $n28 =
-                          app
-                            Task.andThen$kUUP
-                            \$0 ->
-                              app
-                                section
-                                "cancelled sibling"
-                                cancelled
-                            $n26
-                      in
+                            "nested scope"
+                            nested
                         app
                           Task.andThen$kUUP
                           \$0 ->
                             app
                               section
-                              "nested scope"
-                              nested
-                          $n28
+                              "cancelled sibling"
+                              cancelled
+                          app
+                            section
+                            "no cancellation"
+                            uncancelled
 

@@ -7,11 +7,12 @@ module Case
   0 Case
   1 Array
   2 Basics
-  3 Bytes.Decode
-  4 Bytes.Encode
-  5 Bytes.Transient
-  6 Maybe
-  7 String
+  3 Bytes
+  4 Bytes.Decode
+  5 Bytes.Encode
+  6 Bytes.Transient
+  7 Maybe
+  8 String
 
 ints : (Bytes.Bytes -> String.String)
 ints =
@@ -21,21 +22,21 @@ ints =
         app
           Bytes.Decode.decode$kP
           let
-            $n4 =
+            $n9 =
               array
           in
             Bytes.Decode.Decoder#0
               app
                 Bytes.Decode.loopHelp$kPP
-                $n4
+                $n9
                 \acc ->
                   let
-                    $n0 =
+                    $n5 =
                       prim arr_length
                         acc
                   in
                     let
-                      $n1 =
+                      $n6 =
                         app
                           Bytes.length
                           bytes
@@ -43,8 +44,8 @@ ints =
                       let
                         $m0 =
                           prim i32_eq
-                            $n0
-                            $n1
+                            $n5
+                            $n6
                       in
                         case
                           $m0
@@ -60,22 +61,22 @@ ints =
                               \b ->
                                 Bytes.Decode.Loop#0
                                   let
-                                    $n2 =
+                                    $n7 =
                                       prim u8_to_i32
                                         b
                                   in
                                     let
-                                      $n3 =
+                                      $n8 =
                                         array
-                                          $n2
+                                          $n7
                                     in
                                       prim arr_append
                                         acc
-                                        $n3
+                                        $n8
                               Bytes.Decode.unsignedInt8
 
           bytes
-      $n18 =
+      $n17 =
         case
           $n10
         of
@@ -83,57 +84,57 @@ ints =
             case
               $n10
             of
-              (Maybe.Just#0 $n12) ->
+              (Maybe.Just#0 $n11) ->
                 Maybe.Just#0
                   let
-                    $n16 =
+                    $n15 =
                       app
                         String.join
                         ", "
                         let
-                          $n13 =
+                          $n12 =
                             String.fromInt
                         in
                           let
-                            $n14 =
+                            $n13 =
                               prim arr_length
-                                $n12
+                                $n11
                           in
                             let
-                              $n15 =
+                              $n14 =
                                 app
                                   Array.mapHelp$kI4P
-                                  $n13
                                   $n12
+                                  $n11
                                   0i32
-                                  $n14
+                                  $n13
                                   prim tr_new
-                                    $n14
+                                    $n13
                             in
                               prim tr_to_array
-                                $n15
-                    $n17 =
+                                $n14
+                    $n16 =
                       prim str_append
-                        $n16
+                        $n15
                         "]"
                   in
                     prim str_append
                       "["
-                      $n17
+                      $n16
 
           Maybe.Nothing#1 ->
             Maybe.Nothing#1
 
     in
       case
-        $n18
+        $n17
       of
         (Maybe.Just#0 _) ->
           case
-            $n18
+            $n17
           of
-            (Maybe.Just#0 $n20) ->
-              $n20
+            (Maybe.Just#0 $n18) ->
+              $n18
 
         Maybe.Nothing#1 ->
           "?"
@@ -174,9 +175,12 @@ whole =
             $n4
           .width =
             app
-              Bytes.Encode.getLengths
+              Bytes.Encode.foldlHelp$q55
               0i32
               $n4
+              0i32
+              prim arr_length
+                $n4
   in
     let
       $n9 =
@@ -207,7 +211,7 @@ whole =
 pieces : { first : Bytes.Bytes, last : Bytes.Bytes, middle : Bytes.Bytes }
 pieces =
   let
-    $n0 =
+    $q73 =
       app
         Bytes.Decode.decode$kP
         app
@@ -232,20 +236,28 @@ pieces =
         Case.whole
   in
     let
-      $n1 =
-        app
-          Maybe.withDefault$kP
-          record
-            .first =
-              Bytes.empty
-            .last =
-              Bytes.empty
-            .middle =
-              Bytes.empty
+      $n0 =
+        record
+          .first =
+            Bytes.empty
+          .last =
+            Bytes.empty
+          .middle =
+            Bytes.empty
     in
-      app
-        $n1
-        $n0
+      case
+        $q73
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $q73
+          of
+            (Maybe.Just#0 $n1) ->
+              $n1
+
+        Maybe.Nothing#1 ->
+          $n0
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -264,45 +276,145 @@ results =
       .value =
         app
           Case.ints
-          app
-            Bytes.flatten
-            array
-              access .last
-                Case.pieces
+          let
+            $n0 =
+              array
+                access .last
+                  Case.pieces
+          in
+            let
+              $n1 =
+                app
+                  Bytes.foldlHelp$q44
+                  0i32
+                  $n0
+                  0i32
+                  prim arr_length
+                    $n0
+            in
+              let
+                $n2 =
+                  app
+                    Bytes.flattenFrom
+                    $n0
+                    prim arr_length
+                      $n0
+                    0i32
+                    0i32
+                    prim bt_new
+                      $n1
+              in
+                prim bt_to_bytes
+                  $n2
     record
       .name =
         "flatten [last, first]"
       .value =
         app
           Case.ints
-          app
-            Bytes.flatten
-            array
-              access .last
-                Case.pieces
-              access .first
-                Case.pieces
+          let
+            $n3 =
+              array
+                access .last
+                  Case.pieces
+                access .first
+                  Case.pieces
+          in
+            let
+              $n4 =
+                app
+                  Bytes.foldlHelp$q44
+                  0i32
+                  $n3
+                  0i32
+                  prim arr_length
+                    $n3
+            in
+              let
+                $n5 =
+                  app
+                    Bytes.flattenFrom
+                    $n3
+                    prim arr_length
+                      $n3
+                    0i32
+                    0i32
+                    prim bt_new
+                      $n4
+              in
+                prim bt_to_bytes
+                  $n5
     record
       .name =
         "flatten [middle, whole]"
       .value =
         app
           Case.ints
-          app
-            Bytes.flatten
-            array
-              access .middle
-                Case.pieces
-              Case.whole
+          let
+            $n6 =
+              array
+                access .middle
+                  Case.pieces
+                Case.whole
+          in
+            let
+              $n7 =
+                app
+                  Bytes.foldlHelp$q44
+                  0i32
+                  $n6
+                  0i32
+                  prim arr_length
+                    $n6
+            in
+              let
+                $n8 =
+                  app
+                    Bytes.flattenFrom
+                    $n6
+                    prim arr_length
+                      $n6
+                    0i32
+                    0i32
+                    prim bt_new
+                      $n7
+              in
+                prim bt_to_bytes
+                  $n8
     record
       .name =
         "flatten []"
       .value =
         app
           Case.ints
-          app
-            Bytes.flatten
-            array
+          let
+            $n9 =
+              array
+          in
+            let
+              $n10 =
+                app
+                  Bytes.foldlHelp$q44
+                  0i32
+                  $n9
+                  0i32
+                  prim arr_length
+                    $n9
+            in
+              let
+                $n11 =
+                  app
+                    Bytes.flattenFrom
+                    $n9
+                    prim arr_length
+                      $n9
+                    0i32
+                    0i32
+                    prim bt_new
+                      $n10
+              in
+                prim bt_to_bytes
+                  $n11
     record
       .name =
         "encode (bytes last)"
@@ -310,39 +422,39 @@ results =
         app
           Case.ints
           let
-            $n0 =
+            $n12 =
               access .last
                 Case.pieces
-            $n1 =
+            $n13 =
               Bytes.Encode.Bytes#9
-                $n0
+                $n12
           in
             let
-              $n5 =
+              $n17 =
                 app
                   Bytes.Encode.write
-                  $n1
+                  $n13
                   let
-                    $n4 =
+                    $n16 =
                       case
-                        $n1
+                        $n13
                       of
                         (Bytes.Encode.Bytes#9 _) ->
                           case
-                            $n1
+                            $n13
                           of
-                            (Bytes.Encode.Bytes#9 $n3) ->
+                            (Bytes.Encode.Bytes#9 $n15) ->
                               prim bytes_length
-                                $n3
+                                $n15
 
 
                   in
                     prim bt_new
-                      $n4
+                      $n16
                   0i32
             in
               prim bt_to_bytes
-                $n5
+                $n17
     record
       .name =
         "encode (sequence [bytes last, bytes middle])"
@@ -350,56 +462,59 @@ results =
         app
           Case.ints
           let
-            $n8 =
+            $n20 =
               array
                 let
-                  $n6 =
+                  $n18 =
                     access .last
                       Case.pieces
                 in
                   Bytes.Encode.Bytes#9
-                    $n6
+                    $n18
                 let
-                  $n7 =
+                  $n19 =
                     access .middle
                       Case.pieces
                 in
                   Bytes.Encode.Bytes#9
-                    $n7
-            $n9 =
+                    $n19
+            $n21 =
               Bytes.Encode.Seq#8
                 record
                   .items =
-                    $n8
+                    $n20
                   .width =
                     app
-                      Bytes.Encode.getLengths
+                      Bytes.Encode.foldlHelp$q55
                       0i32
-                      $n8
+                      $n20
+                      0i32
+                      prim arr_length
+                        $n20
           in
             let
-              $n13 =
+              $n25 =
                 app
                   Bytes.Encode.write
-                  $n9
+                  $n21
                   let
-                    $n12 =
+                    $n24 =
                       case
-                        $n9
+                        $n21
                       of
                         (Bytes.Encode.Seq#8 _) ->
                           case
-                            $n9
+                            $n21
                           of
-                            (Bytes.Encode.Seq#8 { width = $n10 }) ->
-                              $n10
+                            (Bytes.Encode.Seq#8 { width = $n22 }) ->
+                              $n22
 
 
                   in
                     prim bt_new
-                      $n12
+                      $n24
                   0i32
             in
               prim bt_to_bytes
-                $n13
+                $n25
 

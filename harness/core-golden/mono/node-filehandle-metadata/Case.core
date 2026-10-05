@@ -13,54 +13,65 @@ module Case
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), FileSystem.Permission -> Task.Internal.Task Basics.Never {  })
 run =
   \write, fs ->
-    let
-      $n16 =
-        app
-          FileSystem.makeTempDirectory
-          fs
-          "geng-case-"
-      $n18 =
-        app
-          Task.andThen$kPPP
-          \dir ->
-            let
-              $n0 =
-                app
-                  FileSystem.Path.fromPosixString
-                  "m.txt"
-              file =
-                app
-                  FileSystem.Path.prepend
-                  dir
-                  $n0
-            in
+    app
+      Task.andThen$kPUP
+      \task ->
+        task
+      app
+        Task.onError$kPPP
+        \error ->
+          app
+            Task.succeed$kPP
+            app
+              write
               let
                 $n1 =
+                  case
+                    error
+                  of
+                    (FileSystem.Error#0 { code = $n0 }) ->
+                      $n0
+
+              in
+                prim str_append
+                  "failed "
+                  $n1
+        app
+          Task.map$kPPP
+          write
+          app
+            Task.andThen$kPPP
+            \dir ->
+              let
+                $n2 =
                   app
-                    FileSystem.writeFile
-                    fs
+                    FileSystem.Path.fromPosixString
+                    "m.txt"
+                file =
+                  app
+                    FileSystem.Path.prepend
+                    dir
+                    $n2
+              in
+                app
+                  Task.andThen$kPPP
+                  \answer ->
                     app
-                      Bytes.fromString
-                      "twelve bytes"
-                    file
-                $n3 =
-                  app
-                    Task.andThen$kPPP
-                    app
-                      FileSystem.FileHandle.openForRead
-                      fs
-                    $n1
-                $n10 =
-                  app
-                    Task.andThen$kPPP
-                    FileSystem.FileHandle.metadata$kP
-                    $n3
-                $n14 =
+                      Task.map$kPPP
+                      \$0 ->
+                        answer
+                      app
+                        FileSystem.remove
+                        fs
+                        record
+                          .recursive =
+                            Basics.True#0
+                        dir
                   app
                     Task.map$kPPP
                     \m ->
                       let
-                        $n7 =
+                        $n5 =
                           let
                             $m0 =
                               app
@@ -77,14 +88,14 @@ run =
                               Basics.False#1 ->
                                 "False"
 
-                        $n5 =
+                        $n3 =
                           access .byteSize
                             m
-                        $n6 =
+                        $n4 =
                           let
                             $m1 =
                               prim i64_eq
-                                $n5
+                                $n3
                                 12i64
                           in
                             case
@@ -95,70 +106,39 @@ run =
                               Basics.False#1 ->
                                 "False"
 
-                        $n8 =
+                        $n6 =
                           prim str_append
                             ", 12 bytes: "
-                            $n6
-                        $n9 =
+                            $n4
+                        $n7 =
                           prim str_append
-                            $n7
-                            $n8
+                            $n5
+                            $n6
                       in
                         prim str_append
                           "a file: "
-                          $n9
-                    $n10
-              in
-                app
-                  Task.andThen$kPPP
-                  \answer ->
-                    let
-                      $n12 =
+                          $n7
+                    app
+                      Task.andThen$kPPP
+                      FileSystem.FileHandle.metadata$kP
+                      let
+                        $q73 =
+                          app
+                            FileSystem.writeFile
+                            fs
+                            app
+                              Bytes.fromString
+                              "twelve bytes"
+                            file
+                      in
                         app
-                          FileSystem.remove
-                          fs
-                          record
-                            .recursive =
-                              Basics.True#0
-                          dir
-                    in
-                      app
-                        Task.map$kPPP
-                        \$0 ->
-                          answer
-                        $n12
-                  $n14
-          $n16
-      $n22 =
-        app
-          Task.map$kPPP
-          write
-          $n18
-      $n24 =
-        app
-          Task.onError$kPPP
-          \error ->
+                          Task.andThen$kPPP
+                          app
+                            FileSystem.FileHandle.openForRead
+                            fs
+                          $q73
             app
-              Task.succeed$kPP
-              app
-                write
-                let
-                  $n21 =
-                    case
-                      error
-                    of
-                      (FileSystem.Error#0 { code = $n20 }) ->
-                        $n20
-
-                in
-                  prim str_append
-                    "failed "
-                    $n21
-          $n22
-    in
-      app
-        Task.andThen$kPUP
-        \task ->
-          task
-        $n24
+              FileSystem.makeTempDirectory
+              fs
+              "geng-case-"
 

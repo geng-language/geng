@@ -6,122 +6,198 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Bytes
-  4 Dict
+  2 Dict
+  3 Basics
+  4 Bytes
   5 Maybe
   6 String
+
+foldl$q85 : (Basics.Int, Dict.Dict String.String Basics.Int -> Basics.Int)
+foldl$q85 =
+  \acc, dict ->
+    join
+      $t0 =
+        \acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { left = left, right = right, value = value }) ->
+                  let
+                    $q90 =
+                      value
+                    $q91 =
+                      app
+                        Case.foldl$q85
+                        acc
+                        left
+                    $q95 =
+                      prim i32_add
+                        $q91
+                        $q90
+                  in
+                    jump $t0
+                      $q95
+                      right
+
+
+    in
+      jump $t0
+        acc
+        dict
+
+foldlHelp$q78 : (Dict.Dict String.String Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
+foldlHelp$q78 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m9 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m9
+            of
+              Basics.True#0 ->
+                let
+                  $q81 =
+                    prim arr_get
+                      array
+                      index
+                  $q82 =
+                    acc
+                  $n1 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $q81
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n0 =
+                              app
+                                String.intDigits
+                                $q81
+                          in
+                            prim str_append
+                              "-"
+                              $n0
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $q81
+
+                  $n2 =
+                    prim str_append
+                      "key "
+                      $n1
+                  $q83 =
+                    let
+                      $m1 =
+                        app
+                          Dict.setHelp$s373c4baf
+                          $n2
+                          $q81
+                          $q82
+                    in
+                      join
+                        $j2 =
+                          case
+                            $m1
+                          of
+                            $n7 ->
+                              $n7
+
+                      in
+                        case
+                          $m1
+                        of
+                          (Dict.RBNode_gren_builtin#0 $m3) ->
+                            case
+                              $m3
+                            of
+                              { color = $m4, key = $m5, left = $m6, right = $m7, value = $m8 } ->
+                                case
+                                  $m4
+                                of
+                                  Dict.Red#0 ->
+                                    case
+                                      $m1
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 { key = $n3, left = $n4, right = $n5, value = $n6 }) ->
+                                        Dict.RBNode_gren_builtin#0
+                                          record
+                                            .color =
+                                              Dict.Black#1
+                                            .key =
+                                              $n3
+                                            .left =
+                                              $n4
+                                            .right =
+                                              $n5
+                                            .value =
+                                              $n6
+
+                                  _ ->
+                                    jump $j2
+
+
+                          _ ->
+                            jump $j2
+
+                  $q84 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q83
+                    array
+                    $q84
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
 
 churn : (Basics.Int -> Basics.Int)
 churn =
   \n ->
     app
-      Dict.foldl
-      \$0, v, s ->
-        prim i32_add
-          s
-          v
+      Case.foldl$q85
       0i32
       let
-        $n8 =
+        $q76 =
           app
             Array.range
             1i32
             n
       in
         app
-          Array.foldlHelp
-          \i, d ->
-            let
-              $n1 =
-                let
-                  $m0 =
-                    prim i32_lt
-                      i
-                      0i32
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n0 =
-                          app
-                            String.intDigits
-                            i
-                      in
-                        prim str_append
-                          "-"
-                          $n0
-                    Basics.False#1 ->
-                      app
-                        String.intDigits
-                        prim i32_neg
-                          i
-
-              $n2 =
-                prim str_append
-                  "key "
-                  $n1
-            in
-              let
-                $m1 =
-                  app
-                    Dict.setHelp$s373c4baf
-                    $n2
-                    i
-                    d
-              in
-                join
-                  $j2 =
-                    case
-                      $m1
-                    of
-                      $n7 ->
-                        $n7
-
-                in
-                  case
-                    $m1
-                  of
-                    (Dict.RBNode_gren_builtin#0 $m3) ->
-                      case
-                        $m3
-                      of
-                        { color = $m4, key = $m5, left = $m6, right = $m7, value = $m8 } ->
-                          case
-                            $m4
-                          of
-                            Dict.Red#0 ->
-                              case
-                                $m1
-                              of
-                                (Dict.RBNode_gren_builtin#0 { key = $n3, left = $n4, right = $n5, value = $n6 }) ->
-                                  Dict.RBNode_gren_builtin#0
-                                    record
-                                      .color =
-                                        Dict.Black#1
-                                      .key =
-                                        $n3
-                                      .left =
-                                        $n4
-                                      .right =
-                                        $n5
-                                      .value =
-                                        $n6
-
-                            _ ->
-                              jump $j2
-
-
-                    _ ->
-                      jump $j2
-
+          Case.foldlHelp$q78
           Dict.RBEmpty_gren_builtin#1
-          $n8
+          $q76
           0i32
           prim arr_length
-            $n8
+            $q76
 
 numbers : (Basics.Int -> String.String)
 numbers =
@@ -165,11 +241,11 @@ bytesView : (Basics.Int -> Bytes.Bytes)
 bytesView =
   \n ->
     let
-      $n2 =
+      $n0 =
         Bytes.empty
     in
       let
-        $n0 =
+        $q73 =
           app
             Bytes.fromString
             app
@@ -188,23 +264,20 @@ bytesView =
               app
                 Bytes.Decode.bytes
                 24i32
-        $n3 =
-          app
-            $n1
-            $n0
+            $q73
       in
         case
-          $n3
+          $n1
         of
           (Maybe.Just#0 _) ->
             case
-              $n3
+              $n1
             of
-              (Maybe.Just#0 $n4) ->
-                $n4
+              (Maybe.Just#0 $n2) ->
+                $n2
 
           Maybe.Nothing#1 ->
-            $n2
+            $n0
 
 
 stringViews : (Basics.Int -> { dropped : String.String, slice : String.String, split : Array.Array String.String })
@@ -303,8 +376,22 @@ results =
     let
       churned =
         app
-          Case.churn
-          20000i32
+          Case.foldl$q85
+          0i32
+          let
+            $n0 =
+              app
+                Array.range
+                1i32
+                20000i32
+          in
+            app
+              Case.foldlHelp$q78
+              Dict.RBEmpty_gren_builtin#1
+              $n0
+              0i32
+              prim arr_length
+                $n0
     in
       let
         views =
@@ -328,14 +415,14 @@ results =
                 of
                   Basics.True#0 ->
                     let
-                      $n0 =
+                      $n1 =
                         app
                           String.intDigits
                           churned
                     in
                       prim str_append
                         "-"
-                        $n0
+                        $n1
                   Basics.False#1 ->
                     app
                       String.intDigits
@@ -368,7 +455,7 @@ results =
               "bytes 40000 to 40024"
             .value =
               let
-                $n1 =
+                $n2 =
                   let
                     $m1 =
                       prim str_utf8_valid
@@ -386,14 +473,14 @@ results =
 
               in
                 case
-                  $n1
+                  $n2
                 of
                   (Maybe.Just#0 _) ->
                     case
-                      $n1
+                      $n2
                     of
-                      (Maybe.Just#0 $n2) ->
-                        $n2
+                      (Maybe.Just#0 $n3) ->
+                        $n3
 
                   Maybe.Nothing#1 ->
                     "(not UTF-8)"

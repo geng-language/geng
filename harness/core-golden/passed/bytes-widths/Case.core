@@ -122,6 +122,59 @@ f64 =
     .size =
       8i32
 
+foldlHelp$q77 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q77 =
+  \$q78, acc, array, index, len ->
+    join
+      $t0 =
+        \$q78, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q82 =
+                    prim arr_get
+                      array
+                      index
+                  $q83 =
+                    acc
+                  $q85 =
+                    app
+                      Task.andThen
+                      \$q84 ->
+                        app
+                          $q78
+                          $q82
+                      $q83
+                  $q86 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q78
+                    $q85
+                    array
+                    $q86
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q78
+        acc
+        array
+        index
+        len
+
 fromHex : (String.String -> Maybe.Maybe Basics.Int)
 fromHex =
   \pair ->
@@ -336,9 +389,12 @@ hex =
               $n7
             .width =
               app
-                Bytes.Encode.getLengths
+                Bytes.Encode.foldlHelp$q55
                 0i32
                 $n7
+                0i32
+                prim arr_length
+                  $n7
     in
       let
         $n12 =
@@ -654,9 +710,12 @@ short =
               $n1
             .width =
               app
-                Bytes.Encode.getLengths
+                Bytes.Encode.foldlHelp$q55
                 0i32
                 $n1
+                0i32
+                prim arr_length
+                  $n1
       $n6 =
         app
           Bytes.Encode.write
@@ -808,43 +867,43 @@ toHex =
       String.join
       " "
       let
-        $n2 =
-          array
+        $q87 =
+          app
+            Bytes.Decode.decode
+            let
+              $n0 =
+                record
+                  .left =
+                    app
+                      Bytes.length
+                      bytes
+                  .pairs =
+                    array
+            in
+              let
+                $n1 =
+                  Case.hexStep
+              in
+                Bytes.Decode.Decoder#0
+                  app
+                    Bytes.Decode.loopHelp
+                    $n0
+                    $n1
+            bytes
       in
         let
-          $n3 =
-            app
-              Bytes.Decode.decode
-              let
-                $n0 =
-                  record
-                    .left =
-                      app
-                        Bytes.length
-                        bytes
-                    .pairs =
-                      array
-              in
-                let
-                  $n1 =
-                    Case.hexStep
-                in
-                  Bytes.Decode.Decoder#0
-                    app
-                      Bytes.Decode.loopHelp
-                      $n0
-                      $n1
-              bytes
+          $n2 =
+            array
         in
           case
-            $n3
+            $q87
           of
             (Maybe.Just#0 _) ->
               case
-                $n3
+                $q87
               of
-                (Maybe.Just#0 $n4) ->
-                  $n4
+                (Maybe.Just#0 $n3) ->
+                  $n3
 
             Maybe.Nothing#1 ->
               $n2
@@ -1617,9 +1676,12 @@ rows =
                     $n16
                   .width =
                     app
-                      Bytes.Encode.getLengths
+                      Bytes.Encode.foldlHelp$q55
                       0i32
                       $n16
+                      0i32
+                      prim arr_length
+                        $n16
         array
           let
             $n22 =
@@ -1882,7 +1944,7 @@ run =
         app
           write
           let
-            $n2 =
+            $n0 =
               case
                 e
               of
@@ -1893,41 +1955,34 @@ run =
 
           in
             let
-              $n3 =
+              $n1 =
                 prim str_append
                   " = "
-                  $n2
+                  $n0
             in
               prim str_append
                 "the host's byte order"
-                $n3
+                $n1
       app
         Task.andThen
         \$0 ->
           Bytes.getHostEndianness
         let
-          $n0 =
+          $q74 =
             app
               Task.succeed
               record
         in
-          let
-            $n1 =
-              Case.rows
-          in
-            app
-              Array.foldlHelp
-              \line, acc ->
-                app
-                  Task.andThen
-                  \$0 ->
-                    app
-                      write
-                      line
-                  acc
-              $n0
-              $n1
-              0i32
+          app
+            Case.foldlHelp$q77
+            write
+            $q74
+            Case.rows
+            0i32
+            let
+              $n2 =
+                Case.rows
+            in
               prim arr_length
-                $n1
+                $n2
 

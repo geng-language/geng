@@ -1,0 +1,1236 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+keep : (Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+keep =
+  \d ->
+    d
+
+md : (Basics.Int, Basics.Int -> Basics.Int)
+md =
+  \m, a ->
+    app
+      Basics.$i$Num$Int$sub
+      a
+      app
+        Basics.$i$Num$Int$mul
+        app
+          Basics.$i$Integral$Int$idiv
+          a
+          m
+        m
+
+countOrDrop : (Basics.Int, Maybe.Maybe Basics.Int -> Maybe.Maybe Basics.Int)
+countOrDrop =
+  \x, found ->
+    case
+      found
+    of
+      Maybe.Nothing#1 ->
+        Maybe.Just#0
+          1i32
+      (Maybe.Just#0 c) ->
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            app
+              Case.md
+              5i32
+              x
+            0i32
+        of
+          Basics.True#0 ->
+            Maybe.Nothing#1
+          Basics.False#1 ->
+            Maybe.Just#0
+              app
+                Basics.$i$Num$Int$add
+                c
+                1i32
+
+
+
+bump : (Basics.Int, Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+bump =
+  \i, n, x, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.bump
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.md
+            9973i32
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$mul
+                x
+                31i32
+              7i32
+          app
+            witapp
+              Dict.update
+              Basics.$i$Ord$Int
+            app
+              Case.md
+              211i32
+              x
+            app
+              Case.countOrDrop
+              x
+            d
+
+
+bumpKept : (Basics.Int, Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+bumpKept =
+  \i, n, x, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.bumpKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.md
+            9973i32
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$mul
+                x
+                31i32
+              7i32
+          app
+            Case.keep
+            app
+              witapp
+                Dict.update
+                Basics.$i$Ord$Int
+              app
+                Case.md
+                211i32
+                x
+              app
+                Case.countOrDrop
+                x
+              d
+
+
+churn : (Basics.Int, Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+churn =
+  \i, n, x, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        let
+          y =
+            app
+              Case.md
+              9973i32
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$mul
+                  x
+                  29i32
+                11i32
+        in
+          app
+            Case.churn
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            n
+            y
+            app
+              witapp
+                Dict.update
+                Basics.$i$Ord$Int
+              app
+                Case.md
+                401i32
+                y
+              app
+                Case.countOrDrop
+                y
+              app
+                witapp
+                  Dict.remove
+                  Basics.$i$Ord$Int
+                app
+                  Case.md
+                  401i32
+                  app
+                    Basics.$i$Num$Int$add
+                    x
+                    3i32
+                app
+                  witapp
+                    Dict.set
+                    Basics.$i$Ord$Int
+                  app
+                    Case.md
+                    401i32
+                    x
+                  i
+                  d
+
+
+churnKept : (Basics.Int, Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+churnKept =
+  \i, n, x, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        let
+          y =
+            app
+              Case.md
+              9973i32
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$mul
+                  x
+                  29i32
+                11i32
+        in
+          app
+            Case.churnKept
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            n
+            y
+            app
+              Case.keep
+              app
+                witapp
+                  Dict.update
+                  Basics.$i$Ord$Int
+                app
+                  Case.md
+                  401i32
+                  y
+                app
+                  Case.countOrDrop
+                  y
+                app
+                  witapp
+                    Dict.remove
+                    Basics.$i$Ord$Int
+                  app
+                    Case.md
+                    401i32
+                    app
+                      Basics.$i$Num$Int$add
+                      x
+                      3i32
+                  app
+                    witapp
+                      Dict.set
+                      Basics.$i$Ord$Int
+                    app
+                      Case.md
+                      401i32
+                      x
+                    i
+                    d
+
+
+digest : (Dict.Dict Basics.Int Basics.Int -> String.String)
+digest =
+  \d ->
+    let
+      keys =
+        app
+          Dict.keys
+          d
+    in
+      let
+        found =
+          app
+            Array.foldl
+            \k, ok ->
+              case
+                ok
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      Dict.member
+                      Basics.$i$Ord$Int
+                    k
+                    d
+                Basics.False#1 ->
+                  Basics.False#1
+
+            Basics.True#0
+            keys
+      in
+        let
+          ordered =
+            app
+              Array.foldl
+              \k, acc ->
+                record
+                  .last =
+                    k
+                  .ok =
+                    case
+                      access .ok
+                        acc
+                    of
+                      Basics.True#0 ->
+                        app
+                          witapp
+                            Basics.gt
+                            Basics.$i$Ord$Int
+                          k
+                          access .last
+                            acc
+                      Basics.False#1 ->
+                        Basics.False#1
+
+              record
+                .last =
+                  -1i32
+                .ok =
+                  Basics.True#0
+              keys
+        in
+          app
+            String.$i$Appendable$String$append
+            app
+              String.fromInt
+              app
+                Dict.count
+                d
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Dict.foldl
+                    \k, v, acc ->
+                      app
+                        Case.md
+                        1000003i32
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$add
+                            app
+                              Basics.$i$Num$Int$mul
+                              acc
+                              31i32
+                            app
+                              Basics.$i$Num$Int$mul
+                              k
+                              7i32
+                          v
+                    7i32
+                    d
+                case
+                  case
+                    access .ok
+                      ordered
+                  of
+                    Basics.True#0 ->
+                      found
+                    Basics.False#1 ->
+                      Basics.False#1
+
+                of
+                  Basics.True#0 ->
+                    " valid"
+                  Basics.False#1 ->
+                    " BROKEN"
+
+
+both : (Dict.Dict Basics.Int Basics.Int, Dict.Dict Basics.Int Basics.Int -> String.String)
+both =
+  \a, b ->
+    app
+      String.$i$Appendable$String$append
+      app
+        Case.digest
+        a
+      case
+        app
+          String.$i$Eq$String$eq
+          app
+            Case.digest
+            a
+          app
+            Case.digest
+            b
+      of
+        Basics.True#0 ->
+          " (agrees)"
+        Basics.False#1 ->
+          app
+            String.$i$Appendable$String$append
+            " (DISAGREES: "
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.digest
+                b
+              ")"
+
+
+scramble : (Basics.Int -> Basics.Int)
+scramble =
+  \i ->
+    app
+      Case.md
+      10007i32
+      app
+        Basics.$i$Num$Int$add
+        app
+          Basics.$i$Num$Int$mul
+          i
+          7919i32
+        13i32
+
+extend : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+extend =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.extend
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            app
+              Case.scramble
+              i
+            app
+              Basics.$i$Num$Int$mul
+              i
+              3i32
+            d
+
+
+fill : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+fill =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.fill
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            app
+              Case.scramble
+              i
+            i
+            d
+
+
+fillKept : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+fillKept =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.fillKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.keep
+            app
+              witapp
+                Dict.set
+                Basics.$i$Ord$Int
+              app
+                Case.scramble
+                i
+              i
+              d
+
+
+refill : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+refill =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.refill
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            app
+              Case.scramble
+              app
+                Basics.$i$Num$Int$mul
+                i
+                3i32
+            app
+              Basics.$i$Num$Int$add
+              i
+              7i32
+            d
+
+
+refillKept : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+refillKept =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.refillKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.keep
+            app
+              witapp
+                Dict.set
+                Basics.$i$Ord$Int
+              app
+                Case.scramble
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  3i32
+              app
+                Basics.$i$Num$Int$add
+                i
+                7i32
+              d
+
+
+shared : String.String
+shared =
+  let
+    base =
+      app
+        Case.fill
+        0i32
+        400i32
+        Dict.empty
+  in
+    let
+      a =
+        app
+          Case.extend
+          0i32
+          800i32
+          base
+    in
+      let
+        b =
+          app
+            Case.extend
+            200i32
+            600i32
+            base
+      in
+        let
+          before =
+            app
+              Case.digest
+              base
+        in
+          app
+            String.$i$Appendable$String$append
+            "base "
+            app
+              String.$i$Appendable$String$append
+              case
+                app
+                  String.$i$Eq$String$eq
+                  app
+                    Case.digest
+                    base
+                  before
+              of
+                Basics.True#0 ->
+                  "unchanged"
+                Basics.False#1 ->
+                  "CHANGED"
+
+              app
+                String.$i$Appendable$String$append
+                ", a "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.digest
+                    a
+                  app
+                    String.$i$Appendable$String$append
+                    ", b "
+                    app
+                      Case.digest
+                      b
+
+squares : (Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+squares =
+  \n ->
+    app
+      Array.foldl
+      \x, acc ->
+        app
+          witapp
+            Dict.set
+            Basics.$i$Ord$Int
+          app
+            Case.scramble
+            x
+          app
+            Basics.$i$Num$Int$mul
+            x
+            x
+          acc
+      Dict.empty
+      app
+        Array.range
+        0i32
+        app
+          Basics.$i$Num$Int$sub
+          n
+          1i32
+
+squaresKept : (Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+squaresKept =
+  \n ->
+    app
+      Array.foldl
+      \x, acc ->
+        app
+          Case.keep
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            app
+              Case.scramble
+              x
+            app
+              Basics.$i$Num$Int$mul
+              x
+              x
+            acc
+      Dict.empty
+      app
+        Array.range
+        0i32
+        app
+          Basics.$i$Num$Int$sub
+          n
+          1i32
+
+tally : (Basics.Int, Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+tally =
+  \i, n, x, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.tally
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.md
+            9973i32
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$mul
+                x
+                17i32
+              3i32
+          app
+            witapp
+              Dict.updateWithDefault
+              Basics.$i$Ord$Int
+            app
+              Case.md
+              307i32
+              x
+            100i32
+            \c ->
+              app
+                Basics.$i$Num$Int$add
+                c
+                i
+            d
+
+
+tallyKept : (Basics.Int, Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+tallyKept =
+  \i, n, x, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.tallyKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Case.md
+            9973i32
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$mul
+                x
+                17i32
+              3i32
+          app
+            Case.keep
+            app
+              witapp
+                Dict.updateWithDefault
+                Basics.$i$Ord$Int
+              app
+                Case.md
+                307i32
+                x
+              100i32
+              \c ->
+                app
+                  Basics.$i$Num$Int$add
+                  c
+                  i
+              d
+
+
+thin : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+thin =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.thin
+          app
+            Basics.$i$Num$Int$add
+            i
+            2i32
+          n
+          app
+            witapp
+              Dict.remove
+              Basics.$i$Ord$Int
+            app
+              Case.scramble
+              i
+            d
+
+
+thinKept : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+thinKept =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        app
+          Case.thinKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            2i32
+          n
+          app
+            Case.keep
+            app
+              witapp
+                Dict.remove
+                Basics.$i$Ord$Int
+              app
+                Case.scramble
+                i
+              d
+
+
+toggle : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+toggle =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        let
+          k =
+            app
+              Case.md
+              97i32
+              app
+                Case.scramble
+                i
+        in
+          case
+            app
+              witapp
+                Dict.member
+                Basics.$i$Ord$Int
+              k
+              d
+          of
+            Basics.True#0 ->
+              app
+                Case.toggle
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                n
+                app
+                  witapp
+                    Dict.remove
+                    Basics.$i$Ord$Int
+                  k
+                  d
+            Basics.False#1 ->
+              app
+                Case.toggle
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                n
+                app
+                  witapp
+                    Dict.set
+                    Basics.$i$Ord$Int
+                  k
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Dict.count
+                      d
+                    app
+                      Maybe.withDefault
+                      0i32
+                      app
+                        witapp
+                          Dict.get
+                          Basics.$i$Ord$Int
+                        app
+                          Basics.$i$Num$Int$add
+                          k
+                          1i32
+                        d
+                  d
+
+
+
+toggleKept : (Basics.Int, Basics.Int, Dict.Dict Basics.Int Basics.Int -> Dict.Dict Basics.Int Basics.Int)
+toggleKept =
+  \i, n, d ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        d
+      Basics.False#1 ->
+        let
+          k =
+            app
+              Case.md
+              97i32
+              app
+                Case.scramble
+                i
+        in
+          case
+            app
+              witapp
+                Dict.member
+                Basics.$i$Ord$Int
+              k
+              d
+          of
+            Basics.True#0 ->
+              app
+                Case.toggleKept
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                n
+                app
+                  Case.keep
+                  app
+                    witapp
+                      Dict.remove
+                      Basics.$i$Ord$Int
+                    k
+                    d
+            Basics.False#1 ->
+              app
+                Case.toggleKept
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                n
+                app
+                  Case.keep
+                  app
+                    witapp
+                      Dict.set
+                      Basics.$i$Ord$Int
+                    k
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Dict.count
+                        d
+                      app
+                        Maybe.withDefault
+                        0i32
+                        app
+                          witapp
+                            Dict.get
+                            Basics.$i$Ord$Int
+                          app
+                            Basics.$i$Num$Int$add
+                            k
+                            1i32
+                          d
+                    d
+
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "set, scrambled keys"
+      .value =
+        app
+          Case.both
+          app
+            Case.fill
+            0i32
+            1200i32
+            Dict.empty
+          app
+            Case.fillKept
+            0i32
+            1200i32
+            Dict.empty
+    record
+      .name =
+        "update, some removing"
+      .value =
+        app
+          Case.both
+          app
+            Case.bump
+            0i32
+            1500i32
+            5i32
+            Dict.empty
+          app
+            Case.bumpKept
+            0i32
+            1500i32
+            5i32
+            Dict.empty
+    record
+      .name =
+        "updateWithDefault"
+      .value =
+        app
+          Case.both
+          app
+            Case.tally
+            0i32
+            1500i32
+            9i32
+            Dict.empty
+          app
+            Case.tallyKept
+            0i32
+            1500i32
+            9i32
+            Dict.empty
+    record
+      .name =
+        "remove half, then set"
+      .value =
+        app
+          Case.both
+          app
+            Case.refill
+            0i32
+            600i32
+            app
+              Case.thin
+              0i32
+              1200i32
+              app
+                Case.fill
+                0i32
+                1200i32
+                Dict.empty
+          app
+            Case.refillKept
+            0i32
+            600i32
+            app
+              Case.thinKept
+              0i32
+              1200i32
+              app
+                Case.fillKept
+                0i32
+                1200i32
+                Dict.empty
+    record
+      .name =
+        "set, remove and update in one time round"
+      .value =
+        app
+          Case.both
+          app
+            Case.churn
+            0i32
+            1500i32
+            3i32
+            Dict.empty
+          app
+            Case.churnKept
+            0i32
+            1500i32
+            3i32
+            Dict.empty
+    record
+      .name =
+        "read before the update"
+      .value =
+        app
+          Case.both
+          app
+            Case.toggle
+            0i32
+            1200i32
+            Dict.empty
+          app
+            Case.toggleKept
+            0i32
+            1200i32
+            Dict.empty
+    record
+      .name =
+        "Array.foldl handed a lambda that sets"
+      .value =
+        app
+          Case.both
+          app
+            Case.squares
+            1000i32
+          app
+            Case.squaresKept
+            1000i32
+    record
+      .name =
+        "Dict.union"
+      .value =
+        app
+          Case.both
+          app
+            witapp
+              Dict.union
+              Basics.$i$Ord$Int
+            app
+              Case.fill
+              0i32
+              400i32
+              Dict.empty
+            app
+              Case.fill
+              300i32
+              800i32
+              Dict.empty
+          app
+            Case.fillKept
+            0i32
+            800i32
+            Dict.empty
+    record
+      .name =
+        "one Dict handed to two loops"
+      .value =
+        Case.shared
+

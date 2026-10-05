@@ -204,6 +204,10 @@ type Expr
     | XSlot { value : Expr, from : Shape }
     | XUnslot { slot : Expr, shape : Shape }
     | XPrim { id : String, name : String, args : Array Expr, argShapes : Array Shape, shape : Shape }
+    -- D582's `dict_node`, `dict_edit` and `dict_edit_value`, at the layout of
+    -- the `Dict` node they make or write: the printer writes one helper per
+    -- layout, as it writes a constructor's maker.
+    | XDict { op : String, ctor : Ctor, args : Array Expr, shape : Shape }
     -- The adapter through which the runtime calls a Geng function at these
     -- shapes, as a primitive's argument (D507, §NA24).
     | XAdapter { args : Array Shape, result : Shape }
@@ -225,7 +229,9 @@ type Expr
     | XStaticData { ctor : Ctor }
     -- A boxed value's tag.
     | XTag { on : Expr }
-    | XPayload { on : Expr, ctor : Ctor, index : Int, shape : Shape }
+    -- `mask`: the field is a `Dict` node's colour, whose spare bits carry
+    -- the transient's owner (D576, D582), so only its low bit is read.
+    | XPayload { on : Expr, ctor : Ctor, index : Int, shape : Shape, mask : Bool }
     | XArray { id : String, shape : Shape, items : Array Expr }
     | XArrayLength { on : Expr }
     | XArrayItem { on : Expr, index : Int, shape : Shape }
@@ -1178,6 +1184,18 @@ lowerNode ctx expr =
 
         Core.EPrim p ->
             when Prim.name p.op is
+                Just "dict_owner" ->
+                    XPrim { id = ctx.path, name = "dict_owner", args = [], argShapes = [], shape = shape }
+
+                Just "dict_node" ->
+                    dictPrim ctx "node" p.args expr.type_ shape
+
+                Just "dict_edit" ->
+                    dictPrim ctx "edit" p.args expr.type_ shape
+
+                Just "dict_edit_value" ->
+                    dictPrim ctx "edit_value" p.args expr.type_ shape
+
                 Just name ->
                     let
                         argShapes =
@@ -1830,7 +1848,7 @@ ctorReads : CtorInfo -> Ctor -> Array Core.Type -> Expr -> Array { read : Expr, 
 ctorReads info ctor types on =
     let
         payload i =
-            XPayload { on = on, ctor = ctor, index = i, shape = Array.get i ctor.fields |> Maybe.withDefault P }
+            XPayload { on = on, ctor = ctor, index = i, shape = Array.get i ctor.fields |> Maybe.withDefault P, mask = i == 0 && Link.key info.name == dictNode }
     in
     when info.flat is
         Just names ->
@@ -2652,6 +2670,30 @@ isPayload expr =
             False
 
 
+{-| D582's primitives that make and write a `Dict` node, at the layout of the
+node, which is the type they answer. -}
+dictPrim : Ctx -> String -> Array Core.Expr -> Core.Type -> Shape -> Expr
+dictPrim ctx op args type_ shape =
+    when Dict.get dictNode ctx.tables.ctors is
+        Just info ->
+            XDict
+                { op = op
+                , ctor = ctorAt ctx.tables info type_
+                , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) args
+                , shape = shape
+                }
+
+        Nothing ->
+            XCannot { why = "dict_" ++ op ++ " in a program with no Dict", shape = shape }
+
+
+{-| `Dict`'s node, whose colour carries a transient's owner in its spare bits
+(D576): a colour is read masked, and D582's primitives make and write one. -}
+dictNode : String
+dictNode =
+    "core:Dict.RBNode_gren_builtin"
+
+
 {-| A constructor's fields' types at the type its value has. -}
 ctorFieldTypes : CtorInfo -> Core.Type -> Array Core.Type
 ctorFieldTypes info type_ =
@@ -2970,6 +3012,9 @@ shapeOfExpr expr =
         XPrim p ->
             p.shape
 
+        XDict d ->
+            d.shape
+
         XApply a ->
             a.shape
 
@@ -3101,6 +3146,9 @@ children expr =
 
         XPrim p ->
             p.args
+
+        XDict d ->
+            d.args
 
         XApply a ->
             Array.pushFirst a.fn a.args

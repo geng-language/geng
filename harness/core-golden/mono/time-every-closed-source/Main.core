@@ -5,57 +5,27 @@ module Main
 
 -- files
   0 Main
-  1 Basics
-  2 Source
+  1 Source
 
 main task
 
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  let
-    $n8 =
-      Source.new$kPP
-    $n10 =
+  app
+    Task.map$kPUP
+    \$0 ->
+      record
+    app
+      Task.andThen$kPPP
+      Source.next$kUP
       app
-        Task.andThen$kPUP
-        \ticks ->
-          let
-            $n0 =
-              app
-                Time.every$kPP
-                5.0f64
-                ticks
-                Basics.identity$kP
-            $n2 =
-              app
-                Task.andThen$kPPP
-                \$0 ->
-                  app
-                    Task.map$kPPP
-                    Array.first$kP
-                    app
-                      Source.nextPrim$kPP
-                      ticks
-                $n0
-            $n4 =
-              app
-                Task.andThen$kPUP
-                \$0 ->
-                  app
-                    Console.write
-                    "one tick
-"
-                $n2
-            $n6 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    Source.close$kPP
-                    ticks
-                $n4
-          in
+        Task.andThen$kUPP
+        \$0 ->
+          Source.new$kUP
+        app
+          Task.andThen$kPUP
+          \ticks ->
             app
               Task.andThen$kUUP
               \$0 ->
@@ -63,23 +33,32 @@ main =
                   Console.write
                   "closed without cancelling
 "
-              $n6
-        $n8
-    $n12 =
-      app
-        Task.andThen$kUPP
-        \$0 ->
-          Source.new$kUP
-        $n10
-    $n14 =
-      app
-        Task.andThen$kPPP
-        Source.next$kUP
-        $n12
-  in
-    app
-      Task.map$kPUP
-      \$0 ->
-        record
-      $n14
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  app
+                    Source.close$kPP
+                    ticks
+                app
+                  Task.andThen$kPUP
+                  \$0 ->
+                    app
+                      Console.write
+                      "one tick
+"
+                  app
+                    Task.andThen$kPPP
+                    \$0 ->
+                      app
+                        Task.map$kPPP
+                        Array.first$kP
+                        app
+                          Source.nextPrim$kPP
+                          ticks
+                    app
+                      Time.every$kPP
+                      5.0f64
+                      ticks
+                      Basics.identity$kP
+          Source.new$kPP
 

@@ -5,8 +5,7 @@ module Case
 
 -- files
   0 Case
-  1 Basics
-  2 String
+  1 String
 
 extern block : (String.String -> Task.Internal.Task String.String Basics.Int)
   js "TaskShapes" "block"
@@ -36,226 +35,174 @@ run =
     let
       say$kP =
         \text ->
-          let
-            $n0 =
-              app
-                write
-                text
-          in
+          app
+            Task.onError$kUPP
+            Basics.never$kP
             app
-              Task.onError$kUPP
-              Basics.never$kP
-              $n0
+              write
+              text
     in
       let
         caught$kI4 =
           \task ->
-            let
-              $n3 =
+            app
+              Task.onError$kUPP
+              Basics.never$kP
+              app
+                Task.onError$kUPP
+                \error ->
+                  app
+                    say$kP
+                    prim str_append
+                      "caught: "
+                      error
                 app
                   Task.map$kI4UP
                   \$0 ->
                     record
                   task
-              $n5 =
-                app
-                  Task.onError$kUPP
-                  \error ->
-                    app
-                      say$kP
-                      prim str_append
-                        "caught: "
-                        error
-                  $n3
-            in
-              app
-                Task.onError$kUPP
-                Basics.never$kP
-                $n5
       in
         let
           section =
             \name, task ->
-              let
-                $n7 =
-                  app
-                    write
-                    prim str_append
-                      "-- "
-                      name
-              in
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  task
                 app
-                  Task.andThen$kUUP
-                  \$0 ->
-                    task
-                  $n7
+                  write
+                  prim str_append
+                    "-- "
+                    name
         in
-          let
-            $n16 =
+          app
+            Task.andThen$kUUP
+            \$0 ->
               app
                 section
-                "completes inside the call"
-                let
-                  $n10 =
-                    app
-                      Case.double
-                      21i32
-                in
+                "a Promise adapted"
+                app
+                  Task.andThen$kPUP
+                  say$kP
                   app
-                    Task.andThen$kI4UP
-                    \n ->
-                      app
-                        say$kP
-                        let
-                          $m0 =
-                            prim i32_lt
-                              n
-                              0i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n9 =
-                                  app
-                                    String.intDigits
-                                    n
-                              in
-                                prim str_append
-                                  "-"
-                                  $n9
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  n
-
-                    $n10
-            $n18 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    section
-                    "no arguments, performed twice"
-                    let
-                      $n14 =
-                        Case.now
-                    in
-                      app
-                        Task.andThen$kI8UP
-                        \t ->
-                          let
-                            $n12 =
-                              Case.now
-                          in
-                            app
-                              Task.andThen$kI8UP
-                              \u ->
-                                app
-                                  say$kP
-                                  app
-                                    Inspect.$i$Inspect$Array$inspect$s4caf42f8
-                                    array
-                                      t
-                                      u
-                              $n12
-                        $n14
-                $n16
-            $n20 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    section
-                    "fails on a later turn"
-                    app
-                      caught$kI4
-                      app
-                        Case.failLater
-                        "late"
-                $n18
-            $n25 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    section
-                    "cancelled by race"
-                    app
-                      caught$kI4
-                      app
-                        Task.race$kI4P
-                        app
-                          Case.block
-                          "the loser"
-                        array
-                          app
-                            Case.failLater
-                            "the deadline"
-                $n20
-            $n29 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  let
-                    $n23 =
-                      Case.cancelled
-                  in
-                    app
-                      Task.andThen$kPUP
-                      \names ->
-                        app
-                          say$kP
-                          let
-                            $n22 =
-                              app
-                                Inspect.$i$Inspect$Array$inspect$s1793c5fe
-                                names
-                          in
-                            prim str_append
-                              "cancelled: "
-                              $n22
-                      $n23
-                $n25
-            $n33 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    section
-                    "a {} result"
-                    let
-                      $n27 =
-                        Case.ignored
-                    in
-                      app
-                        Task.andThen$kUUP
-                        \unit ->
-                          app
-                            say$kP
-                            app
-                              Inspect.record
-                              array
-                        $n27
-                $n29
-          in
+                    Case.viaPromise
+                    "then"
             app
               Task.andThen$kUUP
               \$0 ->
                 app
                   section
-                  "a Promise adapted"
-                  let
-                    $n31 =
+                  "a {} result"
+                  app
+                    Task.andThen$kUUP
+                    \unit ->
                       app
-                        Case.viaPromise
-                        "then"
-                  in
+                        say$kP
+                        app
+                          Inspect.record
+                          array
+                    Case.ignored
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  app
+                    Task.andThen$kPUP
+                    \names ->
+                      app
+                        say$kP
+                        let
+                          $n0 =
+                            app
+                              Inspect.$i$Inspect$Array$inspect$s1793c5fe
+                              names
+                        in
+                          prim str_append
+                            "cancelled: "
+                            $n0
+                    Case.cancelled
+                app
+                  Task.andThen$kUUP
+                  \$0 ->
                     app
-                      Task.andThen$kPUP
-                      say$kP
-                      $n31
-              $n33
+                      section
+                      "cancelled by race"
+                      app
+                        caught$kI4
+                        app
+                          Task.race$kI4P
+                          app
+                            Case.block
+                            "the loser"
+                          array
+                            app
+                              Case.failLater
+                              "the deadline"
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        section
+                        "fails on a later turn"
+                        app
+                          caught$kI4
+                          app
+                            Case.failLater
+                            "late"
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          section
+                          "no arguments, performed twice"
+                          app
+                            Task.andThen$kI8UP
+                            \t ->
+                              app
+                                Task.andThen$kI8UP
+                                \u ->
+                                  app
+                                    say$kP
+                                    app
+                                      Inspect.$i$Inspect$Array$inspect$s4caf42f8
+                                      array
+                                        t
+                                        u
+                                Case.now
+                            Case.now
+                      app
+                        section
+                        "completes inside the call"
+                        app
+                          Task.andThen$kI4UP
+                          \n ->
+                            app
+                              say$kP
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    n
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n1 =
+                                        app
+                                          String.intDigits
+                                          n
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n1
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        n
+
+                          app
+                            Case.double
+                            21i32
 

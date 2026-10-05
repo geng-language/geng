@@ -40,9 +40,12 @@ fromInts =
               $n3
             .width =
               app
-                Bytes.Encode.getLengths
+                Bytes.Encode.foldlHelp$q55
                 0i32
                 $n3
+                0i32
+                prim arr_length
+                  $n3
     in
       let
         $n8 =
@@ -88,36 +91,36 @@ first : Bytes.Bytes
 first =
   let
     $n0 =
-      app
-        Bytes.Decode.decode$kP
-        app
-          Bytes.Decode.map2$kPPP
-          \$0, b ->
-            b
-          app
-            Bytes.Decode.bytes
-            1i32
-          app
-            Bytes.Decode.bytes
-            3i32
-        Case.buffer
+      Bytes.empty
   in
     let
-      $n2 =
-        Bytes.empty
+      $n1 =
+        app
+          Bytes.Decode.decode$kP
+          app
+            Bytes.Decode.map2$kPPP
+            \$0, b ->
+              b
+            app
+              Bytes.Decode.bytes
+              1i32
+            app
+              Bytes.Decode.bytes
+              3i32
+          Case.buffer
     in
       case
-        $n0
+        $n1
       of
         (Maybe.Just#0 _) ->
           case
-            $n0
+            $n1
           of
-            (Maybe.Just#0 $n3) ->
-              $n3
+            (Maybe.Just#0 $n2) ->
+              $n2
 
         Maybe.Nothing#1 ->
-          $n2
+          $n0
 
 
 holder : { name : String.String, payload : Bytes.Bytes }
@@ -136,36 +139,36 @@ second : Bytes.Bytes
 second =
   let
     $n0 =
-      app
-        Bytes.Decode.decode$kP
-        app
-          Bytes.Decode.map2$kPPP
-          \$0, b ->
-            b
-          app
-            Bytes.Decode.bytes
-            5i32
-          app
-            Bytes.Decode.bytes
-            3i32
-        Case.buffer
+      Bytes.empty
   in
     let
-      $n2 =
-        Bytes.empty
+      $n1 =
+        app
+          Bytes.Decode.decode$kP
+          app
+            Bytes.Decode.map2$kPPP
+            \$0, b ->
+              b
+            app
+              Bytes.Decode.bytes
+              5i32
+            app
+              Bytes.Decode.bytes
+              3i32
+          Case.buffer
     in
       case
-        $n0
+        $n1
       of
         (Maybe.Just#0 _) ->
           case
-            $n0
+            $n1
           of
-            (Maybe.Just#0 $n3) ->
-              $n3
+            (Maybe.Just#0 $n2) ->
+              $n2
 
         Maybe.Nothing#1 ->
-          $n2
+          $n0
 
 
 results : Array.Array { name : String.String, value : String.String }
@@ -314,39 +317,39 @@ results =
         "empty == a zero-length slice"
       .value =
         let
-          $n10 =
+          $n9 =
             app
               Bytes.$i$Eq$Bytes$eq
               Bytes.empty
               let
                 $n6 =
-                  app
-                    Bytes.Decode.decode$kP
-                    app
-                      Bytes.Decode.bytes
-                      0i32
-                    Case.buffer
+                  Case.buffer
               in
                 let
-                  $n8 =
-                    Case.buffer
+                  $n7 =
+                    app
+                      Bytes.Decode.decode$kP
+                      app
+                        Bytes.Decode.bytes
+                        0i32
+                      Case.buffer
                 in
                   case
-                    $n6
+                    $n7
                   of
                     (Maybe.Just#0 _) ->
                       case
-                        $n6
+                        $n7
                       of
-                        (Maybe.Just#0 $n9) ->
-                          $n9
+                        (Maybe.Just#0 $n8) ->
+                          $n8
 
                     Maybe.Nothing#1 ->
-                      $n8
+                      $n6
 
         in
           case
-            $n10
+            $n9
           of
             Basics.True#0 ->
               "True"
@@ -358,7 +361,7 @@ results =
         "fromString == the same UTF-8"
       .value =
         let
-          $n11 =
+          $n10 =
             app
               Bytes.$i$Eq$Bytes$eq
               app
@@ -371,7 +374,7 @@ results =
                   169i32
         in
           case
-            $n11
+            $n10
           of
             Basics.True#0 ->
               "True"
@@ -383,23 +386,23 @@ results =
         "/= of a slice and a copy"
       .value =
         let
-          $n12 =
+          $n11 =
             Case.second
-          $n13 =
+          $n12 =
             app
               Case.fromInts
               array
                 10i32
                 20i32
                 30i32
-          $n14 =
+          $n13 =
             app
               Bytes.$i$Eq$Bytes$eq
+              $n11
               $n12
-              $n13
-          $n15 =
+          $n14 =
             case
-              $n14
+              $n13
             of
               Basics.True#0 ->
                 Basics.False#1
@@ -408,7 +411,7 @@ results =
 
         in
           case
-            $n15
+            $n14
           of
             Basics.True#0 ->
               "True"
@@ -420,13 +423,13 @@ results =
         "records holding equal bytes"
       .value =
         let
-          $n18 =
+          $n17 =
             record
               .name =
                 "a"
               .payload =
                 Case.first
-          $n19 =
+          $n18 =
             record
               .name =
                 "a"
@@ -437,16 +440,16 @@ results =
                     10i32
                     20i32
                     30i32
-          $n22 =
+          $n21 =
             app
               Bytes.$i$Eq$Bytes$eq
               access .payload
-                $n18
+                $n17
               access .payload
-                $n19
+                $n18
         in
           case
-            $n22
+            $n21
           of
             Basics.True#0 ->
               "True"
@@ -458,28 +461,28 @@ results =
         "arrays of bytes"
       .value =
         let
-          $n23 =
+          $n22 =
             array
               Case.first
               Bytes.empty
-          $n24 =
+          $n23 =
             array
               Case.second
               app
                 Case.fromInts
                 array
+          $n24 =
+            prim arr_length
+              $n22
           $n25 =
             prim arr_length
               $n23
           $n26 =
-            prim arr_length
-              $n24
-          $n27 =
             let
               $m0 =
                 prim i32_eq
+                  $n24
                   $n25
-                  $n26
             in
               case
                 $m0
@@ -488,14 +491,14 @@ results =
                   app
                     Array.eqFrom$s950d172c
                     0i32
+                    $n22
                     $n23
-                    $n24
                 Basics.False#1 ->
                   Basics.False#1
 
         in
           case
-            $n27
+            $n26
           of
             Basics.True#0 ->
               "True"
@@ -529,7 +532,7 @@ results =
         "inspect a record"
       .value =
         let
-          $n28 =
+          $n27 =
             Case.holder
         in
           app
@@ -542,7 +545,7 @@ results =
                   app
                     Inspect.$i$Inspect$String$inspect
                     access .name
-                      $n28
+                      $n27
               record
                 .name =
                   "payload"
@@ -550,5 +553,5 @@ results =
                   app
                     Bytes.$i$Inspect$Bytes$inspect
                     access .payload
-                      $n28
+                      $n27
 

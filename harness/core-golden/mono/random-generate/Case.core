@@ -19,87 +19,83 @@ die =
 
 reproducible : Task.Internal.Task Basics.Never String.String
 reproducible =
-  let
-    $n6 =
-      Random.seedFromEntropy$kP
-  in
-    app
-      Task.map$kPPP
-      \seed ->
-        let
-          three =
+  app
+    Task.map$kPPP
+    \seed ->
+      let
+        three =
+          app
+            Random.array$kI4
+            3i32
             app
-              Random.array$kI4
-              3i32
-              app
-                Random.int
-                0i32
-                1000000i32
+              Random.int
+              0i32
+              1000000i32
+      in
+        let
+          $n2 =
+            access .value
+              case
+                three
+              of
+                (Random.Generator#0 $n0) ->
+                  app
+                    $n0
+                    seed
+
         in
           let
-            $n2 =
+            $n3 =
               access .value
                 case
                   three
                 of
-                  (Random.Generator#0 $n0) ->
+                  (Random.Generator#0 $n1) ->
                     app
-                      $n0
+                      $n1
                       seed
 
           in
             let
-              $n3 =
-                access .value
-                  case
-                    three
-                  of
-                    (Random.Generator#0 $n1) ->
-                      app
-                        $n1
-                        seed
-
+              $n4 =
+                prim arr_length
+                  $n2
             in
               let
-                $n4 =
+                $n5 =
                   prim arr_length
-                    $n2
+                    $n3
               in
                 let
-                  $n5 =
-                    prim arr_length
-                      $n3
+                  $m1 =
+                    let
+                      $m0 =
+                        prim i32_eq
+                          $n4
+                          $n5
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Array.eqFrom$s33d80685
+                            0i32
+                            $n2
+                            $n3
+                        Basics.False#1 ->
+                          Basics.False#1
+
                 in
-                  let
-                    $m1 =
-                      let
-                        $m0 =
-                          prim i32_eq
-                            $n4
-                            $n5
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            app
-                              Array.eqFrom$s33d80685
-                              0i32
-                              $n2
-                              $n3
-                          Basics.False#1 ->
-                            Basics.False#1
+                  case
+                    $m1
+                  of
+                    Basics.True#0 ->
+                      "the same"
+                    Basics.False#1 ->
+                      "different"
 
-                  in
-                    case
-                      $m1
-                    of
-                      Basics.True#0 ->
-                        "the same"
-                      Basics.False#1 ->
-                        "different"
-
-      $n6
+    Random.seedFromEntropy$kP
 
 rolls : Task.Internal.Task x (Array.Array Basics.Int)
 rolls =
@@ -139,237 +135,229 @@ rolls$kP : Task.Internal.Task Basics.$P (Array.Array Basics.Int)
 rolls$kP =
   let
     $n0 =
+      Random.generate$kI4P
+    $n1 =
       app
         Array.repeat$kP
         600i32
         Case.die
     $n2 =
-      Random.generate$kI4P
-    $n3 =
       prim arr_length
-        $n0
-    $n4 =
+        $n1
+    $n3 =
       app
         Array.mapHelp$kPP
-        $n2
         $n0
+        $n1
         0i32
-        $n3
+        $n2
         prim tr_new
-          $n3
-    $n5 =
+          $n2
+    $n4 =
       prim tr_to_array
-        $n4
+        $n3
   in
     app
       Task.sequence$kI4P
-      $n5
+      $n4
 
 everyFace : Task.Internal.Task Basics.Never String.String
 everyFace =
-  let
-    $n16 =
-      Case.rolls$kP
-  in
-    app
-      Task.map$kPPP
-      \drawn ->
-        let
-          $n1 =
-            app
-              Array.range
-              1i32
-              6i32
-          $n3 =
-            prim arr_length
-              $n1
-          $n4 =
-            app
-              Array.keepIfHelp$kI4
-              \face ->
-                let
-                  $n0 =
-                    app
-                      Array.member$s000d5329
-                      face
-                      drawn
-                in
-                  case
-                    $n0
-                  of
-                    Basics.True#0 ->
-                      Basics.False#1
-                    Basics.False#1 ->
-                      Basics.True#0
+  app
+    Task.map$kPPP
+    \drawn ->
+      let
+        $n1 =
+          app
+            Array.range
+            1i32
+            6i32
+        $n2 =
+          prim arr_length
+            $n1
+        $n3 =
+          app
+            Array.keepIfHelp$kI4
+            \face ->
+              let
+                $n0 =
+                  app
+                    Array.member$s000d5329
+                    face
+                    drawn
+              in
+                case
+                  $n0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
 
-              $n1
-              0i32
-              $n3
-              prim tr_new
-                $n3
+            $n1
+            0i32
+            $n2
+            prim tr_new
+              $n2
+        $n9 =
+          prim tr_to_array
+            $n3
+      in
+        let
           $n10 =
-            prim tr_to_array
-              $n4
+            prim arr_length
+              $n9
         in
           let
-            $n11 =
-              prim arr_length
+            $m0 =
+              prim i32_eq
                 $n10
+                0i32
           in
-            let
-              $m0 =
-                prim i32_eq
-                  $n11
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  "all six"
-                Basics.False#1 ->
-                  let
-                    $n15 =
-                      app
-                        String.join
-                        ","
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                "all six"
+              Basics.False#1 ->
+                let
+                  $n14 =
+                    app
+                      String.join
+                      ","
+                      let
+                        $n11 =
+                          String.fromInt
+                      in
                         let
                           $n12 =
-                            String.fromInt
+                            prim arr_length
+                              $n9
                         in
                           let
                             $n13 =
-                              prim arr_length
-                                $n10
-                          in
-                            let
-                              $n14 =
-                                app
-                                  Array.mapHelp$kI4P
+                              app
+                                Array.mapHelp$kI4P
+                                $n11
+                                $n9
+                                0i32
+                                $n12
+                                prim tr_new
                                   $n12
-                                  $n10
-                                  0i32
-                                  $n13
-                                  prim tr_new
-                                    $n13
-                            in
-                              prim tr_to_array
-                                $n14
-                  in
-                    prim str_append
-                      "missing "
-                      $n15
+                          in
+                            prim tr_to_array
+                              $n13
+                in
+                  prim str_append
+                    "missing "
+                    $n14
 
-      $n16
+    Case.rolls$kP
 
 rollsInRange : Task.Internal.Task Basics.Never String.String
 rollsInRange =
-  let
-    $n7 =
-      Case.rolls$kP
-  in
-    app
-      Task.map$kPPP
-      \drawn ->
-        let
-          $n0 =
-            app
-              Basics.composeL$kI4I4I4
-              Basics.not
-              \n ->
-                let
-                  $m2 =
-                    prim i32_lt
-                      n
-                      1i32
-                in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      Basics.False#1
-                    Basics.False#1 ->
-                      let
-                        $m1 =
-                          prim i32_lt
-                            n
-                            6i32
-                      in
-                        case
-                          $m1
-                        of
-                          Basics.True#0 ->
-                            Basics.True#0
-                          Basics.False#1 ->
-                            let
-                              $m0 =
-                                prim i32_lt
-                                  6i32
-                                  n
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  Basics.False#1
-                                Basics.False#1 ->
-                                  Basics.True#0
-
-
-
-        in
-          let
-            $m4 =
-              app
-                Array.findFirstHelp$kI4
-                $n0
-                drawn
-                0i32
-                prim arr_length
-                  drawn
-          in
-            case
-              $m4
-            of
-              (Maybe.Just#0 _) ->
-                "out of range"
-              Maybe.Nothing#1 ->
-                let
-                  $n4 =
-                    prim arr_length
-                      drawn
-                  $n6 =
+  app
+    Task.map$kPPP
+    \drawn ->
+      let
+        $n0 =
+          app
+            Basics.composeL$kI4I4I4
+            Basics.not
+            \n ->
+              let
+                $m2 =
+                  prim i32_lt
+                    n
+                    1i32
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
                     let
-                      $m3 =
+                      $m1 =
                         prim i32_lt
-                          $n4
-                          0i32
+                          n
+                          6i32
                     in
                       case
-                        $m3
+                        $m1
                       of
                         Basics.True#0 ->
-                          let
-                            $n5 =
-                              app
-                                String.intDigits
-                                $n4
-                          in
-                            prim str_append
-                              "-"
-                              $n5
+                          Basics.True#0
                         Basics.False#1 ->
-                          app
-                            String.intDigits
-                            prim i32_neg
+                          let
+                            $m0 =
+                              prim i32_lt
+                                6i32
+                                n
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                Basics.True#0
+
+
+
+      in
+        let
+          $m4 =
+            app
+              Array.findFirstHelp$kI4
+              $n0
+              drawn
+              0i32
+              prim arr_length
+                drawn
+        in
+          case
+            $m4
+          of
+            (Maybe.Just#0 _) ->
+              "out of range"
+            Maybe.Nothing#1 ->
+              let
+                $n4 =
+                  prim arr_length
+                    drawn
+                $n6 =
+                  let
+                    $m3 =
+                      prim i32_lt
+                        $n4
+                        0i32
+                  in
+                    case
+                      $m3
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n5 =
+                            app
+                              String.intDigits
                               $n4
+                        in
+                          prim str_append
+                            "-"
+                            $n5
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n4
 
-                in
-                  prim str_append
-                    $n6
-                    " in range"
+              in
+                prim str_append
+                  $n6
+                  " in range"
 
-      $n7
+    Case.rolls$kP
 
 row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never String.String)
 row =
@@ -397,109 +385,95 @@ twoDraws =
         0i32
         2147483647i32
   in
-    let
-      $n3 =
+    app
+      Task.map$kI4PP
+      \differ ->
+        case
+          differ
+        of
+          Basics.True#0 ->
+            "different"
+          Basics.False#1 ->
+            "the same"
+
+      app
+        Task.andThen$kI4I4P
+        \a ->
+          app
+            Task.map$kI4I4P
+            \b ->
+              let
+                $n0 =
+                  prim i32_eq
+                    a
+                    b
+              in
+                case
+                  $n0
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    Basics.True#0
+
+            app
+              Random.generate$kI4P
+              wide
         app
           Random.generate$kI4P
           wide
-      $n5 =
-        app
-          Task.andThen$kI4I4P
-          \a ->
-            let
-              $n1 =
-                app
-                  Random.generate$kI4P
-                  wide
-            in
-              app
-                Task.map$kI4I4P
-                \b ->
-                  let
-                    $n0 =
-                      prim i32_eq
-                        a
-                        b
-                  in
-                    case
-                      $n0
-                    of
-                      Basics.True#0 ->
-                        Basics.False#1
-                      Basics.False#1 ->
-                        Basics.True#0
-
-                $n1
-          $n3
-    in
-      app
-        Task.map$kI4PP
-        \differ ->
-          case
-            differ
-          of
-            Basics.True#0 ->
-              "different"
-            Basics.False#1 ->
-              "the same"
-
-        $n5
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    let
-      $n0 =
-        array
-          app
-            Case.row
-            "600 rolls, each from 1 to 6"
-            Case.rollsInRange
-          app
-            Case.row
-            "every face appears"
-            Case.everyFace
-          app
-            Case.row
-            "two draws from two seeds differ"
-            Case.twoDraws
-          app
-            Case.row
-            "one seed steps the same way twice"
-            Case.reproducible
-      $n4 =
-        app
-          Task.sequence$kPP
-          $n0
-      $n6 =
-        app
-          Task.andThen$kPPP
-          \lines ->
-            app
-              Task.sequence$kUP
-              let
-                $n2 =
-                  prim arr_length
-                    lines
-              in
-                let
-                  $n3 =
-                    app
-                      Array.mapHelp$kPP
-                      write
-                      lines
-                      0i32
-                      $n2
-                      prim tr_new
-                        $n2
-                in
-                  prim tr_to_array
-                    $n3
-          $n4
-    in
+    app
+      Task.map$kPUP
+      \$0 ->
+        record
       app
-        Task.map$kPUP
-        \$0 ->
-          record
-        $n6
+        Task.andThen$kPPP
+        \lines ->
+          app
+            Task.sequence$kUP
+            let
+              $n0 =
+                prim arr_length
+                  lines
+            in
+              let
+                $n1 =
+                  app
+                    Array.mapHelp$kPP
+                    write
+                    lines
+                    0i32
+                    $n0
+                    prim tr_new
+                      $n0
+              in
+                prim tr_to_array
+                  $n1
+        let
+          $n2 =
+            array
+              app
+                Case.row
+                "600 rolls, each from 1 to 6"
+                Case.rollsInRange
+              app
+                Case.row
+                "every face appears"
+                Case.everyFace
+              app
+                Case.row
+                "two draws from two seeds differ"
+                Case.twoDraws
+              app
+                Case.row
+                "one seed steps the same way twice"
+                Case.reproducible
+        in
+          app
+            Task.sequence$kPP
+            $n2
 

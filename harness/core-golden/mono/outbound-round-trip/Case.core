@@ -7,9 +7,10 @@ module Case
   0 Case
   1 Array
   2 Basics
-  3 Inspect
-  4 Set
-  5 String
+  3 Dict
+  4 Inspect
+  5 Set
+  6 String
 
 data Case.Holding
   | 0 Case.Counts (Dict.Dict String.String Basics.Int)
@@ -387,39 +388,44 @@ roundTrip$sfd7a29d0 =
 results : Array.Array { name : String.String, value : String.String }
 results =
   let
+    $n0 =
+      array
+        record
+          .key =
+            "b"
+          .value =
+            2i32
+        record
+          .key =
+            "a"
+          .value =
+            1i32
+    $n1 =
+      prim arr_length
+        $n0
     counts =
       app
-        Dict.fromStringPairs$kI4
-        array
+        Dict.foldlHelp$q135$tr$kI4
+        prim dict_owner
           record
-            .key =
-              "b"
-            .value =
-              2i32
-          record
-            .key =
-              "a"
-            .value =
-              1i32
+        Dict.RBEmpty_gren_builtin#1
+        $n0
+        0i32
+        $n1
   in
     let
-      $n0 =
+      $n2 =
         array
           "z"
           "y"
-      $n1 =
-        Set.set$sc9730201
-      $n2 =
-        Set.empty$kP
       names =
         app
-          Array.foldlHelp$kPP
-          $n1
+          Set.foldlHelp$q561
+          Set.empty$kP
           $n2
-          $n0
           0i32
           prim arr_length
-            $n0
+            $n2
     in
       array
         record

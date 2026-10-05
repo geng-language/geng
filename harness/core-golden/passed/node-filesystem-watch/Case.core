@@ -475,7 +475,7 @@ drain =
             of
               (Maybe.Just#0 value) ->
                 let
-                  $n0 =
+                  $q73 =
                     app
                       Case.drain
                       source
@@ -485,7 +485,7 @@ drain =
                     app
                       Array.pushFirst
                       value
-                    $n0
+                    $q73
 
 
       app
@@ -1001,7 +1001,7 @@ afterUnwatch =
                       Array.findFirstHelp
                       \e ->
                         let
-                          $n5 =
+                          $n2 =
                             case
                               e
                             of
@@ -1009,20 +1009,37 @@ afterUnwatch =
                                 case
                                   e
                                 of
-                                  (FileSystem.Changed#0 $n3) ->
-                                    $n3
+                                  (FileSystem.Changed#0 $n0) ->
+                                    $n0
 
                               (FileSystem.Moved#1 _) ->
                                 case
                                   e
                                 of
-                                  (FileSystem.Moved#1 $n4) ->
-                                    $n4
+                                  (FileSystem.Moved#1 $n1) ->
+                                    $n1
 
 
-                          $n6 =
+                          $n3 =
                             FileSystem.Path.filenameWithExtension
-                          $n8 =
+                          $n5 =
+                            case
+                              $n2
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $n2
+                                of
+                                  (Maybe.Just#0 $n4) ->
+                                    Maybe.Just#0
+                                      app
+                                        $n3
+                                        $n4
+
+                              Maybe.Nothing#1 ->
+                                Maybe.Nothing#1
+
+                          $n7 =
                             case
                               $n5
                             of
@@ -1030,32 +1047,15 @@ afterUnwatch =
                                 case
                                   $n5
                                 of
-                                  (Maybe.Just#0 $n7) ->
-                                    Maybe.Just#0
-                                      app
-                                        $n6
-                                        $n7
-
-                              Maybe.Nothing#1 ->
-                                Maybe.Nothing#1
-
-                          $n10 =
-                            case
-                              $n8
-                            of
-                              (Maybe.Just#0 _) ->
-                                case
-                                  $n8
-                                of
-                                  (Maybe.Just#0 $n9) ->
-                                    $n9
+                                  (Maybe.Just#0 $n6) ->
+                                    $n6
 
                               Maybe.Nothing#1 ->
                                 ""
 
                         in
                           prim str_eq
-                            $n10
+                            $n7
                             "c.txt"
                       rest
                       0i32
@@ -1098,7 +1098,7 @@ afterUnwatch =
                             Bytes.fromString
                             "x"
                           let
-                            $n2 =
+                            $n8 =
                               app
                                 FileSystem.Path.fromPosixString
                                 "c.txt"
@@ -1106,19 +1106,19 @@ afterUnwatch =
                             app
                               FileSystem.Path.prepend
                               sub
-                              $n2
+                              $n8
                       app
                         Task.andThen
                         FileSystem.unwatch
                         let
-                          $n1 =
+                          $n9 =
                             Basics.identity
                         in
                           app
                             FileSystem.watchWith
                             Basics.False#1
                             events
-                            $n1
+                            $n9
                             sub
       app
         FileSystem.makeDirectory
@@ -1127,7 +1127,7 @@ afterUnwatch =
           .recursive =
             Basics.False#1
         let
-          $n0 =
+          $n10 =
             app
               FileSystem.Path.fromPosixString
               "three"
@@ -1135,7 +1135,7 @@ afterUnwatch =
           app
             FileSystem.Path.prepend
             dir
-            $n0
+            $n10
 
 delivered : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 delivered =
@@ -1165,7 +1165,7 @@ delivered =
                       Bytes.fromString
                       "x"
                     let
-                      $n2 =
+                      $n0 =
                         app
                           FileSystem.Path.fromPosixString
                           "a.txt"
@@ -1173,7 +1173,7 @@ delivered =
                       app
                         FileSystem.Path.prepend
                         sub
-                        $n2
+                        $n0
                 let
                   $n1 =
                     Basics.identity
@@ -1191,7 +1191,7 @@ delivered =
           .recursive =
             Basics.False#1
         let
-          $n0 =
+          $n2 =
             app
               FileSystem.Path.fromPosixString
               "one"
@@ -1199,7 +1199,7 @@ delivered =
           app
             FileSystem.Path.prepend
             dir
-            $n0
+            $n2
 
 fanIn : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 fanIn =
@@ -1229,7 +1229,7 @@ fanIn =
                       Bytes.fromString
                       "x"
                     let
-                      $n6 =
+                      $n0 =
                         app
                           FileSystem.Path.fromPosixString
                           "four/inner/deep.txt"
@@ -1237,7 +1237,7 @@ fanIn =
                       app
                         FileSystem.Path.prepend
                         dir
-                        $n6
+                        $n0
                 app
                   Task.andThen
                   \$0 ->
@@ -1248,7 +1248,7 @@ fanIn =
                         Bytes.fromString
                         "x"
                       let
-                        $n5 =
+                        $n1 =
                           app
                             FileSystem.Path.fromPosixString
                             "four/top.txt"
@@ -1256,20 +1256,20 @@ fanIn =
                         app
                           FileSystem.Path.prepend
                           dir
-                          $n5
+                          $n1
                   app
                     Task.andThen
                     \$0 ->
                       let
-                        $n3 =
+                        $n2 =
                           app
                             FileSystem.Path.fromPosixString
                             "four/inner"
-                        $n4 =
+                        $n3 =
                           app
                             FileSystem.Path.prepend
                             dir
-                            $n3
+                            $n2
                       in
                         app
                           FileSystem.watchWith
@@ -1278,17 +1278,17 @@ fanIn =
                           \$0 ->
                             Case.Deep#1
                               $0
-                          $n4
+                          $n3
                     let
-                      $n1 =
+                      $n4 =
                         app
                           FileSystem.Path.fromPosixString
                           "four"
-                      $n2 =
+                      $n5 =
                         app
                           FileSystem.Path.prepend
                           dir
-                          $n1
+                          $n4
                     in
                       app
                         FileSystem.watchWith
@@ -1297,7 +1297,7 @@ fanIn =
                         \$0 ->
                           Case.Top#0
                             $0
-                        $n2
+                        $n5
       app
         FileSystem.makeDirectory
         fs
@@ -1305,7 +1305,7 @@ fanIn =
           .recursive =
             Basics.True#0
         let
-          $n0 =
+          $n6 =
             app
               FileSystem.Path.fromPosixString
               "four/inner"
@@ -1313,7 +1313,7 @@ fanIn =
           app
             FileSystem.Path.prepend
             dir
-            $n0
+            $n6
 
 missing : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 missing =
@@ -1375,7 +1375,7 @@ recursive =
                       Bytes.fromString
                       "x"
                     let
-                      $n4 =
+                      $n0 =
                         app
                           FileSystem.Path.fromPosixString
                           "two/deeper/b.txt"
@@ -1383,7 +1383,7 @@ recursive =
                       app
                         FileSystem.Path.prepend
                         dir
-                        $n4
+                        $n0
                 let
                   $n2 =
                     Basics.identity
@@ -1412,7 +1412,7 @@ recursive =
           .recursive =
             Basics.True#0
         let
-          $n0 =
+          $n4 =
             app
               FileSystem.Path.fromPosixString
               "two/deeper"
@@ -1420,7 +1420,7 @@ recursive =
           app
             FileSystem.Path.prepend
             dir
-            $n0
+            $n4
 
 unwatchTwice : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 unwatchTwice =
@@ -1464,23 +1464,23 @@ run =
         app
           write
           let
-            $n5 =
+            $n0 =
               app
                 Case.failure
                 error
           in
             prim str_append
               "setup "
-              $n5
+              $n0
       app
         Task.andThen
         \dir ->
           let
-            $n3 =
+            $n4 =
               Basics.never
           in
             let
-              $n4 =
+              $n5 =
                 app
                   Task.andThen
                   \$0 ->
@@ -1490,14 +1490,14 @@ run =
                         app
                           write
                           let
-                            $n2 =
+                            $n1 =
                               app
                                 Case.failure
                                 error
                           in
                             prim str_append
                               "clean up "
-                              $n2
+                              $n1
                       app
                         Task.map
                         \$0 ->
@@ -1515,23 +1515,23 @@ run =
                       app
                         Task.sequence
                         let
-                          $n0 =
+                          $n2 =
                             prim arr_length
                               lines
                         in
                           let
-                            $n1 =
+                            $n3 =
                               app
                                 Array.mapHelp
                                 write
                                 lines
                                 0i32
-                                $n0
+                                $n2
                                 prim tr_new
-                                  $n0
+                                  $n2
                           in
                             prim tr_to_array
-                              $n1
+                              $n3
                     app
                       Task.sequence
                       array
@@ -1583,8 +1583,8 @@ run =
                 app
                   Basics.composeL
                   Task.fail
-                  $n3
-                $n4
+                  $n4
+                $n5
         app
           FileSystem.makeTempDirectory
           fs

@@ -11,28 +11,65 @@ module Case
   4 String
   5 Task
 
+foldlHelp$q77 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim i32_add
+                      $n0
+                      acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
     let
-      $n0 =
-        app
-          Process.sleep
-          5000.0f64
       blocked$kU =
         app
           Task.onError$kUPU
           Basics.never$kP
-          $n0
-      $n2 =
-        app
-          Process.sleep
-          5000.0f64
+          app
+            Process.sleep
+            5000.0f64
       blocked$kP =
         app
           Task.onError$kUPP
           Basics.never$kP
-          $n2
+          app
+            Process.sleep
+            5000.0f64
     in
       let
         blockedString$kP =
@@ -53,53 +90,41 @@ run =
           let
             say$kU =
               \text ->
-                let
-                  $n5 =
-                    app
-                      write
-                      text
-                in
+                app
+                  Task.onError$kUPU
+                  Basics.never$kP
                   app
-                    Task.onError$kUPU
-                    Basics.never$kP
-                    $n5
+                    write
+                    text
             say$kP =
               \text ->
-                let
-                  $n7 =
-                    app
-                      write
-                      text
-                in
+                app
+                  Task.onError$kUPP
+                  Basics.never$kP
                   app
-                    Task.onError$kUPP
-                    Basics.never$kP
-                    $n7
+                    write
+                    text
           in
             let
               answer =
                 \task ->
-                  let
-                    $n10 =
+                  app
+                    Task.onError$kUPP
+                    \error ->
                       app
-                        Task.andThen$kPUP
-                        \text ->
-                          app
-                            say$kP
-                            prim str_append
-                              "answer: "
-                              text
-                        task
-                  in
+                        say$kP
+                        prim str_append
+                          "caught: "
+                          error
                     app
-                      Task.onError$kUPP
-                      \error ->
+                      Task.andThen$kPUP
+                      \text ->
                         app
                           say$kP
                           prim str_append
-                            "caught: "
-                            error
-                      $n10
+                            "answer: "
+                            text
+                      task
             in
               let
                 numbered =
@@ -117,7 +142,7 @@ run =
                           app
                             Task.fail$kI4P
                             let
-                              $n13 =
+                              $n1 =
                                 let
                                   $m0 =
                                     prim i32_lt
@@ -129,14 +154,14 @@ run =
                                   of
                                     Basics.True#0 ->
                                       let
-                                        $n12 =
+                                        $n0 =
                                           app
                                             String.intDigits
                                             i
                                       in
                                         prim str_append
                                           "-"
-                                          $n12
+                                          $n0
                                     Basics.False#1 ->
                                       app
                                         String.intDigits
@@ -146,7 +171,7 @@ run =
                             in
                               prim str_append
                                 "task "
-                                $n13
+                                $n1
                         Basics.False#1 ->
                           let
                             $m2 =
@@ -162,101 +187,69 @@ run =
                                   Task.succeed$kI4P
                                   i
                               Basics.False#1 ->
-                                let
-                                  $n20 =
-                                    app
-                                      say$kP
-                                      let
-                                        $n19 =
-                                          let
-                                            $m1 =
-                                              prim i32_lt
-                                                i
-                                                0i32
-                                          in
-                                            case
-                                              $m1
-                                            of
-                                              Basics.True#0 ->
-                                                let
-                                                  $n18 =
-                                                    app
-                                                      String.intDigits
-                                                      i
-                                                in
-                                                  prim str_append
-                                                    "-"
-                                                    $n18
-                                              Basics.False#1 ->
-                                                app
-                                                  String.intDigits
-                                                  prim i32_neg
-                                                    i
-
-                                      in
-                                        prim str_append
-                                          "ran "
-                                          $n19
-                                in
+                                app
+                                  Task.map$kUI4P
+                                  \$n4 ->
+                                    i
                                   app
-                                    Task.map$kUI4P
-                                    \$n21 ->
-                                      i
-                                    $n20
+                                    say$kP
+                                    let
+                                      $n6 =
+                                        let
+                                          $m1 =
+                                            prim i32_lt
+                                              i
+                                              0i32
+                                        in
+                                          case
+                                            $m1
+                                          of
+                                            Basics.True#0 ->
+                                              let
+                                                $n5 =
+                                                  app
+                                                    String.intDigits
+                                                    i
+                                              in
+                                                prim str_append
+                                                  "-"
+                                                  $n5
+                                            Basics.False#1 ->
+                                              app
+                                                String.intDigits
+                                                prim i32_neg
+                                                  i
+
+                                    in
+                                      prim str_append
+                                        "ran "
+                                        $n6
 
 
               in
                 let
                   section =
                     \name, task ->
-                      let
-                        $n22 =
-                          app
-                            write
-                            prim str_append
-                              "-- "
-                              name
-                      in
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          task
                         app
-                          Task.andThen$kUUP
-                          \$0 ->
-                            task
-                          $n22
+                          write
+                          prim str_append
+                            "-- "
+                            name
                 in
                   let
-                    $n24 =
-                      app
-                        Process.sleep
-                        0.0f64
                     yield$kP =
                       app
                         Task.onError$kUPP
                         Basics.never$kP
-                        $n24
+                        app
+                          Process.sleep
+                          0.0f64
                   in
                     let
-                      $n28 =
-                        app
-                          Process.spawn$kUUP
-                          app
-                            Task.andThen$kUUU
-                            \$0 ->
-                              app
-                                say$kU
-                                "the killed process ran on"
-                            blocked$kU
-                      $n30 =
-                        app
-                          Task.andThen$kPUP
-                          \id ->
-                            app
-                              Task.andThen$kUUP
-                              \$0 ->
-                                app
-                                  Process.kill$kP
-                                  id
-                              yield$kP
-                          $n28
                       kill =
                         app
                           Task.andThen$kUUP
@@ -264,7 +257,25 @@ run =
                             app
                               say$kP
                               "kill answered"
-                          $n30
+                          app
+                            Task.andThen$kPUP
+                            \id ->
+                              app
+                                Task.andThen$kUUP
+                                \$0 ->
+                                  app
+                                    Process.kill$kP
+                                    id
+                                yield$kP
+                            app
+                              Process.spawn$kUUP
+                              app
+                                Task.andThen$kUUU
+                                \$0 ->
+                                  app
+                                    say$kU
+                                    "the killed process ran on"
+                                blocked$kU
                     in
                       let
                         later$kPP =
@@ -280,7 +291,7 @@ run =
                             app
                               answer
                               let
-                                $n33 =
+                                $n7 =
                                   app
                                     Task.succeed$kPP
                                     \a, b, c, d ->
@@ -291,39 +302,39 @@ run =
                                           b
                                           c
                                           d
-                                $n34 =
+                                $n8 =
                                   app
                                     Task.andMap$kPPP
                                     app
                                       later$kPP
                                       "a"
-                                $n35 =
+                                $n9 =
                                   app
-                                    $n34
-                                    $n33
-                                $n36 =
+                                    $n8
+                                    $n7
+                                $n10 =
                                   app
                                     Task.andMap$kPPP
                                     app
                                       Task.succeed$kPP
                                       "b"
-                                $n37 =
+                                $n11 =
                                   app
-                                    $n36
-                                    $n35
-                                $n38 =
+                                    $n10
+                                    $n9
+                                $n12 =
                                   app
                                     Task.andMap$kPPP
                                     app
                                       later$kPP
                                       "c"
-                                $n39 =
+                                $n13 =
                                   app
-                                    $n38
-                                    $n37
+                                    $n12
+                                    $n11
                               in
                                 let
-                                  $n40 =
+                                  $n14 =
                                     app
                                       Task.andMap$kPPP
                                       app
@@ -331,65 +342,10 @@ run =
                                         "d"
                                 in
                                   app
-                                    $n40
-                                    $n39
+                                    $n14
+                                    $n13
                         in
                           let
-                            $n41 =
-                              app
-                                answer
-                                app
-                                  Task.map2$kPPPP
-                                  \a, b ->
-                                    prim str_append
-                                      a
-                                      b
-                                  app
-                                    Task.succeed$kPP
-                                    "a"
-                                  app
-                                    Task.succeed$kPP
-                                    "b"
-                            $n43 =
-                              app
-                                Task.andThen$kUUP
-                                \$0 ->
-                                  app
-                                    answer
-                                    app
-                                      Task.map2$kPPPP
-                                      \a, b ->
-                                        app
-                                          joined
-                                          array
-                                            a
-                                            b
-                                      app
-                                        later$kPP
-                                        "slow"
-                                      app
-                                        Task.succeed$kPP
-                                        "fast"
-                                $n41
-                            $n47 =
-                              app
-                                Task.andThen$kUUP
-                                \$0 ->
-                                  app
-                                    answer
-                                    app
-                                      Task.map2$kPPPP
-                                      \a, b ->
-                                        prim str_append
-                                          a
-                                          b
-                                      app
-                                        Task.succeed$kPP
-                                        "a"
-                                      app
-                                        Task.fail$kPP
-                                        "the second failed"
-                                $n43
                             map2 =
                               app
                                 Task.andThen$kUUP
@@ -402,69 +358,67 @@ run =
                                         prim str_append
                                           a
                                           b
-                                      let
-                                        $n45 =
-                                          app
-                                            later$kPP
-                                            "x"
-                                      in
+                                      app
+                                        Task.andThen$kPPP
+                                        Task.fail$kPP
                                         app
-                                          Task.andThen$kPPP
-                                          Task.fail$kPP
-                                          $n45
+                                          later$kPP
+                                          "x"
                                       app
                                         Task.fail$kPP
                                         "the earlier failure"
-                                $n47
-                          in
-                            let
-                              $n62 =
                                 app
-                                  answer
-                                  let
-                                    $n49 =
+                                  Task.andThen$kUUP
+                                  \$0 ->
+                                    app
+                                      answer
                                       app
-                                        later$kPP
-                                        "1"
-                                  in
-                                    let
-                                      $n50 =
+                                        Task.map2$kPPPP
+                                        \a, b ->
+                                          prim str_append
+                                            a
+                                            b
                                         app
                                           Task.succeed$kPP
-                                          "2"
-                                    in
-                                      let
-                                        $n51 =
+                                          "a"
+                                        app
+                                          Task.fail$kPP
+                                          "the second failed"
+                                  app
+                                    Task.andThen$kUUP
+                                    \$0 ->
+                                      app
+                                        answer
+                                        app
+                                          Task.map2$kPPPP
+                                          \a, b ->
+                                            app
+                                              joined
+                                              array
+                                                a
+                                                b
                                           app
                                             later$kPP
-                                            "3"
-                                      in
-                                        let
-                                          $n52 =
-                                            app
-                                              Task.succeed$kPP
-                                              \a, b, c ->
-                                                app
-                                                  joined
-                                                  array
-                                                    a
-                                                    b
-                                                    c
-                                          $n53 =
-                                            app
-                                              Task.andMap$kPPP
-                                              $n49
-                                              $n52
-                                          $n54 =
-                                            app
-                                              Task.andMap$kPPP
-                                              $n50
-                                              $n53
-                                        in
+                                            "slow"
                                           app
-                                            Task.andMap$kPPP
-                                            $n51
-                                            $n54
+                                            Task.succeed$kPP
+                                            "fast"
+                                    app
+                                      answer
+                                      app
+                                        Task.map2$kPPPP
+                                        \a, b ->
+                                          prim str_append
+                                            a
+                                            b
+                                        app
+                                          Task.succeed$kPP
+                                          "a"
+                                        app
+                                          Task.succeed$kPP
+                                          "b"
+                          in
+                            let
                               map3 =
                                 app
                                   Task.andThen$kUUP
@@ -472,24 +426,22 @@ run =
                                     app
                                       answer
                                       let
-                                        $n57 =
+                                        $n15 =
                                           app
                                             later$kPP
                                             "1"
                                       in
                                         let
-                                          $n55 =
-                                            app
-                                              later$kPP
-                                              "3"
-                                          $n58 =
+                                          $n16 =
                                             app
                                               Task.andThen$kPPP
                                               Task.fail$kPP
-                                              $n55
+                                              app
+                                                later$kPP
+                                                "3"
                                         in
                                           let
-                                            $n59 =
+                                            $n17 =
                                               app
                                                 Task.succeed$kPP
                                                 \a, b, c ->
@@ -499,120 +451,128 @@ run =
                                                       a
                                                       b
                                                       c
-                                            $n60 =
+                                            $n18 =
                                               app
                                                 Task.andMap$kPPP
-                                                $n57
-                                                $n59
-                                            $n61 =
+                                                $n15
+                                                $n17
+                                            $n19 =
                                               app
                                                 Task.andMap$kPPP
                                                 blockedString$kP
-                                                $n60
+                                                $n18
                                           in
                                             app
                                               Task.andMap$kPPP
-                                              $n58
-                                              $n61
-                                  $n62
-                            in
-                              let
-                                $n74 =
+                                              $n16
+                                              $n19
                                   app
                                     answer
                                     let
-                                      $n66 =
+                                      $n20 =
                                         app
-                                          Task.sequence$kPP
-                                          array
+                                          later$kPP
+                                          "1"
                                     in
-                                      app
-                                        Task.map$kPPP
-                                        \xs ->
-                                          let
-                                            $n64 =
-                                              app
-                                                joined
-                                                xs
-                                            $n65 =
-                                              prim str_append
-                                                $n64
-                                                "]"
-                                          in
-                                            prim str_append
-                                              "["
-                                              $n65
-                                        $n66
-                                $n108 =
-                                  app
-                                    Task.andThen$kUUP
-                                    \$0 ->
-                                      app
-                                        answer
-                                        let
-                                          $n72 =
-                                            app
-                                              Task.sequence$kPP
-                                              array
-                                                let
-                                                  $n68 =
-                                                    app
-                                                      say$kP
-                                                      "one"
-                                                in
-                                                  app
-                                                    Task.map$kUPP
-                                                    \$0 ->
-                                                      "1"
-                                                    $n68
-                                                app
-                                                  later$kPP
-                                                  "2"
-                                                let
-                                                  $n70 =
-                                                    app
-                                                      say$kP
-                                                      "three"
-                                                in
-                                                  app
-                                                    Task.map$kUPP
-                                                    \$0 ->
-                                                      "3"
-                                                    $n70
-                                        in
+                                      let
+                                        $n21 =
                                           app
-                                            Task.map$kPPP
-                                            joined
-                                            $n72
-                                    $n74
-                                $n116 =
+                                            Task.succeed$kPP
+                                            "2"
+                                      in
+                                        let
+                                          $n22 =
+                                            app
+                                              later$kPP
+                                              "3"
+                                        in
+                                          let
+                                            $n23 =
+                                              app
+                                                Task.succeed$kPP
+                                                \a, b, c ->
+                                                  app
+                                                    joined
+                                                    array
+                                                      a
+                                                      b
+                                                      c
+                                            $n24 =
+                                              app
+                                                Task.andMap$kPPP
+                                                $n20
+                                                $n23
+                                            $n25 =
+                                              app
+                                                Task.andMap$kPPP
+                                                $n21
+                                                $n24
+                                          in
+                                            app
+                                              Task.andMap$kPPP
+                                              $n22
+                                              $n25
+                            in
+                              let
+                                sequence =
                                   app
                                     Task.andThen$kUUP
                                     \$0 ->
                                       app
                                         answer
-                                        let
-                                          $n106 =
-                                            app
-                                              Task.sequence$kI4P
+                                        app
+                                          Task.map$kPPP
+                                          \xs ->
+                                            let
+                                              $n26 =
+                                                prim arr_length
+                                                  xs
+                                            in
                                               let
-                                                $n76 =
-                                                  Task.succeed$kI4P
+                                                $m4 =
+                                                  prim i32_lt
+                                                    $n26
+                                                    0i32
                                               in
-                                                let
-                                                  $n78 =
+                                                case
+                                                  $m4
+                                                of
+                                                  Basics.True#0 ->
+                                                    let
+                                                      $n27 =
+                                                        app
+                                                          String.intDigits
+                                                          $n26
+                                                    in
+                                                      prim str_append
+                                                        "-"
+                                                        $n27
+                                                  Basics.False#1 ->
                                                     app
-                                                      Array.initializeHelp$kP
-                                                      $n76
-                                                      0i32
-                                                      0i32
-                                                      1001i32
-                                                      prim tr_new
-                                                        1001i32
-                                                in
-                                                  prim tr_to_array
-                                                    $n78
-                                        in
+                                                      String.intDigits
+                                                      prim i32_neg
+                                                        $n26
+
+                                          app
+                                            Task.sequence$kI4P
+                                            let
+                                              $n29 =
+                                                app
+                                                  Array.initializeHelp$kP
+                                                  numbered
+                                                  0i32
+                                                  0i32
+                                                  1001i32
+                                                  prim tr_new
+                                                    1001i32
+                                            in
+                                              prim tr_to_array
+                                                $n29
+                                    app
+                                      Task.andThen$kUUP
+                                      \$0 ->
+                                        app
+                                          answer
                                           app
                                             Task.map$kPPP
                                             \xs ->
@@ -620,52 +580,14 @@ run =
                                                 joined
                                                 array
                                                   let
-                                                    $n79 =
+                                                    $n30 =
                                                       prim arr_length
                                                         xs
                                                   in
                                                     let
-                                                      $m4 =
-                                                        prim i32_lt
-                                                          $n79
-                                                          0i32
-                                                    in
-                                                      case
-                                                        $m4
-                                                      of
-                                                        Basics.True#0 ->
-                                                          let
-                                                            $n80 =
-                                                              app
-                                                                String.intDigits
-                                                                $n79
-                                                          in
-                                                            prim str_append
-                                                              "-"
-                                                              $n80
-                                                        Basics.False#1 ->
-                                                          app
-                                                            String.intDigits
-                                                            prim i32_neg
-                                                              $n79
-
-                                                  let
-                                                    $n81 =
-                                                      Basics.$i$Num$Int$add
-                                                    $n82 =
-                                                      app
-                                                        Array.foldlHelp$kI4I4
-                                                        $n81
-                                                        0i32
-                                                        xs
-                                                        0i32
-                                                        prim arr_length
-                                                          xs
-                                                  in
-                                                    let
                                                       $m5 =
                                                         prim i32_lt
-                                                          $n82
+                                                          $n30
                                                           0i32
                                                     in
                                                       case
@@ -673,31 +595,66 @@ run =
                                                       of
                                                         Basics.True#0 ->
                                                           let
-                                                            $n83 =
+                                                            $n31 =
                                                               app
                                                                 String.intDigits
-                                                                $n82
+                                                                $n30
                                                           in
                                                             prim str_append
                                                               "-"
-                                                              $n83
+                                                              $n31
                                                         Basics.False#1 ->
                                                           app
                                                             String.intDigits
                                                             prim i32_neg
-                                                              $n82
+                                                              $n30
 
                                                   let
-                                                    $n84 =
+                                                    $n32 =
+                                                      app
+                                                        Case.foldlHelp$q77
+                                                        0i32
+                                                        xs
+                                                        0i32
+                                                        prim arr_length
+                                                          xs
+                                                  in
+                                                    let
+                                                      $m6 =
+                                                        prim i32_lt
+                                                          $n32
+                                                          0i32
+                                                    in
+                                                      case
+                                                        $m6
+                                                      of
+                                                        Basics.True#0 ->
+                                                          let
+                                                            $n33 =
+                                                              app
+                                                                String.intDigits
+                                                                $n32
+                                                          in
+                                                            prim str_append
+                                                              "-"
+                                                              $n33
+                                                        Basics.False#1 ->
+                                                          app
+                                                            String.intDigits
+                                                            prim i32_neg
+                                                              $n32
+
+                                                  let
+                                                    $n34 =
                                                       prim arr_length
                                                         xs
-                                                    $n87 =
+                                                    $n37 =
                                                       prim i32_lt
                                                         0i32
-                                                        $n84
-                                                    $n88 =
+                                                        $n34
+                                                    $n38 =
                                                       case
-                                                        $n87
+                                                        $n37
                                                       of
                                                         Basics.True#0 ->
                                                           Maybe.Just#0
@@ -707,57 +664,57 @@ run =
                                                         Basics.False#1 ->
                                                           Maybe.Nothing#1
 
-                                                    $n90 =
+                                                    $n40 =
                                                       case
-                                                        $n88
+                                                        $n38
                                                       of
                                                         (Maybe.Just#0 _) ->
                                                           case
-                                                            $n88
+                                                            $n38
                                                           of
-                                                            (Maybe.Just#0 $n89) ->
-                                                              $n89
+                                                            (Maybe.Just#0 $n39) ->
+                                                              $n39
 
                                                         Maybe.Nothing#1 ->
                                                           -1i32
 
                                                   in
                                                     let
-                                                      $m6 =
+                                                      $m7 =
                                                         prim i32_lt
-                                                          $n90
+                                                          $n40
                                                           0i32
                                                     in
                                                       case
-                                                        $m6
+                                                        $m7
                                                       of
                                                         Basics.True#0 ->
                                                           let
-                                                            $n91 =
+                                                            $n41 =
                                                               app
                                                                 String.intDigits
-                                                                $n90
+                                                                $n40
                                                           in
                                                             prim str_append
                                                               "-"
-                                                              $n91
+                                                              $n41
                                                         Basics.False#1 ->
                                                           app
                                                             String.intDigits
                                                             prim i32_neg
-                                                              $n90
+                                                              $n40
 
                                                   let
-                                                    $n92 =
+                                                    $n42 =
                                                       prim arr_length
                                                         xs
-                                                    $n95 =
+                                                    $n45 =
                                                       prim i32_lt
                                                         1000i32
-                                                        $n92
-                                                    $n96 =
+                                                        $n42
+                                                    $n46 =
                                                       case
-                                                        $n95
+                                                        $n45
                                                       of
                                                         Basics.True#0 ->
                                                           Maybe.Just#0
@@ -767,176 +724,171 @@ run =
                                                         Basics.False#1 ->
                                                           Maybe.Nothing#1
 
-                                                    $n98 =
+                                                    $n48 =
                                                       case
-                                                        $n96
+                                                        $n46
                                                       of
                                                         (Maybe.Just#0 _) ->
                                                           case
-                                                            $n96
+                                                            $n46
                                                           of
-                                                            (Maybe.Just#0 $n97) ->
-                                                              $n97
+                                                            (Maybe.Just#0 $n47) ->
+                                                              $n47
 
                                                         Maybe.Nothing#1 ->
                                                           -1i32
 
                                                   in
                                                     let
-                                                      $m7 =
+                                                      $m8 =
                                                         prim i32_lt
-                                                          $n98
+                                                          $n48
                                                           0i32
                                                     in
                                                       case
-                                                        $m7
+                                                        $m8
                                                       of
                                                         Basics.True#0 ->
                                                           let
-                                                            $n99 =
+                                                            $n49 =
                                                               app
                                                                 String.intDigits
-                                                                $n98
+                                                                $n48
                                                           in
                                                             prim str_append
                                                               "-"
-                                                              $n99
+                                                              $n49
                                                         Basics.False#1 ->
                                                           app
                                                             String.intDigits
                                                             prim i32_neg
-                                                              $n98
+                                                              $n48
 
                                                   let
-                                                    $n100 =
+                                                    $n50 =
                                                       Basics.identity$kI4
-                                                    $n102 =
+                                                    $n52 =
                                                       app
                                                         Array.initializeHelp$kI4
-                                                        $n100
+                                                        $n50
                                                         0i32
                                                         0i32
                                                         1001i32
                                                         prim tr_new
                                                           1001i32
-                                                    $n103 =
+                                                    $n53 =
                                                       prim tr_to_array
-                                                        $n102
+                                                        $n52
                                                   in
                                                     let
-                                                      $n104 =
+                                                      $n54 =
                                                         prim arr_length
                                                           xs
                                                     in
                                                       let
-                                                        $n105 =
+                                                        $n55 =
                                                           prim arr_length
-                                                            $n103
+                                                            $n53
                                                       in
                                                         let
-                                                          $m9 =
+                                                          $m10 =
                                                             let
-                                                              $m8 =
+                                                              $m9 =
                                                                 prim i32_eq
-                                                                  $n104
-                                                                  $n105
+                                                                  $n54
+                                                                  $n55
                                                             in
                                                               case
-                                                                $m8
+                                                                $m9
                                                               of
                                                                 Basics.True#0 ->
                                                                   app
                                                                     Array.eqFrom$s33d80685
                                                                     0i32
                                                                     xs
-                                                                    $n103
+                                                                    $n53
                                                                 Basics.False#1 ->
                                                                   Basics.False#1
 
                                                         in
                                                           case
-                                                            $m9
+                                                            $m10
                                                           of
                                                             Basics.True#0 ->
                                                               "in order"
                                                             Basics.False#1 ->
                                                               "out of order"
 
-                                            $n106
-                                    $n108
-                                sequence =
-                                  app
-                                    Task.andThen$kUUP
-                                    \$0 ->
-                                      app
-                                        answer
-                                        let
-                                          $n114 =
                                             app
                                               Task.sequence$kI4P
                                               let
-                                                $n111 =
-                                                  app
-                                                    Array.initializeHelp$kP
-                                                    numbered
-                                                    0i32
-                                                    0i32
-                                                    1001i32
-                                                    prim tr_new
-                                                      1001i32
+                                                $n56 =
+                                                  Task.succeed$kI4P
                                               in
-                                                prim tr_to_array
-                                                  $n111
-                                        in
+                                                let
+                                                  $n58 =
+                                                    app
+                                                      Array.initializeHelp$kP
+                                                      $n56
+                                                      0i32
+                                                      0i32
+                                                      1001i32
+                                                      prim tr_new
+                                                        1001i32
+                                                in
+                                                  prim tr_to_array
+                                                    $n58
+                                      app
+                                        Task.andThen$kUUP
+                                        \$0 ->
+                                          app
+                                            answer
+                                            app
+                                              Task.map$kPPP
+                                              joined
+                                              app
+                                                Task.sequence$kPP
+                                                array
+                                                  app
+                                                    Task.map$kUPP
+                                                    \$0 ->
+                                                      "1"
+                                                    app
+                                                      say$kP
+                                                      "one"
+                                                  app
+                                                    later$kPP
+                                                    "2"
+                                                  app
+                                                    Task.map$kUPP
+                                                    \$0 ->
+                                                      "3"
+                                                    app
+                                                      say$kP
+                                                      "three"
+                                        app
+                                          answer
                                           app
                                             Task.map$kPPP
                                             \xs ->
                                               let
-                                                $n112 =
-                                                  prim arr_length
+                                                $n59 =
+                                                  app
+                                                    joined
                                                     xs
+                                                $n60 =
+                                                  prim str_append
+                                                    $n59
+                                                    "]"
                                               in
-                                                let
-                                                  $m10 =
-                                                    prim i32_lt
-                                                      $n112
-                                                      0i32
-                                                in
-                                                  case
-                                                    $m10
-                                                  of
-                                                    Basics.True#0 ->
-                                                      let
-                                                        $n113 =
-                                                          app
-                                                            String.intDigits
-                                                            $n112
-                                                      in
-                                                        prim str_append
-                                                          "-"
-                                                          $n113
-                                                    Basics.False#1 ->
-                                                      app
-                                                        String.intDigits
-                                                        prim i32_neg
-                                                          $n112
-
-                                            $n114
-                                    $n116
+                                                prim str_append
+                                                  "["
+                                                  $n60
+                                            app
+                                              Task.sequence$kPP
+                                              array
                               in
                                 let
-                                  $n118 =
-                                    app
-                                      Process.spawn$kUUP
-                                      app
-                                        say$kU
-                                        "the spawned process ran"
-                                  $n120 =
-                                    app
-                                      Task.andThen$kPUP
-                                      \$0 ->
-                                        yield$kP
-                                      $n118
                                   spawn =
                                     app
                                       Task.andThen$kUUP
@@ -944,33 +896,30 @@ run =
                                         app
                                           say$kP
                                           "main was woken"
-                                      $n120
+                                      app
+                                        Task.andThen$kPUP
+                                        \$0 ->
+                                          yield$kP
+                                        app
+                                          Process.spawn$kUUP
+                                          app
+                                            say$kU
+                                            "the spawned process ran"
                                 in
-                                  let
-                                    $n122 =
+                                  app
+                                    Task.andThen$kUUP
+                                    \$0 ->
                                       app
                                         section
-                                        "map2"
-                                        map2
-                                    $n124 =
-                                      app
-                                        Task.andThen$kUUP
-                                        \$0 ->
-                                          app
-                                            section
-                                            "map3"
-                                            map3
-                                        $n122
-                                    $n126 =
-                                      app
-                                        Task.andThen$kUUP
-                                        \$0 ->
-                                          app
-                                            section
-                                            "andMap"
-                                            andMap
-                                        $n124
-                                    $n128 =
+                                        "kill"
+                                        kill
+                                    app
+                                      Task.andThen$kUUP
+                                      \$0 ->
+                                        app
+                                          section
+                                          "spawn"
+                                          spawn
                                       app
                                         Task.andThen$kUUP
                                         \$0 ->
@@ -978,23 +927,22 @@ run =
                                             section
                                             "sequence"
                                             sequence
-                                        $n126
-                                    $n130 =
-                                      app
-                                        Task.andThen$kUUP
-                                        \$0 ->
-                                          app
-                                            section
-                                            "spawn"
-                                            spawn
-                                        $n128
-                                  in
-                                    app
-                                      Task.andThen$kUUP
-                                      \$0 ->
                                         app
-                                          section
-                                          "kill"
-                                          kill
-                                      $n130
+                                          Task.andThen$kUUP
+                                          \$0 ->
+                                            app
+                                              section
+                                              "andMap"
+                                              andMap
+                                          app
+                                            Task.andThen$kUUP
+                                            \$0 ->
+                                              app
+                                                section
+                                                "map3"
+                                                map3
+                                            app
+                                              section
+                                              "map2"
+                                              map2
 

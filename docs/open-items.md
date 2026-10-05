@@ -6475,7 +6475,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       lambda first, then this counted again; D576, where the owner lives;
       D577, `core-wire`'s unions swapped (built, §IP9.1); D578, an array
       transient registered, below.*
-- [ ] **A pass that specialises a fold on its lambda** (D575,
+      *Built 2026-10-05 for `Dict` (`m3-fold.md` §FL10, `m3-inplace.md`
+      §IP10; D582, D583), over the fold pass below: `map_sum`, `word_count`
+      and `cache` 0.95, 1.08 and 2.34 s to 0.61, 0.76 and 0.88 natively, and
+      1.48, 2.56 and 4.24 to 1.20, 2.15 and 1.91 on node; the self-compile and
+      `geng fmt` unmoved. The family stays open: the items below are its next
+      cases.*
+- [x] **A pass that specialises a fold on its lambda** (D575,
       `m3-inplace.md` §IP9): `Array.foldl`, `indexedFoldl`, `foldr` and
       `Dict.foldl` at a lambda or known function become loops of their own.
       Survey first: the call sites it reaches in `bench/memory`'s seven
@@ -6493,6 +6499,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Decided 2026-10-04 (§FL9): D579, the pass for the six folds, built
       with the transient; D580, #90 fixed first (below); D581, the pass
       opens its own wrapper copies.*
+      *Built 2026-10-05 (§FL10), with the `Dict` transient: every fold site
+      in the self-compile (78) and `geng fmt` (114) reached, 65 and 112 of
+      them by opening `Array.foldl` where it is called; 9.8% and 9.0% more
+      JavaScript, 3.0% and 4.3% less native text.*
 - [x] **A closure made in a self-tail-recursive loop shares the loop's
       variables on JavaScript** (`m3-fold.md` §FL6): the backend writes the
       loop as `while (true)` with the body's `let`s as `var`s and the
@@ -6528,6 +6538,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the inliner. The inliner's opening of `Array.get`'s body under a nested
       constructor pattern gives the inner `Maybe Int` the wrong shape. No
       corpus case holds it yet.
+- [ ] **A `Set` threaded through a loop is not updated in place**
+      (`m3-fold.md` §FL10.4): `Set.set` and `Set.remove` wrap `Dict.set` and
+      `Dict.remove` and are not twins, so D583's rule refuses a loop over a
+      `Set`; the self-compile's `Link` loops are `Set` loops. Twins for
+      `Set`'s two, or a rule that sees through the wrapper, and the census
+      again.
+- [ ] **A loop bound by a `let` is not taken by the transient pass**
+      (§FL10.4): D583's rule is checked on top-level functions only, so `let
+      go i d = … in go 0 Dict.empty` keeps every version. Extend it to a
+      `let` group that calls itself, measured on a program that has one.
+- [ ] **A `Dict` in a record or `Result` accumulator** (§IP2's 32% of the
+      self-compile's `Dict` bytes then): D583 follows a version only as
+      itself. A version as a field of a record built and taken apart in the
+      same loop is the next case, and the array transient's (D578) first
+      one too.
+- [ ] **The colour mask costs persistent `Dict` code 3% natively**
+      (§FL10.8): `cache` with neither pass 2.32–2.34 s against 2.26–2.27
+      before the mask. It is what a `Dict` loop the transient does not take
+      pays; the three items above shrink that set. Measure again on a
+      program whose `Dict` work is all persistent before anything else.
 - [ ] **An array transient the compiler inserts** (D578, §IP6): registered,
       not surveyed until D575's pass exists. The large programs' array bytes
       are pushes into arrays held in a fold's record or `Result`

@@ -95,6 +95,7 @@ type alias Found =
     , strings : Set String
     , adapters : Dict String Sig
     , tasks : Set String
+    , dicts : Dict String { op : String, ctor : Low.Ctor }
     }
 
 
@@ -111,6 +112,7 @@ nothingFound =
     , strings = Set.empty
     , adapters = Dict.empty
     , tasks = Set.empty
+    , dicts = Dict.empty
     }
 
 
@@ -149,6 +151,12 @@ collect expr found =
 
                 Low.XPayload p ->
                     { found | ctors = Dict.set (ctorStruct p.ctor) p.ctor found.ctors }
+
+                Low.XDict d ->
+                    { found
+                        | ctors = Dict.set (ctorStruct d.ctor) d.ctor found.ctors
+                        , dicts = Dict.set (dictHelperName d.op d.ctor) { op = d.op, ctor = d.ctor } found.dicts
+                    }
 
                 Low.XClosure c ->
                     if Dict.member c.fun.name found.lifted then
@@ -286,6 +294,9 @@ shallowChildren expr =
 
         Low.XPrim p ->
             p.args
+
+        Low.XDict d ->
+            d.args
 
         Low.XApply a ->
             Array.pushFirst a.fn a.args
@@ -501,6 +512,7 @@ program options low =
             , "\n/* allocation sites: every one calls geng_alloc or geng_alloc_atomic (D488) */\n"
             , String.join "" (Array.map recordMaker (Dict.values found.records))
             , String.join "" (Array.map ctorMaker (Dict.values found.ctors |> Array.keepIf (\c -> Array.length c.fields > 0)))
+            , String.join "" (Array.map dictHelper (Dict.values found.dicts))
             , String.join "" (Array.map maker (Dict.values found.lifted |> Array.keepIf (\f -> Array.length f.captures > 0)))
             , String.join "" (Array.map paps closable)
             , "\n/* the adapters the runtime calls a Geng function through (D507) */\n"
@@ -1492,6 +1504,93 @@ ctorMaker c =
         ++ "    return geng_it;\n}\n\n"
 
 
+{-| D582's helpers for a `Dict` node at one layout (`m3-fold.md` §FL10):
+`dict_node`, `dict_edit` and `dict_edit_value`, by the node's struct. The
+fields are the flat record's, in Core's order: the colour, the key, the two
+subtrees, the value. A node's colour field carries its owner above the colour
+bit (D576), and every read of a colour elsewhere is masked (`Low.XPayload`'s
+`mask`). Owner 0 is no loop's, so nothing is written under it.
+
+A node written in place may be old while what is written into it is young,
+so each pointer written goes through the nursery's barrier, as an `Array`
+transient's does (D565); a subtree that comes back the same pointer is not
+written at all. -}
+dictHelperName : String -> Low.Ctor -> String
+dictHelperName op ctor =
+    "geng_dict_" ++ op ++ "_" ++ ctorStruct ctor
+
+
+dictHelper : { op : String, ctor : Low.Ctor } -> String
+dictHelper d =
+    let
+        c =
+            d.ctor
+
+        struct =
+            "struct " ++ ctorStruct c
+
+        shapeAt i =
+            Maybe.withDefault Low.P (Array.get i c.fields)
+
+        make color key left right val =
+            "geng_new_" ++ ctorStruct c ++ "(" ++ String.join ", " [ color, key, left, right, val ] ++ ")"
+
+        stamp color =
+            "(int32_t) (((uint32_t) (" ++ color ++ ") & 1u) | ((uint32_t) o << 1))"
+
+        owned =
+            "o != 0 && (int32_t) ((uint32_t) n->f0 >> 1) == o"
+
+        name =
+            dictHelperName d.op c
+
+        valueBarrier =
+            when shapeAt 4 is
+                Low.P ->
+                    "        geng_write_barrier(n, &n->f4, (void *) v);\n"
+
+                _ ->
+                    ""
+    in
+    when d.op is
+        "node" ->
+            "GENG_UNUSED static void *"
+                ++ name
+                ++ "("
+                ++ params [ "int32_t o", "int32_t c", decl (shapeAt 1) "k", decl (shapeAt 4) "v", "void *l", "void *r" ]
+                ++ ") {\n    return "
+                ++ make (stamp "c") "k" "l" "r" "v"
+                ++ ";\n}\n\n"
+
+        "edit" ->
+            "GENG_UNUSED static void *"
+                ++ name
+                ++ "(int32_t o, void *node, int32_t c, void *l, void *r) {\n    "
+                ++ struct
+                ++ " *n = node;\n    if ("
+                ++ owned
+                ++ ") {\n        n->f0 = "
+                ++ stamp "c"
+                ++ ";\n        if (n->f2 != l) {\n            n->f2 = l;\n            geng_write_barrier(n, &n->f2, l);\n        }\n        if (n->f3 != r) {\n            n->f3 = r;\n            geng_write_barrier(n, &n->f3, r);\n        }\n        return n;\n    }\n    if ((n->f0 & 1) == c && n->f2 == l && n->f3 == r)\n        return n;\n    return "
+                ++ make (stamp "c") "n->f1" "l" "r" "n->f4"
+                ++ ";\n}\n\n"
+
+        _ ->
+            "GENG_UNUSED static void *"
+                ++ name
+                ++ "("
+                ++ params [ "int32_t o", "void *node", decl (shapeAt 4) "v" ]
+                ++ ") {\n    "
+                ++ struct
+                ++ " *n = node;\n    if ("
+                ++ owned
+                ++ ") {\n        n->f4 = v;\n"
+                ++ valueBarrier
+                ++ "        return n;\n    }\n    return "
+                ++ make (stamp "n->f0") "n->f1" "n->f2" "n->f3" "v"
+                ++ ";\n}\n\n"
+
+
 -- STATEMENTS
 
 
@@ -1958,6 +2057,13 @@ value ctx ind expr =
             in
             { pre = a.pre, v = primName ctx.options p.name { args = p.argShapes, result = p.shape } ++ "(" ++ params a.vs ++ ")" }
 
+        Low.XDict d ->
+            let
+                a =
+                    all d.args
+            in
+            { pre = a.pre, v = dictHelperName d.op d.ctor ++ "(" ++ params a.vs ++ ")" }
+
         Low.XApply ap ->
             let
                 f =
@@ -2028,7 +2134,14 @@ value ctx ind expr =
                 o =
                     value ctx ind p.on
             in
-            { pre = o.pre, v = "((struct " ++ ctorStruct p.ctor ++ " *) " ++ o.v ++ ")->f" ++ String.fromInt p.index }
+            { pre = o.pre
+            , v =
+                if p.mask then
+                    "(((struct " ++ ctorStruct p.ctor ++ " *) " ++ o.v ++ ")->f" ++ String.fromInt p.index ++ " & 1)"
+
+                else
+                    "((struct " ++ ctorStruct p.ctor ++ " *) " ++ o.v ++ ")->f" ++ String.fromInt p.index
+            }
 
         Low.XArrayLength a ->
             let

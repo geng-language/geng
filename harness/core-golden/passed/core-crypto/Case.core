@@ -23,6 +23,60 @@ failsWith =
       \$0 ->
         what
 
+foldlHelp$q77 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never String.String), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q77 =
+  \$q78, acc, array, index, len ->
+    join
+      $t0 =
+        \$q78, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q82 =
+                    prim arr_get
+                      array
+                      index
+                  $q83 =
+                    acc
+                  $q85 =
+                    app
+                      Task.andThen
+                      \$q84 ->
+                        app
+                          Task.andThen
+                          $q78
+                          $q82
+                      $q83
+                  $q86 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q78
+                    $q85
+                    array
+                    $q86
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q78
+        acc
+        array
+        index
+        len
+
 generatedAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 generatedAes =
   \context ->
@@ -30,15 +84,15 @@ generatedAes =
       Task.map
       \raw ->
         let
-          $n3 =
+          $n0 =
             app
               Bytes.length
               raw
-          $n5 =
+          $n2 =
             let
               $m0 =
                 prim i32_lt
-                  $n3
+                  $n0
                   0i32
             in
               case
@@ -46,23 +100,23 @@ generatedAes =
               of
                 Basics.True#0 ->
                   let
-                    $n4 =
+                    $n1 =
                       app
                         String.intDigits
-                        $n3
+                        $n0
                   in
                     prim str_append
                       "-"
-                      $n4
+                      $n1
                 Basics.False#1 ->
                   app
                     String.intDigits
                     prim i32_neg
-                      $n3
+                      $n0
 
         in
           prim str_append
-            $n5
+            $n2
             " bytes"
       app
         Case.failsWith
@@ -71,7 +125,7 @@ generatedAes =
           Task.andThen
           Crypto.exportAesCtrKeyAsRaw
           let
-            $n0 =
+            $n3 =
               record
                 .extractable =
                   Crypto.CanBeExtracted#0
@@ -79,14 +133,14 @@ generatedAes =
                   Crypto.AesLength192#1
           in
             case
-              $n0
+              $n3
             of
-              { extractable = $n1, length = $n2 } ->
+              { extractable = $n4, length = $n5 } ->
                 app
                   Crypto.hostGenerateAesKey
                   "AES-CTR"
                   case
-                    $n2
+                    $n5
                   of
                     Crypto.AesLength128#0 ->
                       128i32
@@ -96,7 +150,7 @@ generatedAes =
                       256i32
 
                   case
-                    $n1
+                    $n4
                   of
                     Crypto.CanBeExtracted#0 ->
                       Basics.True#0
@@ -558,26 +612,26 @@ row =
         app
           Task.succeed
           let
-            $n1 =
+            $n0 =
               prim str_append
                 ": fails, "
                 err
           in
             prim str_append
               name
-              $n1
+              $n0
       app
         Task.map
         \answer ->
           let
-            $n0 =
+            $n1 =
               prim str_append
                 ": "
                 answer
           in
             prim str_append
               name
-              $n0
+              $n1
         task
 
 rsaParams : { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, modulusLength : Basics.Int }
@@ -606,15 +660,15 @@ rsaOaep =
                   Task.map
                   \withoutLabel ->
                     let
-                      $n14 =
+                      $n0 =
                         app
                           Bytes.length
                           cipher
-                      $n21 =
+                      $n7 =
                         let
                           $m0 =
                             prim i32_lt
-                              $n14
+                              $n0
                               0i32
                         in
                           case
@@ -622,21 +676,21 @@ rsaOaep =
                           of
                             Basics.True#0 ->
                               let
-                                $n15 =
+                                $n1 =
                                   app
                                     String.intDigits
-                                    $n14
+                                    $n0
                               in
                                 prim str_append
                                   "-"
-                                  $n15
+                                  $n1
                             Basics.False#1 ->
                               app
                                 String.intDigits
                                 prim i32_neg
-                                  $n14
+                                  $n0
 
-                      $n16 =
+                      $n2 =
                         let
                           $m1 =
                             prim str_utf8_valid
@@ -652,40 +706,40 @@ rsaOaep =
                             Basics.False#1 ->
                               Maybe.Nothing#1
 
-                      $n18 =
+                      $n4 =
                         case
-                          $n16
+                          $n2
                         of
                           (Maybe.Just#0 _) ->
                             case
-                              $n16
+                              $n2
                             of
-                              (Maybe.Just#0 $n17) ->
-                                $n17
+                              (Maybe.Just#0 $n3) ->
+                                $n3
 
                           Maybe.Nothing#1 ->
                             "not UTF-8"
 
-                      $n19 =
+                      $n5 =
                         prim str_append
                           ", without the label: "
                           withoutLabel
-                      $n20 =
+                      $n6 =
                         prim str_append
-                          $n18
-                          $n19
-                      $n22 =
+                          $n4
+                          $n5
+                      $n8 =
                         prim str_append
                           "-byte ciphertext, back: "
-                          $n20
-                      $n23 =
+                          $n6
+                      $n9 =
                         prim str_append
-                          $n21
-                          $n22
+                          $n7
+                          $n8
                     in
                       prim str_append
                         "a "
-                        $n23
+                        $n9
                   app
                     Task.onError
                     \$0 ->
@@ -726,7 +780,7 @@ rsaOaep =
                 Case.failsWith
                 "decrypt"
                 let
-                  $n6 =
+                  $n14 =
                     record
                       .label =
                         Maybe.Just#0
@@ -735,27 +789,27 @@ rsaOaep =
                             "label"
                 in
                   let
-                    $n7 =
+                    $n15 =
                       access .privateKey
                         pair
                   in
                     case
-                      $n6
+                      $n14
                     of
-                      { label = $n8 } ->
+                      { label = $n16 } ->
                         case
-                          $n7
+                          $n15
                         of
-                          (Crypto.PrivateKey#0 (Crypto.Key#0 { key = $n9 })) ->
+                          (Crypto.PrivateKey#0 (Crypto.Key#0 { key = $n17 })) ->
                             app
                               Crypto.hostDecryptWithRsaOaep
-                              $n8
-                              $n9
+                              $n16
+                              $n17
                               cipher
 
 
           let
-            $n1 =
+            $n18 =
               record
                 .label =
                   Maybe.Just#0
@@ -764,34 +818,34 @@ rsaOaep =
                       "label"
           in
             let
-              $n2 =
+              $n19 =
                 access .publicKey
                   pair
             in
               let
-                $n3 =
+                $n20 =
                   Case.message
               in
                 case
-                  $n1
+                  $n18
                 of
-                  { label = $n4 } ->
+                  { label = $n21 } ->
                     case
-                      $n2
+                      $n19
                     of
-                      (Crypto.PublicKey#0 (Crypto.Key#0 { key = $n5 })) ->
+                      (Crypto.PublicKey#0 (Crypto.Key#0 { key = $n22 })) ->
                         app
                           Crypto.hostEncryptWithRsaOaep
-                          $n4
-                          $n5
-                          $n3
+                          $n21
+                          $n22
+                          $n20
 
 
       app
         Case.failsWith
         "generate"
         let
-          $n0 =
+          $n23 =
             Case.rsaParams
         in
           app
@@ -800,7 +854,7 @@ rsaOaep =
             array
               "encrypt"
               "decrypt"
-            $n0
+            $n23
 
 rsaOaepJwk : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaOaepJwk =
@@ -812,7 +866,7 @@ rsaOaepJwk =
           Task.map
           \plain ->
             let
-              $n11 =
+              $n0 =
                 let
                   $m0 =
                     prim str_utf8_valid
@@ -828,16 +882,16 @@ rsaOaepJwk =
                     Basics.False#1 ->
                       Maybe.Nothing#1
 
-              $n13 =
+              $n2 =
                 case
-                  $n11
+                  $n0
                 of
                   (Maybe.Just#0 _) ->
                     case
-                      $n11
+                      $n0
                     of
-                      (Maybe.Just#0 $n12) ->
-                        $n12
+                      (Maybe.Just#0 $n1) ->
+                        $n1
 
                   Maybe.Nothing#1 ->
                     "not UTF-8"
@@ -845,42 +899,13 @@ rsaOaepJwk =
             in
               prim str_append
                 "encrypts for the private key, back: "
-                $n13
+                $n2
           app
             Task.andThen
             \cipher ->
               app
                 Case.failsWith
                 "decrypt"
-                let
-                  $n7 =
-                    record
-                      .label =
-                        Maybe.Nothing#1
-                in
-                  let
-                    $n8 =
-                      access .privateKey
-                        pair
-                  in
-                    case
-                      $n7
-                    of
-                      { label = $n9 } ->
-                        case
-                          $n8
-                        of
-                          (Crypto.PrivateKey#0 (Crypto.Key#0 { key = $n10 })) ->
-                            app
-                              Crypto.hostDecryptWithRsaOaep
-                              $n9
-                              $n10
-                              cipher
-
-
-            app
-              Task.andThen
-              \public ->
                 let
                   $n3 =
                     record
@@ -889,21 +914,50 @@ rsaOaepJwk =
                 in
                   let
                     $n4 =
-                      Case.message
+                      access .privateKey
+                        pair
                   in
                     case
                       $n3
                     of
                       { label = $n5 } ->
                         case
-                          public
+                          $n4
                         of
-                          (Crypto.PublicKey#0 (Crypto.Key#0 { key = $n6 })) ->
+                          (Crypto.PrivateKey#0 (Crypto.Key#0 { key = $n6 })) ->
                             app
-                              Crypto.hostEncryptWithRsaOaep
+                              Crypto.hostDecryptWithRsaOaep
                               $n5
                               $n6
-                              $n4
+                              cipher
+
+
+            app
+              Task.andThen
+              \public ->
+                let
+                  $n7 =
+                    record
+                      .label =
+                        Maybe.Nothing#1
+                in
+                  let
+                    $n8 =
+                      Case.message
+                  in
+                    case
+                      $n7
+                    of
+                      { label = $n9 } ->
+                        case
+                          public
+                        of
+                          (Crypto.PublicKey#0 (Crypto.Key#0 { key = $n10 })) ->
+                            app
+                              Crypto.hostEncryptWithRsaOaep
+                              $n9
+                              $n10
+                              $n8
 
 
               app
@@ -923,24 +977,24 @@ rsaOaepJwk =
                   Case.failsWith
                   "export"
                   let
-                    $n1 =
+                    $n11 =
                       access .publicKey
                         pair
                   in
                     case
-                      $n1
+                      $n11
                     of
-                      (Crypto.PublicKey#0 $n2) ->
+                      (Crypto.PublicKey#0 $n12) ->
                         app
                           Crypto.exportJwkHelper
                           record
-                          $n2
+                          $n12
 
       app
         Case.failsWith
         "generate"
         let
-          $n0 =
+          $n13 =
             Case.rsaParams
         in
           app
@@ -949,7 +1003,7 @@ rsaOaepJwk =
             array
               "encrypt"
               "decrypt"
-            $n0
+            $n13
 
 sixteen : Bytes.Bytes
 sixteen =
@@ -970,13 +1024,13 @@ aesCbc =
               Task.map
               \plain ->
                 let
-                  $n13 =
+                  $n3 =
                     app
                       Case.hex
                       cipher
                 in
                   let
-                    $n10 =
+                    $n0 =
                       let
                         $m0 =
                           prim str_utf8_valid
@@ -992,55 +1046,55 @@ aesCbc =
                           Basics.False#1 ->
                             Maybe.Nothing#1
 
-                    $n12 =
+                    $n2 =
                       case
-                        $n10
+                        $n0
                       of
                         (Maybe.Just#0 _) ->
                           case
-                            $n10
+                            $n0
                           of
-                            (Maybe.Just#0 $n11) ->
-                              $n11
+                            (Maybe.Just#0 $n1) ->
+                              $n1
 
                         Maybe.Nothing#1 ->
                           "not UTF-8"
 
-                    $n14 =
+                    $n4 =
                       prim str_append
                         ", back: "
-                        $n12
+                        $n2
                   in
                     prim str_append
-                      $n13
-                      $n14
+                      $n3
+                      $n4
               app
                 Case.failsWith
                 "decrypt"
                 let
-                  $n6 =
+                  $n5 =
                     record
                       .iv =
                         Case.sixteen
                 in
                   case
-                    $n6
+                    $n5
                   of
-                    { iv = $n7 } ->
+                    { iv = $n6 } ->
                       case
                         key
                       of
-                        (Crypto.Key#0 { key = $n8 }) ->
+                        (Crypto.Key#0 { key = $n7 }) ->
                           let
-                            $n9 =
+                            $n8 =
                               app
                                 Bytes.length
-                                $n7
+                                $n6
                           in
                             let
                               $m1 =
                                 prim i32_eq
-                                  $n9
+                                  $n8
                                   16i32
                             in
                               case
@@ -1049,8 +1103,8 @@ aesCbc =
                                 Basics.True#0 ->
                                   app
                                     Crypto.hostDecryptWithAesCbc
+                                    $n6
                                     $n7
-                                    $n8
                                     cipher
                                 Basics.False#1 ->
                                   app
@@ -1063,33 +1117,33 @@ aesCbc =
             Case.failsWith
             "encrypt"
             let
-              $n1 =
+              $n9 =
                 record
                   .iv =
                     Case.sixteen
             in
               let
-                $n2 =
+                $n10 =
                   Case.message
               in
                 case
-                  $n1
+                  $n9
                 of
-                  { iv = $n3 } ->
+                  { iv = $n11 } ->
                     case
                       key
                     of
-                      (Crypto.Key#0 { key = $n4 }) ->
+                      (Crypto.Key#0 { key = $n12 }) ->
                         let
-                          $n5 =
+                          $n13 =
                             app
                               Bytes.length
-                              $n3
+                              $n11
                         in
                           let
                             $m2 =
                               prim i32_eq
-                                $n5
+                                $n13
                                 16i32
                           in
                             case
@@ -1098,9 +1152,9 @@ aesCbc =
                               Basics.True#0 ->
                                 app
                                   Crypto.hostEncryptWithAesCbc
-                                  $n3
-                                  $n4
-                                  $n2
+                                  $n11
+                                  $n12
+                                  $n10
                               Basics.False#1 ->
                                 app
                                   Task.fail
@@ -1112,13 +1166,13 @@ aesCbc =
         Case.failsWith
         "import"
         let
-          $n0 =
+          $n14 =
             Case.sixteen
         in
           app
             Crypto.hostImportAesKey
             "raw"
-            $n0
+            $n14
             "AES-CBC"
             Basics.True#0
             array
@@ -1149,33 +1203,33 @@ aesCbcGarbage =
             \$0 ->
               "decrypted"
             let
-              $n1 =
+              $n0 =
                 record
                   .iv =
                     Case.sixteen
             in
               let
-                $n2 =
+                $n1 =
                   Case.sixteen
               in
                 case
-                  $n1
+                  $n0
                 of
-                  { iv = $n3 } ->
+                  { iv = $n2 } ->
                     case
                       key
                     of
-                      (Crypto.Key#0 { key = $n4 }) ->
+                      (Crypto.Key#0 { key = $n3 }) ->
                         let
-                          $n5 =
+                          $n4 =
                             app
                               Bytes.length
-                              $n3
+                              $n2
                         in
                           let
                             $m0 =
                               prim i32_eq
-                                $n5
+                                $n4
                                 16i32
                           in
                             case
@@ -1184,9 +1238,9 @@ aesCbcGarbage =
                               Basics.True#0 ->
                                 app
                                   Crypto.hostDecryptWithAesCbc
-                                  $n3
-                                  $n4
                                   $n2
+                                  $n3
+                                  $n1
                               Basics.False#1 ->
                                 app
                                   Task.fail
@@ -1198,13 +1252,13 @@ aesCbcGarbage =
         Case.failsWith
         "import"
         let
-          $n0 =
+          $n5 =
             Case.sixteen
         in
           app
             Crypto.hostImportAesKey
             "raw"
-            $n0
+            $n5
             "AES-CBC"
             Basics.True#0
             array
@@ -1224,13 +1278,13 @@ aesCtr =
               Task.map
               \plain ->
                 let
-                  $n4 =
+                  $n3 =
                     app
                       Case.hex
                       cipher
                 in
                   let
-                    $n1 =
+                    $n0 =
                       let
                         $m0 =
                           prim str_utf8_valid
@@ -1246,28 +1300,28 @@ aesCtr =
                           Basics.False#1 ->
                             Maybe.Nothing#1
 
-                    $n3 =
+                    $n2 =
                       case
-                        $n1
+                        $n0
                       of
                         (Maybe.Just#0 _) ->
                           case
-                            $n1
+                            $n0
                           of
-                            (Maybe.Just#0 $n2) ->
-                              $n2
+                            (Maybe.Just#0 $n1) ->
+                              $n1
 
                         Maybe.Nothing#1 ->
                           "not UTF-8"
 
-                    $n5 =
+                    $n4 =
                       prim str_append
                         ", back: "
-                        $n3
+                        $n2
                   in
                     prim str_append
+                      $n3
                       $n4
-                      $n5
               app
                 Case.failsWith
                 "decrypt"
@@ -1296,13 +1350,13 @@ aesCtr =
         Case.failsWith
         "import"
         let
-          $n0 =
+          $n5 =
             Case.sixteen
         in
           app
             Crypto.hostImportAesKey
             "raw"
-            $n0
+            $n5
             "AES-CTR"
             Basics.True#0
             array
@@ -1393,13 +1447,13 @@ aesGcm =
                           Task.map
                           \defaultCipher ->
                             let
-                              $n9 =
+                              $n8 =
                                 app
                                   Case.hex
                                   cipher
                             in
                               let
-                                $n1 =
+                                $n0 =
                                   let
                                     $m0 =
                                       prim str_utf8_valid
@@ -1415,48 +1469,48 @@ aesGcm =
                                       Basics.False#1 ->
                                         Maybe.Nothing#1
 
-                                $n6 =
+                                $n5 =
                                   case
-                                    $n1
+                                    $n0
                                   of
                                     (Maybe.Just#0 _) ->
                                       case
-                                        $n1
+                                        $n0
                                       of
-                                        (Maybe.Just#0 $n2) ->
-                                          $n2
+                                        (Maybe.Just#0 $n1) ->
+                                          $n1
 
                                     Maybe.Nothing#1 ->
                                       "not UTF-8"
 
-                                $n3 =
+                                $n2 =
                                   app
                                     Case.hex
                                     defaultCipher
-                                $n4 =
+                                $n3 =
                                   prim str_append
                                     ", with the defaults: "
-                                    $n3
-                                $n5 =
+                                    $n2
+                                $n4 =
                                   prim str_append
                                     withoutAd
+                                    $n3
+                                $n6 =
+                                  prim str_append
+                                    ", without the additional data it "
                                     $n4
                                 $n7 =
                                   prim str_append
-                                    ", without the additional data it "
                                     $n5
-                                $n8 =
-                                  prim str_append
                                     $n6
-                                    $n7
-                                $n10 =
+                                $n9 =
                                   prim str_append
                                     ", back: "
-                                    $n8
+                                    $n7
                               in
                                 prim str_append
+                                  $n8
                                   $n9
-                                  $n10
                           app
                             Case.failsWith
                             "encrypt with the defaults"
@@ -1500,13 +1554,13 @@ aesGcm =
             Case.failsWith
             "import"
             let
-              $n0 =
+              $n10 =
                 Case.sixteen
             in
               app
                 Crypto.hostImportAesKey
                 "raw"
-                $n0
+                $n10
                 "AES-GCM"
                 Basics.True#0
                 array
@@ -1697,15 +1751,15 @@ ecdsa =
                   Task.map
                   \v ->
                     let
-                      $n5 =
+                      $n0 =
                         app
                           Bytes.length
                           signature
-                      $n12 =
+                      $n7 =
                         let
                           $m0 =
                             prim i32_lt
-                              $n5
+                              $n0
                               0i32
                         in
                           case
@@ -1713,29 +1767,29 @@ ecdsa =
                           of
                             Basics.True#0 ->
                               let
-                                $n6 =
+                                $n1 =
                                   app
                                     String.intDigits
-                                    $n5
+                                    $n0
                               in
                                 prim str_append
                                   "-"
-                                  $n6
+                                  $n1
                             Basics.False#1 ->
                               app
                                 String.intDigits
                                 prim i32_neg
-                                  $n5
+                                  $n0
 
-                      $n7 =
+                      $n2 =
                         app
                           Bytes.length
                           raw
-                      $n9 =
+                      $n4 =
                         let
                           $m1 =
                             prim i32_lt
-                              $n7
+                              $n2
                               0i32
                         in
                           case
@@ -1743,40 +1797,40 @@ ecdsa =
                           of
                             Basics.True#0 ->
                               let
-                                $n8 =
+                                $n3 =
                                   app
                                     String.intDigits
-                                    $n7
+                                    $n2
                               in
                                 prim str_append
                                   "-"
-                                  $n8
+                                  $n3
                             Basics.False#1 ->
                               app
                                 String.intDigits
                                 prim i32_neg
-                                  $n7
+                                  $n2
 
-                      $n10 =
+                      $n5 =
                         prim str_append
                           "-byte raw public key, imported it "
                           v
-                      $n11 =
+                      $n6 =
                         prim str_append
-                          $n9
-                          $n10
-                      $n13 =
+                          $n4
+                          $n5
+                      $n8 =
                         prim str_append
                           "-byte signature, a "
-                          $n11
-                      $n14 =
+                          $n6
+                      $n9 =
                         prim str_append
-                          $n12
-                          $n13
+                          $n7
+                          $n8
                     in
                       prim str_append
                         "a "
-                        $n14
+                        $n9
                   app
                     Task.andThen
                     \public ->
@@ -1800,17 +1854,17 @@ ecdsa =
                 Case.failsWith
                 "export"
                 let
-                  $n3 =
+                  $n10 =
                     access .publicKey
                       pair
                 in
                   case
-                    $n3
+                    $n10
                   of
-                    (Crypto.PublicKey#0 $n4) ->
+                    (Crypto.PublicKey#0 $n11) ->
                       app
                         Crypto.exportPublicKeyAsRaw
-                        $n4
+                        $n11
 
           app
             Crypto.signWithEcdsa
@@ -1819,7 +1873,7 @@ ecdsa =
               pair
             Case.message
       let
-        $n0 =
+        $n12 =
           record
             .extractable =
               Crypto.CanBeExtracted#0
@@ -1827,14 +1881,14 @@ ecdsa =
               Crypto.P384#1
       in
         case
-          $n0
+          $n12
         of
-          { extractable = $n1, namedCurve = $n2 } ->
+          { extractable = $n13, namedCurve = $n14 } ->
             app
               Crypto.hostGenerateEcKey
               "ECDSA"
               case
-                $n2
+                $n14
               of
                 Crypto.P256#0 ->
                   "P-256"
@@ -1844,7 +1898,7 @@ ecdsa =
                   "P-521"
 
               case
-                $n1
+                $n13
               of
                 Crypto.CanBeExtracted#0 ->
                   Basics.True#0
@@ -1982,26 +2036,26 @@ rsaPss =
                   Task.map
                   \exported ->
                     let
-                      $n3 =
+                      $n0 =
                         prim str_append
                           ", the private key exported: "
                           exported
-                      $n4 =
+                      $n1 =
                         prim str_append
                           v
-                          $n3
-                      $n5 =
+                          $n0
+                      $n2 =
                         prim str_append
                           ", salt 32 "
-                          $n4
-                      $n6 =
+                          $n1
+                      $n3 =
                         prim str_append
                           badSalt
-                          $n5
+                          $n2
                     in
                       prim str_append
                         "salt 33: "
-                        $n6
+                        $n3
                   app
                     Task.onError
                     \$0 ->
@@ -2013,17 +2067,17 @@ rsaPss =
                       \$0 ->
                         "exported"
                       let
-                        $n1 =
+                        $n4 =
                           access .privateKey
                             pair
                       in
                         case
-                          $n1
+                          $n4
                         of
-                          (Crypto.PrivateKey#0 $n2) ->
+                          (Crypto.PrivateKey#0 $n5) ->
                             app
                               Crypto.exportKeyAsPkcs8
-                              $n2
+                              $n5
 
               app
                 Task.andThen
@@ -2079,7 +2133,7 @@ rsaPss =
         Case.failsWith
         "generate"
         let
-          $n0 =
+          $n6 =
             update
               Case.rsaParams
               .extractable =
@@ -2091,7 +2145,7 @@ rsaPss =
             array
               "sign"
               "verify"
-            $n0
+            $n6
 
 rows : (Crypto.SecureContext -> Array.Array (Task.Internal.Task Basics.Never String.String))
 rows =
@@ -2231,23 +2285,15 @@ run =
       Task.andThen
       \tasks ->
         let
-          $n0 =
+          $q74 =
             app
               Task.succeed
               record
         in
           app
-            Array.foldlHelp
-            \task, acc ->
-              app
-                Task.andThen
-                \$0 ->
-                  app
-                    Task.andThen
-                    write
-                    task
-                acc
-            $n0
+            Case.foldlHelp$q77
+            write
+            $q74
             tasks
             0i32
             prim arr_length

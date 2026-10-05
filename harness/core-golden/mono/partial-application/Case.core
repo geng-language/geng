@@ -6,8 +6,54 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Helper
+  2 Helper
+
+foldlHelp$q77 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q80 =
+                    prim arr_get
+                      array
+                      index
+                  $q81 =
+                    acc
+                  $q82 =
+                    prim i32_add
+                      $q80
+                      $q81
+                  $q83 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q82
+                    array
+                    $q83
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
 
 applyEach : (Basics.Int -> Basics.Int)
 applyEach =
@@ -22,10 +68,10 @@ applyEach =
             Helper.add3
             1i32
             2i32
-      $n2 =
+      $n1 =
         prim arr_length
           $n0
-      $n3 =
+      $n2 =
         app
           Array.mapHelp$kPI4
           \f ->
@@ -34,24 +80,20 @@ applyEach =
               n
           $n0
           0i32
-          $n2
+          $n1
           prim tr_new
-            $n2
-      $n4 =
+            $n1
+      $q75 =
         prim tr_to_array
-          $n3
+          $n2
     in
       app
-        Array.foldlHelp$kI4I4
-        \a, b ->
-          prim i32_add
-            a
-            b
+        Case.foldlHelp$q77
         0i32
-        $n4
+        $q75
         0i32
         prim arr_length
-          $n4
+          $q75
 
 held : (Basics.Int -> Basics.Int)
 held =
@@ -94,11 +136,7 @@ results =
       .value =
         app
           Case.int
-          app
-            app
-              Helper.add2
-              1i32
-            2i32
+          3i32
     record
       .name =
         "arity 3, all at once"
@@ -112,37 +150,21 @@ results =
       .value =
         app
           Case.int
-          app
-            app
-              Helper.add3
-              1i32
-            2i32
-            3i32
+          6i32
     record
       .name =
         "arity 3, two then one"
       .value =
         app
           Case.int
-          app
-            app
-              Helper.add3
-              1i32
-              2i32
-            3i32
+          6i32
     record
       .name =
         "arity 4, two then two"
       .value =
         app
           Case.int
-          app
-            app
-              Helper.add4
-              1i32
-              2i32
-            3i32
-            4i32
+          10i32
     record
       .name =
         "arity 4, one at a time"
@@ -152,9 +174,8 @@ results =
           app
             app
               app
-                app
-                  Helper.add4
-                  1i32
+                Helper.add4
+                1i32
                 2i32
               3i32
             4i32
@@ -164,14 +185,7 @@ results =
       .value =
         app
           Case.int
-          app
-            app
-              Helper.add5
-              1i32
-              2i32
-              3i32
-            4i32
-            5i32
+          15i32
     record
       .name =
         "arity 5, one at a time"
@@ -182,9 +196,8 @@ results =
             app
               app
                 app
-                  app
-                    Helper.add5
-                    1i32
+                  Helper.add5
+                  1i32
                   2i32
                 3i32
               4i32
@@ -224,15 +237,15 @@ results =
         app
           Case.int
           let
-            $n1 =
+            $n8 =
               app
                 Helper.add2
                 5i32
           in
             app
-              $n1
+              $n8
               app
-                $n1
+                $n8
                 1i32
     record
       .name =
@@ -285,7 +298,7 @@ results =
         app
           Helper.tag
           let
-            $n2 =
+            $n9 =
               record
                 .a =
                   1i32
@@ -293,7 +306,7 @@ results =
                   2i32
           in
             Helper.Pair#0
-              $n2
+              $n9
     record
       .name =
         "returns a function, called in one step"
@@ -311,9 +324,8 @@ results =
         app
           Helper.tag
           app
-            app
-              Helper.pair
-              1i32
+            Helper.pair
+            1i32
             2i32
     record
       .name =

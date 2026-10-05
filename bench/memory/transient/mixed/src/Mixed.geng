@@ -1,0 +1,91 @@
+module Mixed exposing (..)
+
+{-| D576's condition for the owner on node (`m3-inplace.md` §IP4): persistent
+`Dict` code reading trees whose nodes are a transient's (they carry `$o`), a
+persistent loop's (they do not), or both. `bench/memory/transient/mixed.py`
+calls these from the JavaScript `geng make` writes and times `lookups` and
+`total` on each.
+-}
+
+import Dict exposing (Dict)
+
+
+scramble : Int -> Int
+scramble i =
+    i * 7919 + 13 - ((i * 7919 + 13) // 1000003) * 1000003
+
+
+keep : Dict Int Int -> Dict Int Int
+keep d =
+    d
+
+
+{-| Every node a transient's. -}
+fillT : Int -> Int -> Dict Int Int -> Dict Int Int
+fillT i n d =
+    if i >= n then
+        d
+
+    else
+        fillT (i + 1) n (Dict.set (scramble i) i d)
+
+
+{-| No node a transient's. -}
+fillP : Int -> Int -> Dict Int Int -> Dict Int Int
+fillP i n d =
+    if i >= n then
+        d
+
+    else
+        fillP (i + 1) n (keep (Dict.set (scramble i) i d))
+
+
+{-| A persistent tree, every other key then set again by a transient, which
+copies each path it touches: the two kinds of node side by side. -}
+touchT : Int -> Int -> Dict Int Int -> Dict Int Int
+touchT i n d =
+    if i >= n then
+        d
+
+    else
+        touchT (i + 2) n (Dict.set (scramble i) (i + 1) d)
+
+
+built : Int -> String -> Dict Int Int
+built n kind =
+    if kind == "transient" then
+        fillT 0 n Dict.empty
+
+    else if kind == "persistent" then
+        fillP 0 n Dict.empty
+
+    else
+        touchT 0 n (fillP 0 n Dict.empty)
+
+
+{-| `Dict.get` of every key, `rounds` times: persistent code reading the tree. -}
+lookups : Int -> Int -> Dict Int Int -> Int
+lookups rounds n d =
+    lookupsHelp rounds 0 n 0 d
+
+
+lookupsHelp : Int -> Int -> Int -> Int -> Dict Int Int -> Int
+lookupsHelp rounds i n acc d =
+    if rounds == 0 then
+        acc
+
+    else if i >= n then
+        lookupsHelp (rounds - 1) 0 n acc d
+
+    else
+        lookupsHelp rounds (i + 1) n (acc + Maybe.withDefault 0 (Dict.get (scramble i) d)) d
+
+
+{-| `Dict.foldl` over the tree, `rounds` times. -}
+total : Int -> Dict Int Int -> Int
+total rounds d =
+    if rounds == 0 then
+        0
+
+    else
+        Dict.foldl (\_ v acc -> acc + v) 0 d + total (rounds - 1) d

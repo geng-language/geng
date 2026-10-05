@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
-"""D575's survey (docs/m3-fold.md): bench/memory's programs built again with
-the prototype pass that copies a loop for the function it is handed.
+"""bench/memory's programs built with each of D579's passes off and on
+(docs/m3-fold.md §FL3–§FL5 for the survey's prototype, §FL10 for the passes
+as built).
 
-    ./fold/build.py [--only P,...] [--census]
+    ./fold/build.py [--only P,...] [--variant base|fold] [--census]
 
-Needs the fork built with `fold/foldspec.patch` applied; the pass runs only
-where `GENG_CORE_PASSES` names it, which this script does. After `run.py
-build`, it builds each program natively and on node with `foldspec` added to
-the target's passes, into the places `run.py time` reads a variant from, so
+`run.py build` builds each program as the compiler's defaults do: the fold
+pass and the `Dict` transient (D579, D582). This builds it again, natively and
+on node, with `GENG_CORE_PASSES` naming the passes a variant has:
 
-    ./run.py time --columns node,node-fold,stock,fold
+    base   neither: the defaults before D579
+    fold   the fold pass alone (`Core.Pass.FoldSpec`), no transient
+    all    both, as the defaults are, for the census
 
-`--variant fold4` builds the pass restricted to D575's four folds instead
-(`GENG_FOLDSPEC_ONLY`), as columns `fold4` and `node-fold4`.
+into the places `run.py time` reads a variant from, so
 
-times them beside the stock build and holds every answer to node's. With
-`--census`, it also writes the pass's census of call sites and copies to
-`fold/census/<program>.tsv` (ignored by git). It then prints what the code
-grew by: the emitted C, the binary's text, and the JavaScript.
+    ./run.py time --columns node-base,node-fold,node,base,fold,stock
+
+times them beside the defaults and holds every answer to node's. With
+`--census`, the build also writes the fold pass's census of call sites and
+copies to `fold/census/<program>-<variant>.tsv` and the transient pass's of
+loops to `fold/census/<program>-<variant>-transient.tsv` (ignored by git). It
+then prints what the code is beside `run.py build`'s: the emitted C, the
+binary's text, and the JavaScript.
+
+`foldspec.patch` is the survey's prototype (§FL2), kept as the survey left
+it: the pass is in the fork now, and the patch no longer applies.
 """
 
 import argparse
@@ -34,11 +42,15 @@ spec = importlib.util.spec_from_file_location("memrun", HERE.parent / "run.py")
 mem = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mem)
 
-NATIVE = "specialize,foldspec,mono,inline,float,mutual,case,tailcall"
-NODE = "specialize,foldspec,float,mutual,case,tailcall"
-# D575's four: the loops `Array.foldl`, `indexedFoldl` and `foldr` run, and
-# `Dict.foldl`; every other loop that takes a function is left alone.
-FOLDS = "Array.foldlHelp,Array.indexedFoldlHelp,Array.foldrHelp,Dict.foldl"
+# Each variant's passes, natively and on node.
+VARIANTS = {
+    "base": ("specialize,mono,inline,float,mutual,case,tailcall", "specialize,float,mutual,case,tailcall"),
+    "fold": ("specialize,foldspec,mono,inline,float,mutual,case,tailcall", "specialize,foldspec,float,mutual,case,tailcall"),
+    "all": (
+        "specialize,foldspec,transient,mono,inline,float,mutual,case,tailcall",
+        "specialize,foldspec,transient,float,mutual,case,tailcall",
+    ),
+}
 
 
 def text_size(binary: Path) -> int:
@@ -70,7 +82,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only")
     parser.add_argument("--census", action="store_true")
-    parser.add_argument("--variant", default="fold", help="the column's name: `fold`, or `fold4` for the folds alone")
+    parser.add_argument("--variant", default="fold", choices=sorted(VARIANTS), help="the passes, and the column's name")
     args = parser.parse_args()
     only = args.only.split(",") if args.only else ["map_sum", "word_count", "cache", "undo", "records", "self", "fmt"]
     native = mem.run.TARGETS["geng-c"]
@@ -79,14 +91,17 @@ def main() -> int:
     print(f"{'':<12}{'C KB':>16}{'text KB':>16}{'JS KB':>16}")
     for name in only:
         p = mem.BY_NAME[name]
-        census = HERE / "census" / f"{name}{'' if args.variant == 'fold' else '-' + args.variant}.tsv"
-        extra = {"GENG_FOLDSPEC_ONLY": FOLDS} if args.variant == "fold4" else {}
+        census = HERE / "census" / f"{name}-{args.variant}.tsv"
+        tcensus = HERE / "census" / f"{name}-{args.variant}-transient.tsv"
         census.unlink(missing_ok=True)
+        tcensus.unlink(missing_ok=True)
+        passes_native, passes_node = VARIANTS[args.variant]
         log = mem.WORK / name / "cc-fold.args"
         where = project(p, "native", native)
-        env = {**mem.native_env(log), "GENG_CORE_PASSES": NATIVE, **extra}
+        env = {**mem.native_env(log), "GENG_CORE_PASSES": passes_native}
         if args.census:
             env["GENG_FOLDSPEC_CENSUS"] = str(census)
+            env["GENG_TRANSIENT_CENSUS"] = str(tcensus)
         mem.sh(native.gren() + ["make", p.module, "--output=program", "--debug-info"], where, env)
         out = mem.WORK / name / "variants" / args.variant
         shutil.rmtree(out, ignore_errors=True)
@@ -94,7 +109,7 @@ def main() -> int:
         shutil.copyfile(where / "program", out / "program")
         (out / "program").chmod(0o755)
         node = project(p, "node", js)
-        mem.sh(js.gren() + ["make", p.module, "--output=program"], node, {**js.env(), "GENG_CORE_PASSES": NODE, **extra})
+        mem.sh(js.gren() + ["make", p.module, "--output=program"], node, {**js.env(), "GENG_CORE_PASSES": passes_node})
         nout = mem.WORK / name / "node-variants" / args.variant
         shutil.rmtree(nout, ignore_errors=True)
         nout.mkdir(parents=True)

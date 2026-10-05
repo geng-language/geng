@@ -258,9 +258,12 @@ six =
             $n4
           .width =
             app
-              Bytes.Encode.getLengths
+              Bytes.Encode.foldlHelp$q55
               0i32
               $n4
+              0i32
+              prim arr_length
+                $n4
   in
     let
       $n9 =
@@ -983,8 +986,8 @@ results =
                 case
                   $n62
                 of
-                  (Maybe.Just#0 $n64) ->
-                    $n64
+                  (Maybe.Just#0 $n63) ->
+                    $n63
 
               Maybe.Nothing#1 ->
                 "Nothing"
@@ -999,20 +1002,20 @@ results =
                 Bytes.$i$Eq$Bytes$eq
                 middle
                 let
-                  $n66 =
+                  $n65 =
                     array
                       20i32
                       30i32
                       128i32
-                  $n67 =
+                  $n66 =
                     prim arr_length
-                      $n66
-                  $n68 =
+                      $n65
+                  $n67 =
                     app
                       Array.mapHelp$kI4P
                       \n ->
                         let
-                          $n65 =
+                          $n64 =
                             let
                               $m18 =
                                 prim i32_lt
@@ -1057,51 +1060,54 @@ results =
                         in
                           Bytes.Encode.U8#3
                             prim u8_to_i32
-                              $n65
-                      $n66
+                              $n64
+                      $n65
                       0i32
-                      $n67
+                      $n66
                       prim tr_new
-                        $n67
-                  $n69 =
+                        $n66
+                  $n68 =
                     prim tr_to_array
-                      $n68
-                  $n70 =
+                      $n67
+                  $n69 =
                     Bytes.Encode.Seq#8
                       record
                         .items =
-                          $n69
+                          $n68
                         .width =
                           app
-                            Bytes.Encode.getLengths
+                            Bytes.Encode.foldlHelp$q55
                             0i32
-                            $n69
+                            $n68
+                            0i32
+                            prim arr_length
+                              $n68
                 in
                   let
-                    $n74 =
+                    $n73 =
                       app
                         Bytes.Encode.write
-                        $n70
+                        $n69
                         let
-                          $n73 =
+                          $n72 =
                             case
-                              $n70
+                              $n69
                             of
                               (Bytes.Encode.Seq#8 _) ->
                                 case
-                                  $n70
+                                  $n69
                                 of
-                                  (Bytes.Encode.Seq#8 { width = $n71 }) ->
-                                    $n71
+                                  (Bytes.Encode.Seq#8 { width = $n70 }) ->
+                                    $n70
 
 
                         in
                           prim bt_new
-                            $n73
+                            $n72
                         0i32
                   in
                     prim bt_to_bytes
-                      $n74
+                      $n73
           in
             case
               $m19
@@ -1116,38 +1122,38 @@ results =
           "café cut inside é"
         .value =
           let
-            $n75 =
+            $n74 =
               app
                 Bytes.fromString
                 "café"
-            $n76 =
+            $n75 =
               prim bytes_length
+                $n74
+            $n76 =
+              app
+                Bytes.sliceBound
+                4i32
                 $n75
             $n77 =
               app
                 Bytes.sliceBound
-                4i32
-                $n76
-            $n78 =
-              app
-                Bytes.sliceBound
                 0i32
-                $n76
-            $n79 =
+                $n75
+            $n78 =
               let
                 $m20 =
                   prim i32_lt
-                    $n78
                     $n77
+                    $n76
               in
                 case
                   $m20
                 of
                   Basics.True#0 ->
                     prim bytes_slice
-                      $n75
-                      $n78
+                      $n74
                       $n77
+                      $n76
                   Basics.False#1 ->
                     Bytes.empty
 
@@ -1155,20 +1161,20 @@ results =
             let
               $m21 =
                 prim str_utf8_valid
-                  $n79
+                  $n78
             in
               case
                 $m21
               of
                 Basics.True#0 ->
                   let
-                    $n80 =
+                    $n79 =
                       prim str_from_utf8
-                        $n79
+                        $n78
                   in
                     prim str_append
                       "Just "
-                      $n80
+                      $n79
                 Basics.False#1 ->
                   "Nothing"
 

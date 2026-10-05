@@ -6,10 +6,12 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Char
-  4 Dict
-  5 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Char
+  6 Dict
+  7 String
 
 ascii : Char.Char
 ascii =
@@ -26,57 +28,156 @@ bmp =
 codes : (Array.Array Char.Char -> String.String)
 codes =
   \chars ->
-    let
-      $n3 =
-        prim arr_length
-          chars
-      $n4 =
-        app
-          Array.mapHelp$kI4P
-          \c ->
-            let
-              $n0 =
-                prim char_to_i32
-                  c
-            in
-              let
-                $m0 =
-                  prim i32_lt
-                    $n0
-                    0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    let
-                      $n1 =
+    app
+      String.join
+      ","
+      let
+        $n2 =
+          prim arr_length
+            chars
+      in
+        let
+          $n3 =
+            app
+              Array.mapHelp$kI4P
+              \c ->
+                let
+                  $n0 =
+                    prim char_to_i32
+                      c
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n0
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            app
+                              String.intDigits
+                              $n0
+                        in
+                          prim str_append
+                            "-"
+                            $n1
+                      Basics.False#1 ->
                         app
                           String.intDigits
-                          $n0
-                    in
-                      prim str_append
-                        "-"
-                        $n1
-                  Basics.False#1 ->
-                    app
-                      String.intDigits
-                      prim i32_neg
-                        $n0
+                          prim i32_neg
+                            $n0
 
-          chars
-          0i32
-          $n3
-          prim tr_new
+              chars
+              0i32
+              $n2
+              prim tr_new
+                $n2
+        in
+          prim tr_to_array
             $n3
-      $n5 =
-        prim tr_to_array
-          $n4
+
+foldlHelp$q77$tr : (Basics.Int, Dict.Dict Char.Char Basics.Int, Array.Array Char.Char, Basics.Int, Basics.Int -> Dict.Dict Char.Char Basics.Int)
+foldlHelp$q77$tr =
+  \$owner, acc, array, index, len ->
+    join
+      $t0 =
+        \$owner, acc, array, index, len ->
+          let
+            $m5 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                let
+                  $q80 =
+                    prim arr_get
+                      array
+                      index
+                  $q81 =
+                    acc
+                  $n0 =
+                    app
+                      Dict.setHelpT$s27c976b8$kI4
+                      $owner
+                      $q80
+                      0i32
+                      $q81
+                  $q82 =
+                    join
+                      $j0 =
+                        $n0
+                    in
+                      case
+                        $n0
+                      of
+                        (Dict.RBNode_gren_builtin#0 $m1) ->
+                          case
+                            $m1
+                          of
+                            { color = $m2, left = $m3, right = $m4 } ->
+                              case
+                                $m2
+                              of
+                                Dict.Red#0 ->
+                                  case
+                                    $n0
+                                  of
+                                    (Dict.RBNode_gren_builtin#0 { left = $n1, right = $n2 }) ->
+                                      prim dict_edit
+                                        $owner
+                                        $n0
+                                        Dict.Black#1
+                                        $n1
+                                        $n2
+
+                                _ ->
+                                  jump $j0
+
+
+                        _ ->
+                          jump $j0
+
+                  $q83 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $owner
+                    $q82
+                    array
+                    $q83
+                    len
+              Basics.False#1 ->
+                acc
+
     in
-      app
-        String.join
-        ","
-        $n5
+      jump $t0
+        $owner
+        acc
+        array
+        index
+        len
+
+foldlHelp$q77 : (Dict.Dict Char.Char Basics.Int, Array.Array Char.Char, Basics.Int, Basics.Int -> Dict.Dict Char.Char Basics.Int)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    app
+      Case.foldlHelp$q77$tr
+      prim dict_owner
+        record
+      acc
+      array
+      index
+      len
 
 order : (Basics.Order -> String.String)
 order =
@@ -107,70 +208,24 @@ unsorted =
 asKeys : Dict.Dict Char.Char Basics.Int
 asKeys =
   let
-    $n5 =
+    $n1 =
       Case.unsorted
   in
-    app
-      Array.foldlHelp$kI4P
-      \key, dict ->
-        let
-          $m0 =
-            app
-              Dict.setHelp$s3458945a$kI4
-              key
-              0i32
-              dict
-        in
-          join
-            $j1 =
-              case
-                $m0
-              of
-                $n4 ->
-                  $n4
-
-          in
-            case
-              $m0
-            of
-              (Dict.RBNode_gren_builtin#0 $m2) ->
-                case
-                  $m2
-                of
-                  { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
-                    case
-                      $m3
-                    of
-                      Dict.Red#0 ->
-                        case
-                          $m0
-                        of
-                          (Dict.RBNode_gren_builtin#0 { key = $n0, left = $n1, right = $n2, value = $n3 }) ->
-                            Dict.RBNode_gren_builtin#0
-                              record
-                                .color =
-                                  Dict.Black#1
-                                .key =
-                                  $n0
-                                .left =
-                                  $n1
-                                .right =
-                                  $n2
-                                .value =
-                                  $n3
-
-                      _ ->
-                        jump $j1
-
-
-              _ ->
-                jump $j1
-
-      Dict.RBEmpty_gren_builtin#1
-      $n5
-      0i32
-      prim arr_length
-        $n5
+    let
+      $n0 =
+        Case.unsorted
+      $n2 =
+        prim arr_length
+          $n0
+    in
+      app
+        Case.foldlHelp$q77$tr
+        prim dict_owner
+          record
+        Dict.RBEmpty_gren_builtin#1
+        $n1
+        0i32
+        $n2
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -395,7 +450,18 @@ results =
       .value =
         app
           Case.codes
-          app
-            Dict.keys$kI4I4
-            Case.asKeys
+          let
+            $n13 =
+              Case.asKeys
+          in
+            let
+              $n14 =
+                app
+                  Dict.foldl$q155$kI4I4
+                  prim tr_new
+                    0i32
+                  $n13
+            in
+              prim tr_to_array
+                $n14
 

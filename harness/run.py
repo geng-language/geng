@@ -136,16 +136,17 @@ FORK_NODE_NAME = "github.com/geng-language/node"
 
 # The `beam` runtime's platform package, which a `beam` shell has where a
 # `js` one has `node` (D406, `m2-interop.md` §EI15).
-# Every Core pass, in `Core.Pass`'s order: the BEAM's default, and `js`'s with
-# `inline`, which D487 leaves out of it (`docs/pre-m3-js.md` §JS12). The gates
-# that pin post-pass Core from a `geng-hs` build name it, so that what they pin
-# is what the inliner makes for the BEAM.
-ALL_PASSES = "specialize,inline,float,mutual,case,tailcall"
+# The BEAM's default passes, in `Core.Pass`'s order: `js`'s with `inline`,
+# which D487 leaves out of it (`docs/pre-m3-js.md` §JS12), and without
+# `transient`, which writes nothing in place on the BEAM (D518, D582). The
+# gates that pin post-pass Core from a `geng-hs` build name it, so that what
+# they pin is what the inliner makes for the BEAM.
+ALL_PASSES = "specialize,foldspec,inline,float,mutual,case,tailcall"
 
 # Native's list (D491): every pass, with `mono` after `specialize`. There is no
 # native backend yet, so `geng-hs-mono` runs it on node, and `core-golden.py`
 # pins what it makes (`docs/m3-native.md` §NA19).
-NATIVE_PASSES = "specialize,mono,inline,float,mutual,case,tailcall"
+NATIVE_PASSES = "specialize,foldspec,transient,mono,inline,float,mutual,case,tailcall"
 
 BEAM_PLATFORM = REPO / "packages" / "beam"
 BEAM_PLATFORM_NAME = "github.com/geng-language/beam"

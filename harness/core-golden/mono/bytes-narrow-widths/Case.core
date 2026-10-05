@@ -6,9 +6,8 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Bytes.Encode
-  4 Bytes.Transient
+  2 Bytes.Encode
+  3 Bytes.Transient
 
 input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
@@ -38,9 +37,12 @@ input =
               $n3
             .width =
               app
-                Bytes.Encode.getLengths
+                Bytes.Encode.foldlHelp$q55
                 0i32
                 $n3
+                0i32
+                prim arr_length
+                  $n3
     in
       let
         $n8 =
@@ -70,17 +72,13 @@ input =
 
 lengthPrefixed : Bytes.Decode.Decoder String.String
 lengthPrefixed =
-  let
-    $n0 =
-      app
-        Bytes.Decode.map$kI1I4
-        UInt8.toInt
-        Bytes.Decode.unsignedInt8
-  in
+  app
+    Bytes.Decode.andThen$kI4P
+    Bytes.Decode.string
     app
-      Bytes.Decode.andThen$kI4P
-      Bytes.Decode.string
-      $n0
+      Bytes.Decode.map$kI1I4
+      UInt8.toInt
+      Bytes.Decode.unsignedInt8
 
 roundTrip : (Bytes.Endianness, Bytes.Bytes -> Maybe.Maybe Bytes.Bytes)
 roundTrip =
@@ -120,9 +118,12 @@ roundTrip =
                     $n0
                   .width =
                     app
-                      Bytes.Encode.getLengths
+                      Bytes.Encode.foldlHelp$q55
                       0i32
                       $n0
+                      0i32
+                      prim arr_length
+                        $n0
           in
             let
               $n5 =
@@ -382,9 +383,12 @@ results =
                     $n8
                   .width =
                     app
-                      Bytes.Encode.getLengths
+                      Bytes.Encode.foldlHelp$q55
                       0i32
                       $n8
+                      0i32
+                      prim arr_length
+                        $n8
           in
             let
               $n13 =

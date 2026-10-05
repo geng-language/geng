@@ -762,4 +762,19 @@ static inline void *geng_prim_task_with_context(void *context, void *t) { return
 static inline void *geng_prim_source_new(void) { return geng_source_new(); }
 static inline void *geng_prim_source_close(void *source) { return geng_source_close(source); }
 
+/* D582's owners (geng-lang m3-fold.md §FL10): one per entry to a loop the
+ * transient pass took, never handed out twice. A node carries its owner in its
+ * colour field's spare bits, 31 of them (D576), so once 2^31 - 1 are spent
+ * every loop is given 0, which is no loop's: it copies, as `core` does without
+ * the pass, and nothing wraps (m3-inplace.md §IP4). The count is 64 bits, so
+ * it cannot wrap either, and atomic, so that it stays sound when more than one
+ * thread runs Geng (concurrency-native.md §N7.1). The other three primitives
+ * are written by the printer, one per layout of a `Dict` node
+ * (`Geng.C.Print.dictHelper`). */
+static inline int32_t geng_prim_dict_owner(void) {
+    static uint64_t owners;
+    uint64_t n = __atomic_add_fetch(&owners, 1, __ATOMIC_RELAXED);
+    return n <= 0x7fffffffu ? (int32_t) n : 0;
+}
+
 #endif

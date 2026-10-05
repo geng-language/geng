@@ -6,10 +6,12 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Dict
-  4 Inspect
-  5 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Dict
+  6 Inspect
+  7 String
 
 data Case.Colour
   | 0 Case.Red
@@ -771,86 +773,180 @@ shapes : Dict.Dict Case.Shape String.String
 shapes =
   let
     $n0 =
-      app
-        Dict.set$s80b8ad7d$kP
-        Case.Named#2
-          record
-            .name =
-              "a"
-            .size =
-              1i32
-        "named"
-    $n1 =
-      app
-        $n0
-        Dict.RBEmpty_gren_builtin#1
-    $n2 =
-      app
-        Dict.set$s80b8ad7d$kP
-        Case.Line#1
-          record
-            .a =
-              1i32
-            .b =
-              2i32
-        "line"
-    $n3 =
-      app
-        $n2
-        $n1
+      Case.Named#2
+        record
+          .name =
+            "a"
+          .size =
+            1i32
+    $q74 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$scb525374$kP
+            $n0
+            "named"
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
+            case
+              $m0
+            of
+              $n5 ->
+                $n5
+
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n1
+                              .left =
+                                $n2
+                              .right =
+                                $n3
+                              .value =
+                                $n4
+
+                    _ ->
+                      jump $j1
+
+
+            _ ->
+              jump $j1
+
+    $n6 =
+      Case.Line#1
+        record
+          .a =
+            1i32
+          .b =
+            2i32
+    $q73 =
+      let
+        $m8 =
+          app
+            Dict.setHelp$scb525374$kP
+            $n6
+            "line"
+            $q74
+      in
+        join
+          $j9 =
+            case
+              $m8
+            of
+              $n11 ->
+                $n11
+
+        in
+          case
+            $m8
+          of
+            (Dict.RBNode_gren_builtin#0 $m10) ->
+              case
+                $m10
+              of
+                { color = $m11, key = $m12, left = $m13, right = $m14, value = $m15 } ->
+                  case
+                    $m11
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m8
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n7, left = $n8, right = $n9, value = $n10 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n7
+                              .left =
+                                $n8
+                              .right =
+                                $n9
+                              .value =
+                                $n10
+
+                    _ ->
+                      jump $j9
+
+
+            _ ->
+              jump $j9
+
   in
     let
-      $m0 =
+      $m16 =
         app
           Dict.setHelp$scb525374$kP
           Case.Dot#0
           "dot"
-          $n3
+          $q73
     in
       join
-        $j1 =
+        $j17 =
           case
-            $m0
+            $m16
           of
-            $n9 ->
-              $n9
+            $n16 ->
+              $n16
 
       in
         case
-          $m0
+          $m16
         of
-          (Dict.RBNode_gren_builtin#0 $m2) ->
+          (Dict.RBNode_gren_builtin#0 $m18) ->
             case
-              $m2
+              $m18
             of
-              { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+              { color = $m19, key = $m20, left = $m21, right = $m22, value = $m23 } ->
                 case
-                  $m3
+                  $m19
                 of
                   Dict.Red#0 ->
                     case
-                      $m0
+                      $m16
                     of
-                      (Dict.RBNode_gren_builtin#0 { key = $n5, left = $n6, right = $n7, value = $n8 }) ->
+                      (Dict.RBNode_gren_builtin#0 { key = $n12, left = $n13, right = $n14, value = $n15 }) ->
                         Dict.RBNode_gren_builtin#0
                           record
                             .color =
                               Dict.Black#1
                             .key =
-                              $n5
+                              $n12
                             .left =
-                              $n6
+                              $n13
                             .right =
-                              $n7
+                              $n14
                             .value =
-                              $n8
+                              $n15
 
                   _ ->
-                    jump $j1
+                    jump $j17
 
 
           _ ->
-            jump $j1
+            jump $j17
 
 
 results : Array.Array { name : String.String, value : String.String }
@@ -1397,33 +1493,40 @@ results =
           String.join
           " "
           let
-            $n29 =
+            $n31 =
               Case.describeShape
           in
             let
+              $n29 =
+                Case.shapes
               $n30 =
                 app
-                  Dict.keys$kPP
-                  Case.shapes
+                  Dict.foldl$q146$kPP
+                  prim tr_new
+                    0i32
+                  $n29
+              $n32 =
+                prim tr_to_array
+                  $n30
             in
               let
-                $n31 =
+                $n33 =
                   prim arr_length
-                    $n30
+                    $n32
               in
                 let
-                  $n32 =
+                  $n34 =
                     app
                       Array.mapHelp$kPP
-                      $n29
-                      $n30
-                      0i32
                       $n31
+                      $n32
+                      0i32
+                      $n33
                       prim tr_new
-                        $n31
+                        $n33
                 in
                   prim tr_to_array
-                    $n32
+                    $n34
     record
       .name =
         "sorted by the derived instance"
@@ -1432,40 +1535,40 @@ results =
           String.join
           " "
           let
-            $n34 =
+            $n36 =
               Case.describeColour
           in
             let
-              $n33 =
+              $n35 =
                 array
                   Case.Blue#2
                   Case.Red#0
                   Case.Green#1
                   Case.Red#0
-              $n35 =
+              $n37 =
                 app
                   Array.sortWith$kI4
                   Case.$i$Ord$Colour$compare
-                  $n33
+                  $n35
             in
               let
-                $n36 =
+                $n38 =
                   prim arr_length
-                    $n35
+                    $n37
               in
                 let
-                  $n37 =
+                  $n39 =
                     app
                       Array.mapHelp$kI4P
-                      $n34
-                      $n35
-                      0i32
                       $n36
+                      $n37
+                      0i32
+                      $n38
                       prim tr_new
-                        $n36
+                        $n38
                 in
                   prim tr_to_array
-                    $n37
+                    $n39
     record
       .name =
         "bare record, alphabetical"
@@ -1486,25 +1589,25 @@ results =
         "bare record through a witness"
       .value =
         let
-          $n64 =
+          $n66 =
             array
               record
                 .x =
                   1i32
-          $n65 =
+          $n67 =
             array
               record
                 .x =
                   2i32
-          $n66 =
+          $n68 =
             app
               Array.compareFrom$s5eddb09c
               0i32
-              $n64
-              $n65
+              $n66
+              $n67
         in
           case
-            $n66
+            $n68
           of
             Basics.LT#0 ->
               "LT"

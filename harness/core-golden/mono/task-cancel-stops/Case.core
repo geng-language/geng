@@ -5,8 +5,7 @@ module Case
 
 -- files
   0 Case
-  1 Basics
-  2 String
+  1 String
 
 extern park : (String.String -> Task.Internal.Task x {  })
   js "CancelStops" "park"
@@ -24,100 +23,76 @@ run =
     let
       say$kU =
         \text ->
-          let
-            $n0 =
-              app
-                write
-                text
-          in
+          app
+            Task.onError$kUPU
+            Basics.never$kP
             app
-              Task.onError$kUPU
-              Basics.never$kP
-              $n0
+              write
+              text
       say$kP =
         \text ->
-          let
-            $n2 =
-              app
-                write
-                text
-          in
+          app
+            Task.onError$kUPP
+            Basics.never$kP
             app
-              Task.onError$kUPP
-              Basics.never$kP
-              $n2
+              write
+              text
     in
       let
         caught$kU =
           \task ->
-            let
-              $n5 =
+            app
+              Task.onError$kUPP
+              \error ->
                 app
-                  Task.map$kUUP
-                  \$0 ->
-                    record
-                  task
-            in
+                  say$kP
+                  prim str_append
+                    "caught: "
+                    error
               app
-                Task.onError$kUPP
-                \error ->
-                  app
-                    say$kP
-                    prim str_append
-                      "caught: "
-                      error
-                $n5
+                Task.map$kUUP
+                \$0 ->
+                  record
+                task
         caught$kP =
           \task ->
-            let
-              $n8 =
+            app
+              Task.onError$kUPP
+              \error ->
                 app
-                  Task.map$kPUP
-                  \$0 ->
-                    record
-                  task
-            in
+                  say$kP
+                  prim str_append
+                    "caught: "
+                    error
               app
-                Task.onError$kUPP
-                \error ->
-                  app
-                    say$kP
-                    prim str_append
-                      "caught: "
-                      error
-                $n8
+                Task.map$kPUP
+                \$0 ->
+                  record
+                task
       in
         let
           section =
             \name, task ->
-              let
-                $n10 =
-                  app
-                    write
-                    prim str_append
-                      "-- "
-                      name
-              in
+              app
+                Task.andThen$kUUP
+                \$0 ->
+                  task
                 app
-                  Task.andThen$kUUP
-                  \$0 ->
-                    task
-                  $n10
+                  write
+                  prim str_append
+                    "-- "
+                    name
         in
           let
-            $n12 =
-              app
-                Process.sleep
-                0.0f64
             yield$kP =
               app
                 Task.onError$kUPP
                 Basics.never$kP
-                $n12
+                app
+                  Process.sleep
+                  0.0f64
           in
             let
-              $n17 =
-                Case.wake
               wakeAll =
                 app
                   Task.andThen$kI4UP
@@ -128,7 +103,7 @@ run =
                         app
                           say$kP
                           let
-                            $n15 =
+                            $n1 =
                               let
                                 $m0 =
                                   prim i32_lt
@@ -140,14 +115,14 @@ run =
                                 of
                                   Basics.True#0 ->
                                     let
-                                      $n14 =
+                                      $n0 =
                                         app
                                           String.intDigits
                                           n
                                     in
                                       prim str_append
                                         "-"
-                                        $n14
+                                        $n0
                                   Basics.False#1 ->
                                     app
                                       String.intDigits
@@ -157,106 +132,22 @@ run =
                           in
                             prim str_append
                               "woke "
-                              $n15
+                              $n1
                       yield$kP
-                  $n17
+                  Case.wake
             in
               let
-                $n22 =
-                  app
-                    Process.spawn$kUUP
-                    let
-                      $n19 =
-                        app
-                          Case.park
-                          "killed"
-                    in
-                      app
-                        Task.andThen$kUUU
-                        \$0 ->
-                          app
-                            say$kU
-                            "the killed process ran on"
-                        $n19
-                $n24 =
-                  app
-                    Task.andThen$kPUP
-                    \id ->
-                      app
-                        Task.andThen$kUUP
-                        \$0 ->
-                          app
-                            Process.kill$kP
-                            id
-                        yield$kP
-                    $n22
-                $n26 =
-                  app
-                    Task.andThen$kUUP
-                    \$0 ->
-                      app
-                        say$kP
-                        "kill answered"
-                    $n24
                 killed =
                   app
                     Task.andThen$kUUP
                     \$0 ->
                       wakeAll
-                    $n26
-              in
-                let
-                  $n31 =
-                    app
-                      caught$kU
-                      app
-                        Task.race$kUP
-                        let
-                          $n28 =
-                            app
-                              Case.park
-                              "loser"
-                        in
-                          app
-                            Task.andThen$kUUP
-                            \$0 ->
-                              app
-                                say$kP
-                                "the losing task ran on"
-                            $n28
-                        array
-                          app
-                            Task.andThen$kUUP
-                            \$0 ->
-                              app
-                                Task.fail$kUP
-                                "the deadline"
-                            yield$kP
-                  loser =
                     app
                       Task.andThen$kUUP
                       \$0 ->
-                        wakeAll
-                      $n31
-                in
-                  let
-                    $n34 =
-                      app
-                        Process.spawn$kUUP
                         app
-                          Task.bracket$kUUU
-                          app
-                            Task.succeed$kUU
-                            record
-                          \$0 ->
-                            app
-                              say$kP
-                              "released"
-                          \$0 ->
-                            app
-                              Case.park
-                              "held"
-                    $n36 =
+                          say$kP
+                          "kill answered"
                       app
                         Task.andThen$kPUP
                         \id ->
@@ -267,136 +158,170 @@ run =
                                 Process.kill$kP
                                 id
                             yield$kP
-                        $n34
-                    $n38 =
-                      app
-                        Task.andThen$kUUP
-                        \$0 ->
+                        app
+                          Process.spawn$kUUP
                           app
-                            say$kP
-                            "kill answered"
-                        $n36
+                            Task.andThen$kUUU
+                            \$0 ->
+                              app
+                                say$kU
+                                "the killed process ran on"
+                            app
+                              Case.park
+                              "killed"
+              in
+                let
+                  loser =
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        wakeAll
+                      app
+                        caught$kU
+                        app
+                          Task.race$kUP
+                          app
+                            Task.andThen$kUUP
+                            \$0 ->
+                              app
+                                say$kP
+                                "the losing task ran on"
+                            app
+                              Case.park
+                              "loser"
+                          array
+                            app
+                              Task.andThen$kUUP
+                              \$0 ->
+                                app
+                                  Task.fail$kUP
+                                  "the deadline"
+                              yield$kP
+                in
+                  let
                     released =
                       app
                         Task.andThen$kUUP
                         \$0 ->
                           wakeAll
-                        $n38
-                  in
-                    let
-                      $n48 =
-                        app
-                          Process.spawn$kUUP
-                          let
-                            $n40 =
-                              Case.parkShared
-                          in
-                            app
-                              Task.andThen$kUUU
-                              \$0 ->
-                                app
-                                  say$kU
-                                  "the killed process ran on"
-                              $n40
-                      $n50 =
-                        app
-                          Task.andThen$kPUP
-                          \first ->
-                            let
-                              $n44 =
-                                app
-                                  Process.spawn$kUUP
-                                  let
-                                    $n42 =
-                                      Case.parkShared
-                                  in
-                                    app
-                                      Task.andThen$kUUU
-                                      \$0 ->
-                                        app
-                                          say$kU
-                                          "the other process finished"
-                                      $n42
-                              $n46 =
-                                app
-                                  Task.andThen$kPUP
-                                  \$0 ->
-                                    yield$kP
-                                  $n44
-                            in
-                              app
-                                Task.andThen$kUUP
-                                \$0 ->
-                                  app
-                                    Process.kill$kP
-                                    first
-                                $n46
-                          $n48
-                      $n52 =
                         app
                           Task.andThen$kUUP
                           \$0 ->
                             app
                               say$kP
                               "kill answered"
-                          $n50
+                          app
+                            Task.andThen$kPUP
+                            \id ->
+                              app
+                                Task.andThen$kUUP
+                                \$0 ->
+                                  app
+                                    Process.kill$kP
+                                    id
+                                yield$kP
+                            app
+                              Process.spawn$kUUP
+                              app
+                                Task.bracket$kUUU
+                                app
+                                  Task.succeed$kUU
+                                  record
+                                \$0 ->
+                                  app
+                                    say$kP
+                                    "released"
+                                \$0 ->
+                                  app
+                                    Case.park
+                                    "held"
+                  in
+                    let
                       shared =
                         app
                           Task.andThen$kUUP
                           \$0 ->
                             wakeAll
-                          $n52
+                          app
+                            Task.andThen$kUUP
+                            \$0 ->
+                              app
+                                say$kP
+                                "kill answered"
+                            app
+                              Task.andThen$kPUP
+                              \first ->
+                                app
+                                  Task.andThen$kUUP
+                                  \$0 ->
+                                    app
+                                      Process.kill$kP
+                                      first
+                                  app
+                                    Task.andThen$kPUP
+                                    \$0 ->
+                                      yield$kP
+                                    app
+                                      Process.spawn$kUUP
+                                      app
+                                        Task.andThen$kUUU
+                                        \$0 ->
+                                          app
+                                            say$kU
+                                            "the other process finished"
+                                        Case.parkShared
+                              app
+                                Process.spawn$kUUP
+                                app
+                                  Task.andThen$kUUU
+                                  \$0 ->
+                                    app
+                                      say$kU
+                                      "the killed process ran on"
+                                  Case.parkShared
                     in
                       let
-                        $n57 =
+                        sibling =
                           app
-                            caught$kP
+                            Task.andThen$kUUP
+                            \$0 ->
+                              wakeAll
                             app
-                              Task.concurrent$kUP
-                              array
-                                let
-                                  $n54 =
-                                    app
-                                      Case.park
-                                      "sibling"
-                                in
+                              caught$kP
+                              app
+                                Task.concurrent$kUP
+                                array
                                   app
                                     Task.andThen$kUUP
                                     \$0 ->
                                       app
                                         say$kP
                                         "the cancelled sibling ran on"
-                                    $n54
-                                app
-                                  Task.andThen$kUUP
-                                  \$0 ->
                                     app
-                                      Task.fail$kUP
-                                      "the other task failed"
-                                  yield$kP
-                        sibling =
+                                      Case.park
+                                      "sibling"
+                                  app
+                                    Task.andThen$kUUP
+                                    \$0 ->
+                                      app
+                                        Task.fail$kUP
+                                        "the other task failed"
+                                    yield$kP
+                      in
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              section
+                              "killed inside a bracket"
+                              released
                           app
                             Task.andThen$kUUP
                             \$0 ->
-                              wakeAll
-                            $n57
-                      in
-                        let
-                          $n59 =
-                            app
-                              section
-                              "killed"
-                              killed
-                          $n61 =
-                            app
-                              Task.andThen$kUUP
-                              \$0 ->
-                                app
-                                  section
-                                  "a sibling failed"
-                                  sibling
-                              $n59
-                          $n63 =
+                              app
+                                section
+                                "two processes on one node"
+                                shared
                             app
                               Task.andThen$kUUP
                               \$0 ->
@@ -404,23 +329,15 @@ run =
                                   section
                                   "lost a race"
                                   loser
-                              $n61
-                          $n65 =
-                            app
-                              Task.andThen$kUUP
-                              \$0 ->
+                              app
+                                Task.andThen$kUUP
+                                \$0 ->
+                                  app
+                                    section
+                                    "a sibling failed"
+                                    sibling
                                 app
                                   section
-                                  "two processes on one node"
-                                  shared
-                              $n63
-                        in
-                          app
-                            Task.andThen$kUUP
-                            \$0 ->
-                              app
-                                section
-                                "killed inside a bracket"
-                                released
-                            $n65
+                                  "killed"
+                                  killed
 

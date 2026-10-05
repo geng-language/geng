@@ -12,6 +12,108 @@ module Case
   5 String
   6 Task.Context
 
+foldl$q73 : (String.String, Dict.Dict String.String String.String -> String.String)
+foldl$q73 =
+  \acc, dict ->
+    join
+      $t0 =
+        \acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right, value = value }) ->
+                  let
+                    $q77 =
+                      key
+                    $q78 =
+                      value
+                    $q79 =
+                      app
+                        Case.foldl$q73
+                        acc
+                        left
+                    $n0 =
+                      prim str_append
+                        "="
+                        $q78
+                    $n1 =
+                      prim str_append
+                        $q77
+                        $n0
+                    $n2 =
+                      prim str_append
+                        " "
+                        $n1
+                    $q83 =
+                      prim str_append
+                        $q79
+                        $n2
+                  in
+                    jump $t0
+                      $q83
+                      right
+
+
+    in
+      jump $t0
+        acc
+        dict
+
+foldlHelp$q88 : (Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never {  }), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q88 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q92 =
+                    prim arr_get
+                      array
+                      index
+                  $q93 =
+                    acc
+                  $q95 =
+                    app
+                      Task.andThen
+                      \$q94 ->
+                        $q92
+                      $q93
+                  $q96 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q95
+                    array
+                    $q96
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
@@ -38,25 +140,7 @@ run =
                 "{}"
               (Dict.RBNode_gren_builtin#0 _) ->
                 app
-                  Dict.foldl
-                  \$n3, $n4, $n5 ->
-                    let
-                      $n6 =
-                        prim str_append
-                          "="
-                          $n4
-                      $n7 =
-                        prim str_append
-                          $n3
-                          $n6
-                      $n8 =
-                        prim str_append
-                          " "
-                          $n7
-                    in
-                      prim str_append
-                        $n5
-                        $n8
+                  Case.foldl$q73
                   ""
                   context
 
@@ -73,18 +157,18 @@ run =
                     app
                       write
                       let
-                        $n9 =
+                        $n0 =
                           app
                             shown
                             context
-                        $n10 =
+                        $n1 =
                           prim str_append
                             ":"
-                            $n9
+                            $n0
                       in
                         prim str_append
                           label
-                          $n10
+                          $n1
                   Task.Context.current
         in
           let
@@ -139,7 +223,7 @@ run =
                         app
                           write
                           let
-                            $n14 =
+                            $n3 =
                               case
                                 found
                               of
@@ -147,8 +231,8 @@ run =
                                   case
                                     found
                                   of
-                                    (Maybe.Just#0 $n13) ->
-                                      $n13
+                                    (Maybe.Just#0 $n2) ->
+                                      $n2
 
                                 Maybe.Nothing#1 ->
                                   "unset"
@@ -156,7 +240,7 @@ run =
                           in
                             prim str_append
                               "and after, "
-                              $n14
+                              $n3
                       app
                         Task.andThen
                         \$0 ->
@@ -172,7 +256,7 @@ run =
                             app
                               write
                               let
-                                $n12 =
+                                $n5 =
                                   case
                                     found
                                   of
@@ -180,8 +264,8 @@ run =
                                       case
                                         found
                                       of
-                                        (Maybe.Just#0 $n11) ->
-                                          $n11
+                                        (Maybe.Just#0 $n4) ->
+                                          $n4
 
                                     Maybe.Nothing#1 ->
                                       "unset"
@@ -189,7 +273,7 @@ run =
                               in
                                 prim str_append
                                   "request is "
-                                  $n12
+                                  $n5
                           app
                             with
                             "request"
@@ -294,23 +378,23 @@ run =
                             String.join
                             " |"
                             let
-                              $n15 =
+                              $n6 =
                                 prim arr_length
                                   contexts
                             in
                               let
-                                $n16 =
+                                $n7 =
                                   app
                                     Array.mapHelp
                                     shown
                                     contexts
                                     0i32
-                                    $n15
+                                    $n6
                                     prim tr_new
-                                      $n15
+                                      $n6
                               in
                                 prim tr_to_array
-                                  $n16
+                                  $n7
                       app
                         with
                         "request"
@@ -336,23 +420,23 @@ run =
                             String.join
                             " |"
                             let
-                              $n17 =
+                              $n8 =
                                 prim arr_length
                                   contexts
                             in
                               let
-                                $n18 =
+                                $n9 =
                                   app
                                     Array.mapHelp
                                     shown
                                     contexts
                                     0i32
-                                    $n17
+                                    $n8
                                     prim tr_new
-                                      $n17
+                                      $n8
                               in
                                 prim tr_to_array
-                                  $n18
+                                  $n9
                       app
                         with
                         "request"
@@ -413,14 +497,14 @@ run =
                           app
                             write
                             let
-                              $n19 =
+                              $n10 =
                                 app
                                   shown
                                   context
                             in
                               prim str_append
                                 "won:"
-                                $n19
+                                $n10
                         app
                           with
                           "request"
@@ -446,20 +530,14 @@ run =
                                 Task.Context.current
             in
               let
-                $n20 =
+                $q85 =
                   app
                     Task.succeed
                     record
               in
                 app
-                  Array.foldlHelp
-                  \task, acc ->
-                    app
-                      Task.andThen
-                      \$0 ->
-                        task
-                      acc
-                  $n20
+                  Case.foldlHelp$q88
+                  $q85
                   sections
                   0i32
                   prim arr_length

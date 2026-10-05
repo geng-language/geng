@@ -36,22 +36,18 @@ garbage =
 reader : (Source.Source Basics.Int -> Task.Internal.Task Basics.Never {  })
 reader =
   \source ->
-    let
-      $n0 =
+    app
+      Task.andThen$kPUP
+      \$0 ->
         app
-          Task.map$kPPP
-          Array.first$kI4
-          app
-            Source.nextPrim$kI4P
-            source
-    in
+          Source.close$kI4P
+          source
       app
-        Task.andThen$kPUP
-        \$0 ->
-          app
-            Source.close$kI4P
-            source
-        $n0
+        Task.map$kPPP
+        Array.first$kI4
+        app
+          Source.nextPrim$kI4P
+          source
 
 loop : (Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never Basics.Int)
 loop =
@@ -70,88 +66,78 @@ loop =
             Task.succeed$kI4P
             acc
         Basics.False#1 ->
-          let
-            $n0 =
-              Source.new$kI4P
-            $n4 =
+          app
+            Task.andThen$kPI4P
+            \$0 ->
               app
-                Task.andThen$kPPP
-                \source ->
-                  app
-                    Process.spawn$kUPP
+                Main.loop
+                prim i32_sub
+                  n
+                  1i32
+                let
+                  $n0 =
                     app
-                      Main.reader
-                      source
-                $n0
-          in
+                      Main.garbage
+                      n
+                  $n1 =
+                    prim arr_length
+                      $n0
+                in
+                  prim i32_add
+                    acc
+                    $n1
             app
-              Task.andThen$kPI4P
-              \$0 ->
+              Task.andThen$kPPP
+              \source ->
                 app
-                  Main.loop
-                  prim i32_sub
-                    n
-                    1i32
-                  let
-                    $n2 =
-                      app
-                        Main.garbage
-                        n
-                    $n3 =
-                      prim arr_length
-                        $n2
-                  in
-                    prim i32_add
-                      acc
-                      $n3
-              $n4
+                  Process.spawn$kUPP
+                  app
+                    Main.reader
+                    source
+              Source.new$kI4P
 
 
 main : Task.Internal.Task Basics.Never {  }
 main =
-  let
-    $n2 =
+  app
+    Task.andThen$kI4UP
+    \total ->
       app
-        Main.loop
-        100000i32
-        0i32
-  in
-    app
-      Task.andThen$kI4UP
-      \total ->
-        app
-          Console.write
-          let
-            $n1 =
-              let
-                $m0 =
-                  prim i32_lt
-                    total
-                    0i32
-              in
-                case
-                  $m0
-                of
-                  Basics.True#0 ->
-                    let
-                      $n0 =
-                        app
-                          String.intDigits
-                          total
-                    in
-                      prim str_append
-                        "-"
-                        $n0
-                  Basics.False#1 ->
-                    app
-                      String.intDigits
-                      prim i32_neg
+        Console.write
+        let
+          $n1 =
+            let
+              $m0 =
+                prim i32_lt
+                  total
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  let
+                    $n0 =
+                      app
+                        String.intDigits
                         total
+                  in
+                    prim str_append
+                      "-"
+                      $n0
+                Basics.False#1 ->
+                  app
+                    String.intDigits
+                    prim i32_neg
+                      total
 
-          in
-            prim str_append
-              $n1
-              "
+        in
+          prim str_append
+            $n1
+            "
 "
-      $n2
+    app
+      Main.loop
+      100000i32
+      0i32
 

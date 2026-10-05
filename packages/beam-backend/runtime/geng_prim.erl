@@ -90,6 +90,9 @@
 -export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
          tr_length/1, tr_to_array/1]).
 
+%% DictOp, all 4 (D582, geng-lang m3-fold.md §FL10).
+-export([dict_owner/1, dict_node/6, dict_edit/5, dict_edit_value/3]).
+
 %% TaskOp, the 13 that are live of 14: `task_finally` is retired by D282 and
 %% keeps its code with no type. The scheduler's, adapted where Geng's `Array`
 %% meets Erlang's list.
@@ -1179,3 +1182,22 @@ source_next(S) ->
       geng_rt:source_next(S)).
 
 source_close(S) -> geng_rt:source_close(S).
+
+%% -- DictOp ------------------------------------------------------------------
+%%
+%% D579's `Dict` transient writes a node in place where a loop made it. The
+%% BEAM writes nothing in place (D518) and the transient pass is not among its
+%% defaults, but a stage another target's passes wrote may hold its twins, so
+%% these are the primitives' plain meaning: owner 0, which is no loop's, and
+%% every edit a node built anew. A `Dict` node is D443's flat constructor,
+%% `{rBNode_gren_builtin, Color, Key, Left, Right, Value}`.
+
+dict_owner(_Unit) -> 0.
+
+dict_node(_Owner, C, K, V, L, R) -> {rBNode_gren_builtin, C, K, L, R, V}.
+
+dict_edit(_Owner, {rBNode_gren_builtin, _C, K, _L, _R, V}, C, L, R) ->
+    {rBNode_gren_builtin, C, K, L, R, V}.
+
+dict_edit_value(_Owner, {rBNode_gren_builtin, C, K, L, R, _V}, V) ->
+    {rBNode_gren_builtin, C, K, L, R, V}.

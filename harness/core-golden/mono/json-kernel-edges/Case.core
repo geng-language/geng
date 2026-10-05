@@ -6,11 +6,12 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Inspect
-  4 Json.Decode
-  5 Json.Encode
-  6 String
+  2 Dict
+  3 Basics
+  4 Inspect
+  5 Json.Decode
+  6 Json.Encode
+  7 String
 
 data Case.Tree
   | 0 Case.Node (Array.Array Case.Tree)
@@ -195,6 +196,73 @@ codes =
                 prim arr_append
                   acc
                   $n3
+
+rec foldlHelp$q89 : (Basics.Int, Array.Array Case.Tree, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q89 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q92 =
+                    prim arr_get
+                      array
+                      index
+                  $q93 =
+                    acc
+                  $n0 =
+                    app
+                      Case.treeSize
+                      $q92
+                  $q94 =
+                    prim i32_add
+                      $q93
+                      $n0
+                  $q95 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q94
+                    array
+                    $q95
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+rec treeSize : (Case.Tree -> Basics.Int)
+treeSize =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Node#0 children) ->
+        app
+          Case.foldlHelp$q89
+          1i32
+          children
+          0i32
+          prim arr_length
+            children
+
 
 hex : (Basics.Int -> String.String)
 hex =
@@ -561,6 +629,148 @@ answer$kP =
 
 
 
+foldl$q73 : ((a -> String.String), Array.Array String.String, Dict.Dict String.String a -> Array.Array String.String)
+foldl$q73 =
+  \$q74, acc, dict ->
+    join
+      $t0 =
+        \$q74, acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right, value = value }) ->
+                  let
+                    $q78 =
+                      key
+                    $q79 =
+                      value
+                    $q80 =
+                      app
+                        Case.foldl$q73
+                        $q74
+                        acc
+                        left
+                    $n0 =
+                      app
+                        Case.flat
+                        $q78
+                    $n1 =
+                      prim str_append
+                        $n0
+                        ">"
+                    $n3 =
+                      prim str_append
+                        "<"
+                        $n1
+                    $n2 =
+                      app
+                        $q74
+                        $q79
+                    $n4 =
+                      prim str_append
+                        "="
+                        $n2
+                    $n5 =
+                      prim str_append
+                        $n3
+                        $n4
+                    $n6 =
+                      array
+                        $n5
+                    $q84 =
+                      prim arr_append
+                        $q80
+                        $n6
+                  in
+                    jump $t0
+                      $q74
+                      $q84
+                      right
+
+
+    in
+      jump $t0
+        $q74
+        acc
+        dict
+
+foldl$q73$kI4 : ((Basics.$I4 -> String.String), Array.Array String.String, Dict.Dict String.String Basics.$I4 -> Array.Array String.String)
+foldl$q73$kI4 =
+  \$q74, acc, dict ->
+    join
+      $t0 =
+        \$q74, acc, dict ->
+          case
+            dict
+          of
+            Dict.RBEmpty_gren_builtin#1 ->
+              acc
+            (Dict.RBNode_gren_builtin#0 _) ->
+              case
+                dict
+              of
+                (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right, value = value }) ->
+                  let
+                    $q78 =
+                      key
+                    $q79 =
+                      value
+                    $q80 =
+                      app
+                        Case.foldl$q73$kI4
+                        $q74
+                        acc
+                        left
+                    $n0 =
+                      app
+                        Case.flat
+                        $q78
+                    $n1 =
+                      prim str_append
+                        $n0
+                        ">"
+                    $n3 =
+                      prim str_append
+                        "<"
+                        $n1
+                    $n2 =
+                      app
+                        $q74
+                        $q79
+                    $n4 =
+                      prim str_append
+                        "="
+                        $n2
+                    $n5 =
+                      prim str_append
+                        $n3
+                        $n4
+                    $n6 =
+                      array
+                        $n5
+                    $q84 =
+                      prim arr_append
+                        $q80
+                        $n6
+                  in
+                    jump $t0
+                      $q74
+                      $q84
+                      right
+
+
+    in
+      jump $t0
+        $q74
+        acc
+        dict
+
 json : (Json.Value.Value -> String.String)
 json =
   \v ->
@@ -613,113 +823,45 @@ showDict : ((a -> String.String), Dict.Dict String.String a -> String.String)
 showDict =
   \toText, d ->
     let
-      $n7 =
+      $n0 =
         app
           String.join
           "|"
           app
-            Dict.foldl
-            \k, v, acc ->
-              let
-                $n0 =
-                  app
-                    Case.flat
-                    k
-                $n1 =
-                  prim str_append
-                    $n0
-                    ">"
-                $n3 =
-                  prim str_append
-                    "<"
-                    $n1
-                $n2 =
-                  app
-                    toText
-                    v
-                $n4 =
-                  prim str_append
-                    "="
-                    $n2
-                $n5 =
-                  prim str_append
-                    $n3
-                    $n4
-              in
-                let
-                  $n6 =
-                    array
-                      $n5
-                in
-                  prim arr_append
-                    acc
-                    $n6
+            Case.foldl$q73
+            toText
             array
             d
-      $n8 =
+      $n1 =
         prim str_append
-          $n7
+          $n0
           "]"
     in
       prim str_append
         "["
-        $n8
+        $n1
 
 showDict$kI4 : ((Basics.$I4 -> String.String), Dict.Dict String.String Basics.$I4 -> String.String)
 showDict$kI4 =
   \toText, d ->
     let
-      $n7 =
+      $n0 =
         app
           String.join
           "|"
           app
-            Dict.foldl$kPPI4
-            \k, v, acc ->
-              let
-                $n0 =
-                  app
-                    Case.flat
-                    k
-                $n1 =
-                  prim str_append
-                    $n0
-                    ">"
-                $n3 =
-                  prim str_append
-                    "<"
-                    $n1
-                $n2 =
-                  app
-                    toText
-                    v
-                $n4 =
-                  prim str_append
-                    "="
-                    $n2
-                $n5 =
-                  prim str_append
-                    $n3
-                    $n4
-              in
-                let
-                  $n6 =
-                    array
-                      $n5
-                in
-                  prim arr_append
-                    acc
-                    $n6
+            Case.foldl$q73$kI4
+            toText
             array
             d
-      $n8 =
+      $n1 =
         prim str_append
-          $n7
+          $n0
           "]"
     in
       prim str_append
         "["
-        $n8
+        $n1
 
 showInts : (Array.Array Basics.Int -> String.String)
 showInts =
@@ -1146,32 +1288,6 @@ treeDecoder =
         app
           Json.Decode.succeed$kU
           record
-
-treeSize : (Case.Tree -> Basics.Int)
-treeSize =
-  \$0 ->
-    case
-      $0
-    of
-      (Case.Node#0 children) ->
-        app
-          Array.foldlHelp$kPI4
-          \child, n ->
-            let
-              $n0 =
-                app
-                  Case.treeSize
-                  child
-            in
-              prim i32_add
-                n
-                $n0
-          1i32
-          children
-          0i32
-          prim arr_length
-            children
-
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -6754,64 +6870,61 @@ results =
           "b"
       $n827 =
         Json.Decode.int
-      $n828 =
-        Json.Decode.field$kI4
-      $n830 =
+      $n829 =
         app
-          Array.foldrHelp$kPP
-          $n828
+          Json.Decode.foldrHelp$q280$kI4
           $n827
           $n826
           let
-            $n829 =
+            $n828 =
               prim arr_length
                 $n826
           in
             prim i32_add
-              $n829
+              $n828
               -1i32
-      $n831 =
+      $n830 =
         String.fromInt
-      $n832 =
+      $n831 =
         app
           Json.Decode.decodeString$kI4
-          $n830
+          $n829
           "{"a":{"b":1}}"
-      $n837 =
+      $n836 =
         case
-          $n832
+          $n831
         of
           (Result.Ok#0 _) ->
             case
-              $n832
+              $n831
             of
-              (Result.Ok#0 $n833) ->
+              (Result.Ok#0 $n832) ->
                 let
-                  $n834 =
+                  $n833 =
                     app
-                      $n831
-                      $n833
+                      $n830
+                      $n832
                 in
                   prim str_append
                     "Ok "
-                    $n834
+                    $n833
 
           (Result.Err#1 _) ->
             case
-              $n832
+              $n831
             of
-              (Result.Err#1 $n835) ->
+              (Result.Err#1 $n834) ->
                 let
-                  $n836 =
+                  $n835 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n835
+                        $n834
                 in
                   prim str_append
                     "Err "
-                    $n836
+                    $n835
 
 
     in
@@ -6819,72 +6932,69 @@ results =
         .name =
           "at [a,b] {a:{b:1}}"
         .value =
-          $n837
+          $n836
     let
-      $n838 =
+      $n837 =
         array
           "a"
           "b"
-      $n839 =
+      $n838 =
         Json.Decode.int
       $n840 =
-        Json.Decode.field$kI4
-      $n842 =
         app
-          Array.foldrHelp$kPP
-          $n840
-          $n839
+          Json.Decode.foldrHelp$q280$kI4
           $n838
+          $n837
           let
-            $n841 =
+            $n839 =
               prim arr_length
-                $n838
+                $n837
           in
             prim i32_add
-              $n841
+              $n839
               -1i32
-      $n843 =
+      $n841 =
         String.fromInt
-      $n844 =
+      $n842 =
         app
           Json.Decode.decodeString$kI4
-          $n842
+          $n840
           "{"a":{"c":1}}"
-      $n849 =
+      $n847 =
         case
-          $n844
+          $n842
         of
           (Result.Ok#0 _) ->
             case
-              $n844
+              $n842
             of
-              (Result.Ok#0 $n845) ->
+              (Result.Ok#0 $n843) ->
                 let
-                  $n846 =
+                  $n844 =
                     app
+                      $n841
                       $n843
-                      $n845
                 in
                   prim str_append
                     "Ok "
-                    $n846
+                    $n844
 
           (Result.Err#1 _) ->
             case
-              $n844
+              $n842
             of
-              (Result.Err#1 $n847) ->
+              (Result.Err#1 $n845) ->
                 let
-                  $n848 =
+                  $n846 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n847
+                        $n845
                 in
                   prim str_append
                     "Err "
-                    $n848
+                    $n846
 
 
     in
@@ -6892,72 +7002,69 @@ results =
         .name =
           "at [a,b] {a:{c:1}}"
         .value =
-          $n849
+          $n847
     let
-      $n850 =
+      $n848 =
         array
           "a"
           "b"
-      $n851 =
+      $n849 =
         Json.Decode.int
-      $n852 =
-        Json.Decode.field$kI4
-      $n854 =
+      $n851 =
         app
-          Array.foldrHelp$kPP
-          $n852
-          $n851
-          $n850
+          Json.Decode.foldrHelp$q280$kI4
+          $n849
+          $n848
           let
-            $n853 =
+            $n850 =
               prim arr_length
-                $n850
+                $n848
           in
             prim i32_add
-              $n853
+              $n850
               -1i32
-      $n855 =
+      $n852 =
         String.fromInt
-      $n856 =
+      $n853 =
         app
           Json.Decode.decodeString$kI4
-          $n854
+          $n851
           "{"a":{"b":true}}"
-      $n861 =
+      $n858 =
         case
-          $n856
+          $n853
         of
           (Result.Ok#0 _) ->
             case
-              $n856
+              $n853
             of
-              (Result.Ok#0 $n857) ->
+              (Result.Ok#0 $n854) ->
                 let
-                  $n858 =
+                  $n855 =
                     app
-                      $n855
-                      $n857
+                      $n852
+                      $n854
                 in
                   prim str_append
                     "Ok "
-                    $n858
+                    $n855
 
           (Result.Err#1 _) ->
             case
-              $n856
+              $n853
             of
-              (Result.Err#1 $n859) ->
+              (Result.Err#1 $n856) ->
                 let
-                  $n860 =
+                  $n857 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n859
+                        $n856
                 in
                   prim str_append
                     "Err "
-                    $n860
+                    $n857
 
 
     in
@@ -6965,70 +7072,67 @@ results =
         .name =
           "at [a,b] {a:{b:true}}"
         .value =
-          $n861
+          $n858
     let
-      $n862 =
+      $n859 =
         array
-      $n863 =
+      $n860 =
         Json.Decode.int
-      $n864 =
-        Json.Decode.field$kI4
-      $n866 =
+      $n862 =
         app
-          Array.foldrHelp$kPP
-          $n864
-          $n863
-          $n862
+          Json.Decode.foldrHelp$q280$kI4
+          $n860
+          $n859
           let
-            $n865 =
+            $n861 =
               prim arr_length
-                $n862
+                $n859
           in
             prim i32_add
-              $n865
+              $n861
               -1i32
-      $n867 =
+      $n863 =
         String.fromInt
-      $n868 =
+      $n864 =
         app
           Json.Decode.decodeString$kI4
-          $n866
+          $n862
           "5"
-      $n873 =
+      $n869 =
         case
-          $n868
+          $n864
         of
           (Result.Ok#0 _) ->
             case
-              $n868
+              $n864
             of
-              (Result.Ok#0 $n869) ->
+              (Result.Ok#0 $n865) ->
                 let
-                  $n870 =
+                  $n866 =
                     app
-                      $n867
-                      $n869
+                      $n863
+                      $n865
                 in
                   prim str_append
                     "Ok "
-                    $n870
+                    $n866
 
           (Result.Err#1 _) ->
             case
-              $n868
+              $n864
             of
-              (Result.Err#1 $n871) ->
+              (Result.Err#1 $n867) ->
                 let
-                  $n872 =
+                  $n868 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n871
+                        $n867
                 in
                   prim str_append
                     "Err "
-                    $n872
+                    $n868
 
 
     in
@@ -7036,55 +7140,55 @@ results =
         .name =
           "at [] 5"
         .value =
-          $n873
+          $n869
     let
-      $n874 =
+      $n870 =
         app
           Json.Decode.field$kI4
           "a b"
           Json.Decode.int
-      $n875 =
+      $n871 =
         String.fromInt
-      $n876 =
+      $n872 =
         app
           Json.Decode.decodeString$kI4
-          $n874
+          $n870
           "{"a b":null}"
-      $n881 =
+      $n877 =
         case
-          $n876
+          $n872
         of
           (Result.Ok#0 _) ->
             case
-              $n876
+              $n872
             of
-              (Result.Ok#0 $n877) ->
+              (Result.Ok#0 $n873) ->
                 let
-                  $n878 =
+                  $n874 =
                     app
-                      $n875
-                      $n877
+                      $n871
+                      $n873
                 in
                   prim str_append
                     "Ok "
-                    $n878
+                    $n874
 
           (Result.Err#1 _) ->
             case
-              $n876
+              $n872
             of
-              (Result.Err#1 $n879) ->
+              (Result.Err#1 $n875) ->
                 let
-                  $n880 =
+                  $n876 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n879
+                        $n875
                 in
                   prim str_append
                     "Err "
-                    $n880
+                    $n876
 
 
     in
@@ -7092,9 +7196,9 @@ results =
         .name =
           "field with a space, error path"
         .value =
-          $n881
+          $n877
     let
-      $n882 =
+      $n878 =
         app
           Json.Decode.field$kI4
           "1a"
@@ -7102,48 +7206,48 @@ results =
             Json.Decode.index$kI4
             0i32
             Json.Decode.int
-      $n883 =
+      $n879 =
         String.fromInt
-      $n884 =
+      $n880 =
         app
           Json.Decode.decodeString$kI4
-          $n882
+          $n878
           "{"1a":[null]}"
-      $n889 =
+      $n885 =
         case
-          $n884
+          $n880
         of
           (Result.Ok#0 _) ->
             case
-              $n884
+              $n880
             of
-              (Result.Ok#0 $n885) ->
+              (Result.Ok#0 $n881) ->
                 let
-                  $n886 =
+                  $n882 =
                     app
-                      $n883
-                      $n885
+                      $n879
+                      $n881
                 in
                   prim str_append
                     "Ok "
-                    $n886
+                    $n882
 
           (Result.Err#1 _) ->
             case
-              $n884
+              $n880
             of
-              (Result.Err#1 $n887) ->
+              (Result.Err#1 $n883) ->
                 let
-                  $n888 =
+                  $n884 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n887
+                        $n883
                 in
                   prim str_append
                     "Err "
-                    $n888
+                    $n884
 
 
     in
@@ -7151,56 +7255,56 @@ results =
         .name =
           "field 1a, error path"
         .value =
-          $n889
+          $n885
     let
-      $n890 =
+      $n886 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n891 =
+      $n887 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n892 =
+      $n888 =
         app
           Json.Decode.decodeString$kP
-          $n890
+          $n886
           "{}"
-      $n897 =
+      $n893 =
         case
-          $n892
+          $n888
         of
           (Result.Ok#0 _) ->
             case
-              $n892
+              $n888
             of
-              (Result.Ok#0 $n893) ->
+              (Result.Ok#0 $n889) ->
                 let
-                  $n894 =
+                  $n890 =
                     app
-                      $n891
-                      $n893
+                      $n887
+                      $n889
                 in
                   prim str_append
                     "Ok "
-                    $n894
+                    $n890
 
           (Result.Err#1 _) ->
             case
-              $n892
+              $n888
             of
-              (Result.Err#1 $n895) ->
+              (Result.Err#1 $n891) ->
                 let
-                  $n896 =
+                  $n892 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n895
+                        $n891
                 in
                   prim str_append
                     "Err "
-                    $n896
+                    $n892
 
 
     in
@@ -7208,56 +7312,56 @@ results =
         .name =
           "keyValuePairs int {}"
         .value =
-          $n897
+          $n893
     let
-      $n898 =
+      $n894 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n899 =
+      $n895 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n900 =
+      $n896 =
         app
           Json.Decode.decodeString$kP
-          $n898
+          $n894
           "{"b":1,"2":2,"1":3,"a":4}"
-      $n905 =
+      $n901 =
         case
-          $n900
+          $n896
         of
           (Result.Ok#0 _) ->
             case
-              $n900
+              $n896
             of
-              (Result.Ok#0 $n901) ->
+              (Result.Ok#0 $n897) ->
                 let
-                  $n902 =
+                  $n898 =
                     app
-                      $n899
-                      $n901
+                      $n895
+                      $n897
                 in
                   prim str_append
                     "Ok "
-                    $n902
+                    $n898
 
           (Result.Err#1 _) ->
             case
-              $n900
+              $n896
             of
-              (Result.Err#1 $n903) ->
+              (Result.Err#1 $n899) ->
                 let
-                  $n904 =
+                  $n900 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n903
+                        $n899
                 in
                   prim str_append
                     "Err "
-                    $n904
+                    $n900
 
 
     in
@@ -7265,56 +7369,56 @@ results =
         .name =
           "keyValuePairs int order"
         .value =
-          $n905
+          $n901
     let
-      $n906 =
+      $n902 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n907 =
+      $n903 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n908 =
+      $n904 =
         app
           Json.Decode.decodeString$kP
-          $n906
+          $n902
           "{"z":0,"01":1,"-1":2,"1.0":3,"4294967295":4,"4294967294":5,"10":6,"9":7}"
-      $n913 =
+      $n909 =
         case
-          $n908
+          $n904
         of
           (Result.Ok#0 _) ->
             case
-              $n908
+              $n904
             of
-              (Result.Ok#0 $n909) ->
+              (Result.Ok#0 $n905) ->
                 let
-                  $n910 =
+                  $n906 =
                     app
-                      $n907
-                      $n909
+                      $n903
+                      $n905
                 in
                   prim str_append
                     "Ok "
-                    $n910
+                    $n906
 
           (Result.Err#1 _) ->
             case
-              $n908
+              $n904
             of
-              (Result.Err#1 $n911) ->
+              (Result.Err#1 $n907) ->
                 let
-                  $n912 =
+                  $n908 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n911
+                        $n907
                 in
                   prim str_append
                     "Err "
-                    $n912
+                    $n908
 
 
     in
@@ -7322,56 +7426,56 @@ results =
         .name =
           "keyValuePairs int index-like keys"
         .value =
-          $n913
+          $n909
     let
-      $n914 =
+      $n910 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n915 =
+      $n911 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n916 =
+      $n912 =
         app
           Json.Decode.decodeString$kP
-          $n914
+          $n910
           "{"a":1,"b":2,"a":3}"
-      $n921 =
+      $n917 =
         case
-          $n916
+          $n912
         of
           (Result.Ok#0 _) ->
             case
-              $n916
+              $n912
             of
-              (Result.Ok#0 $n917) ->
+              (Result.Ok#0 $n913) ->
                 let
-                  $n918 =
+                  $n914 =
                     app
-                      $n915
-                      $n917
+                      $n911
+                      $n913
                 in
                   prim str_append
                     "Ok "
-                    $n918
+                    $n914
 
           (Result.Err#1 _) ->
             case
-              $n916
+              $n912
             of
-              (Result.Err#1 $n919) ->
+              (Result.Err#1 $n915) ->
                 let
-                  $n920 =
+                  $n916 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n919
+                        $n915
                 in
                   prim str_append
                     "Err "
-                    $n920
+                    $n916
 
 
     in
@@ -7379,9 +7483,9 @@ results =
         .name =
           "keyValuePairs int duplicate"
         .value =
-          $n921
+          $n917
     let
-      $n922 =
+      $n918 =
         app
           Json.Decode.map$kPP
           app
@@ -7399,50 +7503,50 @@ results =
           app
             Json.Decode.keyValuePairs$kI4
             Json.Decode.int
-      $n923 =
+      $n919 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n924 =
+      $n920 =
         app
           Json.Decode.decodeString$kP
-          $n922
+          $n918
           "{"\ud800":1,"\udc00":2}"
-      $n929 =
+      $n925 =
         case
-          $n924
+          $n920
         of
           (Result.Ok#0 _) ->
             case
-              $n924
+              $n920
             of
-              (Result.Ok#0 $n925) ->
+              (Result.Ok#0 $n921) ->
                 let
-                  $n926 =
+                  $n922 =
                     app
-                      $n923
-                      $n925
+                      $n919
+                      $n921
                 in
                   prim str_append
                     "Ok "
-                    $n926
+                    $n922
 
           (Result.Err#1 _) ->
             case
-              $n924
+              $n920
             of
-              (Result.Err#1 $n927) ->
+              (Result.Err#1 $n923) ->
                 let
-                  $n928 =
+                  $n924 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n927
+                        $n923
                 in
                   prim str_append
                     "Err "
-                    $n928
+                    $n924
 
 
     in
@@ -7450,9 +7554,9 @@ results =
         .name =
           "keyValuePairs int lone surrogate keys that become one, codepoints"
         .value =
-          $n929
+          $n925
     let
-      $n930 =
+      $n926 =
         app
           Json.Decode.map$kPP
           app
@@ -7470,50 +7574,50 @@ results =
           app
             Json.Decode.keyValuePairs$kI4
             Json.Decode.int
-      $n931 =
+      $n927 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n932 =
+      $n928 =
         app
           Json.Decode.decodeString$kP
-          $n930
+          $n926
           "{"\ud800":1,"\udc00":2,"\ud800":3}"
-      $n937 =
+      $n933 =
         case
-          $n932
+          $n928
         of
           (Result.Ok#0 _) ->
             case
-              $n932
+              $n928
             of
-              (Result.Ok#0 $n933) ->
+              (Result.Ok#0 $n929) ->
                 let
-                  $n934 =
+                  $n930 =
                     app
-                      $n931
-                      $n933
+                      $n927
+                      $n929
                 in
                   prim str_append
                     "Ok "
-                    $n934
+                    $n930
 
           (Result.Err#1 _) ->
             case
-              $n932
+              $n928
             of
-              (Result.Err#1 $n935) ->
+              (Result.Err#1 $n931) ->
                 let
-                  $n936 =
+                  $n932 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n935
+                        $n931
                 in
                   prim str_append
                     "Err "
-                    $n936
+                    $n932
 
 
     in
@@ -7521,9 +7625,9 @@ results =
         .name =
           "keyValuePairs int lone surrogate keys that become one, last in the source wins, codepoints"
         .value =
-          $n937
+          $n933
     let
-      $n938 =
+      $n934 =
         app
           Json.Decode.map$kPP
           app
@@ -7541,50 +7645,50 @@ results =
           app
             Json.Decode.keyValuePairs$kI4
             Json.Decode.int
-      $n939 =
+      $n935 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n940 =
+      $n936 =
         app
           Json.Decode.decodeString$kP
-          $n938
+          $n934
           "{"\udc00":1,"a":0,"\ufffd":2}"
-      $n945 =
+      $n941 =
         case
-          $n940
+          $n936
         of
           (Result.Ok#0 _) ->
             case
-              $n940
+              $n936
             of
-              (Result.Ok#0 $n941) ->
+              (Result.Ok#0 $n937) ->
                 let
-                  $n942 =
+                  $n938 =
                     app
-                      $n939
-                      $n941
+                      $n935
+                      $n937
                 in
                   prim str_append
                     "Ok "
-                    $n942
+                    $n938
 
           (Result.Err#1 _) ->
             case
-              $n940
+              $n936
             of
-              (Result.Err#1 $n943) ->
+              (Result.Err#1 $n939) ->
                 let
-                  $n944 =
+                  $n940 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n943
+                        $n939
                 in
                   prim str_append
                     "Err "
-                    $n944
+                    $n940
 
 
     in
@@ -7592,9 +7696,9 @@ results =
         .name =
           "keyValuePairs int lone surrogate key and U+FFFD become one, at the first position, codepoints"
         .value =
-          $n945
+          $n941
     let
-      $n946 =
+      $n942 =
         app
           Json.Decode.map$kPP
           app
@@ -7612,50 +7716,50 @@ results =
           app
             Json.Decode.keyValuePairs$kI4
             Json.Decode.int
-      $n947 =
+      $n943 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n948 =
+      $n944 =
         app
           Json.Decode.decodeString$kP
-          $n946
+          $n942
           "{"\ud800":1,"\ud800\udc00":2}"
-      $n953 =
+      $n949 =
         case
-          $n948
+          $n944
         of
           (Result.Ok#0 _) ->
             case
-              $n948
+              $n944
             of
-              (Result.Ok#0 $n949) ->
+              (Result.Ok#0 $n945) ->
                 let
-                  $n950 =
+                  $n946 =
                     app
-                      $n947
-                      $n949
+                      $n943
+                      $n945
                 in
                   prim str_append
                     "Ok "
-                    $n950
+                    $n946
 
           (Result.Err#1 _) ->
             case
-              $n948
+              $n944
             of
-              (Result.Err#1 $n951) ->
+              (Result.Err#1 $n947) ->
                 let
-                  $n952 =
+                  $n948 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n951
+                        $n947
                 in
                   prim str_append
                     "Err "
-                    $n952
+                    $n948
 
 
     in
@@ -7663,56 +7767,56 @@ results =
         .name =
           "keyValuePairs int lone surrogate keys that stay two, codepoints"
         .value =
-          $n953
+          $n949
     let
-      $n954 =
+      $n950 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n955 =
+      $n951 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n956 =
+      $n952 =
         app
           Json.Decode.decodeString$kP
-          $n954
+          $n950
           "{"__proto__":1}"
-      $n961 =
+      $n957 =
         case
-          $n956
+          $n952
         of
           (Result.Ok#0 _) ->
             case
-              $n956
+              $n952
             of
-              (Result.Ok#0 $n957) ->
+              (Result.Ok#0 $n953) ->
                 let
-                  $n958 =
+                  $n954 =
                     app
-                      $n955
-                      $n957
+                      $n951
+                      $n953
                 in
                   prim str_append
                     "Ok "
-                    $n958
+                    $n954
 
           (Result.Err#1 _) ->
             case
-              $n956
+              $n952
             of
-              (Result.Err#1 $n959) ->
+              (Result.Err#1 $n955) ->
                 let
-                  $n960 =
+                  $n956 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n959
+                        $n955
                 in
                   prim str_append
                     "Err "
-                    $n960
+                    $n956
 
 
     in
@@ -7720,56 +7824,56 @@ results =
         .name =
           "keyValuePairs int __proto__"
         .value =
-          $n961
+          $n957
     let
-      $n962 =
+      $n958 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n963 =
+      $n959 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n964 =
+      $n960 =
         app
           Json.Decode.decodeString$kP
-          $n962
+          $n958
           "[1]"
-      $n969 =
+      $n965 =
         case
-          $n964
+          $n960
         of
           (Result.Ok#0 _) ->
             case
-              $n964
+              $n960
             of
-              (Result.Ok#0 $n965) ->
+              (Result.Ok#0 $n961) ->
                 let
-                  $n966 =
+                  $n962 =
                     app
-                      $n963
-                      $n965
+                      $n959
+                      $n961
                 in
                   prim str_append
                     "Ok "
-                    $n966
+                    $n962
 
           (Result.Err#1 _) ->
             case
-              $n964
+              $n960
             of
-              (Result.Err#1 $n967) ->
+              (Result.Err#1 $n963) ->
                 let
-                  $n968 =
+                  $n964 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n967
+                        $n963
                 in
                   prim str_append
                     "Err "
-                    $n968
+                    $n964
 
 
     in
@@ -7777,56 +7881,56 @@ results =
         .name =
           "keyValuePairs int [1]"
         .value =
-          $n969
+          $n965
     let
-      $n970 =
+      $n966 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n971 =
+      $n967 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n972 =
+      $n968 =
         app
           Json.Decode.decodeString$kP
-          $n970
+          $n966
           "null"
-      $n977 =
+      $n973 =
         case
-          $n972
+          $n968
         of
           (Result.Ok#0 _) ->
             case
-              $n972
+              $n968
             of
-              (Result.Ok#0 $n973) ->
+              (Result.Ok#0 $n969) ->
                 let
-                  $n974 =
+                  $n970 =
                     app
-                      $n971
-                      $n973
+                      $n967
+                      $n969
                 in
                   prim str_append
                     "Ok "
-                    $n974
+                    $n970
 
           (Result.Err#1 _) ->
             case
-              $n972
+              $n968
             of
-              (Result.Err#1 $n975) ->
+              (Result.Err#1 $n971) ->
                 let
-                  $n976 =
+                  $n972 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n975
+                        $n971
                 in
                   prim str_append
                     "Err "
-                    $n976
+                    $n972
 
 
     in
@@ -7834,56 +7938,56 @@ results =
         .name =
           "keyValuePairs int null"
         .value =
-          $n977
+          $n973
     let
-      $n978 =
+      $n974 =
         app
           Json.Decode.keyValuePairs$kI4
           Json.Decode.int
-      $n979 =
+      $n975 =
         app
           Case.showPairs$kI4
           String.fromInt
-      $n980 =
+      $n976 =
         app
           Json.Decode.decodeString$kP
-          $n978
+          $n974
           "{"a":1,"b":"x"}"
-      $n985 =
+      $n981 =
         case
-          $n980
+          $n976
         of
           (Result.Ok#0 _) ->
             case
-              $n980
+              $n976
             of
-              (Result.Ok#0 $n981) ->
+              (Result.Ok#0 $n977) ->
                 let
-                  $n982 =
+                  $n978 =
                     app
-                      $n979
-                      $n981
+                      $n975
+                      $n977
                 in
                   prim str_append
                     "Ok "
-                    $n982
+                    $n978
 
           (Result.Err#1 _) ->
             case
-              $n980
+              $n976
             of
-              (Result.Err#1 $n983) ->
+              (Result.Err#1 $n979) ->
                 let
-                  $n984 =
+                  $n980 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n983
+                        $n979
                 in
                   prim str_append
                     "Err "
-                    $n984
+                    $n980
 
 
     in
@@ -7891,52 +7995,52 @@ results =
         .name =
           "keyValuePairs int {a:1,b:x}"
         .value =
-          $n985
+          $n981
     let
-      $n986 =
+      $n982 =
         Json.Decode.value
-      $n987 =
+      $n983 =
         Case.json
-      $n988 =
+      $n984 =
         app
           Json.Decode.decodeString$kP
-          $n986
+          $n982
           "{"b":1,"2":2,"a":3,"b":4}"
-      $n993 =
+      $n989 =
         case
-          $n988
+          $n984
         of
           (Result.Ok#0 _) ->
             case
-              $n988
+              $n984
             of
-              (Result.Ok#0 $n989) ->
+              (Result.Ok#0 $n985) ->
                 let
-                  $n990 =
+                  $n986 =
                     app
-                      $n987
-                      $n989
+                      $n983
+                      $n985
                 in
                   prim str_append
                     "Ok "
-                    $n990
+                    $n986
 
           (Result.Err#1 _) ->
             case
-              $n988
+              $n984
             of
-              (Result.Err#1 $n991) ->
+              (Result.Err#1 $n987) ->
                 let
-                  $n992 =
+                  $n988 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n991
+                        $n987
                 in
                   prim str_append
                     "Err "
-                    $n992
+                    $n988
 
 
     in
@@ -7944,56 +8048,56 @@ results =
         .name =
           "value of an object, re-encoded"
         .value =
-          $n993
+          $n989
     let
-      $n994 =
+      $n990 =
         app
           Json.Decode.dict$kI4
           Json.Decode.int
-      $n995 =
+      $n991 =
         app
           Case.showDict$kI4
           String.fromInt
-      $n996 =
+      $n992 =
         app
           Json.Decode.decodeString$kP
-          $n994
+          $n990
           "{"b":1,"2":2,"1":3,"a":4}"
-      $n1001 =
+      $n997 =
         case
-          $n996
+          $n992
         of
           (Result.Ok#0 _) ->
             case
-              $n996
+              $n992
             of
-              (Result.Ok#0 $n997) ->
+              (Result.Ok#0 $n993) ->
                 let
-                  $n998 =
+                  $n994 =
                     app
-                      $n995
-                      $n997
+                      $n991
+                      $n993
                 in
                   prim str_append
                     "Ok "
-                    $n998
+                    $n994
 
           (Result.Err#1 _) ->
             case
-              $n996
+              $n992
             of
-              (Result.Err#1 $n999) ->
+              (Result.Err#1 $n995) ->
                 let
-                  $n1000 =
+                  $n996 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n999
+                        $n995
                 in
                   prim str_append
                     "Err "
-                    $n1000
+                    $n996
 
 
     in
@@ -8001,56 +8105,56 @@ results =
         .name =
           "dict int order"
         .value =
-          $n1001
+          $n997
     let
-      $n1002 =
+      $n998 =
         app
           Json.Decode.dict$kI4
           Json.Decode.int
-      $n1003 =
+      $n999 =
         app
           Case.showDict$kI4
           String.fromInt
-      $n1004 =
+      $n1000 =
         app
           Json.Decode.decodeString$kP
-          $n1002
+          $n998
           "{"a":1,"a":3}"
-      $n1009 =
+      $n1005 =
         case
-          $n1004
+          $n1000
         of
           (Result.Ok#0 _) ->
             case
-              $n1004
+              $n1000
             of
-              (Result.Ok#0 $n1005) ->
+              (Result.Ok#0 $n1001) ->
                 let
-                  $n1006 =
+                  $n1002 =
                     app
-                      $n1003
-                      $n1005
+                      $n999
+                      $n1001
                 in
                   prim str_append
                     "Ok "
-                    $n1006
+                    $n1002
 
           (Result.Err#1 _) ->
             case
-              $n1004
+              $n1000
             of
-              (Result.Err#1 $n1007) ->
+              (Result.Err#1 $n1003) ->
                 let
-                  $n1008 =
+                  $n1004 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1007
+                        $n1003
                 in
                   prim str_append
                     "Err "
-                    $n1008
+                    $n1004
 
 
     in
@@ -8058,56 +8162,56 @@ results =
         .name =
           "dict int duplicate"
         .value =
-          $n1009
+          $n1005
     let
-      $n1010 =
+      $n1006 =
         app
           Json.Decode.dict$kI4
           Json.Decode.int
-      $n1011 =
+      $n1007 =
         app
           Case.showDict$kI4
           String.fromInt
-      $n1012 =
+      $n1008 =
         app
           Json.Decode.decodeString$kP
-          $n1010
+          $n1006
           "[1]"
-      $n1017 =
+      $n1013 =
         case
-          $n1012
+          $n1008
         of
           (Result.Ok#0 _) ->
             case
-              $n1012
+              $n1008
             of
-              (Result.Ok#0 $n1013) ->
+              (Result.Ok#0 $n1009) ->
                 let
-                  $n1014 =
+                  $n1010 =
                     app
-                      $n1011
-                      $n1013
+                      $n1007
+                      $n1009
                 in
                   prim str_append
                     "Ok "
-                    $n1014
+                    $n1010
 
           (Result.Err#1 _) ->
             case
-              $n1012
+              $n1008
             of
-              (Result.Err#1 $n1015) ->
+              (Result.Err#1 $n1011) ->
                 let
-                  $n1016 =
+                  $n1012 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1015
+                        $n1011
                 in
                   prim str_append
                     "Err "
-                    $n1016
+                    $n1012
 
 
     in
@@ -8115,54 +8219,54 @@ results =
         .name =
           "dict int [1]"
         .value =
-          $n1017
+          $n1013
     let
-      $n1018 =
+      $n1014 =
         app
           Json.Decode.succeed$kI4
           42i32
-      $n1019 =
+      $n1015 =
         String.fromInt
-      $n1020 =
+      $n1016 =
         app
           Json.Decode.decodeString$kI4
-          $n1018
+          $n1014
           "true"
-      $n1025 =
+      $n1021 =
         case
-          $n1020
+          $n1016
         of
           (Result.Ok#0 _) ->
             case
-              $n1020
+              $n1016
             of
-              (Result.Ok#0 $n1021) ->
+              (Result.Ok#0 $n1017) ->
                 let
-                  $n1022 =
+                  $n1018 =
                     app
-                      $n1019
-                      $n1021
+                      $n1015
+                      $n1017
                 in
                   prim str_append
                     "Ok "
-                    $n1022
+                    $n1018
 
           (Result.Err#1 _) ->
             case
-              $n1020
+              $n1016
             of
-              (Result.Err#1 $n1023) ->
+              (Result.Err#1 $n1019) ->
                 let
-                  $n1024 =
+                  $n1020 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1023
+                        $n1019
                 in
                   prim str_append
                     "Err "
-                    $n1024
+                    $n1020
 
 
     in
@@ -8170,54 +8274,54 @@ results =
         .name =
           "succeed 42 of true"
         .value =
-          $n1025
+          $n1021
     let
-      $n1026 =
+      $n1022 =
         app
           Json.Decode.succeed$kI4
           42i32
-      $n1027 =
+      $n1023 =
         String.fromInt
-      $n1028 =
+      $n1024 =
         app
           Json.Decode.decodeString$kI4
-          $n1026
+          $n1022
           "hello"
-      $n1033 =
+      $n1029 =
         case
-          $n1028
+          $n1024
         of
           (Result.Ok#0 _) ->
             case
-              $n1028
+              $n1024
             of
-              (Result.Ok#0 $n1029) ->
+              (Result.Ok#0 $n1025) ->
                 let
-                  $n1030 =
+                  $n1026 =
                     app
-                      $n1027
-                      $n1029
+                      $n1023
+                      $n1025
                 in
                   prim str_append
                     "Ok "
-                    $n1030
+                    $n1026
 
           (Result.Err#1 _) ->
             case
-              $n1028
+              $n1024
             of
-              (Result.Err#1 $n1031) ->
+              (Result.Err#1 $n1027) ->
                 let
-                  $n1032 =
+                  $n1028 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1031
+                        $n1027
                 in
                   prim str_append
                     "Err "
-                    $n1032
+                    $n1028
 
 
     in
@@ -8225,54 +8329,54 @@ results =
         .name =
           "succeed 42 of text that is not JSON"
         .value =
-          $n1033
+          $n1029
     let
-      $n1034 =
+      $n1030 =
         app
           Json.Decode.fail$kI4
           "boom"
-      $n1035 =
+      $n1031 =
         String.fromInt
-      $n1036 =
+      $n1032 =
         app
           Json.Decode.decodeString$kI4
-          $n1034
+          $n1030
           "1"
-      $n1041 =
+      $n1037 =
         case
-          $n1036
+          $n1032
         of
           (Result.Ok#0 _) ->
             case
-              $n1036
+              $n1032
             of
-              (Result.Ok#0 $n1037) ->
+              (Result.Ok#0 $n1033) ->
                 let
-                  $n1038 =
+                  $n1034 =
                     app
-                      $n1035
-                      $n1037
+                      $n1031
+                      $n1033
                 in
                   prim str_append
                     "Ok "
-                    $n1038
+                    $n1034
 
           (Result.Err#1 _) ->
             case
-              $n1036
+              $n1032
             of
-              (Result.Err#1 $n1039) ->
+              (Result.Err#1 $n1035) ->
                 let
-                  $n1040 =
+                  $n1036 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1039
+                        $n1035
                 in
                   prim str_append
                     "Err "
-                    $n1040
+                    $n1036
 
 
     in
@@ -8280,54 +8384,54 @@ results =
         .name =
           "fail boom of 1"
         .value =
-          $n1041
+          $n1037
     let
-      $n1042 =
+      $n1038 =
         app
           Json.Decode.fail$kI4
           ""
-      $n1043 =
+      $n1039 =
         String.fromInt
-      $n1044 =
+      $n1040 =
         app
           Json.Decode.decodeString$kI4
-          $n1042
+          $n1038
           "[1]"
-      $n1049 =
+      $n1045 =
         case
-          $n1044
+          $n1040
         of
           (Result.Ok#0 _) ->
             case
-              $n1044
+              $n1040
             of
-              (Result.Ok#0 $n1045) ->
+              (Result.Ok#0 $n1041) ->
                 let
-                  $n1046 =
+                  $n1042 =
                     app
-                      $n1043
-                      $n1045
+                      $n1039
+                      $n1041
                 in
                   prim str_append
                     "Ok "
-                    $n1046
+                    $n1042
 
           (Result.Err#1 _) ->
             case
-              $n1044
+              $n1040
             of
-              (Result.Err#1 $n1047) ->
+              (Result.Err#1 $n1043) ->
                 let
-                  $n1048 =
+                  $n1044 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1047
+                        $n1043
                 in
                   prim str_append
                     "Err "
-                    $n1048
+                    $n1044
 
 
     in
@@ -8335,9 +8439,9 @@ results =
         .name =
           "fail empty of [1]"
         .value =
-          $n1049
+          $n1045
     let
-      $n1050 =
+      $n1046 =
         app
           Json.Decode.map$kI4I4
           \n ->
@@ -8345,48 +8449,48 @@ results =
               n
               2i32
           Json.Decode.int
-      $n1051 =
+      $n1047 =
         String.fromInt
-      $n1052 =
+      $n1048 =
         app
           Json.Decode.decodeString$kI4
-          $n1050
+          $n1046
           "21"
-      $n1057 =
+      $n1053 =
         case
-          $n1052
+          $n1048
         of
           (Result.Ok#0 _) ->
             case
-              $n1052
+              $n1048
             of
-              (Result.Ok#0 $n1053) ->
+              (Result.Ok#0 $n1049) ->
                 let
-                  $n1054 =
+                  $n1050 =
                     app
-                      $n1051
-                      $n1053
+                      $n1047
+                      $n1049
                 in
                   prim str_append
                     "Ok "
-                    $n1054
+                    $n1050
 
           (Result.Err#1 _) ->
             case
-              $n1052
+              $n1048
             of
-              (Result.Err#1 $n1055) ->
+              (Result.Err#1 $n1051) ->
                 let
-                  $n1056 =
+                  $n1052 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1055
+                        $n1051
                 in
                   prim str_append
                     "Err "
-                    $n1056
+                    $n1052
 
 
     in
@@ -8394,9 +8498,9 @@ results =
         .name =
           "map"
         .value =
-          $n1057
+          $n1053
     let
-      $n1058 =
+      $n1054 =
         app
           Json.Decode.map2$kI4I4I4
           \x, y ->
@@ -8411,48 +8515,48 @@ results =
             Json.Decode.field$kI4
             "y"
             Json.Decode.int
-      $n1059 =
+      $n1055 =
         String.fromInt
-      $n1060 =
+      $n1056 =
         app
           Json.Decode.decodeString$kI4
-          $n1058
+          $n1054
           "{"x":5,"y":3}"
-      $n1065 =
+      $n1061 =
         case
-          $n1060
+          $n1056
         of
           (Result.Ok#0 _) ->
             case
-              $n1060
+              $n1056
             of
-              (Result.Ok#0 $n1061) ->
+              (Result.Ok#0 $n1057) ->
                 let
-                  $n1062 =
+                  $n1058 =
                     app
-                      $n1059
-                      $n1061
+                      $n1055
+                      $n1057
                 in
                   prim str_append
                     "Ok "
-                    $n1062
+                    $n1058
 
           (Result.Err#1 _) ->
             case
-              $n1060
+              $n1056
             of
-              (Result.Err#1 $n1063) ->
+              (Result.Err#1 $n1059) ->
                 let
-                  $n1064 =
+                  $n1060 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1063
+                        $n1059
                 in
                   prim str_append
                     "Err "
-                    $n1064
+                    $n1060
 
 
     in
@@ -8460,9 +8564,9 @@ results =
         .name =
           "map2 x y"
         .value =
-          $n1065
+          $n1061
     let
-      $n1066 =
+      $n1062 =
         app
           Json.Decode.map2$kI4I4I4
           \x, y ->
@@ -8477,48 +8581,48 @@ results =
             Json.Decode.field$kI4
             "y"
             Json.Decode.int
-      $n1067 =
+      $n1063 =
         String.fromInt
-      $n1068 =
+      $n1064 =
         app
           Json.Decode.decodeString$kI4
-          $n1066
+          $n1062
           "{}"
-      $n1073 =
+      $n1069 =
         case
-          $n1068
+          $n1064
         of
           (Result.Ok#0 _) ->
             case
-              $n1068
+              $n1064
             of
-              (Result.Ok#0 $n1069) ->
+              (Result.Ok#0 $n1065) ->
                 let
-                  $n1070 =
+                  $n1066 =
                     app
-                      $n1067
-                      $n1069
+                      $n1063
+                      $n1065
                 in
                   prim str_append
                     "Ok "
-                    $n1070
+                    $n1066
 
           (Result.Err#1 _) ->
             case
-              $n1068
+              $n1064
             of
-              (Result.Err#1 $n1071) ->
+              (Result.Err#1 $n1067) ->
                 let
-                  $n1072 =
+                  $n1068 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1071
+                        $n1067
                 in
                   prim str_append
                     "Err "
-                    $n1072
+                    $n1068
 
 
     in
@@ -8526,143 +8630,143 @@ results =
         .name =
           "map2, both fail, first reported"
         .value =
-          $n1073
+          $n1069
     let
-      $n1080 =
+      $n1076 =
         app
           Json.Decode.index$kI4
           0i32
           Json.Decode.int
-      $n1081 =
+      $n1077 =
         app
           Json.Decode.index$kI4
           1i32
           Json.Decode.int
-      $n1082 =
+      $n1078 =
         app
           Json.Decode.index$kI4
           2i32
           Json.Decode.int
-      $n1083 =
+      $n1079 =
         app
           Json.Decode.index$kI4
           3i32
           Json.Decode.int
-      $n1084 =
+      $n1080 =
         app
           Json.Decode.index$kI4
           4i32
           Json.Decode.int
-      $n1085 =
+      $n1081 =
         app
           Json.Decode.index$kI4
           5i32
           Json.Decode.int
-      $n1086 =
+      $n1082 =
         app
           Json.Decode.index$kI4
           6i32
           Json.Decode.int
-      $n1087 =
+      $n1083 =
         app
           Json.Decode.index$kI4
           7i32
           Json.Decode.int
-      $n1088 =
+      $n1084 =
         app
           Json.Decode.andMap$kI4I4
-          $n1087
+          $n1083
           app
             Json.Decode.andMap$kI4P
-            $n1086
+            $n1082
             app
               Json.Decode.andMap$kI4P
-              $n1085
+              $n1081
               app
                 Json.Decode.andMap$kI4P
-                $n1084
+                $n1080
                 app
                   Json.Decode.andMap$kI4P
-                  $n1083
+                  $n1079
                   app
                     Json.Decode.andMap$kI4P
-                    $n1082
+                    $n1078
                     app
                       Json.Decode.map2$kI4I4P
                       \a, b, c, d, e, f, g, h ->
                         let
-                          $n1074 =
+                          $n1070 =
                             prim i32_add
                               a
                               b
+                          $n1071 =
+                            prim i32_add
+                              $n1070
+                              c
+                          $n1072 =
+                            prim i32_add
+                              $n1071
+                              d
+                          $n1073 =
+                            prim i32_add
+                              $n1072
+                              e
+                          $n1074 =
+                            prim i32_add
+                              $n1073
+                              f
                           $n1075 =
                             prim i32_add
                               $n1074
-                              c
-                          $n1076 =
-                            prim i32_add
-                              $n1075
-                              d
-                          $n1077 =
-                            prim i32_add
-                              $n1076
-                              e
-                          $n1078 =
-                            prim i32_add
-                              $n1077
-                              f
-                          $n1079 =
-                            prim i32_add
-                              $n1078
                               g
                         in
                           prim i32_add
-                            $n1079
+                            $n1075
                             h
-                      $n1080
-                      $n1081
-      $n1089 =
+                      $n1076
+                      $n1077
+      $n1085 =
         String.fromInt
-      $n1090 =
+      $n1086 =
         app
           Json.Decode.decodeString$kI4
-          $n1088
+          $n1084
           "[1,2,3,4,5,6,7,8]"
-      $n1095 =
+      $n1091 =
         case
-          $n1090
+          $n1086
         of
           (Result.Ok#0 _) ->
             case
-              $n1090
+              $n1086
             of
-              (Result.Ok#0 $n1091) ->
+              (Result.Ok#0 $n1087) ->
                 let
-                  $n1092 =
+                  $n1088 =
                     app
-                      $n1089
-                      $n1091
+                      $n1085
+                      $n1087
                 in
                   prim str_append
                     "Ok "
-                    $n1092
+                    $n1088
 
           (Result.Err#1 _) ->
             case
-              $n1090
+              $n1086
             of
-              (Result.Err#1 $n1093) ->
+              (Result.Err#1 $n1089) ->
                 let
-                  $n1094 =
+                  $n1090 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1093
+                        $n1089
                 in
                   prim str_append
                     "Err "
-                    $n1094
+                    $n1090
 
 
     in
@@ -8670,143 +8774,143 @@ results =
         .name =
           "map8"
         .value =
-          $n1095
+          $n1091
     let
-      $n1102 =
+      $n1098 =
         app
           Json.Decode.index$kI4
           0i32
           Json.Decode.int
-      $n1103 =
+      $n1099 =
         app
           Json.Decode.index$kI4
           1i32
           Json.Decode.int
-      $n1104 =
+      $n1100 =
         app
           Json.Decode.index$kI4
           2i32
           Json.Decode.int
-      $n1105 =
+      $n1101 =
         app
           Json.Decode.index$kI4
           3i32
           Json.Decode.int
-      $n1106 =
+      $n1102 =
         app
           Json.Decode.index$kI4
           4i32
           Json.Decode.int
-      $n1107 =
+      $n1103 =
         app
           Json.Decode.index$kI4
           5i32
           Json.Decode.int
-      $n1108 =
+      $n1104 =
         app
           Json.Decode.index$kI4
           6i32
           Json.Decode.int
-      $n1109 =
+      $n1105 =
         app
           Json.Decode.index$kI4
           7i32
           Json.Decode.int
-      $n1110 =
+      $n1106 =
         app
           Json.Decode.andMap$kI4I4
-          $n1109
+          $n1105
           app
             Json.Decode.andMap$kI4P
-            $n1108
+            $n1104
             app
               Json.Decode.andMap$kI4P
-              $n1107
+              $n1103
               app
                 Json.Decode.andMap$kI4P
-                $n1106
+                $n1102
                 app
                   Json.Decode.andMap$kI4P
-                  $n1105
+                  $n1101
                   app
                     Json.Decode.andMap$kI4P
-                    $n1104
+                    $n1100
                     app
                       Json.Decode.map2$kI4I4P
                       \a, b, c, d, e, f, g, h ->
                         let
-                          $n1096 =
+                          $n1092 =
                             prim i32_add
                               a
                               b
+                          $n1093 =
+                            prim i32_add
+                              $n1092
+                              c
+                          $n1094 =
+                            prim i32_add
+                              $n1093
+                              d
+                          $n1095 =
+                            prim i32_add
+                              $n1094
+                              e
+                          $n1096 =
+                            prim i32_add
+                              $n1095
+                              f
                           $n1097 =
                             prim i32_add
                               $n1096
-                              c
-                          $n1098 =
-                            prim i32_add
-                              $n1097
-                              d
-                          $n1099 =
-                            prim i32_add
-                              $n1098
-                              e
-                          $n1100 =
-                            prim i32_add
-                              $n1099
-                              f
-                          $n1101 =
-                            prim i32_add
-                              $n1100
                               g
                         in
                           prim i32_add
-                            $n1101
+                            $n1097
                             h
-                      $n1102
-                      $n1103
-      $n1111 =
+                      $n1098
+                      $n1099
+      $n1107 =
         String.fromInt
-      $n1112 =
+      $n1108 =
         app
           Json.Decode.decodeString$kI4
-          $n1110
+          $n1106
           "[1,2,3,4,5,6,7]"
-      $n1117 =
+      $n1113 =
         case
-          $n1112
+          $n1108
         of
           (Result.Ok#0 _) ->
             case
-              $n1112
+              $n1108
             of
-              (Result.Ok#0 $n1113) ->
+              (Result.Ok#0 $n1109) ->
                 let
-                  $n1114 =
+                  $n1110 =
                     app
-                      $n1111
-                      $n1113
+                      $n1107
+                      $n1109
                 in
                   prim str_append
                     "Ok "
-                    $n1114
+                    $n1110
 
           (Result.Err#1 _) ->
             case
-              $n1112
+              $n1108
             of
-              (Result.Err#1 $n1115) ->
+              (Result.Err#1 $n1111) ->
                 let
-                  $n1116 =
+                  $n1112 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1115
+                        $n1111
                 in
                   prim str_append
                     "Err "
-                    $n1116
+                    $n1112
 
 
     in
@@ -8814,14 +8918,9 @@ results =
         .name =
           "map8, the last fails"
         .value =
-          $n1117
+          $n1113
     let
-      $n1118 =
-        app
-          Json.Decode.field$kP
-          "kind"
-          Json.Decode.string
-      $n1120 =
+      $n1114 =
         app
           Json.Decode.andThen$kPI4
           \k ->
@@ -8846,49 +8945,52 @@ results =
                       "unknown kind "
                       k
 
-          $n1118
-      $n1121 =
+          app
+            Json.Decode.field$kP
+            "kind"
+            Json.Decode.string
+      $n1115 =
         String.fromInt
-      $n1122 =
+      $n1116 =
         app
           Json.Decode.decodeString$kI4
-          $n1120
+          $n1114
           "{"kind":"n","v":7}"
-      $n1127 =
+      $n1121 =
         case
-          $n1122
+          $n1116
         of
           (Result.Ok#0 _) ->
             case
-              $n1122
+              $n1116
             of
-              (Result.Ok#0 $n1123) ->
+              (Result.Ok#0 $n1117) ->
                 let
-                  $n1124 =
+                  $n1118 =
                     app
-                      $n1121
-                      $n1123
+                      $n1115
+                      $n1117
                 in
                   prim str_append
                     "Ok "
-                    $n1124
+                    $n1118
 
           (Result.Err#1 _) ->
             case
-              $n1122
+              $n1116
             of
-              (Result.Err#1 $n1125) ->
+              (Result.Err#1 $n1119) ->
                 let
-                  $n1126 =
+                  $n1120 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1125
+                        $n1119
                 in
                   prim str_append
                     "Err "
-                    $n1126
+                    $n1120
 
 
     in
@@ -8896,14 +8998,9 @@ results =
         .name =
           "andThen"
         .value =
-          $n1127
+          $n1121
     let
-      $n1128 =
-        app
-          Json.Decode.field$kP
-          "kind"
-          Json.Decode.string
-      $n1130 =
+      $n1122 =
         app
           Json.Decode.andThen$kPI4
           \k ->
@@ -8928,49 +9025,52 @@ results =
                       "unknown kind "
                       k
 
-          $n1128
-      $n1131 =
+          app
+            Json.Decode.field$kP
+            "kind"
+            Json.Decode.string
+      $n1123 =
         String.fromInt
-      $n1132 =
+      $n1124 =
         app
           Json.Decode.decodeString$kI4
-          $n1130
+          $n1122
           "{"kind":"s","v":7}"
-      $n1137 =
+      $n1129 =
         case
-          $n1132
+          $n1124
         of
           (Result.Ok#0 _) ->
             case
-              $n1132
+              $n1124
             of
-              (Result.Ok#0 $n1133) ->
+              (Result.Ok#0 $n1125) ->
                 let
-                  $n1134 =
+                  $n1126 =
                     app
-                      $n1131
-                      $n1133
+                      $n1123
+                      $n1125
                 in
                   prim str_append
                     "Ok "
-                    $n1134
+                    $n1126
 
           (Result.Err#1 _) ->
             case
-              $n1132
+              $n1124
             of
-              (Result.Err#1 $n1135) ->
+              (Result.Err#1 $n1127) ->
                 let
-                  $n1136 =
+                  $n1128 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1135
+                        $n1127
                 in
                   prim str_append
                     "Err "
-                    $n1136
+                    $n1128
 
 
     in
@@ -8978,44 +9078,99 @@ results =
         .name =
           "andThen, the callback fails"
         .value =
-          $n1137
+          $n1129
     let
-      $n1138 =
+      $n1130 =
         app
           Json.Decode.succeed$kP
           \x, y ->
             prim i32_sub
               x
               y
-      $n1139 =
+      $n1131 =
         app
           Json.Decode.andMap$kI4P
           app
             Json.Decode.field$kI4
             "x"
             Json.Decode.int
-      $n1140 =
+      $n1132 =
         app
-          $n1139
-          $n1138
-      $n1141 =
+          $n1131
+          $n1130
+      $n1133 =
         app
           Json.Decode.andMap$kI4I4
           app
             Json.Decode.field$kI4
             "y"
             Json.Decode.int
+      $n1134 =
+        app
+          $n1133
+          $n1132
+      $n1135 =
+        String.fromInt
+      $n1136 =
+        app
+          Json.Decode.decodeString$kI4
+          $n1134
+          "{"x":5,"y":3}"
+      $n1141 =
+        case
+          $n1136
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n1136
+            of
+              (Result.Ok#0 $n1137) ->
+                let
+                  $n1138 =
+                    app
+                      $n1135
+                      $n1137
+                in
+                  prim str_append
+                    "Ok "
+                    $n1138
+
+          (Result.Err#1 _) ->
+            case
+              $n1136
+            of
+              (Result.Err#1 $n1139) ->
+                let
+                  $n1140 =
+                    app
+                      Case.flat
+                      app
+                        Json.Decode.errorToString
+                        $n1139
+                in
+                  prim str_append
+                    "Err "
+                    $n1140
+
+
+    in
+      record
+        .name =
+          "andMap"
+        .value =
+          $n1141
+    let
       $n1142 =
         app
-          $n1141
-          $n1140
+          Json.Decode.oneOf$kI4
+          array
       $n1143 =
         String.fromInt
       $n1144 =
         app
           Json.Decode.decodeString$kI4
           $n1142
-          "{"x":5,"y":3}"
+          "1"
       $n1149 =
         case
           $n1144
@@ -9056,21 +9211,24 @@ results =
     in
       record
         .name =
-          "andMap"
+          "oneOf []"
         .value =
           $n1149
     let
       $n1150 =
         app
-          Json.Decode.oneOf$kI4
-          array
+          Json.Decode.field$kI4
+          "a"
+          app
+            Json.Decode.oneOf$kI4
+            array
       $n1151 =
         String.fromInt
       $n1152 =
         app
           Json.Decode.decodeString$kI4
           $n1150
-          "1"
+          "{"a":1}"
       $n1157 =
         case
           $n1152
@@ -9111,24 +9269,22 @@ results =
     in
       record
         .name =
-          "oneOf []"
+          "oneOf [] at a field"
         .value =
           $n1157
     let
       $n1158 =
         app
-          Json.Decode.field$kI4
-          "a"
-          app
-            Json.Decode.oneOf$kI4
-            array
+          Json.Decode.oneOf$kI4
+          array
+            Json.Decode.int
       $n1159 =
         String.fromInt
       $n1160 =
         app
           Json.Decode.decodeString$kI4
           $n1158
-          "{"a":1}"
+          "true"
       $n1165 =
         case
           $n1160
@@ -9169,7 +9325,7 @@ results =
     in
       record
         .name =
-          "oneOf [] at a field"
+          "oneOf [int] of true"
         .value =
           $n1165
     let
@@ -9178,6 +9334,9 @@ results =
           Json.Decode.oneOf$kI4
           array
             Json.Decode.int
+            app
+              Json.Decode.null$kI4
+              0i32
       $n1167 =
         String.fromInt
       $n1168 =
@@ -9225,25 +9384,28 @@ results =
     in
       record
         .name =
-          "oneOf [int] of true"
+          "oneOf [int, null 0] of true"
         .value =
           $n1173
     let
       $n1174 =
         app
-          Json.Decode.oneOf$kI4
-          array
-            Json.Decode.int
-            app
-              Json.Decode.null$kI4
-              0i32
+          Json.Decode.field$kI4
+          "a"
+          app
+            Json.Decode.oneOf$kI4
+            array
+              Json.Decode.int
+              app
+                Json.Decode.null$kI4
+                0i32
       $n1175 =
         String.fromInt
       $n1176 =
         app
           Json.Decode.decodeString$kI4
           $n1174
-          "true"
+          "{"a":true}"
       $n1181 =
         case
           $n1176
@@ -9284,28 +9446,31 @@ results =
     in
       record
         .name =
-          "oneOf [int, null 0] of true"
+          "oneOf [int, null 0] of true, at a field"
         .value =
           $n1181
     let
       $n1182 =
         app
-          Json.Decode.field$kI4
-          "a"
-          app
-            Json.Decode.oneOf$kI4
-            array
+          Json.Decode.oneOf$kI4
+          array
+            app
+              Json.Decode.map$kI4I4
+              \$0 ->
+                1i32
               Json.Decode.int
-              app
-                Json.Decode.null$kI4
-                0i32
+            app
+              Json.Decode.map$kF8I4
+              \$0 ->
+                2i32
+              Json.Decode.float
       $n1183 =
         String.fromInt
       $n1184 =
         app
           Json.Decode.decodeString$kI4
           $n1182
-          "{"a":true}"
+          "3"
       $n1189 =
         case
           $n1184
@@ -9346,31 +9511,26 @@ results =
     in
       record
         .name =
-          "oneOf [int, null 0] of true, at a field"
+          "oneOf, the first success wins"
         .value =
           $n1189
     let
       $n1190 =
         app
-          Json.Decode.oneOf$kI4
-          array
-            app
-              Json.Decode.map$kI4I4
-              \$0 ->
-                1i32
-              Json.Decode.int
-            app
-              Json.Decode.map$kF8I4
-              \$0 ->
-                2i32
-              Json.Decode.float
+          Json.Decode.maybe$kI4
+          app
+            Json.Decode.field$kI4
+            "x"
+            Json.Decode.int
       $n1191 =
-        String.fromInt
+        app
+          Case.showMaybe$kI4
+          String.fromInt
       $n1192 =
         app
-          Json.Decode.decodeString$kI4
+          Json.Decode.decodeString$kP
           $n1190
-          "3"
+          "{}"
       $n1197 =
         case
           $n1192
@@ -9411,7 +9571,7 @@ results =
     in
       record
         .name =
-          "oneOf, the first success wins"
+          "maybe field x, missing"
         .value =
           $n1197
     let
@@ -9430,7 +9590,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1198
-          "{}"
+          "{"x":true}"
       $n1205 =
         case
           $n1200
@@ -9471,16 +9631,16 @@ results =
     in
       record
         .name =
-          "maybe field x, missing"
+          "maybe field x, wrong type"
         .value =
           $n1205
     let
       $n1206 =
         app
-          Json.Decode.maybe$kI4
+          Json.Decode.field$kP
+          "x"
           app
-            Json.Decode.field$kI4
-            "x"
+            Json.Decode.maybe$kI4
             Json.Decode.int
       $n1207 =
         app
@@ -9490,7 +9650,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1206
-          "{"x":true}"
+          "{}"
       $n1213 =
         case
           $n1208
@@ -9531,96 +9691,36 @@ results =
     in
       record
         .name =
-          "maybe field x, wrong type"
+          "field x maybe, missing"
         .value =
           $n1213
     let
-      $n1214 =
-        app
-          Json.Decode.field$kP
-          "x"
-          app
-            Json.Decode.maybe$kI4
-            Json.Decode.int
-      $n1215 =
-        app
-          Case.showMaybe$kI4
-          String.fromInt
       $n1216 =
-        app
-          Json.Decode.decodeString$kP
-          $n1214
-          "{}"
-      $n1221 =
-        case
-          $n1216
-        of
-          (Result.Ok#0 _) ->
-            case
-              $n1216
-            of
-              (Result.Ok#0 $n1217) ->
-                let
-                  $n1218 =
-                    app
-                      $n1215
-                      $n1217
-                in
-                  prim str_append
-                    "Ok "
-                    $n1218
-
-          (Result.Err#1 _) ->
-            case
-              $n1216
-            of
-              (Result.Err#1 $n1219) ->
-                let
-                  $n1220 =
-                    app
-                      Case.flat
-                      app
-                        Json.Decode.errorToString
-                        $n1219
-                in
-                  prim str_append
-                    "Err "
-                    $n1220
-
-
-    in
-      record
-        .name =
-          "field x maybe, missing"
-        .value =
-          $n1221
-    let
-      $n1224 =
         Case.treeDecoder
-      $n1225 =
+      $n1217 =
         app
           Json.Decode.decodeString$kP
-          $n1224
+          $n1216
           "[[],[[],[[]]],[]]"
-      $n1232 =
+      $n1224 =
         case
-          $n1225
+          $n1217
         of
           (Result.Ok#0 _) ->
             case
-              $n1225
+              $n1217
             of
-              (Result.Ok#0 $n1226) ->
+              (Result.Ok#0 $n1218) ->
                 let
-                  $n1230 =
+                  $n1222 =
                     app
                       Case.treeSize
-                      $n1226
-                  $n1227 =
+                      $n1218
+                  $n1219 =
                     let
                       $m9 =
                         prim i32_lt
-                          $n1230
+                          $n1222
                           0i32
                     in
                       case
@@ -9628,41 +9728,41 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n1231 =
+                            $n1223 =
                               app
                                 String.intDigits
-                                $n1230
+                                $n1222
                           in
                             prim str_append
                               "-"
-                              $n1231
+                              $n1223
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n1230
+                              $n1222
 
                 in
                   prim str_append
                     "Ok "
-                    $n1227
+                    $n1219
 
           (Result.Err#1 _) ->
             case
-              $n1225
+              $n1217
             of
-              (Result.Err#1 $n1228) ->
+              (Result.Err#1 $n1220) ->
                 let
-                  $n1229 =
+                  $n1221 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1228
+                        $n1220
                 in
                   prim str_append
                     "Err "
-                    $n1229
+                    $n1221
 
 
     in
@@ -9670,34 +9770,34 @@ results =
         .name =
           "lazy, a tree"
         .value =
-          $n1232
+          $n1224
     let
-      $n1235 =
+      $n1227 =
         Case.treeDecoder
-      $n1236 =
+      $n1228 =
         app
           Json.Decode.decodeString$kP
-          $n1235
+          $n1227
           "[[],[[],[1]]]"
-      $n1243 =
+      $n1235 =
         case
-          $n1236
+          $n1228
         of
           (Result.Ok#0 _) ->
             case
-              $n1236
+              $n1228
             of
-              (Result.Ok#0 $n1237) ->
+              (Result.Ok#0 $n1229) ->
                 let
-                  $n1241 =
+                  $n1233 =
                     app
                       Case.treeSize
-                      $n1237
-                  $n1238 =
+                      $n1229
+                  $n1230 =
                     let
                       $m10 =
                         prim i32_lt
-                          $n1241
+                          $n1233
                           0i32
                     in
                       case
@@ -9705,47 +9805,102 @@ results =
                       of
                         Basics.True#0 ->
                           let
-                            $n1242 =
+                            $n1234 =
                               app
                                 String.intDigits
-                                $n1241
+                                $n1233
                           in
                             prim str_append
                               "-"
-                              $n1242
+                              $n1234
                         Basics.False#1 ->
                           app
                             String.intDigits
                             prim i32_neg
-                              $n1241
+                              $n1233
 
                 in
                   prim str_append
                     "Ok "
-                    $n1238
+                    $n1230
 
           (Result.Err#1 _) ->
             case
-              $n1236
+              $n1228
             of
-              (Result.Err#1 $n1239) ->
+              (Result.Err#1 $n1231) ->
                 let
-                  $n1240 =
+                  $n1232 =
                     app
                       Case.flat
                       app
                         Json.Decode.errorToString
-                        $n1239
+                        $n1231
                 in
                   prim str_append
                     "Err "
-                    $n1240
+                    $n1232
 
 
     in
       record
         .name =
           "lazy, a tree with a leaf that is not an array"
+        .value =
+          $n1235
+    let
+      $n1236 =
+        Json.Decode.int
+      $n1237 =
+        String.fromInt
+      $n1238 =
+        app
+          Json.Decode.decodeString$kI4
+          $n1236
+          " 	
+1 
+"
+      $n1243 =
+        case
+          $n1238
+        of
+          (Result.Ok#0 _) ->
+            case
+              $n1238
+            of
+              (Result.Ok#0 $n1239) ->
+                let
+                  $n1240 =
+                    app
+                      $n1237
+                      $n1239
+                in
+                  prim str_append
+                    "Ok "
+                    $n1240
+
+          (Result.Err#1 _) ->
+            case
+              $n1238
+            of
+              (Result.Err#1 $n1241) ->
+                let
+                  $n1242 =
+                    app
+                      Case.flat
+                      app
+                        Json.Decode.errorToString
+                        $n1241
+                in
+                  prim str_append
+                    "Err "
+                    $n1242
+
+
+    in
+      record
+        .name =
+          "parse whitespace around"
         .value =
           $n1243
     let
@@ -9757,9 +9912,7 @@ results =
         app
           Json.Decode.decodeString$kI4
           $n1244
-          " 	
-1 
-"
+          "1E+2"
       $n1251 =
         case
           $n1246
@@ -9800,19 +9953,19 @@ results =
     in
       record
         .name =
-          "parse whitespace around"
+          "parse 1E+2 as int"
         .value =
           $n1251
     let
       $n1252 =
-        Json.Decode.int
+        Json.Decode.float
       $n1253 =
-        String.fromInt
+        String.fromFloat
       $n1254 =
         app
-          Json.Decode.decodeString$kI4
+          Json.Decode.decodeString$kF8
           $n1252
-          "1E+2"
+          "1e-2"
       $n1259 =
         case
           $n1254
@@ -9853,19 +10006,19 @@ results =
     in
       record
         .name =
-          "parse 1E+2 as int"
+          "parse 1e-2"
         .value =
           $n1259
     let
       $n1260 =
-        Json.Decode.float
+        Json.Decode.string
       $n1261 =
-        String.fromFloat
+        Case.codes
       $n1262 =
         app
-          Json.Decode.decodeString$kF8
+          Json.Decode.decodeString$kP
           $n1260
-          "1e-2"
+          ""\/""
       $n1267 =
         case
           $n1262
@@ -9906,7 +10059,7 @@ results =
     in
       record
         .name =
-          "parse 1e-2"
+          "parse escaped solidus, codepoints"
         .value =
           $n1267
     let
@@ -9918,7 +10071,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1268
-          ""\/""
+          "" ""
       $n1275 =
         case
           $n1270
@@ -9959,19 +10112,19 @@ results =
     in
       record
         .name =
-          "parse escaped solidus, codepoints"
+          "parse DEL and U+2028 unescaped, codepoints"
         .value =
           $n1275
     let
       $n1276 =
-        Json.Decode.string
+        Json.Decode.value
       $n1277 =
-        Case.codes
+        Case.json
       $n1278 =
         app
           Json.Decode.decodeString$kP
           $n1276
-          "" ""
+          "[[],{},[{}],{"a":[]}]"
       $n1283 =
         case
           $n1278
@@ -10012,7 +10165,7 @@ results =
     in
       record
         .name =
-          "parse DEL and U+2028 unescaped, codepoints"
+          "parse nested empties"
         .value =
           $n1283
     let
@@ -10024,7 +10177,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1284
-          "[[],{},[{}],{"a":[]}]"
+          ""
       $n1291 =
         case
           $n1286
@@ -10065,7 +10218,7 @@ results =
     in
       record
         .name =
-          "parse nested empties"
+          "parse empty"
         .value =
           $n1291
     let
@@ -10077,7 +10230,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1292
-          ""
+          "  "
       $n1299 =
         case
           $n1294
@@ -10118,7 +10271,7 @@ results =
     in
       record
         .name =
-          "parse empty"
+          "parse only whitespace"
         .value =
           $n1299
     let
@@ -10130,7 +10283,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1300
-          "  "
+          "{"a" 1}"
       $n1307 =
         case
           $n1302
@@ -10171,7 +10324,7 @@ results =
     in
       record
         .name =
-          "parse only whitespace"
+          "parse {a 1}"
         .value =
           $n1307
     let
@@ -10183,7 +10336,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1308
-          "{"a" 1}"
+          "[1,]"
       $n1315 =
         case
           $n1310
@@ -10224,7 +10377,7 @@ results =
     in
       record
         .name =
-          "parse {a 1}"
+          "parse [1,]"
         .value =
           $n1315
     let
@@ -10236,7 +10389,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1316
-          "[1,]"
+          "{"a":1,}"
       $n1323 =
         case
           $n1318
@@ -10277,7 +10430,7 @@ results =
     in
       record
         .name =
-          "parse [1,]"
+          "parse {a:1,}"
         .value =
           $n1323
     let
@@ -10289,7 +10442,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1324
-          "{"a":1,}"
+          "["
       $n1331 =
         case
           $n1326
@@ -10330,7 +10483,7 @@ results =
     in
       record
         .name =
-          "parse {a:1,}"
+          "parse ["
         .value =
           $n1331
     let
@@ -10342,7 +10495,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1332
-          "["
+          "01"
       $n1339 =
         case
           $n1334
@@ -10383,7 +10536,7 @@ results =
     in
       record
         .name =
-          "parse ["
+          "parse 01"
         .value =
           $n1339
     let
@@ -10395,7 +10548,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1340
-          "01"
+          "1."
       $n1347 =
         case
           $n1342
@@ -10436,7 +10589,7 @@ results =
     in
       record
         .name =
-          "parse 01"
+          "parse 1."
         .value =
           $n1347
     let
@@ -10448,7 +10601,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1348
-          "1."
+          ".5"
       $n1355 =
         case
           $n1350
@@ -10489,7 +10642,7 @@ results =
     in
       record
         .name =
-          "parse 1."
+          "parse .5"
         .value =
           $n1355
     let
@@ -10501,7 +10654,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1356
-          ".5"
+          "+1"
       $n1363 =
         case
           $n1358
@@ -10542,7 +10695,7 @@ results =
     in
       record
         .name =
-          "parse .5"
+          "parse +1"
         .value =
           $n1363
     let
@@ -10554,7 +10707,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1364
-          "+1"
+          "-"
       $n1371 =
         case
           $n1366
@@ -10595,7 +10748,7 @@ results =
     in
       record
         .name =
-          "parse +1"
+          "parse -"
         .value =
           $n1371
     let
@@ -10607,7 +10760,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1372
-          "-"
+          "1e"
       $n1379 =
         case
           $n1374
@@ -10648,7 +10801,7 @@ results =
     in
       record
         .name =
-          "parse -"
+          "parse 1e"
         .value =
           $n1379
     let
@@ -10660,7 +10813,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1380
-          "1e"
+          "NaN"
       $n1387 =
         case
           $n1382
@@ -10701,7 +10854,7 @@ results =
     in
       record
         .name =
-          "parse 1e"
+          "parse NaN"
         .value =
           $n1387
     let
@@ -10713,7 +10866,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1388
-          "NaN"
+          "Infinity"
       $n1395 =
         case
           $n1390
@@ -10754,7 +10907,7 @@ results =
     in
       record
         .name =
-          "parse NaN"
+          "parse Infinity"
         .value =
           $n1395
     let
@@ -10766,7 +10919,7 @@ results =
         app
           Json.Decode.decodeString$kP
           $n1396
-          "Infinity"
+          "tru"
       $n1403 =
         case
           $n1398
@@ -10807,17 +10960,9 @@ results =
     in
       record
         .name =
-          "parse Infinity"
+          "parse tru"
         .value =
           $n1403
-    app
-      Case.row
-      "parse tru"
-      app
-        Case.str$kP
-        Json.Decode.value
-        Case.json
-        "tru"
     app
       Case.row
       "parse 1 2"
@@ -11438,24 +11583,18 @@ x]"
           Basics.identity$kP
           Json.Encode.int
           app
-            Basics.apR$kPP
-            app
-              Basics.apR$kPP
-              app
-                Basics.apR$kPP
-                Dict.RBEmpty_gren_builtin#1
-                app
-                  Dict.set$s9bb42c8f$kI4
-                  "b"
-                  1i32
-              app
-                Dict.set$s9bb42c8f$kI4
-                "2"
-                2i32
+            Dict.set$s9bb42c8f$kI4
+            "a"
+            3i32
             app
               Dict.set$s9bb42c8f$kI4
-              "a"
-              3i32
+              "2"
+              2i32
+              app
+                Dict.set$s9bb42c8f$kI4
+                "b"
+                1i32
+                Dict.RBEmpty_gren_builtin#1
     app
       Case.row
       "encode dict, keys colliding"
@@ -11481,24 +11620,18 @@ x]"
 
           Json.Encode.int
           app
-            Basics.apR$kPP
-            app
-              Basics.apR$kPP
-              app
-                Basics.apR$kPP
-                Dict.RBEmpty_gren_builtin#1
-                app
-                  Dict.set$s756d999b$kI4
-                  1i32
-                  10i32
-              app
-                Dict.set$s756d999b$kI4
-                5i32
-                50i32
+            Dict.set$s756d999b$kI4
+            2i32
+            20i32
             app
               Dict.set$s756d999b$kI4
-              2i32
-              20i32
+              5i32
+              50i32
+              app
+                Dict.set$s756d999b$kI4
+                1i32
+                10i32
+                Dict.RBEmpty_gren_builtin#1
     app
       Case.row
       "encode 4 nested"

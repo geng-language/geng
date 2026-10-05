@@ -6,10 +6,63 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Bytes
-  4 Stream
-  5 String
+  2 Bytes
+  3 Stream
+  4 String
+
+foldlHelp$q91 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never String.String), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q91 =
+  \$q92, acc, array, index, len ->
+    join
+      $t0 =
+        \$q92, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q96 =
+                    prim arr_get
+                      array
+                      index
+                  $q97 =
+                    acc
+                  $q99 =
+                    app
+                      Task.andThen
+                      \$q98 ->
+                        app
+                          Task.andThen
+                          $q92
+                          $q96
+                      $q97
+                  $q100 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q92
+                    $q99
+                    array
+                    $q100
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q92
+        acc
+        array
+        index
+        len
 
 readText : (Stream.Readable Bytes.Bytes -> Task.Internal.Task Stream.Error String.String)
 readText =
@@ -18,10 +71,27 @@ readText =
       Task.map
       \chunks ->
         let
-          $n2 =
+          $n0 =
             app
-              Bytes.flatten
+              Bytes.foldlHelp$q44
+              0i32
               chunks
+              0i32
+              prim arr_length
+                chunks
+          $n1 =
+            app
+              Bytes.flattenFrom
+              chunks
+              prim arr_length
+                chunks
+              0i32
+              0i32
+              prim bt_new
+                $n0
+          $n2 =
+            prim bt_to_bytes
+              $n1
         in
           let
             $m0 =
@@ -42,7 +112,7 @@ readText =
                 "not UTF-8"
 
       let
-        $n1 =
+        $n5 =
           array
       in
         app
@@ -50,14 +120,14 @@ readText =
           \b, acc ->
             Result.Ok#0
               let
-                $n0 =
+                $n4 =
                   array
                     b
               in
                 prim arr_append
                   acc
-                  $n0
-          $n1
+                  $n4
+          $n5
           stream
 
 row : (String.String, Task.Internal.Task Stream.Error String.String -> Task.Internal.Task Basics.Never String.String)
@@ -69,7 +139,7 @@ row =
         app
           Task.succeed
           let
-            $n2 =
+            $n1 =
               case
                 err
               of
@@ -79,34 +149,34 @@ row =
                   case
                     err
                   of
-                    (Stream.Cancelled#1 $n1) ->
+                    (Stream.Cancelled#1 $n0) ->
                       prim str_append
                         "Cancelled: "
-                        $n1
+                        $n0
 
                 Stream.Locked#2 ->
                   "Locked"
 
-            $n3 =
+            $n2 =
               prim str_append
                 ": fails, "
-                $n2
+                $n1
           in
             prim str_append
               name
-              $n3
+              $n2
       app
         Task.map
         \answer ->
           let
-            $n0 =
+            $n3 =
               prim str_append
                 ": "
                 answer
           in
             prim str_append
               name
-              $n0
+              $n3
         task
 
 roundTrip : (String.String, Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes), Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes) -> Task.Internal.Task Basics.Never String.String)
@@ -121,7 +191,7 @@ roundTrip =
         Task.andThen
         Case.readText
         let
-          $n0 =
+          $q74 =
             app
               Stream.fromArray
               array
@@ -131,20 +201,20 @@ roundTrip =
                 app
                   Bytes.fromString
                   "that is the question"
-          $n2 =
+          $q73 =
             app
               Task.andThen
               app
                 Stream.awaitAndPipeThrough
                 compress
-              $n0
+              $q74
         in
           app
             Task.andThen
             app
               Stream.awaitAndPipeThrough
               decompress
-            $n2
+            $q73
 
 step : (Basics.Int, Basics.Int -> Stream.CustomTransformationAction Basics.Int Basics.Int)
 step =
@@ -227,7 +297,7 @@ run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.
 run =
   \write ->
     let
-      $n28 =
+      $q75 =
         array
           app
             Case.row
@@ -244,7 +314,7 @@ run =
             Case.row
             "a custom transformation's four actions"
             let
-              $n1 =
+              $q77 =
                 app
                   Stream.fromArray
                   array
@@ -253,7 +323,7 @@ run =
                     3i32
                     0i32
                     5i32
-              $n2 =
+              $q76 =
                 app
                   Task.andThen
                   app
@@ -272,10 +342,7 @@ run =
                             1i32
                           .writeCapacity =
                             1i32
-              $n6 =
-                app
-                  $n2
-                  $n1
+                  $q77
             in
               app
                 Task.andThen
@@ -284,7 +351,7 @@ run =
                   \n, acc ->
                     Result.Ok#0
                       let
-                        $n4 =
+                        $n2 =
                           let
                             $m0 =
                               prim i32_lt
@@ -296,52 +363,52 @@ run =
                             of
                               Basics.True#0 ->
                                 let
-                                  $n3 =
+                                  $n1 =
                                     app
                                       String.intDigits
                                       n
                                 in
                                   prim str_append
                                     "-"
-                                    $n3
+                                    $n1
                               Basics.False#1 ->
                                 app
                                   String.intDigits
                                   prim i32_neg
                                     n
 
-                        $n5 =
+                        $n3 =
                           prim str_append
-                            $n4
+                            $n2
                             " "
                       in
                         prim str_append
                           acc
-                          $n5
+                          $n3
                   ""
-                $n6
+                $q76
           app
             Case.row
             "a transformation that cancels"
             let
-              $n9 =
+              $q79 =
                 app
                   Stream.fromArray
                   array
                     4i32
                     -1i32
-              $n10 =
+              $q78 =
                 app
                   Task.andThen
                   app
                     Stream.awaitAndPipeThrough
                     let
-                      $n8 =
+                      $n4 =
                         Case.step
                     in
                       app
                         Stream.customTransformationWithOptions
-                        $n8
+                        $n4
                         record
                           .initialState =
                             0i32
@@ -349,10 +416,7 @@ run =
                             1i32
                           .writeCapacity =
                             1i32
-              $n11 =
-                app
-                  $n10
-                  $n9
+                  $q79
             in
               app
                 Task.andThen
@@ -362,7 +426,7 @@ run =
                     Result.Ok#0
                       acc
                   ""
-                $n11
+                $q78
           app
             Case.row
             "reading a piped stream"
@@ -409,24 +473,24 @@ run =
                     Task.andThen
                     Stream.closeWritable
                     let
-                      $n13 =
+                      $n5 =
                         app
                           Stream.writable
                           t
-                      $n14 =
+                      $q80 =
                         app
                           Stream.write
                           app
                             Bytes.fromString
                             "ab"
-                          $n13
+                          $n5
                     in
                       app
                         Task.andThen
                         app
                           Stream.writeStringAsBytes
                           "cd"
-                        $n14
+                        $q80
               app
                 Stream.identityTransformationWithOptions
                 record
@@ -501,7 +565,7 @@ run =
                           Stream.readable
                           t
                   let
-                    $n16 =
+                    $q81 =
                       app
                         Stream.fromArray
                         array
@@ -509,19 +573,14 @@ run =
                           8i32
                           9i32
                   in
-                    let
-                      $n17 =
-                        app
-                          Task.andThen
-                          app
-                            Stream.pipeTo
-                            app
-                              Stream.writable
-                              t
-                    in
+                    app
+                      Task.andThen
                       app
-                        $n17
-                        $n16
+                        Stream.pipeTo
+                        app
+                          Stream.writable
+                          t
+                      $q81
               app
                 Stream.identityTransformationWithOptions
                 record
@@ -533,26 +592,26 @@ run =
             Case.row
             "textEncoder, then textDecoder"
             let
-              $n18 =
+              $q84 =
                 app
                   Stream.fromArray
                   array
                     "héllo "
                     "wörld 😀"
-              $n20 =
+              $q83 =
                 app
                   Task.andThen
                   app
                     Stream.awaitAndPipeThrough
                     Stream.textEncoder
-                  $n18
-              $n22 =
+                  $q84
+              $q82 =
                 app
                   Task.andThen
                   app
                     Stream.awaitAndPipeThrough
                     Stream.textDecoder
-                  $n20
+                  $q83
             in
               app
                 Task.andThen
@@ -564,7 +623,7 @@ run =
                         acc
                         s
                   ""
-                $n22
+                $q82
           app
             Case.roundTrip
             "gzip"
@@ -587,13 +646,13 @@ run =
               Task.map
               String.fromInt
               let
-                $n24 =
+                $q86 =
                   app
                     Stream.fromArray
                     array
                       1i32
                       2i32
-                $n25 =
+                $q85 =
                   app
                     Task.andThen
                     app
@@ -601,10 +660,7 @@ run =
                       app
                         Stream.nullTransformation
                         0i32
-                $n26 =
-                  app
-                    $n25
-                    $n24
+                    $q86
               in
                 app
                   Task.andThen
@@ -616,26 +672,20 @@ run =
                           acc
                           n
                     0i32
-                  $n26
+                  $q85
     in
       let
-        $n29 =
+        $q88 =
           app
-            Array.foldl
-            \task, acc ->
-              app
-                Task.andThen
-                \$0 ->
-                  app
-                    Task.andThen
-                    write
-                    task
-                acc
-            app
-              Task.succeed
-              record
+            Task.succeed
+            record
       in
         app
-          $n29
-          $n28
+          Case.foldlHelp$q91
+          write
+          $q88
+          $q75
+          0i32
+          prim arr_length
+            $q75
 

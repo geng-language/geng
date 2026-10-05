@@ -2459,6 +2459,10 @@ the whole live tree, 327 times in `MapSum`, to find that the path each
 (§NA32.4). This section is the direction and what a survey measures first.
 Nothing is built.
 
+*Its first case, a `Dict` threaded through a loop, is built 2026-10-05,
+over a pass that makes a fold handed a lambda a loop (`m3-fold.md` §FL10,
+`m3-inplace.md` §IP10).*
+
 ### D518 · A backend that can mutate may update in place where nothing can see the old value
 
 Where a backend's representation can be mutated — natively, and on

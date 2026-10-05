@@ -236,7 +236,7 @@ readAll =
         app
           Task.succeed
           let
-            $n4 =
+            $n1 =
               case
                 e
               of
@@ -246,10 +246,10 @@ readAll =
                   case
                     e
                   of
-                    (Stream.Cancelled#1 $n3) ->
+                    (Stream.Cancelled#1 $n0) ->
                       prim str_append
                         "Cancelled: "
-                        $n3
+                        $n0
 
                 Stream.Locked#2 ->
                   "Locked"
@@ -257,13 +257,13 @@ readAll =
           in
             prim str_append
               "stream error "
-              $n4
+              $n1
       app
         Stream.readUntilClosedHelper
         \chunk, acc ->
           Result.Ok#0
             let
-              $n0 =
+              $n2 =
                 let
                   $m0 =
                     prim str_utf8_valid
@@ -279,16 +279,16 @@ readAll =
                     Basics.False#1 ->
                       Maybe.Nothing#1
 
-              $n2 =
+              $n4 =
                 case
-                  $n0
+                  $n2
                 of
                   (Maybe.Just#0 _) ->
                     case
-                      $n0
+                      $n2
                     of
-                      (Maybe.Just#0 $n1) ->
-                        $n1
+                      (Maybe.Just#0 $n3) ->
+                        $n3
 
                   Maybe.Nothing#1 ->
                     "<not UTF-8>"
@@ -296,7 +296,7 @@ readAll =
             in
               prim str_append
                 acc
-                $n2
+                $n4
         ""
         readable
 
@@ -391,38 +391,38 @@ row =
       Task.map
       \value ->
         let
-          $n4 =
+          $n0 =
             prim str_append
               ": "
               value
         in
           prim str_append
             name
-            $n4
+            $n0
       app
         Task.onError
         \e ->
           app
             Task.succeed
             let
-              $n1 =
+              $n2 =
                 access .program
                   e
-              $n0 =
+              $n1 =
                 access .errorCode
                   e
-              $n2 =
-                prim str_append
-                  ": "
-                  $n0
               $n3 =
                 prim str_append
+                  ": "
                   $n1
+              $n4 =
+                prim str_append
                   $n2
+                  $n3
             in
               prim str_append
                 "could not start "
-                $n3
+                $n4
         task
 
 talk : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)

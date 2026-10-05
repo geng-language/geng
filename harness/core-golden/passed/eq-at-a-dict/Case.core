@@ -1051,37 +1051,6 @@ descending =
             jump $j57
 
 
-emptied : Dict.Dict Basics.Int String.String
-emptied =
-  let
-    $n0 =
-      Dict.remove$s17220b9d
-  in
-    let
-      $n1 =
-        Case.ascending
-    in
-      let
-        $n2 =
-          array
-            1i32
-            2i32
-            3i32
-            4i32
-            5i32
-            6i32
-            7i32
-            8i32
-      in
-        app
-          Array.foldlHelp
-          $n0
-          $n1
-          $n2
-          0i32
-          prim arr_length
-            $n2
-
 emptiedSet : Set.Set Basics.Int
 emptiedSet =
   let
@@ -1162,6 +1131,219 @@ emptiedSet =
                   jump $j1
 
 
+
+foldlHelp$q77 : (Dict.Dict Basics.Int String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> Dict.Dict Basics.Int String.String)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m8 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    let
+                      $m0 =
+                        app
+                          Dict.removeHelp$s47c47a40
+                          $n0
+                          acc
+                    in
+                      join
+                        $j1 =
+                          case
+                            $m0
+                          of
+                            $n5 ->
+                              $n5
+
+                      in
+                        case
+                          $m0
+                        of
+                          (Dict.RBNode_gren_builtin#0 $m2) ->
+                            case
+                              $m2
+                            of
+                              { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                case
+                                  $m3
+                                of
+                                  Dict.Red#0 ->
+                                    case
+                                      $m0
+                                    of
+                                      (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                                        Dict.RBNode_gren_builtin#0
+                                          record
+                                            .color =
+                                              Dict.Black#1
+                                            .key =
+                                              $n1
+                                            .left =
+                                              $n2
+                                            .right =
+                                              $n3
+                                            .value =
+                                              $n4
+
+                                  _ ->
+                                    jump $j1
+
+
+                          _ ->
+                            jump $j1
+
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+emptied : Dict.Dict Basics.Int String.String
+emptied =
+  let
+    $q75 =
+      array
+        1i32
+        2i32
+        3i32
+        4i32
+        5i32
+        6i32
+        7i32
+        8i32
+  in
+    app
+      Case.foldlHelp$q77
+      Case.ascending
+      $q75
+      0i32
+      prim arr_length
+        $q75
+
+foldlHelp$q84 : (Set.Set Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Set.Set Basics.Int)
+foldlHelp$q84 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m8 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m8
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    case
+                      acc
+                    of
+                      (Set.Set_gren_builtin#0 $n1) ->
+                        Set.Set_gren_builtin#0
+                          let
+                            $n2 =
+                              record
+                          in
+                            let
+                              $m0 =
+                                app
+                                  Dict.setHelp$s62f97623
+                                  $n0
+                                  $n2
+                                  $n1
+                            in
+                              join
+                                $j1 =
+                                  case
+                                    $m0
+                                  of
+                                    $n7 ->
+                                      $n7
+
+                              in
+                                case
+                                  $m0
+                                of
+                                  (Dict.RBNode_gren_builtin#0 $m2) ->
+                                    case
+                                      $m2
+                                    of
+                                      { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                                        case
+                                          $m3
+                                        of
+                                          Dict.Red#0 ->
+                                            case
+                                              $m0
+                                            of
+                                              (Dict.RBNode_gren_builtin#0 { key = $n3, left = $n4, right = $n5, value = $n6 }) ->
+                                                Dict.RBNode_gren_builtin#0
+                                                  record
+                                                    .color =
+                                                      Dict.Black#1
+                                                    .key =
+                                                      $n3
+                                                    .left =
+                                                      $n4
+                                                    .right =
+                                                      $n5
+                                                    .value =
+                                                      $n6
+
+                                          _ ->
+                                            jump $j1
+
+
+                                  _ ->
+                                    jump $j1
+
+
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
 
 keyChanged : Dict.Dict Basics.Int String.String
 keyChanged =
@@ -1279,74 +1461,74 @@ keyChanged =
 recordsDown : Dict.Dict String.String { size : Basics.Int, tag : String.String }
 recordsDown =
   let
-    $n6 =
+    $n0 =
       record
         .size =
-          1i32
+          2i32
         .tag =
-          "a"
-  in
-    let
-      $n0 =
-        record
-          .size =
-            2i32
-          .tag =
-            "b"
-      $n7 =
-        let
-          $m0 =
-            app
-              Dict.setHelp$s373c4baf
-              "two"
-              $n0
-              Dict.RBEmpty_gren_builtin#1
-        in
-          join
-            $j1 =
-              case
-                $m0
-              of
-                $n5 ->
-                  $n5
-
-          in
+          "b"
+    $q78 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$s373c4baf
+            "two"
+            $n0
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
             case
               $m0
             of
-              (Dict.RBNode_gren_builtin#0 $m2) ->
-                case
-                  $m2
-                of
-                  { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
-                    case
-                      $m3
-                    of
-                      Dict.Red#0 ->
-                        case
-                          $m0
-                        of
-                          (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
-                            Dict.RBNode_gren_builtin#0
-                              record
-                                .color =
-                                  Dict.Black#1
-                                .key =
-                                  $n1
-                                .left =
-                                  $n2
-                                .right =
-                                  $n3
-                                .value =
-                                  $n4
+              $n5 ->
+                $n5
 
-                      _ ->
-                        jump $j1
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n1
+                              .left =
+                                $n2
+                              .right =
+                                $n3
+                              .value =
+                                $n4
+
+                    _ ->
+                      jump $j1
 
 
-              _ ->
-                jump $j1
+            _ ->
+              jump $j1
 
+  in
+    let
+      $n6 =
+        record
+          .size =
+            1i32
+          .tag =
+            "a"
     in
       let
         $m8 =
@@ -1354,15 +1536,15 @@ recordsDown =
             Dict.setHelp$s373c4baf
             "one"
             $n6
-            $n7
+            $q78
       in
         join
           $j9 =
             case
               $m8
             of
-              $n12 ->
-                $n12
+              $n11 ->
+                $n11
 
         in
           case
@@ -1380,19 +1562,19 @@ recordsDown =
                       case
                         $m8
                       of
-                        (Dict.RBNode_gren_builtin#0 { key = $n8, left = $n9, right = $n10, value = $n11 }) ->
+                        (Dict.RBNode_gren_builtin#0 { key = $n7, left = $n8, right = $n9, value = $n10 }) ->
                           Dict.RBNode_gren_builtin#0
                             record
                               .color =
                                 Dict.Black#1
                               .key =
-                                $n8
+                                $n7
                               .left =
-                                $n9
+                                $n8
                               .right =
-                                $n10
+                                $n9
                               .value =
-                                $n11
+                                $n10
 
                     _ ->
                       jump $j9
@@ -1473,74 +1655,74 @@ recordsOff =
 recordsUp : Dict.Dict String.String { size : Basics.Int, tag : String.String }
 recordsUp =
   let
-    $n6 =
+    $n0 =
       record
         .size =
-          2i32
+          1i32
         .tag =
-          "b"
-  in
-    let
-      $n0 =
-        record
-          .size =
-            1i32
-          .tag =
-            "a"
-      $n7 =
-        let
-          $m0 =
-            app
-              Dict.setHelp$s373c4baf
-              "one"
-              $n0
-              Dict.RBEmpty_gren_builtin#1
-        in
-          join
-            $j1 =
-              case
-                $m0
-              of
-                $n5 ->
-                  $n5
-
-          in
+          "a"
+    $q79 =
+      let
+        $m0 =
+          app
+            Dict.setHelp$s373c4baf
+            "one"
+            $n0
+            Dict.RBEmpty_gren_builtin#1
+      in
+        join
+          $j1 =
             case
               $m0
             of
-              (Dict.RBNode_gren_builtin#0 $m2) ->
-                case
-                  $m2
-                of
-                  { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
-                    case
-                      $m3
-                    of
-                      Dict.Red#0 ->
-                        case
-                          $m0
-                        of
-                          (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
-                            Dict.RBNode_gren_builtin#0
-                              record
-                                .color =
-                                  Dict.Black#1
-                                .key =
-                                  $n1
-                                .left =
-                                  $n2
-                                .right =
-                                  $n3
-                                .value =
-                                  $n4
+              $n5 ->
+                $n5
 
-                      _ ->
-                        jump $j1
+        in
+          case
+            $m0
+          of
+            (Dict.RBNode_gren_builtin#0 $m2) ->
+              case
+                $m2
+              of
+                { color = $m3, key = $m4, left = $m5, right = $m6, value = $m7 } ->
+                  case
+                    $m3
+                  of
+                    Dict.Red#0 ->
+                      case
+                        $m0
+                      of
+                        (Dict.RBNode_gren_builtin#0 { key = $n1, left = $n2, right = $n3, value = $n4 }) ->
+                          Dict.RBNode_gren_builtin#0
+                            record
+                              .color =
+                                Dict.Black#1
+                              .key =
+                                $n1
+                              .left =
+                                $n2
+                              .right =
+                                $n3
+                              .value =
+                                $n4
+
+                    _ ->
+                      jump $j1
 
 
-              _ ->
-                jump $j1
+            _ ->
+              jump $j1
 
+  in
+    let
+      $n6 =
+        record
+          .size =
+            2i32
+          .tag =
+            "b"
     in
       let
         $m8 =
@@ -1548,15 +1730,15 @@ recordsUp =
             Dict.setHelp$s373c4baf
             "two"
             $n6
-            $n7
+            $q79
       in
         join
           $j9 =
             case
               $m8
             of
-              $n12 ->
-                $n12
+              $n11 ->
+                $n11
 
         in
           case
@@ -1574,19 +1756,19 @@ recordsUp =
                       case
                         $m8
                       of
-                        (Dict.RBNode_gren_builtin#0 { key = $n8, left = $n9, right = $n10, value = $n11 }) ->
+                        (Dict.RBNode_gren_builtin#0 { key = $n7, left = $n8, right = $n9, value = $n10 }) ->
                           Dict.RBNode_gren_builtin#0
                             record
                               .color =
                                 Dict.Black#1
                               .key =
-                                $n8
+                                $n7
                               .left =
-                                $n9
+                                $n8
                               .right =
-                                $n10
+                                $n9
                               .value =
-                                $n11
+                                $n10
 
                     _ ->
                       jump $j9
@@ -1599,64 +1781,46 @@ recordsUp =
 setDown : Set.Set Basics.Int
 setDown =
   let
-    $n0 =
-      Set.set$s2518dbb5
+    $q82 =
+      array
+        8i32
+        7i32
+        6i32
+        5i32
+        4i32
+        3i32
+        2i32
+        1i32
   in
-    let
-      $n1 =
-        Set.empty
-    in
-      let
-        $n2 =
-          array
-            8i32
-            7i32
-            6i32
-            5i32
-            4i32
-            3i32
-            2i32
-            1i32
-      in
-        app
-          Array.foldlHelp
-          $n0
-          $n1
-          $n2
-          0i32
-          prim arr_length
-            $n2
+    app
+      Case.foldlHelp$q84
+      Set.empty
+      $q82
+      0i32
+      prim arr_length
+        $q82
 
 setUp : Set.Set Basics.Int
 setUp =
   let
-    $n0 =
-      Set.set$s2518dbb5
+    $q87 =
+      array
+        1i32
+        2i32
+        3i32
+        4i32
+        5i32
+        6i32
+        7i32
+        8i32
   in
-    let
-      $n1 =
-        Set.empty
-    in
-      let
-        $n2 =
-          array
-            1i32
-            2i32
-            3i32
-            4i32
-            5i32
-            6i32
-            7i32
-            8i32
-      in
-        app
-          Array.foldlHelp
-          $n0
-          $n1
-          $n2
-          0i32
-          prim arr_length
-            $n2
+    app
+      Case.foldlHelp$q84
+      Set.empty
+      $q87
+      0i32
+      prim arr_length
+        $q87
 
 small : Dict.Dict Basics.Int String.String
 small =

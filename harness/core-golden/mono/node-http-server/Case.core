@@ -96,20 +96,52 @@ afterRemove =
 afterRemove$kP : (Basics.Int, Source.Source Case.Msg, HttpServer.Listener -> Task.Internal.Task Basics.$P String.String)
 afterRemove$kP =
   \port_, requests, listener ->
-    let
-      $n0 =
+    app
+      Task.andThen$kPPP
+      \client ->
         app
-          HttpServer.removeListener$kP
-          listener
-      $n2 =
-        app
-          Task.andThen$kUUP
-          \$0 ->
+          Task.map$kPPP
+          \msg ->
+            let
+              $n1 =
+                case
+                  msg
+                of
+                  (Maybe.Just#0 _) ->
+                    "delivered"
+                  Maybe.Nothing#1 ->
+                    "nothing delivered"
+
+            in
+              let
+                $n0 =
+                  app
+                    String.join
+                    " "
+                    client
+                $n2 =
+                  prim str_append
+                    ", client "
+                    $n0
+              in
+                prim str_append
+                  $n1
+                  $n2
+          app
+            Task.andThen$kUPP
+            \$0 ->
+              app
+                Task.map$kPPP
+                Array.first$kP
+                app
+                  Source.nextPrim$kPP
+                  requests
             app
-              HttpServer.removeListener$kP
-              listener
-          $n0
-      $n4 =
+              Source.close$kPP
+              requests
+      app
+        Task.andThen$kPPP
+        Case.finish
         app
           Task.andThen$kUPP
           \$0 ->
@@ -120,63 +152,15 @@ afterRemove$kP =
               "/unheard"
               ""
               300i32
-          $n2
-      $n13 =
-        app
-          Task.andThen$kPPP
-          Case.finish
-          $n4
-    in
-      app
-        Task.andThen$kPPP
-        \client ->
-          let
-            $n6 =
+          app
+            Task.andThen$kUUP
+            \$0 ->
               app
-                Source.close$kPP
-                requests
-            $n11 =
-              app
-                Task.andThen$kUPP
-                \$0 ->
-                  app
-                    Task.map$kPPP
-                    Array.first$kP
-                    app
-                      Source.nextPrim$kPP
-                      requests
-                $n6
-          in
+                HttpServer.removeListener$kP
+                listener
             app
-              Task.map$kPPP
-              \msg ->
-                let
-                  $n9 =
-                    case
-                      msg
-                    of
-                      (Maybe.Just#0 _) ->
-                        "delivered"
-                      Maybe.Nothing#1 ->
-                        "nothing delivered"
-
-                in
-                  let
-                    $n8 =
-                      app
-                        String.join
-                        " "
-                        client
-                    $n10 =
-                      prim str_append
-                        ", client "
-                        $n8
-                  in
-                    prim str_append
-                      $n9
-                      $n10
-              $n11
-        $n13
+              HttpServer.removeListener$kP
+              listener
 
 describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } } -> String.String)
 describe =
@@ -185,7 +169,7 @@ describe =
       $n0 =
         access .method
           request
-      $n24 =
+      $n20 =
         case
           $n0
         of
@@ -215,7 +199,7 @@ describe =
 
     in
       let
-        $n21 =
+        $n17 =
           access .path
             access .url
               request
@@ -223,7 +207,7 @@ describe =
           access .query
             access .url
               request
-        $n5 =
+        $n4 =
           case
             $n2
           of
@@ -231,37 +215,37 @@ describe =
               case
                 $n2
               of
-                (Maybe.Just#0 $n4) ->
+                (Maybe.Just#0 $n3) ->
                   Maybe.Just#0
                     prim str_append
                       "?"
-                      $n4
+                      $n3
 
             Maybe.Nothing#1 ->
               Maybe.Nothing#1
 
-        $n19 =
+        $n15 =
           case
-            $n5
+            $n4
           of
             (Maybe.Just#0 _) ->
               case
-                $n5
+                $n4
               of
-                (Maybe.Just#0 $n7) ->
-                  $n7
+                (Maybe.Just#0 $n5) ->
+                  $n5
 
             Maybe.Nothing#1 ->
               ""
 
-        $n8 =
+        $n6 =
           access .body
             request
-        $n9 =
+        $n7 =
           let
             $m0 =
               prim str_utf8_valid
-                $n8
+                $n6
           in
             case
               $m0
@@ -269,11 +253,31 @@ describe =
               Basics.True#0 ->
                 Maybe.Just#0
                   prim str_from_utf8
-                    $n8
+                    $n6
               Basics.False#1 ->
                 Maybe.Nothing#1
 
-        $n16 =
+        $n12 =
+          case
+            $n7
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n7
+              of
+                (Maybe.Just#0 $n8) ->
+                  $n8
+
+            Maybe.Nothing#1 ->
+              "<not UTF-8>"
+
+        $n9 =
+          app
+            Dict.get$sa649b667$kP
+            "x-geng"
+            access .headers
+              request
+        $n11 =
           case
             $n9
           of
@@ -281,60 +285,40 @@ describe =
               case
                 $n9
               of
-                (Maybe.Just#0 $n11) ->
-                  $n11
-
-            Maybe.Nothing#1 ->
-              "<not UTF-8>"
-
-        $n12 =
-          app
-            Dict.get$sa649b667$kP
-            "x-geng"
-            access .headers
-              request
-        $n15 =
-          case
-            $n12
-          of
-            (Maybe.Just#0 _) ->
-              case
-                $n12
-              of
-                (Maybe.Just#0 $n14) ->
-                  $n14
+                (Maybe.Just#0 $n10) ->
+                  $n10
 
             Maybe.Nothing#1 ->
               "<none>"
 
-        $n17 =
+        $n13 =
           prim str_append
             " x-geng="
-            $n15
-        $n18 =
+            $n11
+        $n14 =
           prim str_append
-            $n16
-            $n17
-        $n20 =
+            $n12
+            $n13
+        $n16 =
           prim str_append
             " body="
+            $n14
+        $n18 =
+          prim str_append
+            $n15
+            $n16
+        $n19 =
+          prim str_append
+            $n17
             $n18
-        $n22 =
-          prim str_append
-            $n19
-            $n20
-        $n23 =
-          prim str_append
-            $n21
-            $n22
-        $n25 =
+        $n21 =
           prim str_append
             " "
-            $n23
+            $n19
       in
         prim str_append
-          $n24
-          $n25
+          $n20
+          $n21
 
 exchange : (Basics.Int, Source.Source Case.Msg, String.String, String.String, String.String, (Internal.Response.Response -> Internal.Response.Response) -> Task.Internal.Task x String.String)
 exchange =
@@ -410,93 +394,133 @@ exchange =
 exchange$kP : (Basics.Int, Source.Source Case.Msg, String.String, String.String, String.String, (Internal.Response.Response -> Internal.Response.Response) -> Task.Internal.Task Basics.$P String.String)
 exchange$kP =
   \port_, requests, method, path, body, respond ->
-    let
-      $n9 =
+    app
+      Task.andThen$kPPP
+      \answer ->
         app
-          Case.start
-          method
-          port_
-          path
-          body
-          5000i32
-    in
-      app
-        Task.andThen$kPPP
-        \answer ->
-          let
-            $n7 =
-              app
-                Task.map$kPPP
-                Array.first$kP
-                app
-                  Source.nextPrim$kPP
-                  requests
-          in
-            app
-              Task.andThen$kPPP
-              \msg ->
+          Task.andThen$kPPP
+          \msg ->
+            case
+              msg
+            of
+              (Maybe.Just#0 _) ->
                 case
                   msg
                 of
-                  (Maybe.Just#0 _) ->
-                    case
-                      msg
-                    of
-                      (Maybe.Just#0 (Case.Got#0 { request = request, response = response })) ->
-                        let
-                          $n0 =
-                            app
-                              HttpServer.Response.send$kP
-                              app
-                                respond
-                                response
-                          $n5 =
-                            app
-                              Task.andThen$kUPP
-                              \$0 ->
-                                app
-                                  Case.finish
-                                  answer
-                              $n0
-                        in
-                          app
-                            Task.map$kPPP
-                            \client ->
-                              let
-                                $n3 =
-                                  app
-                                    Case.describe
-                                    request
-                              in
-                                let
-                                  $n2 =
-                                    app
-                                      String.join
-                                      " "
-                                      client
-                                  $n4 =
-                                    prim str_append
-                                      " -> "
-                                      $n2
-                                in
-                                  prim str_append
-                                    $n3
-                                    $n4
-                            $n5
-
-                  Maybe.Nothing#1 ->
+                  (Maybe.Just#0 (Case.Got#0 { request = request, response = response })) ->
                     app
-                      Task.succeed$kPP
-                      "closed"
+                      Task.map$kPPP
+                      \client ->
+                        let
+                          $n1 =
+                            app
+                              Case.describe
+                              request
+                        in
+                          let
+                            $n0 =
+                              app
+                                String.join
+                                " "
+                                client
+                            $n2 =
+                              prim str_append
+                                " -> "
+                                $n0
+                          in
+                            prim str_append
+                              $n1
+                              $n2
+                      app
+                        Task.andThen$kUPP
+                        \$0 ->
+                          app
+                            Case.finish
+                            answer
+                        app
+                          HttpServer.Response.send$kP
+                          app
+                            respond
+                            response
 
-              $n7
-        $n9
+              Maybe.Nothing#1 ->
+                app
+                  Task.succeed$kPP
+                  "closed"
+
+          app
+            Task.map$kPPP
+            Array.first$kP
+            app
+              Source.nextPrim$kPP
+              requests
+      app
+        Case.start
+        method
+        port_
+        path
+        body
+        5000i32
 
 listen : (HttpServer.Permission, Basics.Int -> Task.Internal.Task HttpServer.ServerError { port_ : Basics.Int, server : HttpServer.Server })
 listen =
   \http, port_ ->
-    let
-      $n0 =
+    app
+      Task.onError$kPPP
+      \$0 ->
+        case
+          $0
+        of
+          (HttpServer.ServerError#0 e) ->
+            let
+              $n0 =
+                access .code
+                  e
+            in
+              let
+                $m1 =
+                  let
+                    $m0 =
+                      prim str_eq
+                        $n0
+                        "EADDRINUSE"
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        prim i32_lt
+                          port_
+                          39199i32
+                      Basics.False#1 ->
+                        Basics.False#1
+
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    app
+                      Case.listen
+                      http
+                      prim i32_add
+                        port_
+                        1i32
+                  Basics.False#1 ->
+                    app
+                      Task.fail$kPP
+                      HttpServer.ServerError#0
+                        e
+
+
+      app
+        Task.map$kPPP
+        \server ->
+          record
+            .port_ =
+              port_
+            .server =
+              server
         app
           HttpServer.createServer
           http
@@ -505,158 +529,37 @@ listen =
               "127.0.0.1"
             .port_ =
               port_
-      $n3 =
-        app
-          Task.map$kPPP
-          \server ->
-            record
-              .port_ =
-                port_
-              .server =
-                server
-          $n0
-    in
-      app
-        Task.onError$kPPP
-        \$0 ->
-          case
-            $0
-          of
-            (HttpServer.ServerError#0 e) ->
-              let
-                $n2 =
-                  access .code
-                    e
-              in
-                let
-                  $m1 =
-                    let
-                      $m0 =
-                        prim str_eq
-                          $n2
-                          "EADDRINUSE"
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          prim i32_lt
-                            port_
-                            39199i32
-                        Basics.False#1 ->
-                          Basics.False#1
-
-                in
-                  case
-                    $m1
-                  of
-                    Basics.True#0 ->
-                      app
-                        Case.listen
-                        http
-                        prim i32_add
-                          port_
-                          1i32
-                    Basics.False#1 ->
-                      app
-                        Task.fail$kPP
-                        HttpServer.ServerError#0
-                          e
-
-
-        $n3
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), HttpServer.Permission -> Task.Internal.Task Basics.Never {  })
 run =
   \write, http ->
-    let
-      $n6 =
-        app
-          Case.listen
-          http
-          39100i32
-      $n9 =
-        app
-          Task.andThen$kPPP
-          \$0 ->
-            case
-              $0
-            of
-              { port_ = port_, server = server } ->
-                let
-                  $n4 =
-                    Source.new$kPP
-                in
+    app
+      Task.map$kPUP
+      \$0 ->
+        record
+      app
+        Task.andThen$kPPP
+        \lines ->
+          app
+            Task.sequence$kUP
+            let
+              $n0 =
+                prim arr_length
+                  lines
+            in
+              let
+                $n1 =
                   app
-                    Task.andThen$kPPP
-                    \requests ->
-                      let
-                        $n2 =
-                          app
-                            HttpServer.onRequest$kPP
-                            server
-                            requests
-                            \request, response ->
-                              Case.Got#0
-                                record
-                                  .request =
-                                    request
-                                  .response =
-                                    response
-                      in
-                        app
-                          Task.andThen$kPPP
-                          \listener ->
-                            let
-                              $n0 =
-                                array
-                                  app
-                                    Case.exchange$kP
-                                    port_
-                                    requests
-                                    "POST"
-                                    "/echo?q=1"
-                                    "hello"
-                                    app
-                                      Basics.composeR$kPPP
-                                      app
-                                        HttpServer.Response.setStatus
-                                        201i32
-                                      app
-                                        Basics.composeR$kPPP
-                                        app
-                                          HttpServer.Response.setHeader
-                                          "content-type"
-                                          "text/plain"
-                                        app
-                                          HttpServer.Response.setBody
-                                          "hi"
-                                  app
-                                    Case.exchange$kP
-                                    port_
-                                    requests
-                                    "GET"
-                                    "/bytes"
-                                    ""
-                                    app
-                                      HttpServer.Response.setBodyAsBytes
-                                      app
-                                        Bytes.fromString
-                                        "as bytes"
-                                  app
-                                    Case.afterRemove$kP
-                                    port_
-                                    requests
-                                    listener
-                            in
-                              app
-                                Task.sequence$kPP
-                                $n0
-                          $n2
-                    $n4
-
-          $n6
-      $n13 =
+                    Array.mapHelp$kPP
+                    write
+                    lines
+                    0i32
+                    $n0
+                    prim tr_new
+                      $n0
+              in
+                prim tr_to_array
+                  $n1
         app
           Task.onError$kPPP
           \$0 ->
@@ -668,44 +571,87 @@ run =
                   Task.succeed$kPP
                   array
                     let
-                      $n8 =
+                      $n2 =
                         access .code
                           e
                     in
                       prim str_append
                         "no server: "
-                        $n8
+                        $n2
 
-          $n9
-      $n15 =
-        app
-          Task.andThen$kPPP
-          \lines ->
+          app
+            Task.andThen$kPPP
+            \$0 ->
+              case
+                $0
+              of
+                { port_ = port_, server = server } ->
+                  app
+                    Task.andThen$kPPP
+                    \requests ->
+                      app
+                        Task.andThen$kPPP
+                        \listener ->
+                          let
+                            $n3 =
+                              array
+                                app
+                                  Case.exchange$kP
+                                  port_
+                                  requests
+                                  "POST"
+                                  "/echo?q=1"
+                                  "hello"
+                                  app
+                                    Basics.composeR$kPPP
+                                    app
+                                      HttpServer.Response.setStatus
+                                      201i32
+                                    app
+                                      Basics.composeR$kPPP
+                                      app
+                                        HttpServer.Response.setHeader
+                                        "content-type"
+                                        "text/plain"
+                                      app
+                                        HttpServer.Response.setBody
+                                        "hi"
+                                app
+                                  Case.exchange$kP
+                                  port_
+                                  requests
+                                  "GET"
+                                  "/bytes"
+                                  ""
+                                  app
+                                    HttpServer.Response.setBodyAsBytes
+                                    app
+                                      Bytes.fromString
+                                      "as bytes"
+                                app
+                                  Case.afterRemove$kP
+                                  port_
+                                  requests
+                                  listener
+                          in
+                            app
+                              Task.sequence$kPP
+                              $n3
+                        app
+                          HttpServer.onRequest$kPP
+                          server
+                          requests
+                          \request, response ->
+                            Case.Got#0
+                              record
+                                .request =
+                                  request
+                                .response =
+                                  response
+                    Source.new$kPP
+
             app
-              Task.sequence$kUP
-              let
-                $n11 =
-                  prim arr_length
-                    lines
-              in
-                let
-                  $n12 =
-                    app
-                      Array.mapHelp$kPP
-                      write
-                      lines
-                      0i32
-                      $n11
-                      prim tr_new
-                        $n11
-                in
-                  prim tr_to_array
-                    $n12
-          $n13
-    in
-      app
-        Task.map$kPUP
-        \$0 ->
-          record
-        $n15
+              Case.listen
+              http
+              39100i32
 

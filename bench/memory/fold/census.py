@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""census.py [program ...]: the pass's census, as `build.py --census` wrote
-it into census/, summarised: the call sites to a loop that takes a function,
-in code the program's main reaches, by what they were handed and what the
-pass did; and the copies it made."""
+"""census.py [--variant V] [program ...]: the passes' census, as `build.py
+--variant V --census` wrote it into census/, summarised: the fold pass's call
+sites to a loop that takes a function, in code the program's main reaches, by
+what they were handed and what the pass did, and the copies it made; and the
+loops that take a `Dict` the transient pass took and refused."""
 
 import collections
 import sys
@@ -12,9 +13,13 @@ HERE = Path(__file__).resolve().parent
 
 
 def main() -> int:
-    names = sys.argv[1:] or ["map_sum", "word_count", "cache", "undo", "records", "self", "fmt"]
+    args = sys.argv[1:]
+    variant = "all"
+    if args[:1] == ["--variant"]:
+        variant, args = args[1], args[2:]
+    names = args or ["map_sum", "word_count", "cache", "undo", "records", "self", "fmt"]
     for name in names:
-        rows = [l.split("\t") for l in (HERE / "census" / f"{name}.tsv").read_text().splitlines()]
+        rows = [l.split("\t") for l in (HERE / "census" / f"{name}-{variant}.tsv").read_text().splitlines()]
         sites = [r for r in rows if r[0] == "site" and r[-1] == "reached"]
         copies = [r for r in rows if r[0] == "copy" and r[-1] == "reached"]
         # A site in a copy is one a copy made: the source's own sites are
@@ -26,7 +31,7 @@ def main() -> int:
               f"{len(copies)} copies reached, {sum(int(r[3]) for r in copies):,} nodes")
         print("  by outcome: " + ", ".join(f"{k} {v}" for k, v in by_outcome.most_common()))
         print("  by argument: " + ", ".join(f"{k}/{o} {v}" for (k, o), v in by_kind.most_common()))
-        callee = collections.Counter((r[3] + "." + r[4].split("$")[0], r[6] in ("copied", "shared")) for r in own)
+        callee = collections.Counter((r[3] + "." + r[4].split("$")[0], r[6] in ("copied", "shared", "opened")) for r in own)
         top = collections.Counter()
         for (c, done), v in callee.items():
             top[c] += v
@@ -35,6 +40,17 @@ def main() -> int:
         unknown = [r for r in own if r[6] == "unknown"]
         if unknown:
             print("  unknown: " + ", ".join(f"{k} {v}" for k, v in collections.Counter(r[5] for r in unknown).most_common()))
+        transient = HERE / "census" / f"{name}-{variant}-transient.tsv"
+        if transient.exists():
+            # One line per parameter of type Dict; a loop is taken or not.
+            loops = {}
+            for l in transient.read_text().splitlines():
+                r = l.split("\t")
+                loops[f"{r[0]}.{r[1]}"] = r[3]
+            taken = sorted(n for n, o in loops.items() if o == "taken")
+            refused = sorted(n for n, o in loops.items() if o == "refused")
+            print(f"  transient: {len(taken)} loops taken, {len(refused)} refused, in every module, reached or not")
+            print("    taken: " + ", ".join(taken))
     return 0
 
 

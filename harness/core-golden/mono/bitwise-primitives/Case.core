@@ -10,6 +10,97 @@ module Case
   3 Bitwise
   4 String
 
+foldlHelp$q77 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  let
+                    $n0 =
+                      prim arr_get
+                        array
+                        index
+                  in
+                    prim i32_or
+                      $n0
+                      acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q82 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q82 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q85 =
+                    prim arr_get
+                      array
+                      index
+                  $q86 =
+                    acc
+                  $n0 =
+                    prim i32_not
+                      $q85
+                  $q87 =
+                    prim i32_add
+                      $q86
+                      $n0
+                  $q88 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q87
+                    array
+                    $q88
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
@@ -439,32 +530,73 @@ results =
         "partially applied"
       .value =
         let
-          $n25 =
-            Bitwise.$i$Bits$Int$or
-          $n26 =
+          $q75 =
             array
               1i32
               2i32
               4i32
               8i32
-          $n27 =
+          $n25 =
             app
-              Array.foldlHelp$kI4I4
-              $n25
+              Case.foldlHelp$q77
               0i32
-              $n26
+              $q75
               0i32
               prim arr_length
-                $n26
+                $q75
         in
           let
             $m12 =
+              prim i32_lt
+                $n25
+                0i32
+          in
+            case
+              $m12
+            of
+              Basics.True#0 ->
+                let
+                  $n26 =
+                    app
+                      String.intDigits
+                      $n25
+                in
+                  prim str_append
+                    "-"
+                    $n26
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n25
+
+    record
+      .name =
+        "complement as a value"
+      .value =
+        let
+          $q80 =
+            array
+              0i32
+              1i32
+              2i32
+          $n27 =
+            app
+              Case.foldlHelp$q82
+              0i32
+              $q80
+              0i32
+              prim arr_length
+                $q80
+        in
+          let
+            $m13 =
               prim i32_lt
                 $n27
                 0i32
           in
             case
-              $m12
+              $m13
             of
               Basics.True#0 ->
                 let
@@ -481,58 +613,5 @@ results =
                   String.intDigits
                   prim i32_neg
                     $n27
-
-    record
-      .name =
-        "complement as a value"
-      .value =
-        let
-          $n30 =
-            array
-              0i32
-              1i32
-              2i32
-          $n31 =
-            app
-              Array.foldlHelp$kI4I4
-              \n, acc ->
-                let
-                  $n29 =
-                    prim i32_not
-                      n
-                in
-                  prim i32_add
-                    acc
-                    $n29
-              0i32
-              $n30
-              0i32
-              prim arr_length
-                $n30
-        in
-          let
-            $m13 =
-              prim i32_lt
-                $n31
-                0i32
-          in
-            case
-              $m13
-            of
-              Basics.True#0 ->
-                let
-                  $n32 =
-                    app
-                      String.intDigits
-                      $n31
-                in
-                  prim str_append
-                    "-"
-                    $n32
-              Basics.False#1 ->
-                app
-                  String.intDigits
-                  prim i32_neg
-                    $n31
 
 

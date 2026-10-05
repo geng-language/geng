@@ -5,282 +5,277 @@ module Case
 
 -- files
   0 Case
-  1 Basics
-  2 Bytes
-  3 Dict
-  4 Maybe
-  5 String
+  1 Bytes
+  2 Dict
+  3 Maybe
+  4 String
 
 describe : (Task.Internal.Task ChildProcess.FailedRun { stderr : Bytes.Bytes, stdout : Bytes.Bytes } -> Task.Internal.Task Basics.Never String.String)
 describe =
   \task ->
-    let
-      $n34 =
+    app
+      Task.onError$kPPP
+      \failure ->
         app
-          Task.map$kPPP
-          \ok ->
-            let
-              $n0 =
-                access .stdout
-                  ok
-              $n1 =
-                let
-                  $m0 =
-                    prim str_utf8_valid
-                      $n0
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      Maybe.Just#0
-                        prim str_from_utf8
-                          $n0
-                    Basics.False#1 ->
-                      Maybe.Nothing#1
+          Task.succeed$kPP
+          case
+            failure
+          of
+            (ChildProcess.ProgramError#1 _) ->
+              case
+                failure
+              of
+                (ChildProcess.ProgramError#1 e) ->
+                  let
+                    $n0 =
+                      access .exitCode
+                        e
+                    $n14 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n0
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n1 =
+                                app
+                                  String.intDigits
+                                  $n0
+                            in
+                              prim str_append
+                                "-"
+                                $n1
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n0
 
-              $n3 =
-                case
-                  $n1
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n1
-                    of
-                      (Maybe.Just#0 $n2) ->
-                        $n2
+                    $n2 =
+                      access .stdout
+                        e
+                    $n3 =
+                      let
+                        $m1 =
+                          prim str_utf8_valid
+                            $n2
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            Maybe.Just#0
+                              prim str_from_utf8
+                                $n2
+                          Basics.False#1 ->
+                            Maybe.Nothing#1
 
-                  Maybe.Nothing#1 ->
-                    "<not UTF-8>"
+                    $n5 =
+                      case
+                        $n3
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $n3
+                          of
+                            (Maybe.Just#0 $n4) ->
+                              $n4
 
-              $n9 =
-                app
-                  String.trimRight
-                  app
-                    String.trimLeft
-                    $n3
-              $n4 =
-                access .stderr
-                  ok
-              $n5 =
-                let
-                  $m1 =
-                    prim str_utf8_valid
-                      $n4
-                in
-                  case
-                    $m1
-                  of
-                    Basics.True#0 ->
-                      Maybe.Just#0
-                        prim str_from_utf8
-                          $n4
-                    Basics.False#1 ->
-                      Maybe.Nothing#1
+                        Maybe.Nothing#1 ->
+                          "<not UTF-8>"
 
-              $n7 =
-                case
-                  $n5
-                of
-                  (Maybe.Just#0 _) ->
-                    case
-                      $n5
-                    of
-                      (Maybe.Just#0 $n6) ->
-                        $n6
+                    $n11 =
+                      app
+                        String.trimRight
+                        app
+                          String.trimLeft
+                          $n5
+                    $n6 =
+                      access .stderr
+                        e
+                    $n7 =
+                      let
+                        $m2 =
+                          prim str_utf8_valid
+                            $n6
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            Maybe.Just#0
+                              prim str_from_utf8
+                                $n6
+                          Basics.False#1 ->
+                            Maybe.Nothing#1
 
-                  Maybe.Nothing#1 ->
-                    "<not UTF-8>"
+                    $n9 =
+                      case
+                        $n7
+                      of
+                        (Maybe.Just#0 _) ->
+                          case
+                            $n7
+                          of
+                            (Maybe.Just#0 $n8) ->
+                              $n8
 
-              $n8 =
-                app
-                  String.trimRight
-                  app
-                    String.trimLeft
-                    $n7
-              $n10 =
-                prim str_append
-                  ", stderr "
-                  $n8
-              $n11 =
-                prim str_append
-                  $n9
-                  $n10
-            in
-              prim str_append
-                "ok, stdout "
-                $n11
-          task
-    in
+                        Maybe.Nothing#1 ->
+                          "<not UTF-8>"
+
+                    $n10 =
+                      app
+                        String.trimRight
+                        app
+                          String.trimLeft
+                          $n9
+                    $n12 =
+                      prim str_append
+                        ", stderr "
+                        $n10
+                    $n13 =
+                      prim str_append
+                        $n11
+                        $n12
+                    $n15 =
+                      prim str_append
+                        ", stdout "
+                        $n13
+                    $n16 =
+                      prim str_append
+                        $n14
+                        $n15
+                  in
+                    prim str_append
+                      "program error, exit "
+                      $n16
+
+            (ChildProcess.InitError#0 _) ->
+              case
+                failure
+              of
+                (ChildProcess.InitError#0 e) ->
+                  let
+                    $n18 =
+                      access .errorCode
+                        e
+                    $n17 =
+                      access .program
+                        e
+                    $n19 =
+                      prim str_append
+                        ", program "
+                        $n17
+                    $n20 =
+                      prim str_append
+                        $n18
+                        $n19
+                  in
+                    prim str_append
+                      "init error "
+                      $n20
+
+
       app
-        Task.onError$kPPP
-        \failure ->
-          app
-            Task.succeed$kPP
-            case
-              failure
-            of
-              (ChildProcess.ProgramError#1 _) ->
+        Task.map$kPPP
+        \ok ->
+          let
+            $n21 =
+              access .stdout
+                ok
+            $n22 =
+              let
+                $m3 =
+                  prim str_utf8_valid
+                    $n21
+              in
                 case
-                  failure
+                  $m3
                 of
-                  (ChildProcess.ProgramError#1 e) ->
-                    let
-                      $n13 =
-                        access .exitCode
-                          e
-                      $n27 =
-                        let
-                          $m2 =
-                            prim i32_lt
-                              $n13
-                              0i32
-                        in
-                          case
-                            $m2
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n14 =
-                                  app
-                                    String.intDigits
-                                    $n13
-                              in
-                                prim str_append
-                                  "-"
-                                  $n14
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n13
+                  Basics.True#0 ->
+                    Maybe.Just#0
+                      prim str_from_utf8
+                        $n21
+                  Basics.False#1 ->
+                    Maybe.Nothing#1
 
-                      $n15 =
-                        access .stdout
-                          e
-                      $n16 =
-                        let
-                          $m3 =
-                            prim str_utf8_valid
-                              $n15
-                        in
-                          case
-                            $m3
-                          of
-                            Basics.True#0 ->
-                              Maybe.Just#0
-                                prim str_from_utf8
-                                  $n15
-                            Basics.False#1 ->
-                              Maybe.Nothing#1
+            $n24 =
+              case
+                $n22
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $n22
+                  of
+                    (Maybe.Just#0 $n23) ->
+                      $n23
 
-                      $n18 =
-                        case
-                          $n16
-                        of
-                          (Maybe.Just#0 _) ->
-                            case
-                              $n16
-                            of
-                              (Maybe.Just#0 $n17) ->
-                                $n17
+                Maybe.Nothing#1 ->
+                  "<not UTF-8>"
 
-                          Maybe.Nothing#1 ->
-                            "<not UTF-8>"
-
-                      $n24 =
-                        app
-                          String.trimRight
-                          app
-                            String.trimLeft
-                            $n18
-                      $n19 =
-                        access .stderr
-                          e
-                      $n20 =
-                        let
-                          $m4 =
-                            prim str_utf8_valid
-                              $n19
-                        in
-                          case
-                            $m4
-                          of
-                            Basics.True#0 ->
-                              Maybe.Just#0
-                                prim str_from_utf8
-                                  $n19
-                            Basics.False#1 ->
-                              Maybe.Nothing#1
-
-                      $n22 =
-                        case
-                          $n20
-                        of
-                          (Maybe.Just#0 _) ->
-                            case
-                              $n20
-                            of
-                              (Maybe.Just#0 $n21) ->
-                                $n21
-
-                          Maybe.Nothing#1 ->
-                            "<not UTF-8>"
-
-                      $n23 =
-                        app
-                          String.trimRight
-                          app
-                            String.trimLeft
-                            $n22
-                      $n25 =
-                        prim str_append
-                          ", stderr "
-                          $n23
-                      $n26 =
-                        prim str_append
-                          $n24
-                          $n25
-                      $n28 =
-                        prim str_append
-                          ", stdout "
-                          $n26
-                      $n29 =
-                        prim str_append
-                          $n27
-                          $n28
-                    in
-                      prim str_append
-                        "program error, exit "
-                        $n29
-
-              (ChildProcess.InitError#0 _) ->
+            $n30 =
+              app
+                String.trimRight
+                app
+                  String.trimLeft
+                  $n24
+            $n25 =
+              access .stderr
+                ok
+            $n26 =
+              let
+                $m4 =
+                  prim str_utf8_valid
+                    $n25
+              in
                 case
-                  failure
+                  $m4
                 of
-                  (ChildProcess.InitError#0 e) ->
-                    let
-                      $n31 =
-                        access .errorCode
-                          e
-                      $n30 =
-                        access .program
-                          e
-                      $n32 =
-                        prim str_append
-                          ", program "
-                          $n30
-                      $n33 =
-                        prim str_append
-                          $n31
-                          $n32
-                    in
-                      prim str_append
-                        "init error "
-                        $n33
+                  Basics.True#0 ->
+                    Maybe.Just#0
+                      prim str_from_utf8
+                        $n25
+                  Basics.False#1 ->
+                    Maybe.Nothing#1
 
+            $n28 =
+              case
+                $n26
+              of
+                (Maybe.Just#0 _) ->
+                  case
+                    $n26
+                  of
+                    (Maybe.Just#0 $n27) ->
+                      $n27
 
-        $n34
+                Maybe.Nothing#1 ->
+                  "<not UTF-8>"
+
+            $n29 =
+              app
+                String.trimRight
+                app
+                  String.trimLeft
+                  $n28
+            $n31 =
+              prim str_append
+                ", stderr "
+                $n29
+            $n32 =
+              prim str_append
+                $n30
+                $n31
+          in
+            prim str_append
+              "ok, stdout "
+              $n32
+        task
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
 run =
@@ -299,124 +294,56 @@ run =
         let
           row =
             \name, program, arguments, options ->
-              let
-                $n1 =
+              app
+                Task.andThen$kPUP
+                \answer ->
                   app
-                    Case.describe
-                    app
-                      ChildProcess.run
-                      permission
-                      program
-                      arguments
-                      options
-              in
-                app
-                  Task.andThen$kPUP
-                  \answer ->
-                    app
-                      write
-                      let
-                        $n0 =
-                          prim str_append
-                            ": "
-                            answer
-                      in
+                    write
+                    let
+                      $n0 =
                         prim str_append
-                          name
-                          $n0
-                  $n1
+                          ": "
+                          answer
+                    in
+                      prim str_append
+                        name
+                        $n0
+                app
+                  Case.describe
+                  app
+                    ChildProcess.run
+                    permission
+                    program
+                    arguments
+                    options
         in
-          let
-            $n3 =
+          app
+            Task.andThen$kUUP
+            \$0 ->
               app
                 row
-                "success"
+                "output limit"
                 "echo"
                 array
-                  "hi"
-                noShell
-            $n5 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    row
-                    "exit 3"
-                    "sh"
-                    array
-                      "-c"
-                      "echo out; echo err >&2; exit 3"
+                  "more than four bytes"
+                update
+                  noShell
+                  .maximumBytesWrittenToStreams =
+                    4i32
+            app
+              Task.andThen$kUUP
+              \$0 ->
+                app
+                  row
+                  "run duration"
+                  "sleep"
+                  array
+                    "5"
+                  update
                     noShell
-                $n3
-            $n7 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    row
-                    "not there"
-                    "no-such-program-geng"
-                    array
-                    noShell
-                $n5
-            $n9 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    row
-                    "a shell"
-                    "echo"
-                    array
-                      "a"
-                      "&&"
-                      "echo"
-                      "b"
-                    defaultRunOptions
-                $n7
-            $n11 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    row
-                    "a working directory"
-                    "pwd"
-                    array
-                    update
-                      noShell
-                      .workingDirectory =
-                        ChildProcess.SetWorkingDirectory#1
-                          "/"
-                $n9
-            $n13 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    row
-                    "merged environment"
-                    "echo"
-                    array
-                      "$GENG_CASE_A"
-                    update
-                      defaultRunOptions
-                      .environmentVariables =
-                        ChildProcess.MergeWithEnvironmentVariables#1
-                          Dict.RBNode_gren_builtin#0
-                            record
-                              .color =
-                                Dict.Black#1
-                              .key =
-                                "GENG_CASE_A"
-                              .left =
-                                Dict.RBEmpty_gren_builtin#1
-                              .right =
-                                Dict.RBEmpty_gren_builtin#1
-                              .value =
-                                "merged"
-                $n11
-            $n15 =
+                    .runDuration =
+                      ChildProcess.Milliseconds#1
+                        100i32
               app
                 Task.andThen$kUUP
                 \$0 ->
@@ -442,38 +369,84 @@ run =
                                 Dict.RBEmpty_gren_builtin#1
                               .value =
                                 "replaced"
-                $n13
-            $n17 =
-              app
-                Task.andThen$kUUP
-                \$0 ->
-                  app
-                    row
-                    "run duration"
-                    "sleep"
-                    array
-                      "5"
-                    update
-                      noShell
-                      .runDuration =
-                        ChildProcess.Milliseconds#1
-                          100i32
-                $n15
-          in
-            app
-              Task.andThen$kUUP
-              \$0 ->
                 app
-                  row
-                  "output limit"
-                  "echo"
-                  array
-                    "more than four bytes"
-                  update
-                    noShell
-                    .maximumBytesWrittenToStreams =
-                      4i32
-              $n17
+                  Task.andThen$kUUP
+                  \$0 ->
+                    app
+                      row
+                      "merged environment"
+                      "echo"
+                      array
+                        "$GENG_CASE_A"
+                      update
+                        defaultRunOptions
+                        .environmentVariables =
+                          ChildProcess.MergeWithEnvironmentVariables#1
+                            Dict.RBNode_gren_builtin#0
+                              record
+                                .color =
+                                  Dict.Black#1
+                                .key =
+                                  "GENG_CASE_A"
+                                .left =
+                                  Dict.RBEmpty_gren_builtin#1
+                                .right =
+                                  Dict.RBEmpty_gren_builtin#1
+                                .value =
+                                  "merged"
+                  app
+                    Task.andThen$kUUP
+                    \$0 ->
+                      app
+                        row
+                        "a working directory"
+                        "pwd"
+                        array
+                        update
+                          noShell
+                          .workingDirectory =
+                            ChildProcess.SetWorkingDirectory#1
+                              "/"
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        app
+                          row
+                          "a shell"
+                          "echo"
+                          array
+                            "a"
+                            "&&"
+                            "echo"
+                            "b"
+                          defaultRunOptions
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            row
+                            "not there"
+                            "no-such-program-geng"
+                            array
+                            noShell
+                        app
+                          Task.andThen$kUUP
+                          \$0 ->
+                            app
+                              row
+                              "exit 3"
+                              "sh"
+                              array
+                                "-c"
+                                "echo out; echo err >&2; exit 3"
+                              noShell
+                          app
+                            row
+                            "success"
+                            "echo"
+                            array
+                              "hi"
+                            noShell
 
 text : (Bytes.Bytes -> String.String)
 text =
@@ -503,8 +476,8 @@ text =
           case
             $n0
           of
-            (Maybe.Just#0 $n2) ->
-              $n2
+            (Maybe.Just#0 $n1) ->
+              $n1
 
         Maybe.Nothing#1 ->
           "<not UTF-8>"

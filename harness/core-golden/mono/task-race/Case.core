@@ -5,21 +5,11 @@ module Case
 
 -- files
   0 Case
-  1 Basics
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
     let
-      $n0 =
-        app
-          Process.sleep
-          5000.0f64
-      $n2 =
-        app
-          Task.onError$kUPP
-          Basics.never$kP
-          $n0
       blocked$kU =
         app
           Task.andThen$kUUP
@@ -27,7 +17,12 @@ run =
             app
               Task.fail$kUP
               "unreached: the block expired"
-          $n2
+          app
+            Task.onError$kUPP
+            Basics.never$kP
+            app
+              Process.sleep
+              5000.0f64
     in
       let
         holding$kU =
@@ -49,42 +44,32 @@ run =
         let
           say$kP =
             \text ->
-              let
-                $n4 =
-                  app
-                    write
-                    text
-              in
+              app
+                Task.onError$kUPP
+                Basics.never$kP
                 app
-                  Task.onError$kUPP
-                  Basics.never$kP
-                  $n4
+                  write
+                  text
         in
           let
             caught$kU =
               \task ->
-                let
-                  $n7 =
+                app
+                  Task.onError$kUPP
+                  Basics.never$kP
+                  app
+                    Task.onError$kUPP
+                    \error ->
+                      app
+                        say$kP
+                        prim str_append
+                          "caught: "
+                          error
                     app
                       Task.map$kUUP
                       \$0 ->
                         record
                       task
-                  $n9 =
-                    app
-                      Task.onError$kUPP
-                      \error ->
-                        app
-                          say$kP
-                          prim str_append
-                            "caught: "
-                            error
-                      $n7
-                in
-                  app
-                    Task.onError$kUPP
-                    Basics.never$kP
-                    $n9
           in
             let
               alone =
@@ -100,30 +85,24 @@ run =
               let
                 section =
                   \name, task ->
-                    let
-                      $n11 =
-                        app
-                          write
-                          prim str_append
-                            "-- "
-                            name
-                    in
+                    app
+                      Task.andThen$kUUP
+                      \$0 ->
+                        task
                       app
-                        Task.andThen$kUUP
-                        \$0 ->
-                          task
-                        $n11
+                        write
+                        prim str_append
+                          "-- "
+                          name
               in
                 let
-                  $n13 =
-                    app
-                      Process.sleep
-                      0.0f64
                   yield$kP =
                     app
                       Task.onError$kUPP
                       Basics.never$kP
-                      $n13
+                      app
+                        Process.sleep
+                        0.0f64
                 in
                   let
                     deadlineWins =
@@ -147,52 +126,42 @@ run =
                       workWins =
                         app
                           caught$kU
-                          let
-                            $n17 =
-                              app
-                                Task.race$kUP
-                                app
-                                  Task.andThen$kUUP
-                                  \$0 ->
-                                    app
-                                      say$kP
-                                      "the work's answer"
-                                  yield$kP
-                                array
-                                  app
-                                    holding$kU
-                                    "the loser"
-                          in
-                            app
-                              Task.andThen$kUUP
-                              \$0 ->
-                                app
-                                  say$kP
-                                  "race answered"
-                              $n17
-                    in
-                      let
-                        $n19 =
-                          app
-                            section
-                            "the deadline wins"
-                            deadlineWins
-                        $n21 =
                           app
                             Task.andThen$kUUP
                             \$0 ->
                               app
-                                section
-                                "the work wins"
-                                workWins
-                            $n19
-                      in
+                                say$kP
+                                "race answered"
+                            app
+                              Task.race$kUP
+                              app
+                                Task.andThen$kUUP
+                                \$0 ->
+                                  app
+                                    say$kP
+                                    "the work's answer"
+                                yield$kP
+                              array
+                                app
+                                  holding$kU
+                                  "the loser"
+                    in
+                      app
+                        Task.andThen$kUUP
+                        \$0 ->
+                          app
+                            section
+                            "one task"
+                            alone
                         app
                           Task.andThen$kUUP
                           \$0 ->
                             app
                               section
-                              "one task"
-                              alone
-                          $n21
+                              "the work wins"
+                              workWins
+                          app
+                            section
+                            "the deadline wins"
+                            deadlineWins
 

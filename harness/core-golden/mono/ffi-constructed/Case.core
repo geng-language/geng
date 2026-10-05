@@ -507,136 +507,128 @@ lookup =
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
-    let
-      $n16 =
+    app
+      Task.andThen$kPUP
+      \posix ->
         app
           write
           let
-            $n0 =
+            $n1 =
               app
-                Case.lookup
-                "here"
+                Inspect.$i$Inspect$Int64$inspect
+                case
+                  posix
+                of
+                  (Time.Posix#0 $n0) ->
+                    $n0
+
           in
-            case
-              $n0
-            of
-              (Case.File#0 _) ->
-                case
-                  $n0
-                of
-                  (Case.File#0 { name = $n1, size = $n2 }) ->
-                    let
-                      $n3 =
-                        app
-                          Inspect.$i$Inspect$Int64$inspect
-                          $n2
-                      $n4 =
-                        prim str_append
-                          $n3
-                          " bytes"
-                      $n5 =
-                        prim str_append
-                          " of "
-                          $n4
-                      $n6 =
-                        prim str_append
-                          $n1
-                          $n5
-                    in
-                      prim str_append
-                        "a file named "
-                        $n6
-
-              (Case.Missing#1 _) ->
-                case
-                  $n0
-                of
-                  (Case.Missing#1 $n7) ->
-                    prim str_append
-                      "nothing named "
-                      $n7
-
-
-      $n18 =
+            prim str_append
+              "now: "
+              $n1
+      app
+        Task.andThen$kUPP
+        \$0 ->
+          app
+            Case.nowWith
+            Time.millisToPosix
         app
           Task.andThen$kUUP
           \$0 ->
             app
               write
               let
-                $n8 =
+                $n2 =
                   app
                     Case.lookup
                     "gone"
               in
                 case
-                  $n8
+                  $n2
                 of
                   (Case.File#0 _) ->
                     case
-                      $n8
+                      $n2
                     of
-                      (Case.File#0 { name = $n9, size = $n10 }) ->
+                      (Case.File#0 { name = $n3, size = $n4 }) ->
                         let
-                          $n11 =
+                          $n5 =
                             app
                               Inspect.$i$Inspect$Int64$inspect
-                              $n10
-                          $n12 =
+                              $n4
+                          $n6 =
                             prim str_append
-                              $n11
+                              $n5
                               " bytes"
-                          $n13 =
+                          $n7 =
                             prim str_append
                               " of "
-                              $n12
-                          $n14 =
+                              $n6
+                          $n8 =
                             prim str_append
-                              $n9
-                              $n13
+                              $n3
+                              $n7
                         in
                           prim str_append
                             "a file named "
-                            $n14
+                            $n8
 
                   (Case.Missing#1 _) ->
                     case
-                      $n8
+                      $n2
                     of
-                      (Case.Missing#1 $n15) ->
+                      (Case.Missing#1 $n9) ->
                         prim str_append
                           "nothing named "
-                          $n15
+                          $n9
 
 
-          $n16
-      $n22 =
-        app
-          Task.andThen$kUPP
-          \$0 ->
-            app
-              Case.nowWith
-              Time.millisToPosix
-          $n18
-    in
-      app
-        Task.andThen$kPUP
-        \posix ->
           app
             write
             let
-              $n21 =
+              $n10 =
                 app
-                  Inspect.$i$Inspect$Int64$inspect
-                  case
-                    posix
-                  of
-                    (Time.Posix#0 $n20) ->
-                      $n20
-
+                  Case.lookup
+                  "here"
             in
-              prim str_append
-                "now: "
-                $n21
-        $n22
+              case
+                $n10
+              of
+                (Case.File#0 _) ->
+                  case
+                    $n10
+                  of
+                    (Case.File#0 { name = $n11, size = $n12 }) ->
+                      let
+                        $n13 =
+                          app
+                            Inspect.$i$Inspect$Int64$inspect
+                            $n12
+                        $n14 =
+                          prim str_append
+                            $n13
+                            " bytes"
+                        $n15 =
+                          prim str_append
+                            " of "
+                            $n14
+                        $n16 =
+                          prim str_append
+                            $n11
+                            $n15
+                      in
+                        prim str_append
+                          "a file named "
+                          $n16
+
+                (Case.Missing#1 _) ->
+                  case
+                    $n10
+                  of
+                    (Case.Missing#1 $n17) ->
+                      prim str_append
+                        "nothing named "
+                        $n17
+
+
 
