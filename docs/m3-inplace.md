@@ -422,3 +422,8 @@ value of the first is inserted into the second.
 allocations where §IP2 counted 2,875 MB in 66.59 M; `Dict` 3% of its bytes by
 the census, where it was 6%; 0.77 s by its own clock and 0.81 wall, best of
 five (§MM12: 0.79), at 181 MB; its C is node's byte for byte.
+
+*§IP8.1's second step, the survey of D575's pass, is `m3-fold.md`: with a
+prototype, the four folds reach every fold site in the two large programs,
+`word_count`'s among them, for 3–6% more C, and save nothing measurable
+alone.*

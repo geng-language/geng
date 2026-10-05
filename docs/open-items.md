@@ -6481,6 +6481,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       Survey first: the call sites it reaches in `bench/memory`'s seven
       programs, what the code grows by, what it saves before anything is
       done in place.
+      *Surveyed 2026-10-04 (`m3-fold.md`), with a prototype pass
+      (`bench/memory/fold/foldspec.patch`): the four folds reach every fold
+      site in the self-compile (78) and `geng fmt` (114), for 3.0% and 6.1%
+      more C and 8.8% and 10.5% more JavaScript, and save nothing
+      measurable alone on any of the seven programs; the same rule for every
+      loop that takes a function costs 23–29% of C and 42–47% of JavaScript
+      and moves only `records` (8% natively, 14% on node). Three questions
+      wait on Gilbert (§FL8); leaning: build it for the folds, with the
+      transient rather than alone, after the item below.*
+- [ ] **A closure made in a self-tail-recursive loop shares the loop's
+      variables on JavaScript** (`m3-fold.md` §FL6): the backend writes the
+      loop as `while (true)` with the body's `let`s as `var`s and the
+      parameters reassigned, so every closure built in it sees the last time
+      round's values (`30,30,30` where `10,20,30` is right; natively right).
+      Stock Gren 0.6.6 does the same: **gren-lang/compiler#90**, open, so no
+      report is written. Nothing in the corpus held it; with D575's prototype
+      on, seven accept cases fail on `geng-hs` from it. Fix in
+      `Generate.CoreJS` (per-iteration bindings where the body makes a
+      closure), with a corpus case that fails without it, and measure what
+      it costs a loop on V8 first.
 - [ ] **An array transient the compiler inserts** (D578, §IP6): registered,
       not surveyed until D575's pass exists. The large programs' array bytes
       are pushes into arrays held in a fold's record or `Result`
