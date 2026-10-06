@@ -588,8 +588,8 @@ resize maps fresh pages and faults every one of them again. With
 instead of 1.0. The other BEAM slopes of 1.3–1.7 on their last step
 (`equality`, `set-ops` `member`, `dict-setops` `diff`, `array-bulk`
 `flatten`, `string-numbers` `toInt`) all build large heaps, and none was
-re-run. Whether the runner should pass a carrier flag, and of what size, is a
-decision for Gilbert, since it trades memory for time.
+re-run. Whether built programs should pass a carrier flag trades memory for
+time. D599 (§SW12.4) leaves it to the user.
 
 **6. `Task.map2` builds a scope and two processes on every target
 (verified).** `_TaskPrim_map2` (`Generate/CoreJS/Prim.hs:944-948`) is a
@@ -655,3 +655,31 @@ with node 6.1.3 stops. Keeping the mark on the process, and clearing it when
 the binding answers, makes the program run to the end. It is written up as
 `docs/upstream/core-binding-task-runs-once.md` (not filed). The fork has not
 taken `a2eeb37`, and `scripts/upstream-seen.tsv` now says why.
+
+### SW12.4 · D599: the BEAM's carrier reservation is the user's to set
+
+**D599 (Gilbert, 2026-10-06): a built BEAM program does not reserve a super
+carrier. The person running it can, with `ERL_FLAGS`, and the BEAM's release
+notes say when that pays.** The escript's emulator line stays
+`-escript main geng_main` (`geng_escript.erl` in `Geng/Beam/Runtime.geng`).
+A fixed reservation would add memory to every program for a gain only very
+large heaps see. The VM reads `ERL_FLAGS` when a built escript starts: an
+unknown flag passed through it is rejected by the program's own VM.
+
+Measured on `array-sort` `sort` over random input, with the program the sweep
+built, each run once under the 4 GB cap (wall time; peak RSS):
+
+| `+MMscs` | 1,000 | 1,024,000 | 4,096,000 |
+|---|---|---|---|
+| none | 0.11 s, 80 MB | 4.39 s, 428 MB | 43.4 s (22.3 s system), 996 MB |
+| 256 | | | 45.8 s, 674 MB |
+| 512 | | | 35.4 s, 934 MB |
+| 1024 | 0.11 s, 79 MB | 4.28 s, 643 MB | 20.1 s (2.7 s system), 1,344 MB |
+| 2048 | | | 18.5 s, 1,935 MB |
+| 3000 | 0.11 s, 81 MB | 4.32 s, 646 MB | 18.4 s, 1,939 MB |
+
+So the reservation pays only when a process heap grows past about a gigabyte,
+and it has to be at least that large. Below that it gains nothing: at
+1,024,000 it gives the same time and 215 MB more memory. A small program is
+unaffected, since reserved address space costs nothing until it is used. The
+other large-heap slopes in §SW12.2 item 5 were not re-measured with it.

@@ -6682,10 +6682,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **BEAM: `arr_slice` converts the whole tuple** (§SW12.2 item 4), so
       the parser is quadratic on the BEAM alone. Fix: `element/2` over the
       slice's range, in `Geng/Beam/Runtime.geng`.
-- [ ] **BEAM: large heaps fault every page again** (§SW12.2 item 5). Sort
+- [x] **BEAM: large heaps fault every page again** (§SW12.2 item 5). Sort
       over 4,096,000 takes 45.1 s, half of it system time; with `+MMscs 3000`
       it takes 18.9 s, at 1.9 GB instead of 1.0. Whether the runner reserves
       a carrier is Gilbert's decision.
+      *Decided 2026-10-06 as D599 (§SW12.4): programs reserve nothing; the
+      user sets `ERL_FLAGS="+MMscs 1024"` or more for heaps past about 1 GB,
+      and the BEAM's release notes say so (entry below).*
 - [ ] **`Task.map2` spawns on every target** (§SW12.2 item 6): a two-task
       `concurrent` per call, so a fold of `map2` keeps N scopes. Fix: a
       `map` when either argument is settled, or one child rather than two.
@@ -7053,6 +7056,14 @@ platforms as they are by then.
         `Task.parallel` child of its tree, is not counted, so once nothing on
         this node holds it a reader inside a `bracket` it names is freed, and
         a later kill finds nothing and runs no handler (D574, §MM24).
+      - *The BEAM:* a process heap that grows past about a gigabyte spends
+        as much time in the kernel as in the program, faulting fresh pages
+        each time the heap is resized. Running the program with
+        `ERL_FLAGS="+MMscs 1024"` (megabytes, at least the heap's peak)
+        reserves the memory up front: a sort of 4,096,000 elements goes from
+        43.4 s to 20.1 s, and peak RSS from 1.0 to 1.3 GB. Below a gigabyte
+        it gains nothing and costs memory, so built programs leave it off
+        (D599, `m3-sweep.md` §SW12.4).
 
 ### Standing constraint — keeping the JVM reachable (D173)
 
