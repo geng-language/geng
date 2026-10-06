@@ -1,0 +1,90 @@
+module Case exposing (results)
+
+{-| A constructor matched inside what an inlined shape copy answers
+(`m3-array.md` §AR13, D593).
+
+`Core.Pass.Mono` makes one `Array.get` for every pointer, whose answer is a
+`Maybe $P`, and the inliner opens it at a call typed `Maybe Piece`. It typed
+the top of the inlined body by the call and left the rest by the copy, so when
+a later pass floated the body's lets out of the `when`, what was left was
+bound as a `Maybe $P`, the case pass typed `Just`'s field `$P` from it, and the
+C backend, not knowing the field was a `Piece`, switched on the pointer and
+the C compiler refused the program. `gren-format-lib`'s `CommentBox` was the
+first program to do it.
+-}
+
+
+type Piece
+    = Item String
+    | Lead String
+    | Trail String
+
+
+type Colour
+    = Red
+    | Green
+    | Blue
+
+
+piece : Int -> Array Piece -> String
+piece at pieces =
+    when Array.get at pieces is
+        Just (Item b) ->
+            "item " ++ b
+
+        Just (Lead b) ->
+            "lead " ++ b
+
+        _ ->
+            "none"
+
+
+colour : Int -> Array Colour -> String
+colour at colours =
+    when Array.get at colours is
+        Just Green ->
+            "green"
+
+        Just _ ->
+            "another colour"
+
+        Nothing ->
+            "none"
+
+
+result : Int -> Array (Result String Int) -> String
+result at results_ =
+    when Array.get at results_ is
+        Just (Ok n) ->
+            "ok " ++ String.fromInt n
+
+        Just (Err e) ->
+            "err " ++ e
+
+        Nothing ->
+            "none"
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        pieces =
+            [ Item "a", Lead "b", Trail "c" ]
+
+        colours =
+            [ Red, Green ]
+
+        rs =
+            [ Ok 1, Err "two" ]
+    in
+    [ { name = "piece 0", value = piece 0 pieces }
+    , { name = "piece 1", value = piece 1 pieces }
+    , { name = "piece 2", value = piece 2 pieces }
+    , { name = "piece 3", value = piece 3 pieces }
+    , { name = "colour 0", value = colour 0 colours }
+    , { name = "colour 1", value = colour 1 colours }
+    , { name = "colour 2", value = colour 2 colours }
+    , { name = "result 0", value = result 0 rs }
+    , { name = "result 1", value = result 1 rs }
+    , { name = "result 2", value = result 2 rs }
+    ]

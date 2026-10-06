@@ -503,6 +503,18 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
   root, so wherever the budget is set, `GC_set_min_bytes_allocd` is set to it.
   Without it, a program whose blocks too large for a chunk all die kept
   Boehm's heap at 1.5 MB and collected every ~470 KB of them.
+- **What is allocated old counts toward the budget** (D592, `m3-array.md`
+  §AR13, added 2026-10-05): when the bytes allocated in Boehm since the last
+  minor collection, blocks too large for a chunk and `ANY` objects, pass the
+  budget, `geng_alloc_slow` runs a minor collection before it allocates the
+  next one. The chunks in use are Boehm's roots until a minor collection, so
+  an old block a dead young object points at lives until then. A fold that
+  grows an array with `pushLast` allocates a record a step in the nursery and
+  a copy a step in Boehm: 10,000 steps fill a tenth of the budget, so no minor
+  collection ran, every copy stayed reachable from a dead record, and Boehm,
+  sizing its heap by what it found live, grew it to 3.6 GB on `geng fmt` of a
+  module of 10,000 declarations, where node needed 300 MB.
+  `GENG_NURSERY_STATS` counts these collections as `old_minors`.
 - **The roots are conservative and pin.** Every word of the program thread's
   stack and registers, of the program's own static data and of every live
   `ANY` object that falls in a chunk in use pins the object it falls in (a

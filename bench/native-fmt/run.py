@@ -146,7 +146,7 @@ def main() -> int:
     listed = sorted(first[counted.end() :].splitlines())
     front = measured(cmds["geng fmt"], directories, True)[3]
     if unformatted == 0:
-        agrees = f"{files} files already formatted." in front
+        agrees = f"{files} file{'' if files == 1 else 's'} already formatted." in front
     else:
         agrees = sorted(line.strip() for line in front.splitlines() if line.startswith("    ") and line.strip().endswith(".geng")) == listed
     if not agrees:

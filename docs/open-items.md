@@ -6614,6 +6614,23 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       young large-object space does (not measured). Revisit when a program's
       full collections, not its copies, are its cost under D590's floor,
       such as large short-lived blocks beside a large live heap.
+      *The second idea built 2026-10-05 as D592 (`m3-array.md` §AR13), in
+      the form a case asked for: what is allocated old counts toward the
+      nursery's budget, so a minor collection runs before dead young
+      records have kept 3.6 GB of a fold's copies alive. The other two
+      stand.*
+- [x] **Quadratic loops in the formatter and the parser, and the nursery
+      that kept their copies** (`m3-array.md` §AR13). *Built 2026-10-05:*
+      D591, `gren-format-lib`'s six folds built whole, merged from GitHub;
+      D594, every collecting loop in the fork's parser keeps an
+      `Array.Builder`, and the same for stock is written up for upstream
+      (`docs/upstream/compiler-common-parser-loops-are-quadratic.md`, not
+      filed); D592, old bytes count toward the nursery's budget; D593, the
+      inliner types an inlined body's tails by the call, which the merged
+      formatter needed to compile natively. `geng fmt` of 20,000
+      declarations: 31.9 s and 14 GB natively before, 0.68 s and 147 MB
+      after. `--optimize` for the formatter's CLI is not needed: Geng's
+      JavaScript boxes no `Char`.
 - [ ] **`Array.pushLast` allocates a singleton to append** (D589,
       `m3-array.md` §AR6): `primAppend array [ value ]`, so two allocations a
       push, and on node a `concat` that costs 3× a `Builder` push at 10

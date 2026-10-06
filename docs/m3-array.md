@@ -2,7 +2,9 @@
 
 Status: **survey, written 2026-10-05, before anything is built; decided the
 same day (§AR10, D585–D589), why native is slower than node on a long
-array looked into (§AR11), and the floor that answers it built (§AR12, D590).** D578
+array looked into (§AR11), and the floor that answers it built (§AR12, D590);
+quadratic loops in the formatter and the parser fixed, and the nursery's
+part in what they cost natively, the same day (§AR13, D591–D594).** D578
 registered a compiler-inserted array transient and held its survey until
 D575's fold pass existed, since every large array site sat behind a fold or in
 a record or `Result` accumulator (`m3-inplace.md` §IP6, §IP9). The fold pass
@@ -22,6 +24,7 @@ them.
 Governing decisions: **D578** (this survey), **D518** (updating in place where
 a backend can mutate: never on the BEAM, never a complexity contract),
 **D579**–**D583** (the fold pass and the `Dict` transient), **D584** (`Set`'s),
+**D585**–**D590** (§AR10, §AR12), **D591**–**D594** (§AR13),
 and C7 (`m1b-arr-prim.md`: the `tr_` transient `Array.Builder` is).
 
 ---
@@ -411,3 +414,150 @@ and so stops at D590's `geng.c`, which no longer has the lines it patches.
   program with large short-lived blocks beside a large live heap, where each
   full collection marks the live heap and the floor at 4 MB does not space
   them far enough apart.
+
+## AR13 · Quadratic loops in the formatter and the parser, and the nursery that kept their copies (D591–D594)
+
+Built 2026-10-05, the same day as §AR12. Gilbert's sessions on his own
+`gren-format` and `gren-format-lib` found more of §AR6's shape there, and in
+stock `compiler-common`'s parser, and one of them built the CLI with
+`--optimize`. He asked which of it Geng needs. All of the quadratic work
+was needed, the `--optimize` change was not, and measuring the formatter
+natively found two defects of Geng's own: the nursery kept every copy such a
+loop makes, and the inliner left a shape type where a constructor was
+matched.
+
+The inputs are generated: `WideN`, a module of N one-line declarations
+(`xK =\n    K`), and `ListN`, one declaration whose body is a list of N
+integers, one per line, as Gilbert's sessions measured them. `real` is
+`core`'s and the compiler's sources, `bench/native-fmt`'s default.
+
+### D591 · `gren-format-lib`'s sibling arrays built whole
+
+`gren-format-lib`'s `87bbdd3` rewrites six folds that grew an array with
+`Array.pushLast` (`RenderTree.lowerChildren` and `segmentsBrokenAtArrow`,
+`Box.stack1`/`andThen`/`allBy`, the list-item and call-argument folds in
+`InsertExpressions`, `CommentBox.pairInlineComments`) with whole-array
+operations. It is merged from GitHub into the vendored `main` (beside D587's
+`3b640db`, unpushed until then) and from there into `geng`. One conflict: the
+fork splits a signature's segments at `=>` as at `->` (D116), so the one-pass
+`segmentsBrokenAtArrow` closes a segment at `isSegmentArrow`.
+
+### D594 · Every collecting loop in the fork's parser keeps an `Array.Builder`
+
+Each `Parser.loop` in `Compiler.Parse.*` that collects its results keeps an
+`Array.Builder` and makes it an `Array` once, when the loop ends: the
+declarations, imports, operators and exposing list of a module; list and
+record literals and record updates, `when` and `if` branches, `let`
+definitions and arguments; type parameters, variants, type arguments, record
+type fields and the fork's constraints; record and array patterns; and the
+fork's own derive list, extern names and impls, and class and instance
+members. Left as they were: the segments of one qualified name
+(`Variable`), and the arguments of one call, which `argOrOperatorLoop` keeps
+in a record it reads before the loop ends.
+
+Two rules make it linear and not merely correct. **A conversion runs only
+when its branch has matched**: `Parser.succeed (Parser.Done (Builder.toArray
+b))` evaluates its argument when the `oneOf` is built, on every pass, and the
+next push then copies the builder; stock's patch measured written that way
+took 9.7 s at 40,000 declarations, against 3.8 for stock and 0.9 lazily.
+**A push runs only behind the token that selects it**: `Pattern.recordInnerLoop`
+pushed in every alternative's `Parser.succeed`, so each moved behind its `,`
+or `}`.
+
+The trees parse as before: `gren-format --pre-ast` built by the fork, before
+and after, gives the same AST on all 1,851 `.geng` files in this repository
+and its vendored trees, and the same error on the 19 that do not parse.
+
+**Upstream** (`docs/upstream/compiler-common-parser-loops-are-quadratic.md`,
+not filed, for Gilbert's review): stock 3.0.0 parses 80,000 declarations in
+14.5 s and a list of 80,000 in 13.8 s; with the same change as a patch,
+`builder.patch` in the reproduction, 1.7 and 1.3 s, and `--pre-ast` matches
+3.0.0's on 5,383 `.gren` files (38 overflow the stack under both). Nobody has
+reported it: no `compiler-common` issue mentions it, and upstream `main` is
+the fork's base, `11ef95a`.
+
+### `--optimize` is not needed
+
+Stock Gren's debug build boxes every `Char` as a `String` and compares one with
+structural equality, so Gilbert's `gren-format` went 2.5-6× faster with
+`--optimize`. Geng's JavaScript is emitted from Core and does neither: the
+front end's bundle has no `_Utils_chr` and no `_Utils_eq`. The fork's
+`gren-format` with `--optimize` formats `MakeRenderBox.geng` in 0.73 s
+against 0.77, with the same output. Neither it nor the front end changes.
+
+### D592 · What is allocated old counts toward the nursery's budget
+
+Natively, before D591 and D594, `geng fmt` of `Wide10000` peaked at 3.6-6.6 GB
+where node needed 300 MB. The cause is the nursery's, not the formatter's: a
+fold that grows an array with `pushLast` makes, each step, a small record in
+the nursery and a copy of the array, once it is past 4,000 elements, in
+Boehm. The chunks in use are Boehm's roots until a minor collection
+(§MM12), so every copy a dead record points at is live to a full collection,
+and a minor collection ran only once 4 MB of *young* objects had been
+allocated, which 10,000 such records are a tenth of. Boehm then sized its
+heap by what it had found live: at its 47th collection, 2.36 GB of a 7.2 GB
+heap, 550 MB once that collection had run. A probe, one fold of 10,000 pushes,
+shows it alone: with a `{ n, out }` accumulator it peaks at 76 MB, every byte
+of the 66 MB of copies, and no full collection frees anything; with the bare
+array, 6 MB; without the nursery (`-DGENG_NO_NURSERY`), 3.8 MB.
+
+`geng_alloc_slow` now counts the bytes it allocates in Boehm, blocks too large
+for a chunk and `ANY` objects, and runs a minor collection before the next one
+once they pass the budget. This is §AR11's third idea, "a minor collection
+before a full one", in the form the case asked for; it is a rule of §MM12's
+now. The same C linked against each runtime, best wall time of one run, 16 GB
+and 600 s allowed:
+
+| input | old trees, old runtime | old trees, D592 | D591 and D594, old runtime | D591, D594 and D592 |
+|---|--:|--:|--:|--:|
+| `Wide10000` | 8.50 s, 3,514 MB | 7.35 s, 199 MB | 0.33 s, 87 MB | 0.34 s, 87 MB |
+| `Wide20000` | 31.89 s, 14,180 MB | 28.06 s, 408 MB | 0.68 s, 147 MB | 0.68 s, 147 MB |
+| `List20000` | 14.58 s, 6,517 MB | 12.83 s, 180 MB | 0.29 s, 62 MB | 0.28 s, 62 MB |
+| `List40000` | not done in 600 s | 51.90 s, 270 MB | 0.57 s, 103 MB | 0.56 s, 103 MB |
+| `real` | 1.17 s, 54 MB | 1.18 s, 60 MB | 1.20 s, 52 MB | 1.13 s, 60 MB |
+
+`bench/memory`'s ten programs, each one's C linked against both runtimes,
+best of five, move by no more than their noise (the self-compile 0.77 s and
+0.79, 18 more minor collections; `undo` 1.19 and 1.20; `fmt` 1.14 and 1.15,
+58 MB both). §AR6's 10,000-element array, a bare fold, goes from 15.40 s to
+10.87 natively (node 41.10), since its copies are made between minor
+collections that now run.
+
+### D593 · The inliner types an inlined body's tails by the call
+
+Built natively, the merged `CommentBox` did not compile: the C backend
+switched on a pointer, `case ((void *) INT32_C(0))`, for
+
+```geng
+when Array.get at pieces is
+    Just (ItemBox b) -> b
+    _ -> B.blankLine
+```
+
+`Core.Pass.Mono` makes one `Array.get` for every pointer, answering
+`Maybe $P`, and `Core.Pass.Inline` opens it at a call typed `Maybe
+PairedPiece`. `bindAll` refined the inlined body's own type by the call's
+(D498, D503) but not its tails, so when a later pass floated the body's
+`let`s out of the `when`, the `case` left was bound as a `Maybe $P`, the case
+pass typed `Just`'s field `$P` from it, and `Geng.C.Low`, finding no data
+type, switched on the value. `refineTails` refines the type of each tail of
+the body too: a `let`'s and a join's body, a `case`'s alternatives and
+fallback. The fork compiled the same twenty lines wrongly before today's
+changes; nothing in the corpus or the self-compile had matched a constructor
+through an inlined shape copy. `accept/case-through-shape-copy` holds it on
+every target, for a custom type, an enum and a `Result` through `Array.get`.
+
+### Where `geng fmt` stands
+
+`bench/native-fmt` over the two large inputs, best of three, with everything
+above built (`run.py` now reads the front end's "1 file already formatted.",
+which it had only ever seen plural):
+
+| input | clang | gcc | node | `geng fmt` |
+|---|--:|--:|--:|--:|
+| `Wide20000`, whole | 0.71 s, 147 MB | 0.74 s, 129 MB | 2.71 s, 354 MB | 2.75 s, 492 MB |
+| `List40000`, whole | 0.59 s, 102 MB | 0.66 s, 96 MB | 2.09 s, 293 MB | 2.07 s, 274 MB |
+
+Before, the node driver took 32.0 s on `Wide20000` and 63.5 s on
+`List40000`; natively `Wide20000` did not finish in 900 s under 16 GB, and
+`List40000` did not with clang and took 353 s and 16.6 GB with gcc.

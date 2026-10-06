@@ -1,0 +1,498 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Colour
+  | 0 Case.Red
+  | 1 Case.Green
+  | 2 Case.Blue
+
+data Case.Piece
+  | 0 Case.Item String.String
+  | 1 Case.Lead String.String
+  | 2 Case.Trail String.String
+
+
+derived instance Basics.Eq Case.Colour
+  eq =
+    Case.$i$Eq$Colour$eq
+
+derived instance Basics.Eq Case.Piece
+  eq =
+    Case.$i$Eq$Piece$eq
+
+derived instance Basics.Ord Case.Colour
+  compare =
+    Case.$i$Ord$Colour$compare
+
+derived instance Basics.Ord Case.Piece
+  compare =
+    Case.$i$Ord$Piece$compare
+
+derived instance Inspect.Inspect Case.Colour
+  inspect =
+    Case.$i$Inspect$Colour$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Colour$inspectAnnotation
+
+derived instance Inspect.Inspect Case.Piece
+  inspect =
+    Case.$i$Inspect$Piece$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Piece$inspectAnnotation
+
+
+$i$Eq$Colour$eq : (Case.Colour, Case.Colour -> Basics.Bool)
+$i$Eq$Colour$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Red#0 ->
+        case
+          $1
+        of
+          Case.Red#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Case.Green#1 ->
+        case
+          $1
+        of
+          Case.Green#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Case.Blue#2 ->
+        case
+          $1
+        of
+          Case.Blue#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Colour : { eq : (Case.Colour, Case.Colour -> Basics.Bool) }
+$i$Eq$Colour =
+  record
+    .eq =
+      Case.$i$Eq$Colour$eq
+
+$i$Eq$Piece$eq : (Case.Piece, Case.Piece -> Basics.Bool)
+$i$Eq$Piece$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Item#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Item#0 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Lead#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Lead#1 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Trail#2 $l0) ->
+        case
+          $1
+        of
+          (Case.Trail#2 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Piece : { eq : (Case.Piece, Case.Piece -> Basics.Bool) }
+$i$Eq$Piece =
+  record
+    .eq =
+      Case.$i$Eq$Piece$eq
+
+$i$Inspect$Colour$inspect : (Case.Colour -> String.String)
+$i$Inspect$Colour$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Red#0 ->
+        app
+          Inspect.ctor
+          "Red"
+          array
+      Case.Green#1 ->
+        app
+          Inspect.ctor
+          "Green"
+          array
+      Case.Blue#2 ->
+        app
+          Inspect.ctor
+          "Blue"
+          array
+
+
+$i$Inspect$Colour$inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)
+$i$Inspect$Colour$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Colour : { inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }
+$i$Inspect$Colour =
+  record
+    .inspect =
+      Case.$i$Inspect$Colour$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Colour$inspectAnnotation
+
+$i$Inspect$Piece$inspect : (Case.Piece -> String.String)
+$i$Inspect$Piece$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Item#0 $c0) ->
+        app
+          Inspect.ctor
+          "Item"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+      (Case.Lead#1 $c0) ->
+        app
+          Inspect.ctor
+          "Lead"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+      (Case.Trail#2 $c0) ->
+        app
+          Inspect.ctor
+          "Trail"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+
+
+$i$Inspect$Piece$inspectAnnotation : (Inspect.Proxy Case.Piece -> Maybe.Maybe String.String)
+$i$Inspect$Piece$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Piece : { inspect : (Case.Piece -> String.String), inspectAnnotation : (Inspect.Proxy Case.Piece -> Maybe.Maybe String.String) }
+$i$Inspect$Piece =
+  record
+    .inspect =
+      Case.$i$Inspect$Piece$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Piece$inspectAnnotation
+
+$i$Ord$Colour$compare : (Case.Colour, Case.Colour -> Basics.Order)
+$i$Ord$Colour$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Red#0 ->
+        case
+          $1
+        of
+          Case.Red#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Case.Green#1 ->
+        case
+          $1
+        of
+          Case.Green#1 ->
+            Basics.EQ#1
+          Case.Red#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      Case.Blue#2 ->
+        case
+          $1
+        of
+          Case.Blue#2 ->
+            Basics.EQ#1
+          Case.Red#0 ->
+            Basics.GT#2
+          Case.Green#1 ->
+            Basics.GT#2
+
+
+
+$i$Ord$Colour : { compare : (Case.Colour, Case.Colour -> Basics.Order) }
+$i$Ord$Colour =
+  record
+    .compare =
+      Case.$i$Ord$Colour$compare
+
+$i$Ord$Piece$compare : (Case.Piece, Case.Piece -> Basics.Order)
+$i$Ord$Piece$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Item#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Item#0 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.Lead#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Lead#1 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+          (Case.Item#0 $_0) ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Case.Trail#2 $l0) ->
+        case
+          $1
+        of
+          (Case.Trail#2 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+          (Case.Item#0 $_0) ->
+            Basics.GT#2
+          (Case.Lead#1 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Piece : { compare : (Case.Piece, Case.Piece -> Basics.Order) }
+$i$Ord$Piece =
+  record
+    .compare =
+      Case.$i$Ord$Piece$compare
+
+colour : (Basics.Int, Array.Array Case.Colour -> String.String)
+colour =
+  \at, colours ->
+    case
+      app
+        Array.get
+        at
+        colours
+    of
+      (Maybe.Just#0 Case.Green#1) ->
+        "green"
+      (Maybe.Just#0 _) ->
+        "another colour"
+      Maybe.Nothing#1 ->
+        "none"
+
+
+piece : (Basics.Int, Array.Array Case.Piece -> String.String)
+piece =
+  \at, pieces ->
+    case
+      app
+        Array.get
+        at
+        pieces
+    of
+      (Maybe.Just#0 (Case.Item#0 b)) ->
+        app
+          String.$i$Appendable$String$append
+          "item "
+          b
+      (Maybe.Just#0 (Case.Lead#1 b)) ->
+        app
+          String.$i$Appendable$String$append
+          "lead "
+          b
+      _ ->
+        "none"
+
+
+result : (Basics.Int, Array.Array (Result.Result String.String Basics.Int) -> String.String)
+result =
+  \at, results_ ->
+    case
+      app
+        Array.get
+        at
+        results_
+    of
+      (Maybe.Just#0 (Result.Ok#0 n)) ->
+        app
+          String.$i$Appendable$String$append
+          "ok "
+          app
+            String.fromInt
+            n
+      (Maybe.Just#0 (Result.Err#1 e)) ->
+        app
+          String.$i$Appendable$String$append
+          "err "
+          e
+      Maybe.Nothing#1 ->
+        "none"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    colours =
+      array
+        Case.Red#0
+        Case.Green#1
+  in
+    let
+      pieces =
+        array
+          Case.Item#0
+            "a"
+          Case.Lead#1
+            "b"
+          Case.Trail#2
+            "c"
+    in
+      let
+        rs =
+          array
+            Result.Ok#0
+              1i32
+            Result.Err#1
+              "two"
+      in
+        array
+          record
+            .name =
+              "piece 0"
+            .value =
+              app
+                Case.piece
+                0i32
+                pieces
+          record
+            .name =
+              "piece 1"
+            .value =
+              app
+                Case.piece
+                1i32
+                pieces
+          record
+            .name =
+              "piece 2"
+            .value =
+              app
+                Case.piece
+                2i32
+                pieces
+          record
+            .name =
+              "piece 3"
+            .value =
+              app
+                Case.piece
+                3i32
+                pieces
+          record
+            .name =
+              "colour 0"
+            .value =
+              app
+                Case.colour
+                0i32
+                colours
+          record
+            .name =
+              "colour 1"
+            .value =
+              app
+                Case.colour
+                1i32
+                colours
+          record
+            .name =
+              "colour 2"
+            .value =
+              app
+                Case.colour
+                2i32
+                colours
+          record
+            .name =
+              "result 0"
+            .value =
+              app
+                Case.result
+                0i32
+                rs
+          record
+            .name =
+              "result 1"
+            .value =
+              app
+                Case.result
+                1i32
+                rs
+          record
+            .name =
+              "result 2"
+            .value =
+              app
+                Case.result
+                2i32
+                rs
+

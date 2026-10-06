@@ -65,13 +65,16 @@ corpus entry changes colour on its own.
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 | `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
+| `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-05) |
 
-Forty-eight of the forty-nine were found against **stock `gren` 0.6.6**, with
+Fifty-one of the fifty-two were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
-the Erlang/OTP 27 this repository's devbox pins. Forty-five have been filed,
-the last twenty-three on 2026-09-24. Two were already recorded upstream, and
-two were reviewed and are not being filed: one judged not worth it, one
-behaviour upstream intends. None is waiting for review. Of the ones filed on 2026-09-24:
+the Erlang/OTP 27 this repository's devbox pins. Forty-six have been filed.
+Two were already recorded upstream, and three were reviewed and are not being
+filed: one judged not worth it, one behaviour upstream intends, and one known
+to the maintainer. One is waiting for review: the parser's quadratic loops
+(2026-10-05, `m3-array.md` §AR13), whose reproduction times the parser on
+generated modules and carries the patch that makes it linear. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
