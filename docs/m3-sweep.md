@@ -1,6 +1,7 @@
 # M3 · Scaling sweeps: a plan for finding performance and memory defects
 
-Status: **plan, written 2026-10-06, before anything is built or measured.**
+Status: **plan, written 2026-10-06, before anything is built or measured;
+§SW9's questions decided the same day (§SW9.1, D595–D598).**
 Nothing in it has run yet, so it has no figures except the ones it quotes from
 earlier sections. It proposes a driver, `bench/sweep/`, and six families of
 probes for it to run, in the order given in §SW8. Each family ends with a
@@ -328,3 +329,16 @@ gate below, detects the same defect if it returns.
    write.
 4. **Should results be committed?** One TSV per run, perhaps 100 KB. Leaning:
    yes. Without them §SW2's history check has nothing to compare against.
+
+## SW9.1 · The decisions, 2026-10-06
+
+Gilbert took all four leanings.
+
+- **D595**: once step 1 has measured how noisy the ratios are,
+  `harness/scaling.py` becomes a gate. It holds only the probes of defects
+  that have been fixed, each at N and 16N, to a bound on growth in time and
+  in peak RSS.
+- **D596**: native slower than node, or larger than node, is always a flag.
+  Each case is explained in the findings.
+- **D597**: stock Gren runs beside the fork in Families A and B.
+- **D598**: each run's results TSV is committed under `bench/sweep/results/`.

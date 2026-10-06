@@ -6646,6 +6646,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       compiler and formatter on unusual source, the native runtime's object
       lifetimes, depth, the BEAM, and `os`. Four questions wait on Gilbert
       (§SW9).
+      *Decided 2026-10-06 (§SW9.1) as the leanings: D595, a scaling gate over
+      the fixed defects' probes once step 1 has measured the noise; D596,
+      native slower or larger than node is always a flag; D597, stock Gren
+      runs beside the fork; D598, results are committed.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt
