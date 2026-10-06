@@ -187,6 +187,13 @@ static inline void geng_write_barrier(void *object, void *slot, void *value) {
     } while (0)
 #endif
 
+/* An object allocated in Boehm, the old generation, whatever its size: for
+ * the runtime's objects that a static or a C local holds while the program
+ * allocates past a minor collection. One in the nursery would be pinned for
+ * all that time, and every object promoted with a pointer to it remembered
+ * and scanned again at each collection until it moved (m3-sweep.md §SW13). */
+void *geng_alloc_old(size_t bytes, geng_header header);
+
 /* A crash: the message, and exit 1 (P8). */
 _Noreturn void geng_crash(const char *message);
 _Noreturn void geng_crash_todo(const char *where, void *message);

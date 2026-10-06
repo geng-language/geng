@@ -683,3 +683,87 @@ and it has to be at least that large. Below that it gains nothing: at
 1,024,000 it gives the same time and 215 MB more memory. A small program is
 unaffected, since reserved address space costs nothing until it is used. The
 other large-heap slopes in §SW12.2 item 5 were not re-measured with it.
+
+## SW13 · D600: the nursery remembers a large array's young slots, 2026-10-06
+
+§SW12.2 item 1, built. The register proposed three parts. One is built as
+proposed, one is built only for the two objects that need it, and one is
+folded into the first.
+
+**D600: once an old array has been scanned, it is remembered by its young
+slots, not as a whole. The runtime allocates in the old generation the
+objects it holds while the program allocates past a minor collection.**
+
+- **An old array's young slots.** `scan` in `geng.c` takes a flag saying the
+  object is old. For an old array, each slot still young after the scan, at a
+  pinned object, goes on the slot list, the same list the barrier writes. A
+  slot of `geng_slot`s is tagged as the barrier tags one. The array itself is
+  not remembered again. A large array is still scanned whole once, at the
+  collection after it was allocated, since it is built with plain stores.
+  After that, each collection costs one `forward` per young slot, not one
+  per slot. Other objects are still remembered whole. They are at most a few
+  words, except `ANY` objects, which are scanned at every collection anyway.
+  The entry holds the array as well as the slot, and Boehm sees the lists as
+  roots, so the array is not freed under it.
+- **A transient's buffer is not left unremembered**, as the register had
+  proposed. `geng_transient_writable` grows a buffer by copying the old one's
+  pointers with `memcpy`, past the barrier, so the new buffer has to be
+  scanned once. After that scan it is an old array like any other, and only
+  its young slots are kept.
+- **`geng_alloc_old`** (`geng.h`) allocates in Boehm whatever the size, and
+  puts the object on the remembered list to be scanned once, as a large
+  object is. `empty_context` is allocated old: a static holds it, and every
+  process points at it. So is `scope_run`'s scope, which its frame holds
+  while it spawns a process for each task, each child pointing at the scope.
+  Neither is pinned now, so nothing has to be remembered because it points
+  at one.
+- **A pinned object promoted in place is not built.** A chunk kept for its
+  pinned objects for good would have no way to learn when they die, since
+  Boehm cannot report on memory that is not its own. The chunk, and whatever
+  its filler words point at, would leak. An object a Geng frame holds while
+  the program allocates past several collections still has every promoted
+  object that points at it remembered and rescanned. None of the probes
+  measured that case. It stays in the register.
+
+**Measured** with the sweep's probes, natively and on node, at 4,096,000
+unless marked (§SW12.2's table is the before):
+
+| series | native before | native after | node |
+|---|---|---|---|
+| `task` `concurrent` | 73.8 s | 2.90 s | 2.52 s |
+| `task` `map2-fold`, 1,024,000 | 17.8 s | 1.48 s | 7.77 s |
+| `task` `sequence` | 2.58 s | 1.29 s | 1.83 s |
+| `task` `andThen-chain` | 1.98 s | 0.70 s | 0.55 s |
+| `equality` `array-custom` | 1.13 s | 0.37 s | 0.64 s |
+| `equality` `array-record` | 1.21 s | 0.38 s | 0.67 s |
+| `bytes` `encode` | 0.66 s | 0.25 s | 0.55 s |
+| `string-build` `join` | 0.89 s | 0.34 s | 0.48 s |
+
+No native growth flag is left on `task`, `equality`, `bytes` or
+`string-build`'s `join`. The `equality`, `bytes` and `join` series had been
+slower than node for the same reason: a large array, rescanned whole while
+one element was young. `task` `map2-fold` at 4,096,000 now reaches the cap,
+where it had timed out. That is item 6's two processes and a scope per
+level, and item 7's wide task nodes. Natively `andThen-chain` and
+`await-chain` are 0.66 s against node's 0.48, and `concurrent` 2.87 s against
+2.45. These are slower in proportion, not in growth, and they are larger
+(590 MB against 266, 2,706 against 1,877): item 7. What is left of
+§SW12.2's native flags is item 2, building a `String` from the front, and
+item 7's memory and `json` `decode-string`.
+
+**The probes' keys.** `set-ops`, `dict-ops`, `dict-build` and
+`dict-class-key` now draw their random keys as `modBy 16777213 (i * 127)`, in
+place of `modBy 1000003 (i * 487)`. The modulus is prime, and larger than
+`set-ops` `toggle`'s largest argument (3 × 4,096,000), so no key repeats.
+The product stays below 2^31 on every target. A quick run of the four
+probes on native, node, the BEAM and stock gives no flag. The next full run
+measures them at the sizes that had bent. `sweep.py run --out` now takes a
+path relative to where it is run, or one outside the repository.
+
+**Gates.** All ten gates other than `fmt-fuzz` pass. `run`, under UBSan
+and `-Werror`, caught a tagged `geng_slot` address stored without its cast,
+which `geng make` had compiled. `fmt` found `string-graphemes` and
+`string-scan` from §SW11 unformatted. They are formatted now, and the
+formatter writes their combining marks and U+FE0F as the characters
+themselves, where the source had `\u{...}` escapes. The strings' bytes are
+the same.

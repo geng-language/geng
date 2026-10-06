@@ -642,7 +642,9 @@ static geng_task *scope_cancel(void *env) {
 
 static geng_cancel scope_run(void *env, geng_wait *wait) {
     geng_scope_def *d = env;
-    geng_scope *s = geng_alloc(sizeof *s, WORDS4(geng_scope, def, wait, procs, results));
+    /* Old, since this frame holds it while the loop below allocates a process
+     * for each task, and each child points at it (geng_alloc_old). */
+    geng_scope *s = geng_alloc_old(sizeof *s, WORDS4(geng_scope, def, wait, procs, results));
     memset(s, 0, sizeof *s);
     s->def = d;
     s->wait = wait;
@@ -1030,7 +1032,13 @@ char **geng_argv(void) { return program_argv; }
 int geng_run_main(int argc, char **argv, void *task) {
     program_argc = argc;
     program_argv = argv;
-    empty_context = geng_array_alloc(0, sizeof(void *), 0);
+    /* Old, since this static holds it for good and every process points at
+     * it (geng_alloc_old). */
+    geng_array *empty = geng_alloc_old(sizeof(geng_array), GENG_HEADER_ARRAY);
+    empty->length = 0;
+    empty->size = sizeof(void *);
+    empty->pointers = 1;
+    empty_context = empty;
     raw_spawn(then(T_AND_THEN, c_cont(main_ended, NULL), task));
     while (!main_done) {
         while (heap_count > 0 && HEAP(0)->cancelled) heap_pop();

@@ -139,6 +139,8 @@ void *geng_alloc_atomic(size_t bytes, geng_header header) {
 
 void geng_array_shrink(geng_array *array, int32_t length) { array->length = length; }
 
+void *geng_alloc_old(size_t bytes, geng_header header) { return old_alloc(bytes, header, 0); }
+
 static void nursery_start(void) {}
 static void nursery_thread(char *stack_high) { (void) stack_high; }
 
@@ -371,6 +373,15 @@ void *geng_alloc_slow(size_t bytes, geng_header header, int atomic) {
     }
 }
 
+/* Old from the start, by the runtime's choice (geng.h); scanned at the next
+ * collection, as a large object is, since it is written after this. */
+void *geng_alloc_old(size_t bytes, geng_header header) {
+    void *it = old_alloc(bytes, header, 0);
+    if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) any_register(it);
+    else if (GENG_HEADER_KIND(header) != GENG_KIND_RAW) PUSH(N.remembered, ((old_object) {it, header}));
+    return it;
+}
+
 void geng_remember(void *object, void *slot) { PUSH(N.slots, ((old_slot) {object, slot})); }
 
 void geng_array_shrink(geng_array *array, int32_t length) {
@@ -539,8 +550,11 @@ static void *forward(void *p) {
     } while (0)
 
 /* Every pointer in `object`, which `h` describes, forwarded; whether any is
- * still young, at a pinned object. */
-static int scan(char *object, geng_header h) {
+ * still young, at a pinned object. An old array answers no: with `old` set,
+ * each of its slots still young is remembered for the next collection on its
+ * own, so that one young element does not keep the whole array to be scanned
+ * again at every collection, n slots each time (m3-sweep.md §SW13). */
+static int scan(char *object, geng_header h, int old) {
     int young = 0;
 #ifdef GENG_GC_STRESS
     scanning = h;
@@ -568,11 +582,24 @@ static int scan(char *object, geng_header h) {
         geng_array *a = (geng_array *) object;
         if (a->pointers == 1) {
             void **items = (void **) GENG_ITEMS(a);
-            for (int32_t k = 0; k < a->length; k++) FORWARD(items[k]);
+            for (int32_t k = 0; k < a->length; k++) {
+                items[k] = forward(items[k]);
+                if (geng_young(items[k])) {
+                    if (old) PUSH(N.slots_next, ((old_slot) {object, &items[k]}));
+                    else young = 1;
+                }
+            }
         } else if (a->pointers == 2) {
             geng_slot *items = (geng_slot *) GENG_ITEMS(a);
-            for (int32_t k = 0; k < a->length; k++)
-                if (items[k].shape == GENG_P) FORWARD(items[k].v.p);
+            for (int32_t k = 0; k < a->length; k++) {
+                if (items[k].shape != GENG_P) continue;
+                items[k].v.p = forward(items[k].v.p);
+                if (geng_young(items[k].v.p)) {
+                    /* Tagged as the barrier tags a `geng_slot`. */
+                    if (old) PUSH(N.slots_next, ((old_slot) {object, (void **) ((char *) &items[k] + 1)}));
+                    else young = 1;
+                }
+            }
         }
         break;
     }
@@ -672,7 +699,7 @@ static __attribute__((noinline)) void minor_scan(void) {
 #ifdef GENG_GC_STRESS
         scanning_from = "pinned";
 #endif
-        scan(object, ((geng_header *) object)[-1]);
+        scan(object, ((geng_header *) object)[-1], 0);
     }
     N.slots_next.count = 0;
 #ifdef GENG_GC_STRESS
@@ -698,14 +725,14 @@ static __attribute__((noinline)) void minor_scan(void) {
 #ifdef GENG_GC_STRESS
         scanning_from = "remembered";
 #endif
-        if (scan(o.object, o.header)) PUSH(N.remembered_next, o);
+        if (scan(o.object, o.header, 1)) PUSH(N.remembered_next, o);
     }
     while (N.copied.count > 0) {
         old_object o = N.copied.items[--N.copied.count];
 #ifdef GENG_GC_STRESS
         scanning_from = "copied";
 #endif
-        if (scan(o.object, o.header)) PUSH(N.remembered_next, o);
+        if (scan(o.object, o.header, 1)) PUSH(N.remembered_next, o);
     }
 
     /* 3. The chunks: one with a pinned object kept, the rest of it a filler,

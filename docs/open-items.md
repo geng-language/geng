@@ -6663,7 +6663,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       mismatch. Seven findings, each with its own entry below, and two
       upstream reports waiting for review. It is run on demand and is not a
       gate. D595's gate waits for a second run to measure noise against.*
-- [ ] **Native: the nursery rescans large old objects whole** (§SW12.2 item
+- [x] **Native: the nursery rescans large old objects whole** (§SW12.2 item
       1). A Boehm-allocated pointer array stays on the remembered list, and
       is rescanned in full at every minor, while a pinned element is young;
       `empty_context` and `scope_run`'s scope are pinned for good. `task`
@@ -6671,6 +6671,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and 3.02 s patched. Fix: transients unremembered, pinned objects
       promoted in place, a large array's young slots kept rather than the
       array.
+      *Built 2026-10-06 as D600 (`m3-sweep.md` §SW13): an old array is
+      remembered by its young slots after its first scan, and
+      `empty_context` and the scope are allocated old (`geng_alloc_old`).
+      `concurrent` 2.90 s; `equality`, `bytes` and `join` no longer slower
+      than node. A transient's buffer stays remembered for its one scan,
+      since it is copied past the barrier.*
+- [ ] **Native: a pinned object's referrers are rescanned while it is
+      pinned** (`m3-sweep.md` §SW13). An object a Geng frame holds while the
+      program allocates past several minor collections leaves every promoted
+      object pointing at it remembered and scanned again at each one. Promoting
+      it in place would leak its chunk, since nothing learns when it dies. No
+      probe has measured it; the runtime's own two cases are allocated old
+      (D600).
 - [ ] **Native: prepending to a `String` is quadratic** (§SW12.2 item 2).
       `piece ++ acc` and `String.pushFirst`: 25.7 s at 1,024,000 natively,
       0.10 on node. Fix: spare room at the front of `geng_buffer`. The BEAM

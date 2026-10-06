@@ -867,11 +867,11 @@ def main() -> int:
         targets = args.targets.split(",") if args.targets else DEFAULT_TARGETS + (["stock"] if any("stock" in p.targets for p in chosen) else [])
         quick = args.quick
         commit = git_head(REPO)
-        out = args.out or (WORK / "quick.tsv" if quick else RESULTS / f"{datetime.date.today().isoformat()}-{commit}.tsv")
+        out = args.out.resolve() if args.out else (WORK / "quick.tsv" if quick else RESULTS / f"{datetime.date.today().isoformat()}-{commit}.tsv")
     if not chosen:
         sys.exit("no probe chosen")
     out.parent.mkdir(parents=True, exist_ok=True)
-    print(f"toolchain {TOOLCHAIN}; {len(chosen)} probes; targets {', '.join(targets)}; writing {out.relative_to(REPO)}", flush=True)
+    print(f"toolchain {TOOLCHAIN}; {len(chosen)} probes; targets {', '.join(targets)}; writing {out.relative_to(REPO) if out.is_relative_to(REPO) else out}", flush=True)
     bases = {}
     needed = {t for p in chosen if p.kind == "program" for t in p.targets if t in targets}
     for t in sorted(needed):

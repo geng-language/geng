@@ -536,6 +536,13 @@ in `geng.c` behind `geng_alloc`, the allocation inline in `geng.h`. Nothing in
   object. A recursive group's closures, which §MM7 also counted, are tied
   while a local holds them, so they are pinned and young. The scheduler's
   writes need none: its objects are `ANY`, scanned every collection.
+- **An old array is remembered by its young slots** (D600, `m3-sweep.md`
+  §SW13, added 2026-10-06): after the scan that follows its allocation or
+  its promotion, each slot still young goes on the barrier's slot list, and
+  the array is not remembered again. One young element had kept a large
+  array to be scanned whole at every collection. The runtime allocates
+  `empty_context` and `scope_run`'s scope old (`geng_alloc_old`), since a
+  static or a C frame holds each while the program allocates.
 - **What Boehm sees**: the chunks in use and the remembered lists, pushed as
   roots (`GC_set_push_other_roots`), so an old object only a young one points
   at is kept.
