@@ -6636,6 +6636,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       push, and on node a `concat` that costs 3× a `Builder` push at 10
       elements. A primitive that copies once with the value at the end, on
       every target. Measure first.
+- [ ] **Scaling sweeps** (`m3-sweep.md`, planned 2026-10-06). §AR13's
+      defects went unseen because every input was realistic in size and the
+      quadratic dimension was never large. The plan is `bench/sweep/`, which
+      runs one program shape at sizes growing 4× on every target and flags
+      growth above what the probe expects, native slower or larger than
+      node, any failure, and a regression against the last committed run. It
+      has to flag known-bad canaries first. Six families: the library, the
+      compiler and formatter on unusual source, the native runtime's object
+      lifetimes, depth, the BEAM, and `os`. Four questions wait on Gilbert
+      (§SW9).
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt
