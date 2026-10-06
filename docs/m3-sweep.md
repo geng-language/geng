@@ -437,3 +437,221 @@ will say more.
 The canaries are converted to the new `run` too, but only `set-union`
 has run in that form, at the quick sizes. `./sweep.py canaries` comes
 before the full run.
+
+Both have since run: §SW12.
+
+## SW12 · Step 1's run: Family A over `core`, 2026-10-06
+
+`./sweep.py canaries` came first. It missed one canary, and the driver's
+rule changed because of it (below). Then `./sweep.py run --family library`
+ran the 18 probes and 253 series at sizes from 1,000 to 4,096,000 on native,
+node, the BEAM and stock: 6,957 points in 2 h 25 min, in
+`bench/sweep/results/2026-10-06-2a1bd6da08.tsv`. The empty probe was 0.036 s
+and 7.7 MB natively, 0.063 s and 48 MB on node, 0.149 s and 77 MB on the
+BEAM, and 0.067 s and 49 MB for stock. Toolchain as in §SW10: the fork at
+`40edd0b3`, `core` at `cf7429a`.
+
+**Not a gate, and not meant to become one.** The run takes hours and some of
+its points take two minutes each. It is run on demand: `bench/sweep/sweep.py
+run --family library` for all of it, `--probe NAME` for one probe, `--quick`
+for the first three sizes. D595's gate is a different and smaller thing: it
+holds the probes of defects already fixed at two sizes. Its noise bound still
+needs a second full run to compare against, so it is not built here.
+
+**No mismatch.** At every size where native, node and the BEAM all finished,
+they gave the same answer, on all 253 series. Of the 6,957 points, 6,932
+finished. 15 timed out at the 120 s limit, 7 hit the 4 GB cap, and 3 hit
+node's own heap limit.
+
+### SW12.1 · The driver: two rules met real points
+
+- **A timeout bounds the slope.** `pushlast` on node took 8.25 s at 64,000
+  and then timed out at 256,000. When §SW10 checked it, the same point
+  finished in 119.9 s, just under the limit. With no finished point after
+  64,000, neither the two-step rule nor the one-step rule had anything to
+  measure. A timeout means the time was at least the limit, so the step into
+  it has at least the slope that the limit gives. Counted that way, this
+  step's slope is at least 1.94. Every canary is caught again; re-judging
+  the saved canary results was enough, with no re-run.
+- **The BEAM at the cap reports signal 15.** The kernel's memory-cgroup OOM
+  killer kills `beam.smp`, and systemd then stops the rest of the scope with
+  SIGTERM, which is what the runner sees. The journal has an OOM kill for each
+  of these scopes. The driver now counts SIGTERM as `cap`, and the seven
+  points in the results file are relabelled to match. Node at its heap limit
+  aborts with signal 6. That is V8's default ceiling of about 2 GB, not a
+  defect, and it is left as reported.
+
+### SW12.2 · What the run found
+
+The causes were traced by four investigations run in parallel. They read the
+code and, where it was cheap, patched copies of the runtime under the cap.
+Nothing was fixed in the tree. Each fix below is its own checkpoint, and the
+register has an entry for each. *Verified* means measured, with a profile or a
+patched build. *Inferred* means read from the code, with the arithmetic
+agreeing.
+
+**1. Native: the nursery rescans large old objects whole (verified).** This is
+the biggest native finding, and it accounts for most of the `native-slower`
+flags. A pointer array too large for a nursery chunk (over 32 KB) is
+allocated in Boehm and goes onto the remembered list whole (`geng.c:329`).
+Every minor collection rescans every slot (`geng.c:567-571`, `700-706`). It
+stays on the list for as long as any of its elements is still young after the
+scan, and a pinned element keeps that true. So each minor costs O(n) calls to
+`forward` on pointers that are already old, about n²/budget in total. Two
+young objects are pinned for good:
+
+- `empty_context`, which a static holds (`geng_rt.c:1033`), and which every
+  process points at (`geng_rt.c:391`).
+- The scope that `scope_run` keeps in a C local through its spawn loop
+  (`geng_rt.c:645`).
+
+With 4,096,000 elements:
+
+| series | native | native, patched | node |
+|---|---|---|---|
+| `task` `concurrent` | 73.8 s | 3.02 s | 2.42 s |
+| `task` `map2-fold` | timeout | 7.65 s (at the cap) | heap limit |
+| `task` `sequence` | 2.58 s | 1.38 s | 1.80 s |
+| `task` `andThen-chain` | 1.98 s | 0.71 s | 0.49 s |
+| `equality` `array-custom` | 1.13 s | 0.54 s with a 64 MB nursery | 0.61 s |
+| `bytes` `encode` | 0.66 s | 0.34 s with a 64 MB nursery | 0.50 s |
+
+"Patched" is two changes together: `empty_context` and scope objects
+allocated old, and only the slots of a large array that are still young
+kept, rather than the whole object. At 1,024,000, `map2-fold` goes from
+18.6 s to 1.73 s, where node takes 7.08 s. perf puts 73–88% of the time in
+`scan` and `forward`. Boehm is under 2%.
+
+The fix has three parts:
+
+- A transient's writes already go through the barrier (`geng_prim.h:702`), so
+  its buffer need not be remembered whole.
+- Promote a pinned object in place, so nothing has to remember it.
+- Keep a large old array's young slots rather than the whole array.
+
+**2. Native: building a `String` from the front is quadratic (verified).**
+`geng_prim_str_append` (`geng_prim.h:336-368`) writes in place only past the
+end of its left operand. If it cannot, it copies into a buffer of twice the
+size, with the spare room at the back. `piece ++ acc` and `String.pushFirst`
+(which is `primAppend (fromCodepoints [c]) s`, `String.geng:1402`) therefore
+copy the accumulator every time.
+
+| size | native | node | BEAM |
+|---|---|---|---|
+| 256,000 | 2.0 s | 0.04 s | 0.6 s |
+| 1,024,000 | 25.7 s | 0.10 s | 9.8 s |
+| 4,096,000 | timeout | 0.34 s | timeout |
+
+Node is linear because V8 builds the string as a rope. `acc ++ piece` is
+linear natively, at 0.066 s for 4,096,000. The cheapest fix is spare room at
+the front as well: a `front` offset in `geng_buffer`, so a prepend can write
+in place before `y->data`, and a copy that puts the spare room on the side of
+the shorter operand. A rope would need every primitive that reads `->data` to
+flatten it first. The BEAM's binaries extend only at the back, so the BEAM
+has the same shape, and a fix for it is separate.
+
+**3. `String.Parser.sequence` is quadratic on every target (verified by
+reading).** `sequenceEnd` (`String/Parser/Advanced.geng:1161`) loops on an
+`Array` and adds each item with `Array.pushLast` (lines 1188, 1203 and 1213).
+That is D594's shape again, this time in `core`.
+
+| size | native | node | BEAM |
+|---|---|---|---|
+| 16,000 | | 0.10 s | 4.4 s |
+| 64,000 | 0.61 s | 7.98 s | timeout |
+| 256,000 | 19.9 s | timeout | |
+
+The fix is `Array.Builder` in the loop's state, as compiler-common's
+`841f6e8` did. Line 1380 has the same shape, and nobody has measured it yet.
+
+**4. The BEAM: `Array.slice` converts the whole array (verified).**
+`arr_slice` (`geng_prim.erl:979-980`) is
+`list_to_tuple(lists:sublist(tuple_to_list(A), ...))`, which is O(length of
+the array) for every slice. The parser slices its `Array Char` once for every
+`P.int`. `loop` and `backtrack` are linear natively and on node (1.6 s and
+2.2 s natively at 4,096,000), and quadratic on the BEAM: `loop` takes 0.22 s
+at 4,000, 3.5 s at 16,000, and times out at 64,000. In isolation, a 5-element
+slice costs 53 µs at 16,000 and 9.8 ms at 1,024,000. Built from `element/2`
+it costs 0.1–2.9 µs. The fix belongs in the runtime's source, the string in
+`Geng/Beam/Runtime.geng`, not in `core`.
+
+**5. The BEAM's large heaps fault every page again (verified on two
+probes).** `array-sort` `sort` over random input on the BEAM takes 4.35 s at
+1,024,000 and 45.1 s at 4,096,000. User time grows 4.5× (n log n), but system
+time grows 33× and minor page faults 68× (193k to 13.2M). `msacc` puts
+garbage collection at 6.6 s of the 45. The cause is inferred: a large process
+heap is a single-block carrier that the mseg cache does not keep, so each
+resize maps fresh pages and faults every one of them again. With
+`+MMscs 3000`, a pre-reserved super carrier, the same point takes 18.9 s with
+1.26 s of system time (a 4.4× step from 1,024,000), and `dict-ops`
+`remove-asc` takes 25.4 s instead of 53.5. The cost is peak RSS, 1.9 GB
+instead of 1.0. The other BEAM slopes of 1.3–1.7 on their last step
+(`equality`, `set-ops` `member`, `dict-setops` `diff`, `array-bulk`
+`flatten`, `string-numbers` `toInt`) all build large heaps, and none was
+re-run. Whether the runner should pass a carrier flag, and of what size, is a
+decision for Gilbert, since it trades memory for time.
+
+**6. `Task.map2` builds a scope and two processes on every target
+(verified).** `_TaskPrim_map2` (`Generate/CoreJS/Prim.hs:944-948`) is a
+two-task `concurrent`, as stock's `_Scheduler_map2` is. A left fold of `map2`
+therefore keeps N scopes and 2N processes alive, about 2 KB per level. On node
+the fold is super-linear only because V8 runs near its heap limit: at
+1,024,000 it takes 7.21 s, and 3.45 s with `--max-old-space-size=3500`. The
+fork's scope and process objects are about 15% heavier than stock's, which is
+why the fork reaches the limit first (stock takes 2.78 s at 1,024,000). The
+fix on every target: when either argument is already a `succeed` or `fail`,
+`map2` is a `map` with no scope. More generally, run one task in the parent
+and spawn only the other.
+
+**7. Native memory: small objects are wide (inferred).** These flags are about
+memory, not time:
+
+- **Task nodes.** Every task node is one `struct geng_task` of 128 bytes plus
+  a header (`geng_rt.c:106-119`), even a `succeed`. That makes `task`
+  `concurrent` 3,080 MB against node's 1,876. The fix is a layout per tag.
+- **Short strings.** `String.fromInt` appends digit by digit
+  (`String.geng:931-943`), into a buffer of at least 32 bytes, plus a 32-byte
+  struct. That is about 88 bytes per short string, and 2 × 4,096,000 × 88 ≈
+  720 MB, against `equality` `array-string`'s measured 757 MB (node 388).
+  `dict-build` over string keys copies again for `"k" ++`, 558 MB against
+  480.
+- **Promotion.** It copies a buffer at its full capacity (`geng.c:516-525`).
+  Trimming the buffer to `used` when it is promoted is safe, since no view
+  reaches past `used`.
+- **JSON.** `json` `decode-string` (0.129 s and 101 MB against 0.043 s and
+  33 MB) appends a slice for every run between escapes
+  (`Json/Value.geng:800-878`), and its result has twice its size in spare
+  room.
+
+### SW12.3 · Stock Gren
+
+Three defects, each of them a copy inside a fold:
+
+- **`Dict.keys`, `Dict.values` and `Set.toArray`** fold with `pushLast`
+  (`Dict.gren:690-702` in 7.4.2, unchanged in 7.5.0 and on `main` at
+  `2bd7c75`). They take 7.6 s at 64,000 and time out at 256,000. The fork
+  converted them in `m1b-str.md` §T24.4. Nobody had reported it, and it is
+  written up as `docs/upstream/core-dict-keys-is-quadratic.md` (not filed).
+- **`Task.sequence`** takes 7.56 s at 64,000 and 119.9 s at 256,000. This is
+  core#166, fixed upstream in `b0e2a0b` and released in 7.5.0. The sweep's
+  stock pins 7.4.2.
+- **`String.join "" [acc, piece]` in a fold** takes 12.8 s at 256,000. It is
+  `strs.join(sep)`, which flattens V8's rope every time, while `acc ++ piece`
+  stays a rope. The fork's `String.join` is a fold of `primAppend`. This one
+  is not written up: it depends on how the function is used, and on V8.
+
+Stock's `set-ops` `member` slope of 1.75 is the probe's, not stock's.
+Above about 1,000,000, the `random` keys (taken mod 1,000,003) repeat, and the
+fork's targets bend at the same place. The probe needs a wider modulus before
+the next run.
+
+**A regression in core 7.5.0, found on the way.** Moved to 7.5.0, the
+`Dict.keys` reproduction stopped after its first row and exited 0. The cause
+is `a2eeb37`, the fix for core#136: it marks a binding task `__running` on the
+task itself and never clears the mark. `Time.now` is one shared value, so the
+second time any process reaches it, `_Scheduler_step` returns and the process
+waits on nothing. Core 7.4.2 with node 6.2.0 runs to the end, and core 7.5.0
+with node 6.1.3 stops. Keeping the mark on the process, and clearing it when
+the binding answers, makes the program run to the end. It is written up as
+`docs/upstream/core-binding-task-runs-once.md` (not filed). The fork has not
+taken `a2eeb37`, and `scripts/upstream-seen.tsv` now says why.

@@ -21,7 +21,7 @@ source and the fork's, this repository's and `core`'s commits.
 |---|---|
 | `mismatch` | the targets' answers at one size differ: a correctness bug |
 | `failure` | a crash, a non-zero exit, the memory cap (`cap`) or the timeout |
-| `growth-time`, `growth-rss` | the slope of log(time) or log(memory) against log(size) is more than 0.25 above the probe's `expect` on two steps in a row |
+| `growth-time`, `growth-rss` | the slope of log(time) or log(memory) against log(size) is more than 0.25 above the probe's `expect` on two steps in a row, or on one whose points are both 0.25 s or 64 MB above the empty run; a timeout counts as the timeout's limit, so a step to one has at least that slope |
 | `native-larger` | native's memory above its empty run is more than node's above its own, past 16 MB (D596) |
 | `native-slower` | native's time above its empty run is more than node's, where either is past 50 ms (D596) |
 | `regression` | 1.5× slower than the last results file at the same size |
@@ -77,5 +77,7 @@ compared, since its `String` counts UTF-16 units and its `Int` is not 32 bits.
 | `fmt-wide-control` | the formatter as it is: linear, native not slower |
 | `partition` | open: the register says `Array.partition` is quadratic, and nobody has measured it |
 
-Nothing here is a gate: timing is not a pass or a fail (§NA32.6). D595's gate
+Nothing here is a gate: timing is not a pass or a fail (§NA32.6), and the
+library family alone takes about two and a half hours (§SW12). It is run on
+demand, a whole family or one `--probe` at a time. D595's gate
 over the fixed defects' probes comes once step 1 has measured the noise.

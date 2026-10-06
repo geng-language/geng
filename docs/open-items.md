@@ -1968,6 +1968,8 @@ from a run.
       *Measured 2026-10-06 by the sweep's canary (`m3-sweep.md` §SW10):
       quadratic. 3.46 s at 64,000 elements and 61.8 s at 256,000 on node,
       5.83 s and a timeout on the BEAM, 0.28 s and 3.18 s natively.*
+      *Gilbert, 2026-10-06: fixed together with the sweep's other findings
+      (§SW12).*
 
 - [x] **The REPL and an incomplete `case` print a `Char` as a number**
       (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and
@@ -6657,6 +6659,41 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       canary caught, and `Array.partition` measured quadratic.*
       *Step 1's probes written 2026-10-06 (§SW11): 18 for `core`, building on
       every target and on stock; the full run waits for the next session.*
+      *Step 1 run 2026-10-06 (§SW12): 6,957 points in 2 h 25 min, no
+      mismatch. Seven findings, each with its own entry below, and two
+      upstream reports waiting for review. It is run on demand and is not a
+      gate. D595's gate waits for a second run to measure noise against.*
+- [ ] **Native: the nursery rescans large old objects whole** (§SW12.2 item
+      1). A Boehm-allocated pointer array stays on the remembered list, and
+      is rescanned in full at every minor, while a pinned element is young;
+      `empty_context` and `scope_run`'s scope are pinned for good. `task`
+      `concurrent` takes 73.8 s natively at 4,096,000 against node's 2.42,
+      and 3.02 s patched. Fix: transients unremembered, pinned objects
+      promoted in place, a large array's young slots kept rather than the
+      array.
+- [ ] **Native: prepending to a `String` is quadratic** (§SW12.2 item 2).
+      `piece ++ acc` and `String.pushFirst`: 25.7 s at 1,024,000 natively,
+      0.10 on node. Fix: spare room at the front of `geng_buffer`. The BEAM
+      has the same shape (9.8 s), and its fix is separate.
+- [ ] **`String.Parser.sequence` is quadratic on every target** (§SW12.2
+      item 3): `pushLast` in `sequenceEnd`'s loop. Fix: `Array.Builder`, as
+      in compiler-common `841f6e8`. Line 1380 of `Advanced.geng` has the
+      same shape and has not been measured.
+- [ ] **BEAM: `arr_slice` converts the whole tuple** (§SW12.2 item 4), so
+      the parser is quadratic on the BEAM alone. Fix: `element/2` over the
+      slice's range, in `Geng/Beam/Runtime.geng`.
+- [ ] **BEAM: large heaps fault every page again** (§SW12.2 item 5). Sort
+      over 4,096,000 takes 45.1 s, half of it system time; with `+MMscs 3000`
+      it takes 18.9 s, at 1.9 GB instead of 1.0. Whether the runner reserves
+      a carrier is Gilbert's decision.
+- [ ] **`Task.map2` spawns on every target** (§SW12.2 item 6): a two-task
+      `concurrent` per call, so a fold of `map2` keeps N scopes. Fix: a
+      `map` when either argument is settled, or one child rather than two.
+- [ ] **Native: small objects are wide** (§SW12.2 item 7): a 128-byte
+      `geng_task` for every node; about 88 bytes for a short string, from
+      `fromInt`'s digit-by-digit appends and a 32-byte minimum buffer;
+      promotion copies a buffer at full capacity. Memory only. Fix: a layout
+      per tag, one `fromInt` primitive, buffers trimmed when promoted.
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

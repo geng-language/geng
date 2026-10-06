@@ -565,7 +565,10 @@ def measure(cmd: list[str], cap: str, limit: float) -> tuple[str, float, int, st
     code = proc.returncode
     if timed_out.is_set():
         state = "timeout"
-    elif code == -signal.SIGKILL:
+    elif code in (-signal.SIGKILL, -signal.SIGTERM):
+        # The kernel kills the largest process in the scope at the cap, and
+        # systemd then stops what is left with SIGTERM: the BEAM's runner
+        # reports that one.
         state = "cap"
     elif code < 0:
         state = f"signal {-code}"
@@ -685,6 +688,16 @@ def slopes(points: list[Point], value, floor) -> list[tuple[int, float, float]]:
     return out
 
 
+def timeout_slope(points: list[Point]) -> tuple[int, float] | None:
+    """(size, the least slope) for a step from a steady point to a timeout
+    at the next size, the time being at least the timeout's limit."""
+    for a, b in zip(points, points[1:]):
+        if a.status == "ok" and b.status == "timeout" and a.net_time >= STEADY_TIME:
+            empty = a.time - a.net_time
+            return b.size, math.log((POINT_LIMIT * 2 - empty) / a.net_time) / math.log(b.size / a.size)
+    return None
+
+
 def judge(points: list[Point], probes: dict[str, Probe], previous: list[Point] | None = None) -> list[Flag]:
     flags = []
     by_series: dict[tuple[str, str], dict[str, list[Point]]] = {}
@@ -709,6 +722,12 @@ def judge(points: list[Point], probes: dict[str, Probe], previous: list[Point] |
                         if s2 > too and low >= steady:
                             flags.append(Flag(f"growth-{label}", pid, sname, target, f"slope {s2:.2f} to {n2:,} (expected {probe.expect if probe else '1'})"))
                             break
+                    else:
+                        # A timeout says the time was at least the limit, so
+                        # the step to it has a slope at least this steep.
+                        bound = timeout_slope(pts) if label == "time" else None
+                        if bound is not None and bound[1] > too:
+                            flags.append(Flag("growth-time", pid, sname, target, f"slope at least {bound[1]:.2f} to a timeout at {bound[0]:,} (expected {probe.expect if probe else '1'})"))
             for p in pts:
                 if p.status == "ok":
                     continue
