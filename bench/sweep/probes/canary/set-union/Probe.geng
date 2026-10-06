@@ -1,0 +1,30 @@
+module Probe exposing (run)
+
+{-| A `Set` of `SIZE` values built by unioning each one into it, with the
+accumulator as `Set.union`'s first argument or its second.
+-}
+
+import Set exposing (Set)
+
+
+size : Int
+size =
+    SIZE
+
+
+step : Int -> Set Int -> Set Int
+step i acc =
+    if "ORDER" == "acc-first" then
+        Set.union acc (Set.singleton (modBy 1000003 (i * 7919)))
+
+    else
+        Set.union (Set.singleton (modBy 1000003 (i * 7919))) acc
+
+
+run : {} -> String
+run _ =
+    let
+        built =
+            Array.foldl step Set.empty (Array.range 1 size)
+    in
+    String.fromInt (Set.count built) ++ " " ++ String.fromInt (Set.foldl (\x s -> modBy 1000003 (s + x)) 0 built)

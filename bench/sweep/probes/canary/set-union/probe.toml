@@ -1,0 +1,14 @@
+# D577 (m3-inplace.md §IP9): Set.union a b inserts each of a into b, so a fold
+# that unions its accumulator first copies it at every step, and one that
+# unions it second does not.
+expect = "nlogn"
+sizes = [1000, 256000]
+variants = { ORDER = ["acc-first", "acc-second"] }
+must_flag = [
+    { flag = "growth-time", series = "ORDER=acc-first", target = "native" },
+    { flag = "growth-time", series = "ORDER=acc-first", target = "node" },
+    { flag = "growth-time", series = "ORDER=acc-first", target = "beam" },
+]
+must_not_flag = [
+    { flag = "growth-time", series = "ORDER=acc-second" },
+]

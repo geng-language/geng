@@ -1,7 +1,8 @@
 # M3 · Scaling sweeps: a plan for finding performance and memory defects
 
 Status: **plan, written 2026-10-06, before anything is built or measured;
-§SW9's questions decided the same day (§SW9.1, D595–D598).**
+§SW9's questions decided the same day (§SW9.1, D595–D598); step 0, the driver
+and its canaries, built the same day (§SW10).**
 Nothing in it has run yet, so it has no figures except the ones it quotes from
 earlier sections. It proposes a driver, `bench/sweep/`, and six families of
 probes for it to run, in the order given in §SW8. Each family ends with a
@@ -93,7 +94,7 @@ of 3, except for points over 10 s, which are timed once.
       sweep.py            # the driver
       probes/<family>/    # one directory per probe: probe.toml and a template
       results/            # one TSV per run, committed
-      work/               # generated programs and builds (ignored by git)
+      .harness-work/sweep/ # generated programs and builds (ignored by git)
 
 A probe is a `.geng` template with `SIZE` (and any other parameters)
 substituted, as `bench/memory/array/push/Push.template` already does, plus a
@@ -342,3 +343,55 @@ Gilbert took all four leanings.
   Each case is explained in the findings.
 - **D597**: stock Gren runs beside the fork in Families A and B.
 - **D598**: each run's results TSV is committed under `bench/sweep/results/`.
+
+## SW10 · Step 0: the driver and its canaries, 2026-10-06
+
+`bench/sweep/sweep.py` is built as §SW3 says, with `bench/sweep/README.md`
+beside it. The fork was at `40edd0b3`, `core` at `cf7429a`. Every figure
+below is the best of three on Linux 6.8.0, on an AMD Ryzen 7 8845HS, natively
+under clang at `-O2` with the nursery, on node v22.23.2, and on OTP 27.
+
+**Two of §SW2's rules changed once they had met real points:**
+
+- **Memory is measured inside the scope.** A rusage taken from outside
+  `systemd-run --scope` counts `systemd-run`'s own peak. That was 22 MB for
+  an empty native program, and 44 MB for every small probe, where the
+  program itself peaks at 3–5 MB. Each run now goes through
+  `harness/peak-resident.py` inside the scope. The empty probe is 7.7 MB
+  natively, 46 MB on node and 77 MB on the BEAM, the interpreter that
+  reports it included. `bench/native-fmt`'s RSS column has the same floor,
+  but every figure it has reported was well above it.
+- **One step can be enough.** Requiring two steep steps in a row missed
+  native's `pushLast` fold, whose only two points above 30 ms were the last
+  two: 0.32 s at 64,000 and 4.21 s at 256,000. A single step is now enough
+  when both of its points are at least 0.25 s, or 64 MB, above the empty
+  run.
+
+**Every canary is caught:**
+
+| canary | what the sweep said |
+|---|---|
+| `pushlast` | slope 1.93 natively (4.21 s at 256,000), 1.98 on node (119.9 s), 2.09 on the BEAM (13.4 s at 64,000, a timeout at 256,000) |
+| `set-union`, `acc-first` | slope 2.1–2.2 on all three; 12.0 s natively, 26.2 on node and 25.7 on the BEAM at 16,000, a timeout at 64,000 |
+| `set-union`, `acc-second` | no flag: 0.17 s natively, 0.38 on node and 0.51 on the BEAM at 256,000 |
+| `nursery-record` | D592 taken back out: 379 MB natively at 16,000 against node's 40 |
+| `nursery-record-control` | the runtime as it is: 29 MB natively against node's 86, total |
+| `fmt-wide` | the packages from before D591 and D594: slope 2.4 on both drivers, 18.2 s natively and 20.1 on node at 16,000 declarations, a timeout at 64,000 |
+| `fmt-wide-control` | as they are: 2.23 s and 478 MB natively, 7.75 s and 893 MB on node, at 64,000 |
+
+**The open canary is answered: `Array.partition` is quadratic**, as the
+register guessed without measuring. On node it takes 3.46 s at 64,000
+elements and 61.8 s at 256,000, a slope of 2.1. On the BEAM it takes 5.83 s
+at 64,000 and times out at 256,000. Natively it takes 0.28 s and 3.18 s, a
+slope of 1.76, below the flag only because 0.28 s is just under the
+one-step rule's 0.25 s above the empty run. It is a `pushLast` fold, and
+native copies an array with `memcpy`, which keeps native 20× ahead of node.
+The register entry has the figures. The fix is its own checkpoint.
+
+**Two more things the canaries showed, both about code that has since been
+fixed:** with the formatter's old packages at 4,000 declarations, native was
+slower than node (1.10 s against 0.72), and so was the `nursery-record`
+canary with D592 removed (0.20 s against 0.06). Neither is current code, so
+neither is a finding.
+
+Next is step 1, Family A.

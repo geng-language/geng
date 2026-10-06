@@ -1,0 +1,19 @@
+module Probe exposing (run)
+
+{-| `docs/m3-array.md` §AR6: one array of `SIZE` elements grown by a fold of
+`Array.pushLast`, which copies the array at every step.
+-}
+
+
+size : Int
+size =
+    SIZE
+
+
+run : {} -> String
+run _ =
+    let
+        built =
+            Array.foldl (\i acc -> Array.pushLast (modBy 1000003 (i * 7919)) acc) [] (Array.range 1 size)
+    in
+    String.fromInt (Array.length built) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s + x)) 0 built)

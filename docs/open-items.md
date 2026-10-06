@@ -1965,6 +1965,9 @@ from a run.
       cannot build through it. The fix is a kernel `partition` (C13 has the
       `tr_` row for it) or moving the transient's three functions below `Array`.
       Not measured, and nothing in the corpus partitions a large array.
+      *Measured 2026-10-06 by the sweep's canary (`m3-sweep.md` §SW10):
+      quadratic. 3.46 s at 64,000 elements and 61.8 s at 256,000 on node,
+      5.83 s and a timeout on the BEAM, 0.28 s and 3.18 s natively.*
 
 - [x] **The REPL and an incomplete `case` print a `Char` as a number**
       (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and
@@ -6650,6 +6653,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the fixed defects' probes once step 1 has measured the noise; D596,
       native slower or larger than node is always a flag; D597, stock Gren
       runs beside the fork; D598, results are committed.*
+      *Step 0 built 2026-10-06 (§SW10): `bench/sweep/sweep.py`, every
+      canary caught, and `Array.partition` measured quadratic.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

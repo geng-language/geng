@@ -1,0 +1,21 @@
+module Probe exposing (run)
+
+{-| `Array.partition` of `SIZE` elements, half to each side. -}
+
+
+size : Int
+size =
+    SIZE
+
+
+run : {} -> String
+run _ =
+    let
+        parts =
+            Array.partition (\x -> modBy 2 x == 0) (Array.range 1 size)
+    in
+    String.fromInt (Array.length parts.trues)
+        ++ " "
+        ++ String.fromInt (Array.length parts.falses)
+        ++ " "
+        ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s + x)) 0 parts.falses)
