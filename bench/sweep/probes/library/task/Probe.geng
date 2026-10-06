@@ -1,0 +1,54 @@
+module Probe exposing (run)
+
+{-| `size` tasks combined the series' way (`OP`). -}
+
+import Task exposing (Task)
+
+
+chain : Int -> Int -> Task Never Int
+chain k s =
+    if k == 0 then
+        Task.succeed s
+
+    else
+        Task.succeed (modBy 1000003 (s + k)) |> Task.andThen (\t -> chain (k - 1) t)
+
+
+awaits : Int -> Int -> Task Never Int
+awaits k s =
+    if k == 0 then
+        Task.succeed s
+
+    else
+        Task.await (Task.succeed (modBy 1000003 (s + k))) <| \t -> awaits (k - 1) t
+
+
+sum : Array Int -> Int
+sum xs =
+    Array.foldl (\x s -> modBy 1000003 (s + x)) 0 xs
+
+
+run : Array String -> Int -> Task Never String
+run given size =
+    let
+        tasks =
+            Array.map Task.succeed (Array.range 1 size)
+
+        answer =
+            when Array.first given |> Maybe.withDefault "" is
+                "sequence" ->
+                    Task.sequence tasks |> Task.map sum
+
+                "concurrent" ->
+                    Task.concurrent tasks |> Task.map sum
+
+                "map2-fold" ->
+                    Array.foldl (\t acc -> Task.map2 (\a b -> modBy 1000003 (a + b)) acc t) (Task.succeed 0) tasks
+
+                "andThen-chain" ->
+                    chain size 0
+
+                _ ->
+                    awaits size 0
+    in
+    Task.map String.fromInt answer

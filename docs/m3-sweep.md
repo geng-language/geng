@@ -2,7 +2,8 @@
 
 Status: **plan, written 2026-10-06, before anything is built or measured;
 §SW9's questions decided the same day (§SW9.1, D595–D598); step 0, the driver
-and its canaries, built the same day (§SW10).**
+and its canaries, built the same day (§SW10); step 1's probes written, and
+not yet run at full size (§SW11).**
 Nothing in it has run yet, so it has no figures except the ones it quotes from
 earlier sections. It proposes a driver, `bench/sweep/`, and six families of
 probes for it to run, in the order given in §SW8. Each family ends with a
@@ -395,3 +396,44 @@ canary with D592 removed (0.20 s against 0.06). Neither is current code, so
 neither is a finding.
 
 Next is step 1, Family A.
+
+## SW11 · Step 1's probes, written and not yet run, 2026-10-06
+
+Family A's probes for `core` are in `bench/sweep/probes/library/`: 18 probes
+and 253 series, from `array-bulk`'s 22 operations to `string-scan`'s 19
+operations over five scripts. All of them build on native, node and the
+BEAM, and those that stock can compile build there too (`dict-class-key`,
+`string-graphemes`, `string-parser` and `int64` are the fork's only). A
+run of each probe's first three sizes passes cleanly. The full run was
+started and stopped after a few minutes so the machine could be used for
+other work. It is the next session's first job, and nothing from it is
+recorded here.
+
+**§SW3's templates became arguments.** A native build takes about 20 s, and
+a build for every size and series would have made Family A hours of
+compiling. A probe is now `run : Array String -> Int -> String` (or a `Task
+Never String` with `shape = "task"`). The driver passes the series' values
+and the size as the program's arguments after `@sweep`, and writes a `Main`
+for each platform's `getEnvironment`. So one build serves a probe on a
+target, and no pass can fold the size away. `SIZE` and variant
+substitution are gone.
+
+**Stock.** Where a probe has no `Probe.gren`, stock gets `Probe.geng` with
+`modBy` and `remainderBy` rewritten to `Math.modBy` and `Math.remainderBy`,
+since stock keeps them in `Math` and the fork's are `Basics`' class methods.
+Stock's answers are not held to the others', because its `String` counts
+UTF-16 units and its `Int` is not 32 bits (D8, D2).
+
+**Two smaller changes.** A point past 2 s is timed once, not best of three,
+to keep the run to hours. A first run of the canaries in the old form also
+caught the driver's own bug: node's arguments start with node's and the
+script's paths, and the mismatch rule flagged it.
+
+**Already visible at the quick sizes:** on the BEAM, `String.Parser`'s
+`sequence` and a loop of `backtrackable` items grow with slopes of about 2
+by 16,000 items. These are two points, not a finding, and the full run
+will say more.
+
+The canaries are converted to the new `run` too, but only `set-union`
+has run in that form, at the quick sizes. `./sweep.py canaries` comes
+before the full run.

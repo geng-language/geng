@@ -1,0 +1,88 @@
+module Probe exposing (run)
+
+{-| `size` steps of a loop of one kind of arithmetic (`OP`). -}
+
+import Bitwise
+import Math
+
+
+ints : Int -> Int -> Int
+ints k x =
+    if k == 0 then
+        x
+
+    else
+        ints (k - 1) (modBy 1000003 (x * 1103 + 12345))
+
+
+divs : Int -> Int -> Int
+divs k x =
+    if k == 0 then
+        x
+
+    else
+        divs (k - 1) (x // 3 + remainderBy 7 x + k)
+
+
+floats : Int -> Float -> Float
+floats k x =
+    if k == 0 then
+        x
+
+    else
+        floats (k - 1) (x * 0.999999 + 0.5)
+
+
+maths : Int -> Float -> Float
+maths k x =
+    if k == 0 then
+        x
+
+    else
+        maths (k - 1) (Math.sqrt (x + toFloat k) + Math.sin x)
+
+
+compares : Int -> Int -> Int
+compares k n =
+    if k == 0 then
+        n
+
+    else
+        compares (k - 1)
+            (if max k n > min (k * 3) 1000 then
+                n + 1
+
+             else
+                n
+            )
+
+
+bits : Int -> Int -> Int
+bits k x =
+    if k == 0 then
+        x
+
+    else
+        bits (k - 1) (Bitwise.xor (Bitwise.shiftLeftBy 1 x) (Bitwise.shiftRightZfBy 3 x) |> Bitwise.and 1048575)
+
+
+run : Array String -> Int -> String
+run given size =
+    when Array.first given |> Maybe.withDefault "" is
+        "int" ->
+            String.fromInt (ints size 1)
+
+        "int-div" ->
+            String.fromInt (divs size 1)
+
+        "float" ->
+            String.fromInt (Math.floor (floats size 1))
+
+        "float-math" ->
+            String.fromInt (Math.floor (maths size 1))
+
+        "compare" ->
+            String.fromInt (compares size 0)
+
+        _ ->
+            String.fromInt (bits size 12345)

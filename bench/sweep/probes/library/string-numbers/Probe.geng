@@ -1,0 +1,31 @@
+module Probe exposing (run)
+
+{-| `size` conversions between numbers and text, the series' `OP`. -}
+
+import Math
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        range =
+            Array.range 1 size
+
+        answer =
+            when Array.first given |> Maybe.withDefault "" is
+                "fromInt" ->
+                    Array.foldl (\i s -> modBy 1000003 (s + String.count (String.fromInt (i * 487)))) 0 range
+
+                "toInt" ->
+                    Array.foldl (\i s -> modBy 1000003 (s + (String.toInt (String.fromInt i) |> Maybe.withDefault 0))) 0 range
+
+                "fromFloat" ->
+                    Array.foldl (\i s -> modBy 1000003 (s + String.count (String.fromFloat (toFloat i / 7)))) 0 range
+
+                "toFloat" ->
+                    Array.foldl (\i s -> modBy 1000003 (s + (String.toFloat (String.fromInt i ++ ".25") |> Maybe.map Math.floor |> Maybe.withDefault 0))) 0 range
+
+                _ ->
+                    Array.foldl (\i s -> modBy 1000003 (s + String.count (String.fromFloat (toFloat i)))) 0 range
+    in
+    String.fromInt answer

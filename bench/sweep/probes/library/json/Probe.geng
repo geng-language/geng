@@ -1,0 +1,75 @@
+module Probe exposing (run)
+
+{-| One `Json` operation at `size` (`OP`). Each decoded text is written by
+hand, so a decode row does not include the encoder.
+-}
+
+import Dict
+import Json.Decode as D
+import Json.Encode as E
+
+
+ints : Int -> String
+ints size =
+    "[" ++ String.join "," (Array.map (\i -> "{\"a\":" ++ String.fromInt (modBy 100000 i) ++ ",\"b\":\"x\"}") (Array.range 1 size)) ++ "]"
+
+
+object : Int -> String
+object size =
+    "{" ++ String.join "," (Array.map (\i -> "\"k" ++ String.fromInt i ++ "\":" ++ String.fromInt (modBy 100000 i)) (Array.range 1 size)) ++ "}"
+
+
+sum : Array Int -> Int
+sum xs =
+    Array.foldl (\x s -> modBy 1000003 (s + x)) (Array.length xs) xs
+
+
+decoded : Result D.Error Int -> String
+decoded result =
+    when result is
+        Ok n ->
+            String.fromInt n
+
+        Err e ->
+            "failed " ++ String.takeFirst 80 (D.errorToString e)
+
+
+run : Array String -> Int -> String
+run given size =
+    when Array.first given |> Maybe.withDefault "" is
+        "encode-array" ->
+            Array.range 1 size
+                |> E.array (\i -> E.object [ { key = "a", value = E.int i }, { key = "b", value = E.string "x" } ])
+                |> E.encode 0
+                |> String.count
+                |> String.fromInt
+
+        "decode-array" ->
+            decoded (D.decodeString (D.array (D.field "a" D.int) |> D.map sum) (ints size))
+
+        "encode-string" ->
+            String.fromInt (String.count (E.encode 0 (E.string (String.repeat size "a\"\n"))))
+
+        "decode-string" ->
+            decoded (D.decodeString (D.string |> D.map String.count) ("\"" ++ String.repeat size "a\\\"\\n" ++ "\""))
+
+        "encode-object" ->
+            Array.range 1 size
+                |> Array.map (\i -> { key = "k" ++ String.fromInt i, value = E.int i })
+                |> E.object
+                |> E.encode 0
+                |> String.count
+                |> String.fromInt
+
+        "decode-object" ->
+            decoded (D.decodeString (D.keyValuePairs D.int |> D.map (\kvs -> sum (Array.map .value kvs))) (object size))
+
+        "decode-dict" ->
+            decoded (D.decodeString (D.dict D.int |> D.map (\d -> Dict.foldl (\_ v s -> modBy 1000003 (s + v)) 0 d)) (object size))
+
+        _ ->
+            let
+                item =
+                    D.oneOf [ D.field "c" D.int, D.field "d" D.int, D.field "a" D.int ]
+            in
+            decoded (D.decodeString (D.array item |> D.map sum) (ints size))

@@ -1,0 +1,73 @@
+module Probe exposing (run)
+
+{-| `==` between two equal values of `size` elements built separately, so
+that nothing is shared (`OP`). `compare-array` sorts arrays of arrays, which
+compares them element by element.
+-}
+
+import Dict
+import Set
+
+
+type Shape
+    = Circle Int
+    | Square { side : Int, label : String }
+
+
+shape : Int -> Shape
+shape i =
+    if modBy 2 i == 0 then
+        Circle i
+
+    else
+        Square { side = i, label = "s" }
+
+
+yes : Bool -> String
+yes b =
+    if b then
+        "equal"
+
+    else
+        "different"
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        range =
+            Array.range 1 size
+
+        again =
+            Array.reverse (Array.reverse range)
+    in
+    when Array.first given |> Maybe.withDefault "" is
+        "array-int" ->
+            yes (range == again)
+
+        "array-string" ->
+            yes (Array.map String.fromInt range == Array.map String.fromInt again)
+
+        "array-record" ->
+            yes (Array.map (\i -> { a = i, b = "x" }) range == Array.map (\i -> { a = i, b = "x" }) again)
+
+        "array-custom" ->
+            yes (Array.map shape range == Array.map shape again)
+
+        "nested-array" ->
+            yes (Array.map (\i -> [ i, i + 1 ]) range == Array.map (\i -> [ i, i + 1 ]) again)
+
+        "dict" ->
+            yes (Array.foldl (\i d -> Dict.set i i d) Dict.empty range == Array.foldl (\i d -> Dict.set i i d) Dict.empty (Array.reverse range))
+
+        "set" ->
+            yes (Set.fromArray range == Set.fromArray (Array.reverse range))
+
+        "string" ->
+            yes (String.repeat size "ab" == String.repeat size "ab")
+
+        _ ->
+            Array.map (\i -> [ modBy 7 i, modBy 1000003 (i * 487) ]) range
+                |> Array.sort
+                |> Array.indexedFoldl (\i xs s -> modBy 1000003 (s + i * (Array.first xs |> Maybe.withDefault 0))) 0
+                |> String.fromInt

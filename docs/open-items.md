@@ -6655,6 +6655,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       runs beside the fork; D598, results are committed.*
       *Step 0 built 2026-10-06 (§SW10): `bench/sweep/sweep.py`, every
       canary caught, and `Array.partition` measured quadratic.*
+      *Step 1's probes written 2026-10-06 (§SW11): 18 for `core`, building on
+      every target and on stock; the full run waits for the next session.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

@@ -1,0 +1,62 @@
+module Probe exposing (run)
+
+{-| `size` steps of a linear congruential generator in one of D2's types
+(`OP`).
+-}
+
+import Float32
+import Int64
+import UInt32
+import UInt64
+
+
+int64 : Int -> Int64 -> Int64
+int64 k x =
+    if k == 0 then
+        x
+
+    else
+        int64 (k - 1) (x * Int64.fromInt 1103515245 + Int64.fromInt 12345)
+
+
+uint64 : Int -> UInt64 -> UInt64
+uint64 k x =
+    if k == 0 then
+        x
+
+    else
+        uint64 (k - 1) (x * UInt64.fromInt 1103515245 + UInt64.fromInt 12345)
+
+
+uint32 : Int -> UInt32 -> UInt32
+uint32 k x =
+    if k == 0 then
+        x
+
+    else
+        uint32 (k - 1) (x * UInt32.fromInt 1103515245 + UInt32.fromInt 12345)
+
+
+float32 : Int -> Float32 -> Float32
+float32 k x =
+    if k == 0 then
+        x
+
+    else
+        float32 (k - 1) (x * Float32.fromFloat 0.999999 + Float32.fromFloat 0.5)
+
+
+run : Array String -> Int -> String
+run given size =
+    when Array.first given |> Maybe.withDefault "" is
+        "int64" ->
+            String.fromInt64 (int64 size (Int64.fromInt 1))
+
+        "uint64" ->
+            String.fromUInt64 (uint64 size (UInt64.fromInt 1))
+
+        "uint32" ->
+            String.fromUInt32 (uint32 size (UInt32.fromInt 1))
+
+        _ ->
+            String.fromFloat32 (float32 size (Float32.fromFloat 1))

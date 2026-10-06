@@ -1,0 +1,51 @@
+module Probe exposing (run)
+
+{-| `Bytes.Encode.sequence` of `size` 32-bit integers, flat or in groups of
+16, a `Bytes.Decode.loop` reading them back, or a text of `size` code points
+through `Bytes.fromString` and back (`OP`).
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as D
+import Bytes.Encode as E
+
+
+encoded : Int -> Bytes
+encoded size =
+    E.encode (E.sequence (Array.map (\i -> E.signedInt32 Bytes.BE (modBy 1000003 (i * 487))) (Array.range 1 size)))
+
+
+reader : Int -> { n : Int, s : Int } -> D.Decoder (D.Step { n : Int, s : Int } Int)
+reader size t =
+    if t.n == size then
+        D.succeed (D.Done t.s)
+
+    else
+        D.signedInt32 Bytes.BE |> D.map (\x -> D.Loop { n = t.n + 1, s = modBy 1000003 (t.s + x) })
+
+
+run : Array String -> Int -> String
+run given size =
+    when Array.first given |> Maybe.withDefault "" is
+        "encode" ->
+            String.fromInt (Bytes.length (encoded size))
+
+        "encode-nested" ->
+            Array.range 1 (size // 16 + 1)
+                |> Array.map (\g -> E.sequence (Array.map (\i -> E.signedInt32 Bytes.BE (g * 16 + i)) (Array.range 1 16)))
+                |> E.sequence
+                |> E.encode
+                |> Bytes.length
+                |> String.fromInt
+
+        "decode-loop" ->
+            D.decode (D.loop { n = 0, s = 0 } (reader size)) (encoded size)
+                |> Maybe.map String.fromInt
+                |> Maybe.withDefault "failed"
+
+        _ ->
+            String.repeat (size // 4 + 1) "aé€😀"
+                |> Bytes.fromString
+                |> Bytes.toString
+                |> Maybe.map (\s -> String.fromInt (String.count s))
+                |> Maybe.withDefault "failed"

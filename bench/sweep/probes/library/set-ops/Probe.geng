@@ -1,0 +1,77 @@
+module Probe exposing (run)
+
+{-| One `Set` operation, the series' `OP`, at `size` values. -}
+
+import Set exposing (Set)
+
+
+random : Int -> Int
+random i =
+    modBy 1000003 (i * 487)
+
+
+sum : Set Int -> Int
+sum s =
+    Set.foldl (\x acc -> modBy 1000003 (acc + x)) 0 s
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        asc =
+            Array.range 1 size
+
+        rand =
+            Array.initialize size 0 random
+
+        built =
+            Array.foldl Set.set Set.empty rand
+
+        result =
+            when Array.first given |> Maybe.withDefault "" is
+                "set-asc" ->
+                    Array.foldl Set.set Set.empty asc
+
+                "set-random" ->
+                    built
+
+                "fromArray-asc" ->
+                    Set.fromArray asc
+
+                "fromArray-random" ->
+                    Set.fromArray rand
+
+                "toggle" ->
+                    Array.foldl Set.toggle built (Array.initialize size 0 (\i -> random (i * 3)))
+
+                "remove" ->
+                    Array.foldl Set.remove built rand
+
+                "toArray" ->
+                    Set.fromArray (Array.reverse (Set.toArray built))
+
+                "union-same" ->
+                    Set.union built (Set.fromArray rand)
+
+                "diff-same" ->
+                    Set.diff built (Set.fromArray (Array.keepIf (\x -> modBy 2 x == 0) rand))
+
+                "intersect-same" ->
+                    Set.intersect built (Set.fromArray (Array.keepIf (\x -> modBy 2 x == 0) rand))
+
+                "keepIf" ->
+                    Set.keepIf (\x -> modBy 2 x == 0) built
+
+                "map" ->
+                    Set.map (\x -> x * 2) built
+
+                "partition" ->
+                    (Set.partition (\x -> modBy 2 x == 0) built).trues
+
+                "member" ->
+                    Set.fromArray (Array.keepIf (\x -> Set.member (x + 1) built) rand)
+
+                _ ->
+                    Set.empty
+    in
+    String.fromInt (Set.count result) ++ " " ++ String.fromInt (sum result)

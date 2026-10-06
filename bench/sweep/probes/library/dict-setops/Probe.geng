@@ -1,0 +1,53 @@
+module Probe exposing (run)
+
+{-| `Dict.union`, `diff` or `intersect` (`OP`) of two dictionaries: of `size`
+keys each, disjoint or the same, or one of 100 keys and one of `size`, each
+way round (`SHAPE`).
+-}
+
+import Dict exposing (Dict)
+
+
+fromKeys : Array Int -> Dict Int Int
+fromKeys keys =
+    Array.foldl (\k d -> Dict.set k k d) Dict.empty keys
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        op =
+            Array.get 0 given |> Maybe.withDefault ""
+
+        evens =
+            fromKeys (Array.initialize size 0 (\i -> i * 2))
+
+        odds n =
+            fromKeys (Array.initialize n 0 (\i -> i * 2 + 1))
+
+        pair =
+            when Array.get 1 given |> Maybe.withDefault "" is
+                "disjoint" ->
+                    { a = evens, b = odds size }
+
+                "same" ->
+                    { a = evens, b = fromKeys (Array.initialize size 0 (\i -> i * 2)) }
+
+                "small-big" ->
+                    { a = odds 100, b = evens }
+
+                _ ->
+                    { a = evens, b = odds 100 }
+
+        result =
+            when op is
+                "union" ->
+                    Dict.union pair.a pair.b
+
+                "diff" ->
+                    Dict.diff pair.a pair.b
+
+                _ ->
+                    Dict.intersect pair.a pair.b
+    in
+    String.fromInt (Dict.count result) ++ " " ++ String.fromInt (Dict.foldl (\k _ s -> modBy 1000003 (s + k)) 0 result)

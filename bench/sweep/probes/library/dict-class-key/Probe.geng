@@ -1,0 +1,50 @@
+module Probe exposing (run)
+
+{-| A `Dict` built by `size` insertions of random keys, keyed by `Int`, by a
+custom type, or by a custom type over a record, each ordered as classes.md
+§2.2 derives it (`KEY`).
+-}
+
+import Dict exposing (Dict)
+
+
+type Key
+    = Key Int
+
+
+type Pair
+    = Pair { high : Int, low : Int }
+
+
+random : Int -> Int
+random i =
+    modBy 1000003 (i * 487)
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        keys =
+            Array.initialize size 0 random
+    in
+    when Array.first given |> Maybe.withDefault "" is
+        "derived" ->
+            let
+                built =
+                    Array.foldl (\k d -> Dict.set (Key k) k d) Dict.empty keys
+            in
+            String.fromInt (Dict.count built) ++ " " ++ String.fromInt (Dict.foldl (\_ v s -> modBy 1000003 (s + v)) 0 built)
+
+        "record" ->
+            let
+                built =
+                    Array.foldl (\k d -> Dict.set (Pair { high = k // 1000, low = modBy 1000 k }) k d) Dict.empty keys
+            in
+            String.fromInt (Dict.count built) ++ " " ++ String.fromInt (Dict.foldl (\_ v s -> modBy 1000003 (s + v)) 0 built)
+
+        _ ->
+            let
+                built =
+                    Array.foldl (\k d -> Dict.set k k d) Dict.empty keys
+            in
+            String.fromInt (Dict.count built) ++ " " ++ String.fromInt (Dict.foldl (\_ v s -> modBy 1000003 (s + v)) 0 built)

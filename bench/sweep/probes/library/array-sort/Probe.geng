@@ -1,0 +1,57 @@
+module Probe exposing (run)
+
+{-| An array of `size` elements in the series' `ORDER`, sorted by its `FN`. -}
+
+
+key : String -> Int -> Int -> Int
+key order size i =
+    when order is
+        "asc" ->
+            i
+
+        "desc" ->
+            size - i
+
+        "random" ->
+            modBy 1000003 (i * 487)
+
+        "equal" ->
+            7
+
+        "sawtooth" ->
+            modBy 1000 i
+
+        _ ->
+            if i < size // 2 then
+                i
+
+            else
+                size - i
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        fn =
+            Array.get 0 given |> Maybe.withDefault ""
+
+        order =
+            Array.get 1 given |> Maybe.withDefault ""
+
+        xs =
+            Array.initialize size 0 (key order size)
+
+        sorted =
+            when fn is
+                "sortBy" ->
+                    Array.sortBy (\x -> 0 - x) xs
+
+                "sortWith" ->
+                    Array.sortWith (\a b -> compare b a) xs
+
+                _ ->
+                    Array.sort xs
+    in
+    String.fromInt (Array.length sorted)
+        ++ " "
+        ++ String.fromInt (Array.indexedFoldl (\i x s -> modBy 1000003 (s + x * modBy 7 i)) 0 sorted)

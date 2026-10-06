@@ -1,0 +1,46 @@
+module Probe exposing (run)
+
+{-| A `String` of about `size` code points, built the series' way (`OP`). -}
+
+
+digit : Int -> String
+digit i =
+    String.fromInt (modBy 10 i)
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        range =
+            Array.range 1 size
+
+        built =
+            when Array.first given |> Maybe.withDefault "" is
+                "append-acc-first" ->
+                    Array.foldl (\i acc -> acc ++ digit i) "" range
+
+                "append-acc-last" ->
+                    Array.foldl (\i acc -> digit i ++ acc) "" range
+
+                "pushLast" ->
+                    Array.foldl (\_ acc -> String.pushLast 'a' acc) "" range
+
+                "pushFirst" ->
+                    Array.foldl (\_ acc -> String.pushFirst 'a' acc) "" range
+
+                "join" ->
+                    String.join "" (Array.map digit range)
+
+                "repeat" ->
+                    String.repeat size "a"
+
+                "fromArray" ->
+                    String.fromArray (Array.repeat size 'a')
+
+                "join-fold-pieces" ->
+                    Array.foldl (\i acc -> String.join "" [ acc, digit i ]) "" range
+
+                _ ->
+                    ""
+    in
+    String.fromInt (String.count built) ++ " " ++ String.fromInt (String.foldl (\c s -> modBy 1000003 (s * 3 + Char.toCode c)) 0 built)

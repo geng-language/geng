@@ -30,15 +30,23 @@ Time and memory are measured above an empty probe's on the same target (for
 `fmt`, a one-declaration input, and the driver's own clock), so starting node
 or the BEAM does not hide a slope. A point under 30 ms, or 16 MB, is not used
 for a slope. A series stops growing after a point that fails or takes more than
-60 s. Each point is the best of three, or one run past 10 s, each in a systemd
+60 s. Each point is the best of three, or one run past 2 s, each in a systemd
 scope with the probe's memory cap.
 
 ## A probe
 
 `probes/<family>/<name>/` holds `probe.toml` and, for `kind = "program"`,
-`Probe.geng` (and `Probe.gren` for stock): a module exposing `run : {} ->
-String`, whose answer every target must agree on. `SIZE` in the source is the
-size, and each key of `variants` is replaced by its value.
+`Probe.geng`: a module exposing `run : Array String -> Int -> String` (or
+`Task Never String` with `shape = "task"`), whose answer every target but
+stock must agree on. The first argument is the series' variant values, in the
+order of their keys, and the second the size. Both reach the program as its
+arguments after `@sweep`, so one build serves every series and every size, and
+no pass can fold them. The driver writes a `Main` for each platform around it.
+Stock reads `Probe.gren` if there is one, and otherwise `Probe.geng` with
+`modBy` and `remainderBy` made `Math`'s, where stock keeps them; a probe calls
+`Math.floor`, `Math.sqrt` and the like by that name on both. The `library`
+and `source` families run stock by default (D597); stock's answers are not
+compared, since its `String` counts UTF-16 units and its `Int` is not 32 bits.
 
 | key | |
 |---|---|
@@ -49,6 +57,7 @@ size, and each key of `variants` is replaced by its value.
 | `generator` | for `fmt`, the function in `sweep.py` that writes the input: `wide`, `list_items` |
 | `packages` | for `fmt`, `compiler-common` or `gren-format-lib` at a commit |
 | `variants` | `{ KEY = ["a", "b"] }`: one series for each combination |
+| `shape` | `"task"` where `run` answers a `Task Never String` |
 | `cap` | the memory cap, default `4G` |
 | `runtime_patch` | a patch in this directory that natively is taken back out of `geng.c` |
 | `must_flag`, `must_not_flag` | a canary's: `{ flag, series, target }`, any key left out matching anything |

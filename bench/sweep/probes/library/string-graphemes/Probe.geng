@@ -1,0 +1,41 @@
+module Probe exposing (run)
+
+{-| `String.graphemes`, `graphemeLength` or `foldlGraphemes` (`OP`) over a
+text of `size` code points (`TEXT`).
+-}
+
+
+chunk : String -> String
+chunk text =
+    when text is
+        "emoji" ->
+            "👩\u{200D}👩\u{200D}👧 fox 🦊 jumps 🐕\u{200D}🦺 over 🏳\u{FE0F}\u{200D}🌈\n"
+
+        "combining" ->
+            "e\u{0301}a\u{0300} o\u{0302}u\u{0308} n\u{0303}y\u{0301}\n"
+
+        _ ->
+            "the quick brown fox jumps over the lazy dog\n"
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        piece =
+            chunk (Array.get 0 given |> Maybe.withDefault "")
+
+        text =
+            String.repeat (size // String.count piece + 1) piece |> String.takeFirst size
+
+        answer =
+            when Array.get 1 given |> Maybe.withDefault "" is
+                "graphemes" ->
+                    Array.length (String.graphemes text)
+
+                "graphemeLength" ->
+                    String.graphemeLength text
+
+                _ ->
+                    String.foldlGraphemes (\g n -> n + String.count g) 0 text
+    in
+    String.fromInt (String.count text) ++ " " ++ String.fromInt answer

@@ -1,0 +1,120 @@
+module Probe exposing (run)
+
+{-| One `Dict` operation, the series' `OP`, on a `Dict` of `size` random
+keys. `build` is the building alone, which every other row includes.
+-}
+
+import Dict exposing (Dict)
+
+
+random : Int -> Int
+random i =
+    modBy 1000003 (i * 487)
+
+
+sum : Dict Int Int -> Int
+sum d =
+    Dict.foldl (\k v s -> modBy 1000003 (s + k + v)) 0 d
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        keys =
+            Array.initialize size 0 random
+
+        built =
+            Array.foldl (\k d -> Dict.set k 1 d) Dict.empty keys
+
+        answer =
+            when Array.first given |> Maybe.withDefault "" is
+                "build" ->
+                    sum built
+
+                "remove-asc" ->
+                    sum (Array.foldl Dict.remove built (Array.sort keys))
+
+                "remove-random" ->
+                    sum (Array.foldl Dict.remove built keys)
+
+                "update" ->
+                    sum (Array.foldl (\k d -> Dict.update k (Maybe.map (\v -> v + 1)) d) built keys)
+
+                "get" ->
+                    Array.foldl (\k s -> modBy 1000003 (s + (Dict.get k built |> Maybe.withDefault 0))) 0 keys
+
+                "member" ->
+                    Array.foldl
+                        (\k s ->
+                            if Dict.member (k + 1) built then
+                                s + 1
+
+                            else
+                                s
+                        )
+                        0
+                        keys
+
+                "keys" ->
+                    Array.foldl (\k s -> modBy 1000003 (s + k)) 0 (Dict.keys built)
+
+                "values" ->
+                    Array.foldl (\v s -> modBy 1000003 (s + v)) 0 (Dict.values built)
+
+                "map" ->
+                    sum (Dict.map (\k v -> k + v) built)
+
+                "foldr" ->
+                    Dict.foldr (\k _ s -> modBy 1000003 (s * 3 + k)) 0 built
+
+                "keepIf" ->
+                    sum (Dict.keepIf (\k _ -> modBy 2 k == 0) built)
+
+                "partition" ->
+                    let
+                        parts =
+                            Dict.partition (\k _ -> modBy 2 k == 0) built
+                    in
+                    sum parts.trues + sum parts.falses
+
+                "mapAndKeepJust" ->
+                    sum
+                        (Dict.mapAndKeepJust
+                            (\k v ->
+                                if modBy 2 k == 0 then
+                                    Just v
+
+                                else
+                                    Nothing
+                            )
+                            built
+                        )
+
+                "first-last" ->
+                    Array.foldl
+                        (\_ s ->
+                            s
+                                + (Dict.first built |> Maybe.map .key |> Maybe.withDefault 0)
+                                + (Dict.last built |> Maybe.map .key |> Maybe.withDefault 0)
+                                |> modBy 1000003
+                        )
+                        0
+                        keys
+
+                "findFirst" ->
+                    Dict.findFirst (\k _ -> k < 0) built |> Maybe.map .key |> Maybe.withDefault 0
+
+                "any" ->
+                    if Dict.any (\k _ -> k < 0) built then
+                        1
+
+                    else
+                        0
+
+                "count-words" ->
+                    sum (Array.foldl (\k d -> Dict.update (modBy (size // 8 + 1) k) (\v -> Just (Maybe.withDefault 0 v + 1)) d) Dict.empty keys)
+
+                other ->
+                    0 - 1
+    in
+    String.fromInt (Dict.count built) ++ " " ++ String.fromInt answer

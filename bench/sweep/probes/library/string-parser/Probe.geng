@@ -1,0 +1,95 @@
+module Probe exposing (run)
+
+{-| `String.Parser` over `size` items (`OP`): a `loop` over comma-separated
+integers, the same as a `sequence`, one `chompWhile` over `size` digits, and
+a loop whose items each fail one `backtrackable` alternative first.
+-}
+
+import String.Parser as P exposing (Parser)
+
+
+type alias Totals =
+    { n : Int, s : Int }
+
+
+ints : Totals -> Parser (P.Step Totals Int)
+ints t =
+    P.oneOf
+        [ P.succeed (\x -> P.Loop { n = t.n + 1, s = modBy 1000003 (t.s + x) })
+            |> P.keep P.int
+            |> P.skip (P.oneOf [ P.token ",", P.succeed {} ])
+        , P.succeed {}
+            |> P.skip P.end
+            |> P.map (\_ -> P.Done (t.n * 7 + t.s))
+        ]
+
+
+item : Parser Int
+item =
+    P.oneOf
+        [ P.backtrackable
+            (P.succeed (\x -> x)
+                |> P.skip (P.token "a")
+                |> P.keep P.int
+                |> P.skip (P.token ":")
+            )
+        , P.succeed (\x -> x * 2)
+            |> P.skip (P.token "a")
+            |> P.keep P.int
+            |> P.skip (P.token ";")
+        ]
+
+
+items : Totals -> Parser (P.Step Totals Int)
+items t =
+    P.oneOf
+        [ P.succeed (\x -> P.Loop { n = t.n + 1, s = modBy 1000003 (t.s + x) })
+            |> P.keep item
+        , P.succeed {}
+            |> P.skip P.end
+            |> P.map (\_ -> P.Done (t.n * 7 + t.s))
+        ]
+
+
+numbers : Int -> String
+numbers size =
+    String.join "," (Array.map (\i -> String.fromInt (modBy 100000 i)) (Array.range 1 size))
+
+
+answer : Result (Array P.DeadEnd) Int -> String
+answer result =
+    when result is
+        Ok n ->
+            String.fromInt n
+
+        Err dead ->
+            "failed " ++ String.fromInt (Array.length dead)
+
+
+run : Array String -> Int -> String
+run given size =
+    when Array.first given |> Maybe.withDefault "" is
+        "loop" ->
+            answer (P.run (P.loop { n = 0, s = 0 } ints) (numbers size))
+
+        "sequence" ->
+            P.run
+                (P.sequence
+                    { start = "["
+                    , separator = ","
+                    , end = "]"
+                    , spaces = P.spaces
+                    , item = P.int
+                    , trailing = P.Forbidden
+                    }
+                    |> P.map (\xs -> Array.foldl (\x s -> modBy 1000003 (s + x)) (Array.length xs) xs)
+                )
+                ("[" ++ numbers size ++ "]")
+                |> answer
+
+        "chompWhile" ->
+            P.run (P.getChompedString (P.chompWhile Char.isDigit) |> P.map String.count) (String.repeat size "7")
+                |> answer
+
+        _ ->
+            answer (P.run (P.loop { n = 0, s = 0 } items) (String.join "" (Array.map (\i -> "a" ++ String.fromInt (modBy 100000 i) ++ ";") (Array.range 1 size))))

@@ -1,19 +1,14 @@
 module Probe exposing (run)
 
-{-| `docs/m3-array.md` §AR13's probe for D592: a fold of `SIZE` pushes whose
+{-| `docs/m3-array.md` §AR13's probe for D592: a fold of `size` pushes whose
 accumulator is a record, so each step makes a small young record pointing at
 a copy of the array. Before D592 the dead records kept every copy alive
 natively until a minor collection, which the records alone never brought.
 -}
 
 
-size : Int
-size =
-    SIZE
-
-
-run : {} -> String
-run _ =
+run : Array String -> Int -> String
+run _ size =
     let
         built =
             Array.foldl (\i acc -> { n = acc.n + 1, out = Array.pushLast (modBy 1000003 (i * 7919)) acc.out }) { n = 0, out = [] } (Array.range 1 size)

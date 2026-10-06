@@ -1,0 +1,140 @@
+module Probe exposing (run)
+
+{-| One `String` operation (`OP`) over a text of `size` code points in one
+script (`TEXT`). `make` is making the text alone, which every other row
+includes. The `-loop` rows are the shapes a hand-written scanner takes: an
+index walked across the text, or the text consumed from the front.
+-}
+
+
+chunk : String -> String
+chunk text =
+    when text is
+        "greek" ->
+            "η γρήγορη καφέ αλεπού πηδάει πάνω από τον τεμπέλη σκύλο\n"
+
+        "cjk" ->
+            "敏捷的棕色狐狸 跳过了 懒狗。\n"
+
+        "emoji" ->
+            "👩\u{200D}👩\u{200D}👧 fox 🦊 jumps 🐕\u{200D}🦺 over 🏳\u{FE0F}\u{200D}🌈\n"
+
+        "combining" ->
+            "e\u{0301}a\u{0300} o\u{0302}u\u{0308} n\u{0303}y\u{0301}\n"
+
+        _ ->
+            "the quick brown fox jumps over the lazy dog\n"
+
+
+checksum : String -> Int
+checksum s =
+    String.foldl (\c acc -> modBy 1000003 (acc * 3 + Char.toCode c)) 0 s
+
+
+consume : Int -> String -> Int
+consume n s =
+    if String.isEmpty s then
+        n
+
+    else
+        consume (n + 1) (String.dropFirst 1 s)
+
+
+pop : Int -> String -> Int
+pop n s =
+    when String.popFirst s is
+        Just { first, rest } ->
+            pop (modBy 1000003 (n + Char.toCode first)) rest
+
+        Nothing ->
+            n
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        piece =
+            chunk (Array.get 0 given |> Maybe.withDefault "")
+
+        text =
+            String.repeat (size // String.count piece + 1) piece |> String.takeFirst size
+
+        n =
+            String.count text
+
+        answer =
+            when Array.get 1 given |> Maybe.withDefault "" is
+                "make" ->
+                    n
+
+                "split" ->
+                    Array.length (String.split " " text)
+
+                "words" ->
+                    Array.length (String.words text)
+
+                "lines" ->
+                    Array.length (String.lines text)
+
+                "replace" ->
+                    String.count (String.replace " " "__" text)
+
+                "indices" ->
+                    Array.length (String.indices " " text)
+
+                "toArray" ->
+                    Array.length (String.toArray text)
+
+                "reverse" ->
+                    checksum (String.reverse text)
+
+                "toUpper" ->
+                    checksum (String.toUpper text)
+
+                "count" ->
+                    String.count text
+
+                "foldl" ->
+                    checksum text
+
+                "contains" ->
+                    if String.contains "zzz" text then
+                        1
+
+                    else
+                        0
+
+                "trim" ->
+                    String.count (String.trim ("   " ++ text ++ "   "))
+
+                "slice-loop" ->
+                    Array.foldl (\i s -> modBy 1000003 (s + checksum (String.slice i (i + 1) text))) 0 (Array.range 0 (n - 1))
+
+                "dropFirst-loop" ->
+                    consume 0 text
+
+                "popFirst-loop" ->
+                    pop 0 text
+
+                "takeFirst-loop" ->
+                    Array.foldl (\i s -> modBy 1000003 (s + String.count (String.takeFirst 1 (String.dropFirst i text)))) 0 (Array.range 0 (n - 1))
+
+                "firstIndexOf-loop" ->
+                    Array.foldl (\i s -> modBy 1000003 (s + (String.firstIndexOf " " (String.dropFirst (i * 40) text) |> Maybe.withDefault 0))) 0 (Array.range 0 (n // 40))
+
+                "startsWith-loop" ->
+                    Array.foldl
+                        (\i s ->
+                            if String.startsWith "the" (String.dropFirst i text) then
+                                s + 1
+
+                            else
+                                s
+                        )
+                        0
+                        (Array.range 0 (n // 10))
+
+                _ ->
+                    0 - 1
+    in
+    String.fromInt n ++ " " ++ String.fromInt answer

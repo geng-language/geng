@@ -1,0 +1,53 @@
+module Probe exposing (run)
+
+{-| A `Dict` of `size` insertions by `Dict.set` in a fold, keys in the
+series' `ORDER`, of type `KEY`.
+-}
+
+import Dict exposing (Dict)
+
+
+key : String -> Int -> Int -> Int
+key order size i =
+    when order is
+        "asc" ->
+            i
+
+        "desc" ->
+            size - i
+
+        "random" ->
+            modBy 1000003 (i * 487)
+
+        "equal" ->
+            7
+
+        _ ->
+            modBy 1000 i
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        kind =
+            Array.get 0 given |> Maybe.withDefault ""
+
+        order =
+            Array.get 1 given |> Maybe.withDefault ""
+
+        keys =
+            Array.initialize size 0 (key order size)
+    in
+    if kind == "string" then
+        let
+            built =
+                Array.foldl (\k d -> Dict.set ("k" ++ String.fromInt k) k d) Dict.empty keys
+        in
+        String.fromInt (Dict.count built) ++ " " ++ String.fromInt (Dict.foldl (\_ v s -> modBy 1000003 (s + v)) 0 built)
+
+    else
+        let
+            built =
+                Array.foldl (\k d -> Dict.set k k d) Dict.empty keys
+        in
+        String.fromInt (Dict.count built) ++ " " ++ String.fromInt (Dict.foldl (\_ v s -> modBy 1000003 (s + v)) 0 built)
