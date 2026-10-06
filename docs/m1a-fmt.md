@@ -1373,3 +1373,115 @@ All eleven gates pass: `run` 2,304 pass, 42 diverge, 360 skip; `fmt` moves no
 Core and its 387 fixture pairs reproduce; `fmt-fuzz` passes its four fuzzers.
 `beam` failed with the others only on `interop/otp-state-machine`'s timer
 line, the flake under load the register already has, and passed alone.
+
+
+## F21 · D601's mechanism, and ways to keep every spelling — **FOR REVIEW 2026-10-06**
+
+Gilbert, on §F20: he does not like that D601 changes what an author wrote in a
+multi-line string. This section says what D601 does and where it changes
+text. It then gives the ways to change nothing the author wrote. Nothing in
+it is built; it waits for his review.
+
+### What D601 does
+
+1. **The parser** (compiler-common `43d1069`). `Compiler.Parse.String`'s
+   `char` and `string` note, for each character they decode, whether it was
+   spelled `\u{...}`. When a literal ends with at least one such character,
+   they push `{ start, codes }` onto `Context.escapes`: the literal's start
+   position, and the *set* of code points it spelled that way, each once. The
+   AST still holds only the decoded value.
+2. **The formatter** (gren-format-lib `6d4458e`). It builds its printing tree
+   from the decoded values exactly as before, so a printable code point is
+   written as itself. Then `Formatter.Logical.Escapes.keepEscapes` looks up
+   each literal's leaf by its start. In that leaf's text,
+   `LiteralFormat.respellEscapes` rewrites **every** occurrence of each code
+   point in the set as `\u{HEX}`. It copies the escapes already in the text
+   whole.
+
+The set is used, rather than the place of each escape, because of how a
+multi-line string is read. The parser reads its content whole, then
+`trimRight`s it, then strips each line's indentation. An index into the text
+as read does not survive into the value, and I chose the set to avoid
+tracking that. That choice is the cause of the concern.
+
+### Where it changes what was written
+
+Measured with the fork as built at `55e94ffb`, in a multi-line string unless
+the row says otherwise:
+
+| written | after `geng fmt` | why |
+|---|---|---|
+| `e\u{0301}` on one line, `e` + a raw U+0301 on another | both `e\u{0301}` | the set is per literal, not per place |
+| the same two in a single-line string | both `e\u{0301}` | the same |
+| `\u{fe0f}` | `\u{FE0F}` | hex is upper-cased; the digits are not recorded |
+| `\u{0009}` | `\u{0009}` | kept |
+| `a\u{0020}` at the end of the content | `a` | the parser's `trimRight` takes it out of the value, so the formatter never sees it |
+| `\u{000d}`, single-line | `\r` | a named escape wins, #9 |
+
+Before D601, all of these were rewritten as well: every printable escape
+became the character. So the first row is new with D601. Rows 3–6 come from
+the parser handing over decoded values (compiler-common#34), and D601 did
+not change them.
+
+**A parser defect, found on the way:** `\u{000A}` in a multi-line string is
+refused, with "Multi-line string lines are not indented equally". The
+indentation check runs on the decoded text, in which the escape has become a
+line break with nothing before it. `geng make` should be checked against the
+same source before this is written up. The same check would let `\u{0020}`
+pass as indentation.
+
+### Alternatives
+
+**A · Record each escape's place, not the set.** The parser records the
+position of each escaped character in the *value*: for a single-line literal
+its index, for a multi-line one its line and its index within that line. Each
+is shifted by the same `trimRight` and indentation strip the value goes
+through. An escape that falls in what is stripped is dropped, as its
+character is. The formatter walks a leaf's text counting decoded code points,
+where one escape in the text is one code point. It respells exactly the
+recorded ones. This fixes rows 1 and 2. Rows 3 and 6 stay as they are. It
+stays inside the D601 design, and is the smallest change. The parser's
+bookkeeping is the delicate part: the strip has to be mirrored exactly, or an
+index lands on the wrong character, silently.
+
+**B · Record the literal's source text, and write it back.** When a literal
+contains a `\`, the parser keeps the slice of source it was read from
+(`getChompedString`). For a literal without one, the source and the decoded
+value already agree. The formatter writes a literal from its source text,
+changing only what a rule demands:
+
+- a raw invisible character becomes its escape, as now;
+- a multi-line string's lines are re-indented, with the indentation stripped
+  from the source lines, as the parser strips it from the value;
+- CRLF line ends become LF.
+
+Every spelling the author chose survives: a lowercase hex digit,
+`\u{000d}` beside `\r`, an escaped character beside a raw one, a trailing
+`\u{0020}`. It fixes rows 1 to 4. Row 6 too, if wanted, and that is a choice,
+since #9 currently says a named escape wins. For the fork this answers
+compiler-common#34 outright, and it replaces `Context.escapes` and
+`Formatter.Logical.Escapes` rather than adding to them. Re-indenting from
+source is the work. The formatter would read raw lines, and both parsers'
+indentation rules would have to agree on what is stripped. The `\u{000A}`
+defect above would have to be decided first, since B writes the escape back.
+
+**C · Keep the set, but per line in a multi-line string.** The parser
+records `(line, codes)`. This shrinks row 1's reach to one line, but does not
+remove it, and leaves row 2. Listed only to rule it out: it still changes
+text an author wrote.
+
+**D · Leave literal contents alone entirely.** A literal is written exactly
+as its source, quotes and escapes included, with only a multi-line string
+re-indented, as #9 already does for floats. This needs B's source text and
+is simpler than B, since it has no per-character rule. It gives up the rule
+that turns a pasted no-break space or zero-width space into an escape.
+§F20's measurements say nothing about how often that rule fires, and the
+fixtures pin it (`InvisibleCharacters`' `pastedFromElsewhere`).
+
+### Recommendation
+
+**B.** It is the only one that keeps every spelling, including the case of
+the digits, which A cannot keep. It replaces D601's mechanism rather than
+patching it. It also keeps the no-break-space rule that D gives up. If B's
+re-indentation proves fragile, A fixes the stated concern with less work, and
+D601's tables stay as they are.
