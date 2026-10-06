@@ -1321,3 +1321,55 @@ sweep was stopped and run again alone: no unlabelled finding, the 38
 11 of 11 gates in 2,202 s: `run` 955 pass, 33 diverge, 122 skip; `fmt` moves no
 Core; `fmt-fuzz` passes its four fuzzers; `suites` holds `compiler-common` at
 424.
+
+
+## F20 · The formatter keeps the author's `\u{...}` escapes — **DONE 2026-10-06** (D601)
+
+§SW13's checkpoint formatted two of the sweep's probes, and `geng fmt`
+respelled their `"e\u{0301}a\u{0300}"` and `"🏳\u{FE0F}\u{200D}🌈"` with the
+combining marks and the variation selector written as themselves. Their bytes
+were the same, and the marks could no longer be seen in the source. The rule
+was elm-format's: a code point is escaped when it is invisible (a control, a
+format character such as U+200D, a separator other than a plain or
+full-width space), and written as itself otherwise. Marks and variation
+selectors are category Mn, which counts as printable.
+
+**D601 (Gilbert, 2026-10-06): a code point the author wrote as `\u{...}` stays
+an escape.** Of the three ways considered, this is the one that does not
+depend on the code point. Escaping every combining mark would respell text
+in Devanagari, Thai, Arabic or pointed Hebrew written as text. Escaping only
+the variation selectors would leave `e\u{0301}` as it was.
+
+- **The parser records what it decoded** (compiler-common): `Context` has
+  `escapes`, one entry for each string or character literal that spells a
+  code point as `\u{...}`, with the literal's start and the code points it
+  spelled that way, each once. `Compiler.Parse.String`'s `char` and `string`
+  push it, so expressions and patterns both have it. A literal with no
+  escape, which is most of them, records nothing.
+- **The formatter respells them** (gren-format-lib): after `lptFromAst`,
+  `Formatter.Logical.Escapes.keepEscapes` finds each recorded literal's leaf
+  by its start and rewrites those code points as `\u{HEX}` with
+  `LiteralFormat.respellEscapes`, which copies every escape already in the
+  text whole. A module with no escape is not walked.
+- **Per code point, not per place.** A multi-line string loses its
+  indentation and trailing space after it is read, which moves every index
+  past them, so the record is the set. A literal that has the same code
+  point both ways, `"☃ \u{2603}"`, comes back with both escaped.
+- **What stays as it was:** a named escape is still written named
+  (`\u{000d}` as `\r`); hex digits are still upper case and at least four
+  wide; anything invisible is still escaped wherever it came from.
+
+This is gren-format-lib's divergence #36 from elm-format, pinned by
+`Divergence/D36KeptEscapes`. Three fixtures had pinned the old answer, and
+now expect the escape: `D09VerbatimLiterals`' `"\u{1F600}"`, `KitchenSink`'s
+`'\u{2603}'` and `InvisibleCharacters`' `'\u{00e9}'`. `InvisibleCharacters`'
+boundary line now writes U+00A1 and U+D7FF as themselves, so it still
+tests the printable range's edges. The two probes are back as they were
+written. Upstream's parser has the same limit (compiler-common#34, already
+filed), and stock gren-format's `main` keeps elm-format's rule: this needs
+the fork's parser.
+
+All eleven gates pass: `run` 2,304 pass, 42 diverge, 360 skip; `fmt` moves no
+Core and its 387 fixture pairs reproduce; `fmt-fuzz` passes its four fuzzers.
+`beam` failed with the others only on `interop/otp-state-machine`'s timer
+line, the flake under load the register already has, and passed alone.

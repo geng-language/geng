@@ -763,7 +763,7 @@ path relative to where it is run, or one outside the repository.
 **Gates.** All ten gates other than `fmt-fuzz` pass. `run`, under UBSan
 and `-Werror`, caught a tagged `geng_slot` address stored without its cast,
 which `geng make` had compiled. `fmt` found `string-graphemes` and
-`string-scan` from §SW11 unformatted. They are formatted now, and the
-formatter writes their combining marks and U+FE0F as the characters
-themselves, where the source had `\u{...}` escapes. The strings' bytes are
-the same.
+`string-scan` from §SW11 unformatted. That was the formatter writing their
+`\u{...}` combining marks and U+FE0F as the characters, which hid them. D601
+(`m1a-fmt.md` §F20) keeps the escapes, and the two probes are as they were
+written.
