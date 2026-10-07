@@ -1034,3 +1034,155 @@ the before predates.
 **The BEAM is unchanged:** `append-acc-last`, `pushFirst` and `wrap` are
 quadratic there, at 5.3 s for `wrap` at 1,024,000 and 81.9 s at 4,096,000.
 A binary extends only at the back. The register keeps that as its own entry.
+
+## SW17 · Survey: building a `String` from the front on the BEAM, 2026-10-07
+
+The register entry §SW16 left, surveyed before any code, as Gilbert asked.
+Nothing is built. The two Erlang modules measured here are
+`bench/beam-string/rope.erl` and `two_part.erl`, each run as
+`erl -noshell -run <module> main <size>` under an 8 GB cap.
+
+### SW17.1 · What it costs, and why
+
+From `results/2026-10-06-2a1bd6da08.tsv` and §SW16, net of the BEAM's start:
+
+| `string-build`, BEAM | 256,000 | 1,024,000 | 4,096,000 |
+|---|---|---|---|
+| `append-acc-first` (`acc ++ piece`) | 0.060 s | 0.30 s | 1.32 s |
+| `pushLast` | 0.058 s | 0.31 s | 1.47 s |
+| `append-acc-last` (`piece ++ acc`) | 0.61 s | 9.8 s | timeout |
+| `pushFirst` | 0.60 s | 9.5 s | timeout |
+| `wrap` (§SW16) | — | 5.3 s | 81.9 s |
+
+Native takes 0.11 s for each of the last three at 4,096,000, and node 0.38 to
+0.43 s.
+
+`str_append` is `<<A/binary, B/binary>>` (`geng_prim.erl`). When `A` is the
+latest result of an append, OTP writes `B` into the spare room after it rather
+than copying `A`, which is why `acc ++ piece` is linear: 0.14 s at 4,096,000
+in plain Erlang. A binary has no room before it, so `piece ++ acc` copies
+`acc` every time. That is the same shape native had before D607, and the
+BEAM's own append rule has no other end to grow at.
+
+### SW17.2 · Three shapes
+
+**A. Leave it**, and say so in the BEAM's release notes (register M7). The
+cost is a program that takes a second on two targets and minutes on the
+third, which is what D605 decided against for `Array`. The idiom is not rare.
+About a dozen folds in the repository and the vendored packages build a
+string from the front or at both ends, eight of them in the BEAM backend's
+own `Emit.geng` and `Spec.geng` (`"fun(" ++ h ++ ") -> " ++ acc ++ " end"`)
+and one in the formatter's `InsertExpressions`, and there are four calls of
+`String.pushFirst`.
+
+**B. A rope**, as V8 has: an append makes a node, and whatever reads the
+string flattens it. Building is linear (0.28 s from the front at 1,024,000).
+Two numbers rule it out:
+
+| `rope.erl`, size | 256,000 | 1,024,000 | 4,096,000 |
+|---|---|---|---|
+| a 1-byte-piece rope, words | 2,047,504 | 8,191,504 | 32,767,504 |
+| the rope read 1,000 times | 3.8 s | 34.2 s | 134 s |
+| the flat binary read 1,000 times | 11 µs | 11 µs | 11 µs |
+
+The memory could be cut by coalescing small leaves. The second cannot be
+cut. V8 replaces a cons string with its flat form in place, so it flattens
+once. A BEAM term cannot change, so a rope is flattened again at every read.
+Any loop that reads a built string by position would turn quadratic:
+`String.Parser`, `split`, `indexes`, `Dict` lookups with such a key. That
+moves the hole from the writer who builds from the front to every reader,
+which is worse.
+
+**C. Two parts.** A string is either a binary or `{gs, Rev, Back}`, where
+`Back` is the bytes from some split onwards and `Rev` is the bytes before it,
+reversed. A prepend appends its piece, reversed, to `Rev`, and so gets the
+same reuse of spare room as an append to `Back`. It is D607's rule on the
+BEAM's terms: written in place when this value is the latest, copied when it
+is not. Nothing flattens. A reader at a position in `Rev` reads its bytes
+backwards from the mirrored offset, so a string read many times costs each
+read what it costs on a binary.
+
+| `two_part.erl`, 4,096,000 | time |
+|---|---|
+| fold of `piece ++ acc` | 0.35 s |
+| `wrap` | 0.24 s |
+| fold of `acc ++ piece` through the same append | 0.149 s |
+| the same, as a plain binary today | 0.142 s |
+| a walk by `next` over every character, two parts | 0.089 s |
+| the same walk over the flat binary | 0.103 s |
+
+The walk's two-part step is written for ASCII and falls back to reading
+byte by byte for a longer character. It shows that a reader across the split
+need not be slower; the real one decodes all four widths in place.
+
+### SW17.3 · What C touches
+
+1. **The 18 string primitives.** `str_from_codepoints` and `str_from_utf8`
+   make binaries and do not change. `str_end` adds two sizes. `str_foldl`,
+   `str_foldr`, `str_length` and `str_to_utf8` are linear today, and may
+   flatten first without changing their order. Every other one reads in
+   place: `str_slice`, `str_next`, `str_prev`, `str_char_at` and
+   `str_offset_to_index` by position, `str_find` and `str_find_last` by
+   searching each part and the bytes across the split, and `str_eq` and
+   `str_cmp` by comparing a part at a time. `str_eq` of two strings of
+   different sizes answers at once today, and `str_cmp` stops at the first
+   difference. A flattening version of either would make every `Dict` key
+   built from the front cost its whole length at each comparison. Each
+   primitive gets rows in `geng_prim_rules.erl` with the split at every
+   offset of a short string.
+2. **A string shorter than T bytes is always a binary.** `str_append` makes
+   two parts only when the result is at least T bytes, and `str_slice` always
+   makes a binary. A string literal in a pattern is emitted as a binary
+   pattern (`Emit.geng`, `patternLiteral`), and a two-part value never
+   matches one. Under the invariant that is the right answer when the
+   literal is shorter than T, since a two-part value is longer than the
+   literal and so not equal to it. The longest string literal in a pattern in
+   the repository, the vendored packages and the published ones is 39 bytes,
+   over 420 of them. T is 64, or one more than the program's longest literal
+   pattern when that is longer. The emitter knows that number.
+3. **`str_eq` is inlined as `=:=`** (`Prim.geng`). It stays inlined when both
+   operands are binaries and calls `str_eq` otherwise.
+4. **Leaving Geng.** Every place a value leaves Geng converts it (D428,
+   `ffi.md` F3): an extern's arguments, a root's answer, a server's reply, a
+   message to another process. Today only a `Dict` and a `Set` have a shape of
+   their own going out (`Inbound.outward`); a `String` would join them, as
+   a call that answers a binary. A type that holds a `String` would then be
+   walked where it is kept as it is today, and 22 of the 54 Erlang externs of
+   `core` and `node` mention `String` in their type. What that walk costs is
+   §EI22's measurement, made again. Coming in is unchanged: Erlang hands
+   Geng binaries.
+5. **The `-spec`s.** `Spec.geng` writes `binary()` for `String`. It becomes
+   a named type for both forms, and the dialyzer half of the `beam` gate
+   holds it.
+6. **The runtime's own readers.** `geng_rt:crashed` matches a `Debug.todo`
+   message with `is_binary`. Every place `geng_rt` and the `core` and `node`
+   Erlang modules are handed a `String` not through an extern's conversion is
+   found and flattened there.
+
+### SW17.4 · For Gilbert
+
+1. **Build C, or leave the hole?** Leaning: build C. It is native's D607 on
+   the BEAM's terms, and B fails the test that matters.
+2. **T = 64, raised per program past its longest literal pattern?** Leaning:
+   yes. A fixed T with a refused pattern would make the program's text decide
+   whether it compiles on one target.
+3. **Does a `String` leaving Geng flatten in `Outbound`'s walk (4), or at
+   each extern in its Erlang?** Leaning: the walk, since D428 already says no
+   value crosses in Geng's own representation, and a two-part string is one.
+
+### SW17.5 · The steps, in order
+
+1. An accept case first, run on every target: folds from the front, the back
+   and both ends; each reading primitive at offsets around the split; a long
+   built string matched against literal patterns and compared with a flat
+   one; a built string passed to an extern and sent to another process.
+   Stock has to pass it.
+2. `geng_prim.erl`: the form, the 18 primitives and their rules rows.
+3. The emitter: `str_eq`'s inline, T, `String` in `Outbound`, the `-spec`
+   type.
+4. The runtime's own readers (§SW17.3, item 6).
+5. Measure: `string-build` on the BEAM, then the other string probes,
+   `string-scan`, `string-parser` and `json`, against
+   `results/2026-10-06-2a1bd6da08.tsv`, since every reader gains a test of
+   its argument's form.
+6. The gates, with `beam` the one that moves.

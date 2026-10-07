@@ -6741,7 +6741,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       item 2, §SW16). A binary extends only at the back, so `piece ++ acc`,
       `String.pushFirst` and `"(" ++ s ++ ")"` copy the accumulator each
       time: `wrap` takes 5.3 s at 1,024,000 and 81.9 s at 4,096,000, against
-      native's 0.11 s and node's 0.43 s. Not surveyed.
+      native's 0.11 s and node's 0.43 s.
+      *Surveyed 2026-10-07 (§SW17): a rope is ruled out, since a term cannot
+      keep its flattening and every read would flatten again (34 s for a
+      thousand reads at 1,024,000). The leaning is a string in two parts,
+      the front held reversed so a prepend is an append; `wrap` takes 0.24 s
+      at 4,096,000 in plain Erlang. Three questions wait on Gilbert.*
 - [x] **`String.Parser.sequence` is quadratic on every target** (§SW12.2
       item 3): `pushLast` in `sequenceEnd`'s loop. Fix: `Array.Builder`, as
       in compiler-common `841f6e8`. Line 1380 of `Advanced.geng` has the
