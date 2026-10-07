@@ -643,6 +643,12 @@ class GengHaskell(GrenJsTarget):
                 "unicode-version",
                 "graphemes",
                 "scalar-value-escapes",
+                # D603: a multi-line string is indented from its opening
+                # quotes' column (m1a-fmt.md §F22). Stock's parser takes the
+                # indentation from the first line, so it compiles a string
+                # whose lines start left of its quotes and there is no
+                # rejection to check.
+                "multiline-quote-indentation",
                 "ascii-module-names",
                 "constrained-binding-monomorphic",
                 "protobuf-runtime",

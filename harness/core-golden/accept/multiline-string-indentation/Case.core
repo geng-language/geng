@@ -1,0 +1,125 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+aligned : String.String
+aligned =
+  "one
+  two"
+
+blankFirst : String.String
+blankFirst =
+  "
+one"
+
+deeper : String.String
+deeper =
+  "    one
+  two"
+
+empty : String.String
+empty =
+  ""
+
+escapedNewline : String.String
+escapedNewline =
+  "one
+two"
+
+escapedSpace : String.String
+escapedSpace =
+  "one "
+
+nested : String.String
+nested =
+  let
+    inner =
+      "one
+ two"
+  in
+    inner
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          String.$i$Appendable$String$append
+          "["
+          app
+            String.$i$Appendable$String$append
+            app
+              Basics.apR
+              app
+                Basics.apR
+                text
+                app
+                  String.replace
+                  " "
+                  "·"
+              app
+                String.replace
+                "
+"
+                "⏎"
+            "]"
+
+shortBlankLine : String.String
+shortBlankLine =
+  "one
+
+two"
+
+trailing : String.String
+trailing =
+  "one  
+two
+"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "aligned"
+      Case.aligned
+    app
+      Case.row
+      "deeper"
+      Case.deeper
+    app
+      Case.row
+      "blankFirst"
+      Case.blankFirst
+    app
+      Case.row
+      "trailing"
+      Case.trailing
+    app
+      Case.row
+      "escapedSpace"
+      Case.escapedSpace
+    app
+      Case.row
+      "escapedNewline"
+      Case.escapedNewline
+    app
+      Case.row
+      "shortBlankLine"
+      Case.shortBlankLine
+    app
+      Case.row
+      "empty"
+      Case.empty
+    app
+      Case.row
+      "nested"
+      Case.nested
+

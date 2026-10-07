@@ -1,0 +1,116 @@
+module Case exposing (results)
+
+{-| D603: every line of a multi-line string starts with as many spaces as
+there are columns before its opening quotes, and they are not part of the
+string. They are counted in the source, so an escape is never indentation and
+never a line break. The string ends with the line break before the closing
+quotes, and nothing else at its end is removed.
+
+Each row is one of the shapes `m1a-fmt.md` §F22 measured. The Haskell parser
+took the indentation from the first content line and `compiler-common` trimmed
+the end, so `deeper`, `blankFirst`, `trailing` and `escapedSpace` had a
+different value under `geng make` and under the parser `geng fmt` reads with,
+and `escapedNewline` was refused by the second.
+
+A value is shown in brackets, with each space as `·` and each line break as
+`⏎`.
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "aligned" aligned
+    , row "deeper" deeper
+    , row "blankFirst" blankFirst
+    , row "trailing" trailing
+    , row "escapedSpace" escapedSpace
+    , row "escapedNewline" escapedNewline
+    , row "shortBlankLine" shortBlankLine
+    , row "empty" empty
+    , row "nested" nested
+    ]
+
+
+row : String -> String -> { name : String, value : String }
+row name text =
+    { name = name
+    , value =
+        "["
+            ++ (text
+                    |> String.replace " " "·"
+                    |> String.replace "\n" "⏎"
+               )
+            ++ "]"
+    }
+
+
+aligned : String
+aligned =
+    """
+    one
+      two
+    """
+
+
+deeper : String
+deeper =
+    """
+        one
+      two
+    """
+
+
+blankFirst : String
+blankFirst =
+    """
+
+    one
+    """
+
+
+trailing : String
+trailing =
+    """
+    one  
+    two
+
+    """
+
+
+escapedSpace : String
+escapedSpace =
+    """
+    one\u{0020}
+    """
+
+
+escapedNewline : String
+escapedNewline =
+    """
+    one\u{000A}two
+    """
+
+
+shortBlankLine : String
+shortBlankLine =
+    """
+    one
+  
+    two
+    """
+
+
+empty : String
+empty =
+    """
+    """
+
+
+nested : String
+nested =
+    let
+        inner =
+            """
+            one
+             two
+            """
+    in
+    inner

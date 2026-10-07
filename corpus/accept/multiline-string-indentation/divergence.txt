@@ -1,0 +1,18 @@
+# targets: stock-gren
+# why: stock's parser takes a multi-line string's indentation from its first
+# content line, where D603 takes it from the opening quotes' column (upstream's
+# intended rule, compiler-common#20). `deeper`'s first line is deeper than the
+# quotes, so stock strips 8 spaces from it and 6 from `two`; `blankFirst`'s
+# first line is blank, so stock strips nothing, the closing line's
+# indentation included. Every other row agrees.
+# Upstream: compiler-common#20 (closed: the quote-column rule is intended)
+# resolved-by: never for stock, whose compiler keeps its first-line rule; D603 in the fork
+aligned = [one⏎··two]
+deeper = [one⏎two]
+blankFirst = [⏎····one⏎····]
+trailing = [one··⏎two⏎]
+escapedSpace = [one·]
+escapedNewline = [one⏎two]
+shortBlankLine = [one⏎⏎two]
+empty = []
+nested = [one⏎·two]

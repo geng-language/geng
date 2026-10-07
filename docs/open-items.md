@@ -4852,12 +4852,19 @@ sweep itself is not a gate.
       first content line is blank changes value when it is moved. The two
       parsers read the string by different rules, and the formatter's check
       reads both sides with `compiler-common`, so nothing caught it. D602 and
-      D603 together fix it. The `compiler-common` half is written up as
+      D603 together fix it. *Since D603 the two parsers agree and formatting
+      keeps every value measured; D602 is still needed for `geng fmt` to stop
+      respelling an escape such as `\u{000A}`.* The `compiler-common` half is written up as
       `docs/upstream/compiler-common-multiline-string-ending.md`, not filed.
-- [ ] **D603: one multi-line rule in both parsers.** The indentation is the
+- [x] **D603: one multi-line rule in both parsers.** The indentation is the
       opening `"""`'s column, measured on the raw source, and only the closing
       line is removed. No program in the repository changes value, and four
-      formatter fixtures do. Built first, since D602 relies on it.
+      formatter fixtures do. *Built 2026-10-06 (§F22): every shape measured has
+      one value under both parsers and keeps it through `geng fmt`;
+      `accept/multiline-string-indentation` and
+      `reject/multiline-string-misaligned` hold it. Of 592 published files, 4
+      are refused for it, as `geng fmt` already refused them. gren-format-lib's
+      suite runs again, as a Geng application, and passes 399.*
 - [ ] **D602: every literal is written as its source text,** strings,
       characters, multi-line strings and hex integers, in expressions and
       patterns. D601's `Context.escapes` and `Formatter.Logical.Escapes` are

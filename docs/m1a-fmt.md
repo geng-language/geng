@@ -1616,6 +1616,67 @@ on purpose: `MultilineStringCommentBackwardPipeBinop`,
 `MultilineStringCommentBackwardPipeSeed` and
 `MultilineStringTrailingLineComment`. No program's value changes.
 
+#### D603 built, 2026-10-06
+
+- **The Haskell parser** (`compiler/src/Parse/String.hs`):
+  `dropIndentationThenMultiString` takes the indentation from the opening
+  quotes' column, where `countLeadingWhiteSpaceThenMultiString` took it from
+  the first line. A line with fewer spaces is refused unless it is blank, and
+  closing quotes anywhere but the opening ones' column are refused, both as
+  the new `StringMultilineMisaligned` ("MISALIGNED MULTILINE STRING"). The
+  ending is unchanged: the line break before the closing quotes. Closing
+  quotes written after content on the same line, which this parser took, are
+  now refused, as `compiler-common` already refused them.
+  `tests/Parse/MultilineStringSpec.hs` pinned the first-line rule and the
+  inline closing quotes. It is rewritten for D603, and the suite passes 414
+  examples.
+- **`compiler-common`** (`Compiler/Parse/String.geng`): `multiLineString`
+  reads each line's indentation as raw spaces (`lineIndentation`) while the
+  content is read, so an escape is never indentation and never a line break.
+  It drops only the final line break (`dropClosingLine`) where it
+  `trimRight`ed the content. The check that the closing quotes are in the
+  opening ones' column is as it was. Its suite passes 424, on node and on the
+  BEAM.
+
+Measured with both built, every shape above has one value under `geng make`
+and under `geng fmt`, and formatting keeps it: A `"one\n  two"`, B
+`"    one\n  two"`, D and D′ `"\none"`, E `"one  \ntwo\n"`, F `"one "`, G
+`"one\ntwo"`, an empty string `""`, and a short blank line kept as an empty
+one. C, closing quotes right of the opening ones, and closing quotes after
+content are refused by both. `geng fmt` still rewrites G's `\u{000A}` as a
+raw line break, with the same value; D602 is what keeps it.
+
+`accept/multiline-string-indentation` holds nine shapes on every target.
+Stock diverges on `deeper` and `blankFirst`, by its first-line rule, which
+the case's `divergence.txt` records. `reject/multiline-string-misaligned`
+holds C, behind the `multiline-quote-indentation` feature, since stock
+compiles it. `fmt.py`: 800 sources parse and format with their Core
+unchanged, and the 387 fixture pairs reproduce, the four whose values
+`geng make` changes included, since `geng fmt` already read them by the
+quote-column rule.
+
+**gren-format-lib's own suite had not run since its manifest became a
+`geng.toml`** (gren-format-lib `e9bac85`). `tests/` was still a stock Gren
+application, so `run-tests.sh` could not load the library and ran the app it
+had built on 2026-09-08, which looked for `.dirty.gren` fixtures that are
+`.geng` now. The test app is now a Geng application (`tests/geng.toml`, its
+two modules `.geng`, `main` a `Task`), and `run-tests.sh` builds it with the
+fork as `gren-format/build.sh` builds the CLI. Its hex unit tests no longer
+compiled: `hexLiteral` takes the literal's text now (`m1b-int.md` §I16), and
+five `intToHex` rows are past a 32-bit `Int` (D2), so those five are dropped
+and the others give text. With D603, 399 pass.
+
+**Real packages.** `corpus-check.py` over the 592 `.gren` files of published
+packages in `~/prj/gren-format-preview/pkgs`, with the CLI built from these
+sources: 513 format cleanly, and no formatter failure. 79 do not parse: 75 for
+syntax Geng retired (`case … of`, `Sub`), and 4 for D603's rule, each a
+string whose lines start in column 1 under quotes further right,
+`gren-pretty-expressive`'s `Costs.gren` and `OCamlExamples.gren` (the shape
+of compiler-common#20), `gren-i18next`'s `Tests.gren` and
+`gren-html-autodropdown`'s example `View.gren`. `compiler-common`'s check is
+the one it had, so `geng fmt` refused these four before D603 too. What D603
+changes is that `geng make` refuses them as well.
+
 ### D604 · Direction controls are refused written raw
 
 **D604 (Gilbert, 2026-10-06): both parsers refuse U+202A–U+202E (LRE, RLE,
