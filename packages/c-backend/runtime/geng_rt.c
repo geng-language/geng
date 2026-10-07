@@ -248,7 +248,42 @@ geng_task *geng_task_map(void *closure, geng_adapter *adapter, geng_task *task) 
 
 static geng_task *scope(geng_array *tasks, int race, geng_shape shape, geng_fn *combine);
 
+/* `map2` with one argument settled (D606, `docs/m3-sweep.md` §SW15): the
+ * function, the settled value, and which side it was. */
+typedef struct {
+    geng_fn *f;
+    geng_slot settled;
+    int32_t first;
+} geng_map2_half;
+
+static _Alignas(8) const uint32_t map2_half_layout[] = {
+    sizeof(geng_map2_half),
+    2,
+    offsetof(geng_map2_half, f),
+    GENG_LAYOUT_SLOT(geng_map2_half, settled),
+};
+
+static geng_task *map2_half_step(void *env, geng_slot value) {
+    geng_map2_half *h = env;
+    geng_slot both[2];
+    both[h->first ? 0 : 1] = h->settled;
+    both[h->first ? 1 : 0] = value;
+    return geng_task_succeed(h->f->adapter->call(h->f->closure, both));
+}
+
+static geng_task *map2_half(void *closure, geng_adapter *adapter, geng_slot settled, int32_t first, geng_task *other) {
+    geng_fn *f = fn_of(closure, adapter);
+    geng_map2_half *h = geng_alloc(sizeof *h, GENG_HEADER_LAYOUT(map2_half_layout));
+    h->f = f;
+    h->settled = settled;
+    h->first = first;
+    return then(T_AND_THEN, c_cont(map2_half_step, h), other);
+}
+
 geng_task *geng_task_map2(void *closure, geng_adapter *adapter, geng_task *a, geng_task *b) {
+    if (a->tag == T_SUCCEED) return map2_half(closure, adapter, a->value, 1, b);
+    if (a->tag == T_FAIL) return a;
+    if (b->tag == T_SUCCEED) return map2_half(closure, adapter, b->value, 0, a);
     geng_array *both = pointers_alloc(2);
     ITEMS(geng_task *, both)[0] = a;
     ITEMS(geng_task *, both)[1] = b;

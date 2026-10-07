@@ -1253,6 +1253,18 @@ task_race(First, Rest) -> scope([First | Rest], first).
 
 %% `map2` is `concurrent` of two and then the function, which is why it cannot
 %% be Geng over `concurrent`: the two tasks have different result types.
+%%
+%% D606 · An argument already settled needs no scope (m3-sweep.md §SW15): a
+%% `succeed` on either side makes it a `map` of the other, run where it stands,
+%% and a `fail` first is that failure, since the scope killed the second before
+%% it ran. A `fail` second keeps the scope, which lets the first run until it
+%% waits, as the JavaScript scheduler does.
+task_map2(F, {succeed, RA}, B) ->
+    {map, fun(RB) -> (F(RA))(RB) end, B};
+task_map2(_, {fail, _} = A, _) ->
+    A;
+task_map2(F, A, {succeed, RB}) ->
+    {map, fun(RA) -> (F(RA))(RB) end, A};
 task_map2(F, A, B) ->
     {and_then, fun([RA, RB]) -> {succeed, (F(RA))(RB)} end, task_concurrent([A, B])}.
 

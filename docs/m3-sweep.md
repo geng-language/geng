@@ -896,3 +896,84 @@ The other findings of §SW14, as Gilbert decided them the same day:
 general-category table that the fork's `keyword` port needs is written later,
 as its own piece of work. `core-binding-task-runs-once.md` is filed as
 core#174.
+
+## SW15 · D606: `Task.map2` with a settled argument, 2026-10-07
+
+§SW12.2 item 6, built: (c) of the order Gilbert set on 2026-10-06.
+
+**D606: `map2` with an argument that is already settled builds no scope, on
+every target.** What the scope does in each case was run first, on the fork's
+JavaScript, the BEAM and native before the change and on stock. The shortcut
+keeps every answer and every effect that run showed:
+
+| arguments | the scope did | now |
+|---|---|---|
+| `succeed a`, `t` | ran `t` in a child, then the function | `map` of `t`, run in this process |
+| `t`, `succeed b` | ran `t` in a child, then the function | `map` of `t`, run in this process |
+| `fail e`, `t` | `fail e`; the second is cancelled before it ever runs | `fail e` |
+| `t`, `fail e` | `t` runs until it first waits, then is cancelled; `fail e` | unchanged: the scope |
+
+The last row keeps the scope, because what `t` does before its first wait,
+such as writing a line, is observable, and a shortcut to `fail e` would drop
+it. A context reaches the other side either way, since it is the process's,
+and a kill of the `map2`'s process stops it either way.
+
+What changes is the interleaving. The other side now runs in the `map2`'s own
+process, so it can come before a sibling that the scope would have queued it
+behind. In `concurrent [ map2 f (succeed x) (write "inner"), write "sibling" ]`,
+`inner` came second and now comes first, on all three targets alike. P7 leaves
+that order unspecified, and §E18.3's FIFO rule is about processes, of which
+there are now fewer. No corpus case or suite asserted it.
+
+- **JavaScript:** `_TaskPrim_map2` (`Generate/CoreJS/Prim.hs`) tests the tags
+  and builds a `_TaskPrim_map`.
+- **Native:** `geng_task_map2` (`geng_rt.c`) builds one `T_AND_THEN` node, and
+  its continuation holds the function and the settled value as a slot of its
+  own shape. It calls the closure with the two slots in argument order, as the
+  scope's `all_done` did.
+- **BEAM:** `geng_rt:task_map2` matches `{succeed, _}` and `{fail, _}` and
+  builds a `{map, F, T}` node (D477). Three new rows in `geng_prim_rules.erl`
+  hold the second shortcut, the first failure and a failure second.
+
+`Geng.C.Runtime` and `Geng.Beam.Runtime` are regenerated with `--embed`.
+
+`accept/task-map2-settled` holds each row of the table with `String`, `Int`
+and `Float` values, since natively a settled value is a slot of its own shape.
+It also holds left and right folds, `andMap`, a `concurrent` of two shortcuts,
+and a kill. It asserts no interleaving. Stock passes it unchanged, which is
+the evidence the answers are the scope's. One row waits a turn before
+reporting a failure. Stock's write holds the stream into the next turn, and a
+second write in the same turn is lost (core#114,
+`docs/upstream/core-concurrent-stream-writes-are-lost.md`). That cost the
+case its `caught: second` line on stock until the row waited.
+
+The more general fix the register named, running one argument in the parent
+and spawning only the other when neither is settled, is not built. A fold or
+`andMap` chain always has a settled side, and that is the shape the sweep
+found.
+
+**Measured** with `./sweep.py run --probe task`, wall time. The before is the
+last committed run, `results/2026-10-06-2a1bd6da08.tsv`, with native from
+§SW13:
+
+| `task` `map2-fold` | before | after |
+|---|---|---|
+| native, 1,024,000 | 1.48 s | 0.50 s, 359 MB |
+| native, 4,096,000 | cap | 2.04 s, 1,666 MB |
+| node, 1,024,000 | 7.15 s, 2,184 MB | 0.63 s, 675 MB |
+| node, 4,096,000 | signal 6 | signal 6 |
+| BEAM, 1,024,000 | 12.4 s, 3,993 MB | 0.87 s, 558 MB |
+| BEAM, 4,096,000 | cap | 3.54 s, 1,811 MB |
+| stock, 1,024,000, unchanged code | 2.84 s, 1,847 MB | 3.33 s, 1,806 MB |
+
+`map2-fold` is linear on the three targets and no longer flagged. Node still
+aborts at 4,096,000. The fold now builds 4,096,000 nested `map` nodes before
+it runs, the shape a fold of `Task.map` has. The abort is V8's, near its
+default heap limit. That is inferred from the trace, not measured with a
+larger limit. The other `task` series are as §SW13 left them: native is
+wider than node on every series, which is item 7, and the BEAM's `concurrent`
+still reaches the cap at 4,096,000, as it did before.
+
+**Upstream drift.** `scripts/upstream-drift.sh` over
+`compiler/src/Generate/CoreJS/Prim`, `core`'s `src/Task` and the scheduler
+kernel lists no upstream commit past any merge base.

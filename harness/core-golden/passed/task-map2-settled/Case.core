@@ -1,0 +1,731 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+foldlHelp$q62 : (Task.Internal.Task x3 Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task x3 Basics.Int)
+foldlHelp$q62 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q67 =
+                    prim arr_get
+                      array
+                      index
+                  $q68 =
+                    acc
+                  $q71 =
+                    app
+                      Task.map2
+                      \$q69, $q70 ->
+                        let
+                          $n0 =
+                            prim i32_mul
+                              $q69
+                              3i32
+                        in
+                          prim i32_add
+                            $n0
+                            $q70
+                      $q68
+                      app
+                        Task.succeed
+                        $q67
+                  $q72 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q71
+                    array
+                    $q72
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q77 : (Task.Internal.Task x2 Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Task.Internal.Task x2 Basics.Int)
+foldlHelp$q77 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q82 =
+                    prim arr_get
+                      array
+                      index
+                  $q83 =
+                    acc
+                  $q86 =
+                    app
+                      Task.map2
+                      \$q84, $q85 ->
+                        let
+                          $n0 =
+                            prim i32_mul
+                              $q85
+                              2i32
+                        in
+                          prim i32_add
+                            $q84
+                            $n0
+                      app
+                        Task.succeed
+                        $q82
+                      $q83
+                  $q87 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q86
+                    array
+                    $q87
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      blocked =
+        app
+          Task.onError
+          Basics.never
+          app
+            Process.sleep
+            5000.0f64
+    in
+      let
+        say =
+          \text ->
+            app
+              Task.onError
+              Basics.never
+              app
+                write
+                text
+      in
+        let
+          answer =
+            \task ->
+              app
+                Task.onError
+                \error ->
+                  app
+                    say
+                    prim str_append
+                      "caught: "
+                      error
+                app
+                  Task.andThen
+                  \text ->
+                    app
+                      say
+                      prim str_append
+                        "answer: "
+                        text
+                  task
+        in
+          let
+            section =
+              \name, task ->
+                app
+                  Task.andThen
+                  \$0 ->
+                    task
+                  app
+                    write
+                    prim str_append
+                      "-- "
+                      name
+          in
+            let
+              yield =
+                app
+                  Task.onError
+                  Basics.never
+                  app
+                    Process.sleep
+                    0.0f64
+            in
+              let
+                afterAWrite =
+                  \task ->
+                    app
+                      Task.onError
+                      \error ->
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Task.fail
+                              error
+                          yield
+                      task
+              in
+                let
+                  killed =
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          say
+                          "kill answered"
+                      app
+                        Task.andThen
+                        \id ->
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Process.kill
+                                id
+                            yield
+                        app
+                          Process.spawn
+                          app
+                            Task.map2
+                            \a, $1 ->
+                              a
+                            app
+                              Task.succeed
+                              record
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  say
+                                  "ran on"
+                              blocked
+                in
+                  let
+                    later =
+                      \value ->
+                        app
+                          Task.map
+                          \$0 ->
+                            value
+                          yield
+                  in
+                    let
+                      concurrently =
+                        app
+                          answer
+                          let
+                            $q57 =
+                              app
+                                Task.concurrent
+                                array
+                                  app
+                                    Task.map2
+                                    \a, $1 ->
+                                      a
+                                    app
+                                      Task.succeed
+                                      "settled first"
+                                    app
+                                      Task.map
+                                      \$0 ->
+                                        "x"
+                                      app
+                                        say
+                                        "inside"
+                                  app
+                                    Task.map2
+                                    \$0, b ->
+                                      b
+                                    app
+                                      later
+                                      "x"
+                                    app
+                                      Task.succeed
+                                      "settled second"
+                          in
+                            app
+                              Task.map
+                              app
+                                String.join
+                                ","
+                              $q57
+                    in
+                      let
+                        failing =
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                answer
+                                app
+                                  Task.map2
+                                  \a, b ->
+                                    prim str_append
+                                      a
+                                      b
+                                  app
+                                    Task.andThen
+                                    Task.fail
+                                    app
+                                      later
+                                      "a"
+                                  app
+                                    Task.succeed
+                                    "b"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  answer
+                                  app
+                                    Task.map2
+                                    \a, b ->
+                                      prim str_append
+                                        a
+                                        b
+                                    app
+                                      Task.succeed
+                                      "a"
+                                    app
+                                      Task.andThen
+                                      Task.fail
+                                      app
+                                        later
+                                        "b"
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    answer
+                                    app
+                                      afterAWrite
+                                      app
+                                        Task.map2
+                                        \a, b ->
+                                          prim str_append
+                                            a
+                                            b
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            "a"
+                                          app
+                                            say
+                                            "the first ran"
+                                        app
+                                          Task.fail
+                                          "second"
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      answer
+                                      app
+                                        Task.map2
+                                        \a, b ->
+                                          prim str_append
+                                            a
+                                            b
+                                        app
+                                          Task.fail
+                                          "first"
+                                        app
+                                          Task.fail
+                                          "second"
+                                  app
+                                    answer
+                                    app
+                                      Task.map2
+                                      \a, b ->
+                                        prim str_append
+                                          a
+                                          b
+                                      app
+                                        Task.fail
+                                        "first"
+                                      app
+                                        Task.map
+                                        \$0 ->
+                                          "b"
+                                        app
+                                          say
+                                          "the second ran"
+                      in
+                        let
+                          $n0 =
+                            app
+                              Task.succeed
+                              \a, b, c, d ->
+                                app
+                                  String.join
+                                  ","
+                                  array
+                                    a
+                                    b
+                                    c
+                                    d
+                          $n1 =
+                            app
+                              Task.andMap
+                              app
+                                Task.succeed
+                                "a"
+                          $n2 =
+                            app
+                              $n1
+                              $n0
+                          $n3 =
+                            app
+                              Task.andMap
+                              app
+                                later
+                                "b"
+                          $n4 =
+                            app
+                              $n3
+                              $n2
+                          $n5 =
+                            app
+                              Task.andMap
+                              app
+                                Task.succeed
+                                "c"
+                          $n6 =
+                            app
+                              $n5
+                              $n4
+                          $n7 =
+                            app
+                              Task.andMap
+                              app
+                                Task.succeed
+                                "d"
+                          applied =
+                            app
+                              $n7
+                              $n6
+                          $q59 =
+                            app
+                              Task.succeed
+                              0i32
+                          $q60 =
+                            app
+                              Array.range
+                              1i32
+                              12i32
+                          left =
+                            app
+                              Case.foldlHelp$q62
+                              $q59
+                              $q60
+                              0i32
+                              prim arr_length
+                                $q60
+                          $q74 =
+                            app
+                              later
+                              0i32
+                          $q75 =
+                            app
+                              Array.range
+                              1i32
+                              12i32
+                          right =
+                            app
+                              Case.foldlHelp$q77
+                              $q74
+                              $q75
+                              0i32
+                              prim arr_length
+                                $q75
+                          folded =
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  answer
+                                  applied
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    answer
+                                    app
+                                      Task.map
+                                      String.fromInt
+                                      right
+                                app
+                                  answer
+                                  app
+                                    Task.map
+                                    String.fromInt
+                                    left
+                        in
+                          let
+                            settled =
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    answer
+                                    app
+                                      Task.map2
+                                      \a, b ->
+                                        prim str_append
+                                          a
+                                          b
+                                      app
+                                        Task.succeed
+                                        "a"
+                                      app
+                                        Task.succeed
+                                        "b"
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      answer
+                                      app
+                                        Task.map2
+                                        \a, b ->
+                                          app
+                                            String.fromFloat
+                                            prim f64_sub
+                                              a
+                                              b
+                                        app
+                                          later
+                                          1.5f64
+                                        app
+                                          Task.succeed
+                                          0.25f64
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        answer
+                                        app
+                                          Task.map2
+                                          \a, b ->
+                                            app
+                                              String.fromFloat
+                                              prim f64_sub
+                                                a
+                                                b
+                                          app
+                                            Task.succeed
+                                            1.5f64
+                                          app
+                                            later
+                                            0.25f64
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          answer
+                                          app
+                                            Task.map2
+                                            \a, b ->
+                                              let
+                                                $n8 =
+                                                  prim i32_sub
+                                                    a
+                                                    b
+                                              in
+                                                let
+                                                  $m0 =
+                                                    prim i32_lt
+                                                      $n8
+                                                      0i32
+                                                in
+                                                  case
+                                                    $m0
+                                                  of
+                                                    Basics.True#0 ->
+                                                      let
+                                                        $n9 =
+                                                          app
+                                                            String.intDigits
+                                                            $n8
+                                                      in
+                                                        prim str_append
+                                                          "-"
+                                                          $n9
+                                                    Basics.False#1 ->
+                                                      app
+                                                        String.intDigits
+                                                        prim i32_neg
+                                                          $n8
+
+                                            app
+                                              later
+                                              10i32
+                                            app
+                                              Task.succeed
+                                              3i32
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            answer
+                                            app
+                                              Task.map2
+                                              \a, b ->
+                                                let
+                                                  $n10 =
+                                                    prim i32_sub
+                                                      a
+                                                      b
+                                                in
+                                                  let
+                                                    $m1 =
+                                                      prim i32_lt
+                                                        $n10
+                                                        0i32
+                                                  in
+                                                    case
+                                                      $m1
+                                                    of
+                                                      Basics.True#0 ->
+                                                        let
+                                                          $n11 =
+                                                            app
+                                                              String.intDigits
+                                                              $n10
+                                                        in
+                                                          prim str_append
+                                                            "-"
+                                                            $n11
+                                                      Basics.False#1 ->
+                                                        app
+                                                          String.intDigits
+                                                          prim i32_neg
+                                                            $n10
+
+                                              app
+                                                Task.succeed
+                                                10i32
+                                              app
+                                                later
+                                                3i32
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            app
+                                              answer
+                                              app
+                                                Task.map2
+                                                \a, b ->
+                                                  let
+                                                    $n12 =
+                                                      prim str_append
+                                                        ","
+                                                        b
+                                                  in
+                                                    prim str_append
+                                                      a
+                                                      $n12
+                                                app
+                                                  later
+                                                  "later"
+                                                app
+                                                  Task.succeed
+                                                  "settled"
+                                          app
+                                            answer
+                                            app
+                                              Task.map2
+                                              \a, b ->
+                                                let
+                                                  $n13 =
+                                                    prim str_append
+                                                      ","
+                                                      b
+                                                in
+                                                  prim str_append
+                                                    a
+                                                    $n13
+                                              app
+                                                Task.succeed
+                                                "settled"
+                                              app
+                                                later
+                                                "later"
+                          in
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  section
+                                  "killed"
+                                  killed
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    section
+                                    "concurrently"
+                                    concurrently
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      section
+                                      "folded"
+                                      folded
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        section
+                                        "failing"
+                                        failing
+                                    app
+                                      section
+                                      "settled"
+                                      settled
+

@@ -915,6 +915,29 @@ task_rows() ->
                                     geng_prim:task_succeed(1),
                                     geng_prim:task_succeed(2)))
         end),
+    %% D606 · A settled argument needs no scope (m3-sweep.md §SW15): each
+    %% shortcut, and a failure second, which keeps it.
+    row("task_map2: a value second, the first still to run", {ok, 3},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_map2(fun(A) -> fun(B) -> A + B end end,
+                                    geng_prim:task_map(fun(V) -> V end, geng_prim:task_succeed(1)),
+                                    geng_prim:task_succeed(2)))
+        end),
+    row("task_map2: a failure first is the answer", {error, nope},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_map2(fun(A) -> fun(B) -> A + B end end,
+                                    geng_prim:task_fail(nope),
+                                    geng_prim:task_succeed(2)))
+        end),
+    row("task_map2: a failure second, the first still to run", {error, nope},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_map2(fun(A) -> fun(B) -> A + B end end,
+                                    geng_prim:task_map(fun(V) -> V end, geng_prim:task_succeed(1)),
+                                    geng_prim:task_fail(nope)))
+        end),
 
     %% D477 · `task_map` is a node of its own, stepped in each of the
     %% scheduler's four walks: before a task's first wait (`quick`), in a tree

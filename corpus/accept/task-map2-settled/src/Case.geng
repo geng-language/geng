@@ -1,0 +1,119 @@
+module Case exposing (run)
+
+{-| D606: `map2` with a settled argument needs no scope (§SW15). Each row is
+one of the shortcuts, and what it answers is what the two-task scope answered.
+
+Two rows assert what runs, which the shortcut has to keep: when the first
+argument fails, the second is never run, and when the second fails, the first
+has already run until it waits. No row asserts the order two running tasks
+write in (P7), which is the one thing the shortcut changes: the other side now
+runs in the `map2`'s own process, before a sibling the scope would have
+queued it behind.
+
+The numbers are `Int`s and `Float`s as well as `String`s, since natively a
+settled value is a slot of its own shape.
+-}
+
+import Process
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        answer : Task String String -> Task Never {}
+        answer task =
+            task
+                |> Task.andThen (\text -> say ("answer: " ++ text))
+                |> Task.onError (\error -> say ("caught: " ++ error))
+
+        yield : Task x {}
+        yield =
+            Process.sleep 0 |> Task.onError never
+
+        later : a -> Task x a
+        later value =
+            yield |> Task.map (\_ -> value)
+
+        blocked : Task x {}
+        blocked =
+            Process.sleep 5000 |> Task.onError never
+
+        settled : Task Never {}
+        settled =
+            answer (Task.map2 (\a b -> a ++ "," ++ b) (Task.succeed "settled") (later "later"))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ "," ++ b) (later "later") (Task.succeed "settled")))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> String.fromInt (a - b)) (Task.succeed 10) (later 3)))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> String.fromInt (a - b)) (later 10) (Task.succeed 3)))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> String.fromFloat (a - b)) (Task.succeed 1.5) (later 0.25)))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> String.fromFloat (a - b)) (later 1.5) (Task.succeed 0.25)))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ b) (Task.succeed "a") (Task.succeed "b")))
+
+        -- Stock's write holds the stream until a later turn, and a second write
+        -- in the same turn is lost (core#114), so a row whose first task was
+        -- cancelled while it wrote waits a turn before saying how it ended.
+        afterAWrite : Task String a -> Task String a
+        afterAWrite task =
+            task |> Task.onError (\error -> yield |> Task.andThen (\_ -> Task.fail error))
+
+        failing : Task Never {}
+        failing =
+            answer (Task.map2 (\a b -> a ++ b) (Task.fail "first") (say "the second ran" |> Task.map (\_ -> "b")))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ b) (Task.fail "first") (Task.fail "second")))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ b) (say "the first ran" |> Task.map (\_ -> "a")) (Task.fail "second") |> afterAWrite))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ b) (Task.succeed "a") (later "b" |> Task.andThen Task.fail)))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ b) (later "a" |> Task.andThen Task.fail) (Task.succeed "b")))
+
+        folded : Task Never {}
+        folded =
+            let
+                left =
+                    Array.foldl (\i acc -> Task.map2 (\a b -> a * 3 + b) acc (Task.succeed i)) (Task.succeed 0) (Array.range 1 12)
+
+                right =
+                    Array.foldl (\i acc -> Task.map2 (\a b -> a + b * 2) (Task.succeed i) acc) (later 0) (Array.range 1 12)
+
+                applied =
+                    Task.succeed (\a b c d -> String.join "," [ a, b, c, d ])
+                        |> Task.andMap (Task.succeed "a")
+                        |> Task.andMap (later "b")
+                        |> Task.andMap (Task.succeed "c")
+                        |> Task.andMap (Task.succeed "d")
+            in
+            answer (left |> Task.map String.fromInt)
+                |> Task.andThen (\_ -> answer (right |> Task.map String.fromInt))
+                |> Task.andThen (\_ -> answer applied)
+
+        concurrently : Task Never {}
+        concurrently =
+            Task.concurrent
+                [ Task.map2 (\a _ -> a) (Task.succeed "settled first") (say "inside" |> Task.map (\_ -> "x"))
+                , Task.map2 (\_ b -> b) (later "x") (Task.succeed "settled second")
+                ]
+                |> Task.map (String.join ",")
+                |> answer
+
+        killed : Task Never {}
+        killed =
+            Process.spawn
+                (Task.map2 (\a _ -> a)
+                    (Task.succeed {})
+                    (blocked |> Task.andThen (\_ -> say "ran on"))
+                )
+                |> Task.andThen (\id -> yield |> Task.andThen (\_ -> Process.kill id))
+                |> Task.andThen (\_ -> say "kill answered")
+    in
+    section "settled" settled
+        |> Task.andThen (\_ -> section "failing" failing)
+        |> Task.andThen (\_ -> section "folded" folded)
+        |> Task.andThen (\_ -> section "concurrently" concurrently)
+        |> Task.andThen (\_ -> section "killed" killed)

@@ -745,7 +745,8 @@ child's success means:
 The first settle wins, on success or failure, which is D109. A timeout that
 fails is what wins a `race` against work. `concurrent []` is SUCCEED `[]`
 without a scope, and `race` cannot be given no tasks (D110). `map2` is
-`concurrent` of two, then the function. `task-race` and `task-combinators` pin
+`concurrent` of two, then the function, unless an argument is already settled
+(D606, `m3-sweep.md` §SW15). `task-race` and `task-combinators` pin
 these.
 
 The scope is a BINDING whose start function spawns one process per child, each

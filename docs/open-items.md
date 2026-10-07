@@ -6775,9 +6775,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Decided 2026-10-06 as D599 (§SW12.4): programs reserve nothing; the
       user sets `ERL_FLAGS="+MMscs 1024"` or more for heaps past about 1 GB,
       and the BEAM's release notes say so (entry below).*
-- [ ] **`Task.map2` spawns on every target** (§SW12.2 item 6): a two-task
+- [x] **`Task.map2` spawns on every target** (§SW12.2 item 6): a two-task
       `concurrent` per call, so a fold of `map2` keeps N scopes. Fix: a
       `map` when either argument is settled, or one child rather than two.
+      *Built 2026-10-07 as D606 (§SW15): a `succeed` on either side is a
+      `map` of the other, and a `fail` first is that failure, on every
+      target. A `fail` second keeps the scope. `map2-fold` at 1,024,000 takes
+      0.50 s natively, 0.63 on node and 0.87 on the BEAM, where it took 1.48,
+      7.15 and 12.4. One child rather than two when neither side is settled
+      is not built, since no measured shape needs it.*
 - [ ] **Native: small objects are wide** (§SW12.2 item 7): a 128-byte
       `geng_task` for every node; about 88 bytes for a short string, from
       `fromInt`'s digit-by-digit appends and a 32-byte minimum buffer;
