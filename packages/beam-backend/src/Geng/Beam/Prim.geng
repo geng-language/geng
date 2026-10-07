@@ -216,8 +216,46 @@ inlined how name args =
                 [ width, "mul" ] ->
                     arith width "*"
 
+                [ "str", "eq" ] ->
+                    -- D608: two binaries are `=:=`, and a string in two parts
+                    -- may equal a binary or another split elsewhere, which
+                    -- `str_eq` compares.
+                    let
+                        x =
+                            how.fresh ++ "a"
+
+                        y =
+                            how.fresh ++ "b"
+
+                        both =
+                            "{" ++ x ++ ", " ++ y ++ "}"
+                    in
+                    Just
+                        ("case {"
+                            ++ a
+                            ++ ", "
+                            ++ b
+                            ++ "} of "
+                            ++ both
+                            ++ " when erlang:is_binary("
+                            ++ x
+                            ++ "), erlang:is_binary("
+                            ++ y
+                            ++ ") -> "
+                            ++ x
+                            ++ " =:= "
+                            ++ y
+                            ++ "; "
+                            ++ both
+                            ++ " -> geng_prim:str_eq("
+                            ++ x
+                            ++ ", "
+                            ++ y
+                            ++ ") end"
+                        )
+
                 [ width, "eq" ] ->
-                    if Array.member width [ "i32", "i64", "u32", "u64", "str" ] then
+                    if Array.member width [ "i32", "i64", "u32", "u64" ] then
                         Just ("(" ++ op "=:=" ++ ")")
 
                     else

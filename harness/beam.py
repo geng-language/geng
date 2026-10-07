@@ -387,6 +387,15 @@ def compile_runtime(verbose: bool) -> None:
     WORK.mkdir(parents=True, exist_ok=True)
     for beam in WORK.glob("*.beam"):
         beam.unlink()
+    # Every build emits `geng_limits` with its own T (D609); the rules run
+    # under the least, which is what a program with no long literal pattern
+    # has.
+    limits = WORK / "geng_limits.erl"
+    limits.write_text(
+        "-module(geng_limits).\n-export([str_parts_from/0]).\n"
+        "-spec str_parts_from() -> pos_integer().\nstr_parts_from() -> 64.\n"
+    )
+    sources.append(limits)
     cmd = [tool("erlc"), *ERLC, "-o", str(WORK), *[str(s) for s in sources]]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if verbose or proc.returncode != 0:
@@ -745,8 +754,9 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
     forms = 0
     problems: list[str] = []
     for module in sorted(out.glob("*.erl")):
-        # `geng_main` is the one emitted module with no Geng source behind it.
-        if module.name == "geng_main.erl":
+        # `geng_main` and `geng_limits` (D609) are the emitted modules with no
+        # Geng source behind them.
+        if module.name in ("geng_main.erl", "geng_limits.erl"):
             continue
         lines = module.read_text().split("\n")
         index = 0

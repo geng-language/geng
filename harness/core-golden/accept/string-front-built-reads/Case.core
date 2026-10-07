@@ -1,0 +1,1023 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+ends : (String.String -> String.String)
+ends =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          s
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            String.takeFirst
+            6i32
+            s
+          app
+            String.$i$Appendable$String$append
+            "…"
+            app
+              String.takeLast
+              6i32
+              s
+
+flat : (String.String -> String.String)
+flat =
+  \s ->
+    app
+      String.fromArray
+      app
+        String.toArray
+        s
+
+fromBack : (String.String -> Array.Array Char.Char)
+fromBack =
+  \s ->
+    case
+      app
+        String.popLast
+        s
+    of
+      (Maybe.Just#0 { last = last, rest = rest }) ->
+        app
+          Array.pushLast
+          last
+          app
+            Case.fromBack
+            rest
+      Maybe.Nothing#1 ->
+        array
+
+
+fromFront : (String.String -> Array.Array Char.Char)
+fromFront =
+  \s ->
+    case
+      app
+        String.popFirst
+        s
+    of
+      (Maybe.Just#0 { first = first, rest = rest }) ->
+        app
+          Array.pushFirst
+          first
+          app
+            Case.fromFront
+            rest
+      Maybe.Nothing#1 ->
+        array
+
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \a ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromInt
+        a
+
+matched : (String.String -> String.String)
+matched =
+  \s ->
+    case
+      s
+    of
+      "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+        "the 80-byte literal"
+      "abcdefghijabcdefghijabcdefghijabcdefghij" ->
+        "the 40-byte literal"
+      _ ->
+        "neither"
+
+
+matchedInside : (Maybe.Maybe String.String -> String.String)
+matchedInside =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij") ->
+        "the 80-byte literal, inside Just"
+      (Maybe.Just#0 _) ->
+        "another, inside Just"
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+order : (Basics.Order -> String.String)
+order =
+  \o ->
+    case
+      o
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+piece : (Basics.Int -> String.String)
+piece =
+  \i ->
+    case
+      app
+        Basics.$i$Num$Int$sub
+        i
+        app
+          Basics.$i$Num$Int$mul
+          app
+            Basics.$i$Integral$Int$idiv
+            i
+            4i32
+          4i32
+    of
+      0i32 ->
+        "a"
+      1i32 ->
+        "é"
+      2i32 ->
+        "€"
+      _ ->
+        "😀"
+
+
+bothEnds : (Basics.Int -> String.String)
+bothEnds =
+  \n ->
+    app
+      Array.foldl
+      \i, acc ->
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.piece
+            i
+          app
+            String.$i$Appendable$String$append
+            acc
+            app
+              Case.piece
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+      ""
+      app
+        Array.range
+        1i32
+        n
+
+fromFrontOnly : (Basics.Int -> String.String)
+fromFrontOnly =
+  \n ->
+    app
+      Array.foldl
+      \i, acc ->
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.piece
+            i
+          acc
+      ""
+      app
+        Array.range
+        1i32
+        n
+
+keyed : Dict.Dict String.String Basics.Int
+keyed =
+  app
+    Array.foldl
+    \i, d ->
+      app
+        witapp
+          Dict.set
+          String.$i$Ord$String
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            i
+          app
+            Case.fromFrontOnly
+            40i32
+        i
+        d
+    Dict.empty
+    app
+      Array.range
+      1i32
+      50i32
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, value ->
+    record
+      .name =
+        name
+      .value =
+        value
+
+slices : (String.String -> String.String)
+slices =
+  \s ->
+    app
+      String.join
+      "|"
+      app
+        Array.map
+        \i ->
+          app
+            String.slice
+            i
+            app
+              Basics.$i$Num$Int$add
+              i
+              3i32
+            s
+        app
+          Array.range
+          0i32
+          app
+            String.count
+            s
+
+step : (Char.Char, Basics.Int -> Basics.Int)
+step =
+  \c, h ->
+    let
+      n =
+        app
+          Basics.$i$Num$Int$add
+          app
+            Basics.$i$Num$Int$mul
+            h
+            31i32
+          app
+            Char.toCode
+            c
+    in
+      app
+        Basics.$i$Num$Int$sub
+        n
+        app
+          Basics.$i$Num$Int$mul
+          app
+            Basics.$i$Integral$Int$idiv
+            n
+            1000003i32
+          1000003i32
+
+tens : (Basics.Int -> String.String)
+tens =
+  \n ->
+    app
+      Array.foldl
+      \$0, acc ->
+        app
+          String.$i$Appendable$String$append
+          "abcdefghij"
+          acc
+      ""
+      app
+        Array.range
+        1i32
+        n
+
+thenBack : (Basics.Int, String.String -> String.String)
+thenBack =
+  \n, s ->
+    app
+      Array.foldl
+      \i, acc ->
+        app
+          String.$i$Appendable$String$append
+          acc
+          app
+            Case.piece
+            app
+              Basics.$i$Num$Int$add
+              i
+              2i32
+      s
+      app
+        Array.range
+        1i32
+        n
+
+yesNo : (Basics.Bool -> String.String)
+yesNo =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
+
+readings : (String.String, String.String -> Array.Array { name : String.String, value : String.String })
+readings =
+  \name, s ->
+    let
+      f =
+        app
+          Case.flat
+          s
+    in
+      let
+        same =
+          \wit $w0 ->
+            \what, g ->
+              app
+                Case.row
+                app
+                  String.$i$Appendable$String$append
+                  name
+                  app
+                    String.$i$Appendable$String$append
+                    ", "
+                    what
+                app
+                  Case.yesNo
+                  app
+                    access .eq
+                      $w0
+                    app
+                      g
+                      s
+                    app
+                      g
+                      f
+      in
+        array
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", ends"
+            app
+              Case.ends
+              s
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", bytes"
+            app
+              String.fromInt
+              app
+                Bytes.length
+                app
+                  Bytes.fromString
+                  s
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", through bytes and back"
+            app
+              Case.yesNo
+              app
+                witapp
+                  Maybe.$i$Eq$Maybe$eq
+                  String.$i$Eq$String
+                app
+                  Bytes.toString
+                  app
+                    Bytes.fromString
+                    s
+                Maybe.Just#0
+                  f
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", equal to its copy"
+            app
+              Case.yesNo
+              case
+                app
+                  String.$i$Eq$String$eq
+                  s
+                  f
+              of
+                Basics.True#0 ->
+                  app
+                    String.$i$Eq$String$eq
+                    f
+                    s
+                Basics.False#1 ->
+                  Basics.False#1
+
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", compared with its copy"
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.order
+                app
+                  String.$i$Ord$String$compare
+                  s
+                  f
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.order
+                  app
+                    String.$i$Ord$String$compare
+                    f
+                    s
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "every slice"
+            Case.slices
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "from the front"
+            \x ->
+              app
+                String.fromArray
+                app
+                  Case.fromFront
+                  x
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "from the back"
+            \x ->
+              app
+                String.fromArray
+                app
+                  Case.fromBack
+                  x
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "reversed"
+            String.reverse
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "foldl"
+            \x ->
+              app
+                String.fromInt
+                app
+                  String.foldl
+                  Case.step
+                  7i32
+                  x
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "foldr"
+            \x ->
+              app
+                String.fromInt
+                app
+                  String.foldr
+                  Case.step
+                  7i32
+                  x
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "split on €"
+            \x ->
+              app
+                String.join
+                "/"
+                app
+                  String.split
+                  "€"
+                  x
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "replaced"
+            app
+              String.replace
+              "😀a"
+              "<>"
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "as JSON"
+            \x ->
+              app
+                Json.Encode.encode
+                0i32
+                app
+                  Json.Encode.string
+                  x
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "upper"
+            String.toUpper
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "indices of €é"
+            \x ->
+              app
+                Case.ints
+                app
+                  String.indices
+                  "€é"
+                  x
+          app
+            witapp
+              same
+              String.$i$Eq$String
+            "first and last €"
+            \x ->
+              app
+                Case.ints
+                app
+                  Array.mapAndKeepJust
+                  Basics.identity
+                  array
+                    app
+                      String.firstIndexOf
+                      "€"
+                      x
+                    app
+                      String.lastIndexOf
+                      "€"
+                      x
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", how many €é"
+            app
+              String.fromInt
+              app
+                Array.length
+                app
+                  String.indices
+                  "€é"
+                  s
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", contains, starts, ends"
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.yesNo
+                app
+                  String.contains
+                  "😀€éa"
+                  s
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.yesNo
+                    app
+                      String.startsWith
+                      app
+                        String.takeFirst
+                        5i32
+                        f
+                      s
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Case.yesNo
+                      app
+                        String.endsWith
+                        app
+                          String.takeLast
+                          5i32
+                          f
+                        s
+          app
+            Case.row
+            app
+              String.$i$Appendable$String$append
+              name
+              ", the middle"
+            app
+              String.slice
+              app
+                Basics.$i$Num$Int$sub
+                app
+                  Basics.$i$Integral$Int$idiv
+                  app
+                    String.count
+                    s
+                  2i32
+                3i32
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Integral$Int$idiv
+                  app
+                    String.count
+                    s
+                  2i32
+                3i32
+              s
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    both =
+      app
+        Case.bothEnds
+        60i32
+  in
+    let
+      digits =
+        app
+          Array.foldl
+          \$0, acc ->
+            app
+              String.$i$Appendable$String$append
+              "0"
+              acc
+          "1"
+          app
+            Array.range
+            1i32
+            80i32
+    in
+      let
+        front =
+          app
+            Case.fromFrontOnly
+            120i32
+      in
+        let
+          differsFirst =
+            app
+              String.$i$Appendable$String$append
+              "b"
+              app
+                String.dropFirst
+                1i32
+                front
+        in
+          let
+            differsLast =
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.dropLast
+                  1i32
+                  front
+                "b"
+          in
+            let
+              longer =
+                app
+                  String.$i$Appendable$String$append
+                  front
+                  "a"
+            in
+              let
+                missing =
+                  app
+                    Basics.apR
+                    app
+                      Array.range
+                      1i32
+                      50i32
+                    app
+                      Array.keepIf
+                      \i ->
+                        app
+                          witapp
+                            Basics.notEqual
+                            witapp
+                              Maybe.$i$Eq$Maybe
+                              Basics.$i$Eq$Int
+                          app
+                            witapp
+                              Dict.get
+                              String.$i$Ord$String
+                            app
+                              Case.flat
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  String.fromInt
+                                  i
+                                app
+                                  Case.fromFrontOnly
+                                  40i32
+                            Case.keyed
+                          Maybe.Just#0
+                            i
+              in
+                let
+                  mixed =
+                    app
+                      Case.thenBack
+                      40i32
+                      app
+                        Case.fromFrontOnly
+                        60i32
+                in
+                  let
+                    zeros =
+                      app
+                        Array.foldl
+                        \$0, acc ->
+                          app
+                            String.$i$Appendable$String$append
+                            "0"
+                            acc
+                        "42"
+                        app
+                          Array.range
+                          1i32
+                          70i32
+                  in
+                    app
+                      Array.$i$Appendable$Array$append
+                      app
+                        Case.readings
+                        "from the front"
+                        front
+                      app
+                        Array.$i$Appendable$Array$append
+                        app
+                          Case.readings
+                          "at both ends"
+                          both
+                        app
+                          Array.$i$Appendable$Array$append
+                          app
+                            Case.readings
+                            "from the front, then the back"
+                            mixed
+                          array
+                            app
+                              Case.row
+                              "a different first character"
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  Case.order
+                                  app
+                                    String.$i$Ord$String$compare
+                                    differsFirst
+                                    front
+                                app
+                                  String.$i$Appendable$String$append
+                                  " "
+                                  app
+                                    Case.yesNo
+                                    app
+                                      String.$i$Eq$String$eq
+                                      differsFirst
+                                      front
+                            app
+                              Case.row
+                              "a different last character"
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  Case.order
+                                  app
+                                    String.$i$Ord$String$compare
+                                    differsLast
+                                    front
+                                app
+                                  String.$i$Appendable$String$append
+                                  " "
+                                  app
+                                    Case.yesNo
+                                    app
+                                      String.$i$Eq$String$eq
+                                      differsLast
+                                      front
+                            app
+                              Case.row
+                              "one character longer"
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  Case.order
+                                  app
+                                    String.$i$Ord$String$compare
+                                    longer
+                                    front
+                                app
+                                  String.$i$Appendable$String$append
+                                  " "
+                                  app
+                                    Case.yesNo
+                                    app
+                                      String.$i$Eq$String$eq
+                                      longer
+                                      front
+                            app
+                              Case.row
+                              "itself twice"
+                              app
+                                Case.ends
+                                app
+                                  String.$i$Appendable$String$append
+                                  front
+                                  front
+                            app
+                              Case.row
+                              "both ends, twice"
+                              app
+                                Case.ends
+                                app
+                                  String.$i$Appendable$String$append
+                                  both
+                                  both
+                            app
+                              Case.row
+                              "80 bytes from the front"
+                              app
+                                Case.matched
+                                app
+                                  Case.tens
+                                  8i32
+                            app
+                              Case.row
+                              "40 bytes from the front"
+                              app
+                                Case.matched
+                                app
+                                  Case.tens
+                                  4i32
+                            app
+                              Case.row
+                              "90 bytes from the front"
+                              app
+                                Case.matched
+                                app
+                                  Case.tens
+                                  9i32
+                            app
+                              Case.row
+                              "80 bytes, inside Just"
+                              app
+                                Case.matchedInside
+                                Maybe.Just#0
+                                  app
+                                    Case.tens
+                                    8i32
+                            app
+                              Case.row
+                              "90 bytes, inside Just"
+                              app
+                                Case.matchedInside
+                                Maybe.Just#0
+                                  app
+                                    Case.tens
+                                    9i32
+                            app
+                              Case.row
+                              "keys built from the front, all found by a copy"
+                              case
+                                app
+                                  Array.isEmpty
+                                  missing
+                              of
+                                Basics.True#0 ->
+                                  "yes"
+                                Basics.False#1 ->
+                                  app
+                                    Case.ints
+                                    missing
+
+                            app
+                              Case.row
+                              "keys built from the front, first and last"
+                              app
+                                String.join
+                                " "
+                                app
+                                  Array.map
+                                  app
+                                    String.takeFirst
+                                    4i32
+                                  app
+                                    Array.keepIf
+                                    \k ->
+                                      case
+                                        app
+                                          String.$i$Eq$String$eq
+                                          k
+                                          app
+                                            Maybe.withDefault
+                                            ""
+                                            app
+                                              Array.first
+                                              app
+                                                Dict.keys
+                                                Case.keyed
+                                      of
+                                        Basics.True#0 ->
+                                          Basics.True#0
+                                        Basics.False#1 ->
+                                          app
+                                            String.$i$Eq$String$eq
+                                            k
+                                            app
+                                              Maybe.withDefault
+                                              ""
+                                              app
+                                                Array.last
+                                                app
+                                                  Dict.keys
+                                                  Case.keyed
+
+                                    app
+                                      Dict.keys
+                                      Case.keyed
+                            app
+                              Case.row
+                              "a number built from the front"
+                              app
+                                Case.yesNo
+                                app
+                                  witapp
+                                    Maybe.$i$Eq$Maybe$eq
+                                    Basics.$i$Eq$Float
+                                  app
+                                    String.toFloat
+                                    app
+                                      String.$i$Appendable$String$append
+                                      "0."
+                                      digits
+                                  Maybe.Just#0
+                                    1.0e-81f64
+                            app
+                              Case.row
+                              "an integer built from the front"
+                              app
+                                Maybe.withDefault
+                                "-"
+                                app
+                                  Maybe.map
+                                  String.fromInt
+                                  app
+                                    String.toInt
+                                    app
+                                      String.$i$Appendable$String$append
+                                      "-"
+                                      zeros
+                            app
+                              Case.row
+                              "the string itself"
+                              both
+

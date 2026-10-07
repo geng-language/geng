@@ -10,6 +10,7 @@ module Geng.Beam.Inbound exposing
     , believed
     , check
     , conversion
+    , convertedOut
     , empty
     , functions
     , holdsCollection
@@ -1221,10 +1222,12 @@ render type_ =
 
 
 {-| What a value Geng hands Erlang costs: nothing, or a call to a function of
-the value that answers Erlang's shape for it. Only a `Dict` and a `Set` have a
+the value that answers Erlang's shape for it. A `Dict` and a `Set` have a
 shape of their own going out (D420): a map from each key to its value, and a
-map from each member to `[]`, `sets`' version 2 shape. Anything that holds
-neither goes out as it is.
+map from each member to `[]`, `sets`' version 2 shape. A `String` goes out as
+one binary, which a string in two parts is made into (D610, geng-lang
+`m3-sweep.md` §SW17.6). Anything that holds none of the three goes out as it
+is.
 -}
 type Out
     = Kept
@@ -1234,11 +1237,27 @@ type Out
 {-| The conversion for a type, made if this module has none yet. -}
 outward : Types -> Core.Type -> State -> Result String { out : Out, state : State }
 outward types type_ state =
-    if holdsCollection types Set.empty type_ then
+    if stringType type_ then
+        Ok { out = Converted "geng_prim:str_flat", state = state }
+
+    else if convertedOut types Set.empty type_ then
         outMade types type_ state
 
     else
         Ok { out = Kept, state = state }
+
+
+stringType : Core.Type -> Bool
+stringType type_ =
+    when type_ is
+        Core.TForall f ->
+            stringType f.body
+
+        Core.TCon c ->
+            isString c.name
+
+        _ ->
+            False
 
 
 {-| A conversion applied to a value, as an Erlang expression. -}
@@ -1270,10 +1289,25 @@ function holds none either: what it answers goes out only when Erlang calls
 it, and that is its caller's to convert.
 -}
 holdsCollection : Types -> Set String -> Core.Type -> Bool
-holdsCollection types seen type_ =
+holdsCollection =
+    holdsWhere (\name -> isDict name || isSet name)
+
+
+{-| Whether a value of the type goes out converted: whether it holds a `Dict`,
+a `Set` or a `String` (D610). A `String` changes no `-spec`, since what it is
+made into is the binary the spec already says, so `holdsCollection` is what
+decides a spec.
+-}
+convertedOut : Types -> Set String -> Core.Type -> Bool
+convertedOut =
+    holdsWhere (\name -> isDict name || isSet name || isString name)
+
+
+holdsWhere : (Core.QualName -> Bool) -> Types -> Set String -> Core.Type -> Bool
+holdsWhere wanted types seen type_ =
     when type_ is
         Core.TForall f ->
-            holdsCollection types seen f.body
+            holdsWhere wanted types seen f.body
 
         Core.TVar _ ->
             False
@@ -1282,17 +1316,17 @@ holdsCollection types seen type_ =
             False
 
         Core.TRecord r ->
-            Array.any (\f -> holdsCollection types seen f.type_) r.fields
+            Array.any (\f -> holdsWhere wanted types seen f.type_) r.fields
 
         Core.TCon c ->
-            if isDict c.name || isSet c.name then
+            if wanted c.name then
                 True
 
             else if scalar c.name /= Nothing || believed c.name then
                 False
 
             else if isArray c.name then
-                Array.any (holdsCollection types seen) c.args
+                Array.any (holdsWhere wanted types seen) c.args
 
             else
                 let
@@ -1311,7 +1345,7 @@ holdsCollection types seen type_ =
                                         |> Array.foldl (\pair acc -> Dict.set pair.p pair.a acc) Dict.empty
                             in
                             Array.any
-                                (\ctor -> Array.any (\t -> holdsCollection types (Set.set k seen) (substitute bound t)) ctor.fields)
+                                (\ctor -> Array.any (\t -> holdsWhere wanted types (Set.set k seen) (substitute bound t)) ctor.fields)
                                 decl.ctors
 
                         Nothing ->
@@ -1469,6 +1503,12 @@ outMany types list state =
         )
         (Ok { outs = [], state = state })
         list
+
+
+{-| A `String`, which goes out made one binary (D610). -}
+isString : Core.QualName -> Bool
+isString name =
+    name.home.package == "core" && name.home.module_ == "String" && name.name == "String"
 
 
 isDict : Core.QualName -> Bool

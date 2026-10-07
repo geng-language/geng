@@ -650,6 +650,163 @@ str_rows() ->
         fun() -> geng_prim:str_utf8_valid(<<16#80>>) end),
     ok.
 
+
+%% ---- StrOp in two parts (D608, geng-lang m3-sweep.md §SW17) ------------------
+%%
+%% A string of at least `geng_limits:str_parts_from()` bytes may be
+%% `{gs, Rev, Back}`, the bytes before the split reversed. Each reader is held
+%% to its own answer on the one binary, with the split at every character
+%% boundary of a text of one-, two-, three- and four-byte characters, so that
+%% every window, search and step crosses it somewhere. `harness/beam.py`
+%% compiles a `geng_limits` of 64 beside this.
+
+-define(PARTS_TEXT, <<"a", 16#C3, 16#A9, 16#E2, 16#82, 16#AC, 16#F0, 16#9F, 16#98, 16#80,
+                      "ab", 16#C3, 16#A9, 16#E2, 16#82, 16#AC, "abc", 16#F0, 16#9F, 16#98, 16#80,
+                      16#C3, 16#A9, "aa", 16#E2, 16#82, 16#AC, 16#E2, 16#82, 16#AC, "ab", 16#F0, 16#9F, 16#98, 16#80,
+                      "xyz", 16#C3, 16#A9, 16#C3, 16#A9, "a", 16#F0, 16#9F, 16#98, 16#80, "ab",
+                      16#E2, 16#82, 16#AC, "abcdefgh", 16#F0, 16#9F, 16#98, 16#80, 16#C3, 16#A9, "ij">>).
+
+parts_rev(B) -> erlang:list_to_binary(lists:reverse(erlang:binary_to_list(B))).
+
+parts_at(Flat, K) ->
+    <<Front:K/binary, Back/binary>> = Flat,
+    {gs, parts_rev(Front), Back}.
+
+%% The offsets of every character boundary, the end included.
+parts_bounds(Flat) -> parts_bounds(Flat, 0, []).
+parts_bounds(<<>>, At, Acc) -> lists:reverse([At | Acc]);
+parts_bounds(<<C/utf8, Rest/binary>>, At, Acc) -> parts_bounds(Rest, At + byte_size(<<C/utf8>>), [At | Acc]).
+
+%% Each reader says which questions it is asked, by its own arity of offsets.
+questions({offsets, _}, _Flat, Bounds) -> Bounds;
+questions({pairs, _}, _Flat, Bounds) -> [{I, J} || I <- Bounds, J <- Bounds, I =< J];
+questions({needles, Needles, _}, _Flat, Bounds) -> [{N, At} || N <- Needles, At <- [-1 | Bounds] ++ [1000]];
+questions({whole, _}, _Flat, _Bounds) -> [whole].
+
+ask({offsets, F}) -> fun(S, Q) -> F(S, Q) end;
+ask({pairs, F}) -> fun(S, {I, J}) -> F(S, I, J) end;
+ask({needles, _, F}) -> fun(S, {N, At}) -> F(S, N, At) end;
+ask({whole, F}) -> fun(S, whole) -> F(S) end.
+
+%% `ok`, or the first split and question where the two forms disagree.
+parts_check(Kind) -> parts_agree(?PARTS_TEXT, Kind).
+
+parts_agree(Flat, Kind) ->
+    Ask = ask(Kind),
+    Bounds = parts_bounds(Flat),
+    Bad = [{K, Q, Want, Got}
+           || K <- Bounds,
+              Q <- questions(Kind, Flat, Bounds),
+              Want <- [Ask(Flat, Q)],
+              Got <- [Ask(parts_at(Flat, K), Q)],
+              Want =/= Got],
+    case Bad of
+        [] -> ok;
+        [First | _] -> First
+    end.
+
+parts_needles() ->
+    [<<"a">>, <<"ab">>, <<16#C3, 16#A9>>, <<16#F0, 16#9F, 16#98, 16#80, "ab">>,
+     <<16#E2, 16#82, 16#AC, 16#E2, 16#82, 16#AC>>, <<"xyz", 16#C3, 16#A9>>, <<"q">>,
+     <<"abc", 16#F0, 16#9F, 16#98, 16#80, 16#C3, 16#A9, "aa">>, ?PARTS_TEXT].
+
+str_parts_rows() ->
+    Fold = fun(C) -> fun(Acc) -> [C | Acc] end end,
+    row("two parts: str_length and str_end", ok,
+        fun() -> parts_check({whole, fun(S) -> {geng_prim:str_length(S), geng_prim:str_end(S)} end}) end),
+    row("two parts: str_flat and str_to_utf8 are the one binary", ok,
+        fun() -> parts_check({whole, fun(S) -> {geng_prim:str_flat(S), geng_prim:str_to_utf8(S)} end}) end),
+    row("two parts: str_foldl and str_foldr", ok,
+        fun() -> parts_check({whole, fun(S) -> {geng_prim:str_foldl(S, [], Fold), geng_prim:str_foldr(S, [], Fold)} end}) end),
+    row("two parts: str_slice of every range", ok,
+        fun() -> parts_check({pairs, fun(S, I, J) -> geng_prim:str_slice(S, I, J) end}) end),
+    row("two parts: str_slice answers one binary", true,
+        fun() -> erlang:is_binary(geng_prim:str_slice(parts_at(?PARTS_TEXT, 20), 3, 50)) end),
+    row("two parts: the text is past T", true, fun() -> byte_size(?PARTS_TEXT) >= 64 end),
+    row("two parts: str_next, str_prev and str_char_at at every boundary", ok,
+        fun() ->
+            parts_check({offsets, fun(S, At) ->
+                End = geng_prim:str_end(S),
+                {if At < End -> {geng_prim:str_next(S, At), geng_prim:str_char_at(S, At)}; true -> none end,
+                 if At > 0 -> geng_prim:str_prev(S, At); true -> none end}
+            end})
+        end),
+    row("two parts: str_offset_to_index at every boundary", ok,
+        fun() -> parts_check({offsets, fun(S, At) -> geng_prim:str_offset_to_index(S, At) end}) end),
+    row("two parts: str_find from every offset", ok,
+        fun() -> parts_check({needles, parts_needles(), fun(S, N, At) -> geng_prim:str_find(S, N, At) end}) end),
+    row("two parts: str_find_last from every offset", ok,
+        fun() -> parts_check({needles, parts_needles(), fun(S, N, At) -> geng_prim:str_find_last(S, N, At) end}) end),
+    row("two parts: a needle in two parts is found", 0,
+        fun() -> geng_prim:str_find(?PARTS_TEXT, parts_at(?PARTS_TEXT, 7), 0) end),
+    row("two parts: str_eq and str_cmp against the one binary and each other split", ok,
+        fun() ->
+            parts_check({offsets, fun(S, K) ->
+                Other = parts_at(?PARTS_TEXT, K),
+                {geng_prim:str_eq(S, Other), geng_prim:str_cmp(S, Other), geng_prim:str_cmp(Other, S)}
+            end})
+        end),
+    %% A difference at every offset, each way, and a string one byte longer.
+    row("two parts: str_cmp and str_eq find a difference at every offset", ok,
+        fun() ->
+            parts_check({offsets, fun(S, At) ->
+                Len = byte_size(?PARTS_TEXT),
+                case At < Len of
+                    false -> none;
+                    true ->
+                        <<P:At/binary, _, R/binary>> = ?PARTS_TEXT,
+                        Low = <<P/binary, 0, R/binary>>,
+                        High = <<P/binary, 255, R/binary>>,
+                        Long = <<?PARTS_TEXT/binary, "a">>,
+                        [{geng_prim:str_cmp(S, X), geng_prim:str_cmp(X, S), geng_prim:str_eq(S, X)}
+                         || X <- [Low, High, Long, parts_at(Low, At), parts_at(High, Len - At)]]
+                end
+            end})
+        end),
+    %% Every way to append, by its result: the bytes are the two operands', a
+    %% short result is one binary, and a long one is whichever form says so.
+    row("two parts: str_append of every form to every form", ok,
+        fun() ->
+            Pieces = [<<>>, <<"a">>, <<16#F0, 16#9F, 16#98, 16#80>>, binary:copy(<<"bc">>, 40)],
+            Forms = fun(B) ->
+                [B | [parts_at(B, K) || byte_size(B) >= 64, K <- parts_bounds(B)]]
+            end,
+            Bad = [{A, B, Got}
+                   || X <- Pieces ++ [?PARTS_TEXT], Y <- Pieces ++ [?PARTS_TEXT],
+                      A <- Forms(X), B <- Forms(Y),
+                      Got <- [geng_prim:str_append(A, B)],
+                      geng_prim:str_flat(Got) =/= <<X/binary, Y/binary>>
+                          orelse (byte_size(X) + byte_size(Y) < 64 andalso not erlang:is_binary(Got))],
+            case Bad of [] -> ok; [First | _] -> First end
+        end),
+    row("two parts: a piece before a long binary makes two parts", {gs, <<"a">>, binary:copy(<<"b">>, 70)},
+        fun() -> geng_prim:str_append(<<"a">>, binary:copy(<<"b">>, 70)) end),
+    row("two parts: below 64 bytes it is one binary", <<"a", (binary:copy(<<"b">>, 62))/binary>>,
+        fun() -> geng_prim:str_append(<<"a">>, binary:copy(<<"b">>, 62)) end),
+    row("two parts: a short binary before a long one is reversed into the front",
+        {gs, <<"ba">>, binary:copy(<<"c">>, 70)},
+        fun() -> geng_prim:str_append(<<"ab">>, binary:copy(<<"c">>, 70)) end),
+    row("two parts: a long binary before a short one is one binary",
+        <<(binary:copy(<<"c">>, 70))/binary, "ab">>,
+        fun() -> geng_prim:str_append(binary:copy(<<"c">>, 70), <<"ab">>) end),
+    %% A string built from the front a character at a time, then from the
+    %% back, then shared: the one it came from is unchanged by both.
+    row("two parts: two strings made from one at the front leave it as it was", ok,
+        fun() ->
+            Base = lists:foldl(fun(I, Acc) -> geng_prim:str_append(integer_to_binary(I rem 10), Acc) end, <<>>, lists:seq(1, 200)),
+            Before = geng_prim:str_flat(Base),
+            One = geng_prim:str_append(<<"1">>, Base),
+            Two = geng_prim:str_append(<<"2">>, Base),
+            Three = geng_prim:str_append(Base, <<"3">>),
+            Four = geng_prim:str_append(Base, <<"4">>),
+            case {geng_prim:str_flat(One), geng_prim:str_flat(Two), geng_prim:str_flat(Three), geng_prim:str_flat(Four), geng_prim:str_flat(Base)} of
+                {<<"1", Before/binary>>, <<"2", Before/binary>>, <<Before:200/binary, "3">>, <<Before:200/binary, "4">>, Before} -> ok;
+                Other -> Other
+            end
+        end),
+    row("two parts: f64_from_decimal of a long one", 1.0,
+        fun() -> geng_prim:f64_from_decimal(parts_at(<<"1.", (binary:copy(<<"0">>, 80))/binary>>, 1)) end).
+
 %% ---- ArrOp -------------------------------------------------------------------
 %%
 %% C7: an `Array` is a flat Erlang tuple, so `arr_get` is `element/2` and the
@@ -1037,6 +1194,7 @@ main() ->
     f32_rows(),
     conv_rows(),
     str_rows(),
+    str_parts_rows(),
     arr_rows(),
     bytes_rows(),
     tr_rows(),

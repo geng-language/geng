@@ -78,6 +78,12 @@
          str_to_utf8/1, str_from_utf8/1, str_utf8_valid/1,
          str_end/1, str_find/3, str_find_last/3, str_offset_to_index/2,
          str_next/2, str_prev/2, str_char_at/2]).
+%% D610: a `String` made one binary, for `Outbound`'s walk and the runtime.
+-export([str_flat/1]).
+
+%% What a Geng `String` is here, which the emitted `-spec`s name (D608).
+-type str() :: binary() | {gs, binary(), binary()}.
+-export_type([str/0]).
 
 %% ArrOp, all 7, and BytesOp's 8 live of 12: `bytes_append`, `bytes_cmp`,
 %% `bytes_to_array` and `bytes_from_array` keep their codes with no type.
@@ -732,6 +738,8 @@ f64_from_words(H, L) ->
 %% `1.0e400` raises and `1.0e-400` answers `0.0`, both of which were measured
 %% rather than assumed, so the `catch` is the infinity and nothing else --
 %% which is what `Number("1e400")` answers.
+f64_from_decimal({gs, _, _} = S) ->
+    f64_from_decimal(str_flat(S));
 f64_from_decimal(S) ->
     {Sign, Rest} =
         case S of
@@ -786,18 +794,36 @@ digits_or_zero(D) -> D.
 
 %% -- StrOp -------------------------------------------------------------------
 %%
-%% §Z2: a `String` is a **UTF-8 binary**, and D206's group takes and gives an
-%% *opaque offset* -- a code unit offset on JavaScript and **a byte offset
-%% here** (§Z3). That is the one place in the whole table where the two
-%% backends do not answer the same number, and it is by design: a codepoint
-%% index exists only at D8's public API, converted once by
-%% `str_offset_to_index`, because counting codepoints on every call is what
-%% §Z2 measured at a minute per 500 KB of Greek.
+%% §Z2: a `String` is **UTF-8**, and D206's group takes and gives an *opaque
+%% offset* -- a code unit offset on JavaScript and **a byte offset here**
+%% (§Z3). That is the one place in the whole table where the two backends do
+%% not answer the same number, and it is by design: a codepoint index exists
+%% only at D8's public API, converted once by `str_offset_to_index`, because
+%% counting codepoints on every call is what §Z2 measured at a minute per
+%% 500 KB of Greek.
+%%
+%% D608 (geng-lang `m3-sweep.md` §SW17): the bytes are one binary, or two
+%% parts, `{gs, Rev, Back}`, where `Back` is the bytes from some split onwards
+%% and `Rev` is the bytes before it, *reversed*. OTP writes an append into the
+%% spare room after a binary that is the latest result of an append, and a
+%% binary has no room before it; so `acc ++ piece` was linear and
+%% `piece ++ acc` copied `acc` every time. In two parts a prepend is an append
+%% to `Rev`, and gets the same reuse. Nothing here flattens a string to read
+%% it, because a term cannot keep its flattening: every reader reads the two
+%% parts where they are, and only the ones that are linear anyway
+%% (`str_foldl`, `str_foldr`, `str_to_utf8`) make the one binary first.
+%%
+%% D609: a string shorter than `geng_limits:str_parts_from()` bytes is always
+%% one binary. That is 64, or one more than the program's longest string
+%% literal in a pattern, which the emitter writes: a literal pattern is a
+%% binary pattern, and a two-part string, being longer, is never equal to it.
+%% `str_slice` always answers one binary. D610: a `String` leaving Geng is made
+%% one binary by `str_flat/1`, in `Outbound`'s walk.
 %%
 %% What UTF-8 buys, and it is most of this group:
 %%
-%%   * `str_to_utf8` and `str_from_utf8` are the **identity**, where JavaScript
-%%     pays a `TextEncoder` and a `TextDecoder`.
+%%   * `str_to_utf8` and `str_from_utf8` are the **identity** on a binary,
+%%     where JavaScript pays a `TextEncoder` and a `TextDecoder`.
 %%   * `str_cmp` is `memcmp`, because UTF-8's byte order *is* codepoint order --
 %%     where JavaScript needs §T13's guarded scan, its `<` being code unit order
 %%     and the two differing wherever a surrogate is involved.
@@ -816,30 +842,128 @@ digits_or_zero(D) -> D.
 %% or from `str_end`, so it is on a character boundary by construction, which
 %% is the precondition the decoding ones are written to.
 
-str_length(S) -> codepoints_in(S, 0).
+%% Below this a result is one binary without asking `geng_limits`.
+-define(STR_SMALL, 64).
+%% The first window a search or a comparison in two parts reads, doubled at
+%% each miss.
+-define(STR_WINDOW, 16).
+%% `rev/1` reverses at most this many bytes as one integer.
+-define(REV_CHUNK, 32768).
 
-str_append(A, B) -> <<A/binary, B/binary>>.
+%% A character is one lead byte and continuations, and only the lead bytes are
+%% counted, so the order of `Rev` does not matter.
+str_length(S) when erlang:is_binary(S) -> codepoints_in(S, 0);
+str_length({gs, R, K}) -> codepoints_in(R, 0) + codepoints_in(K, 0).
+
+%% Each case writes in place when the part it extends is the latest result of
+%% an append, and copies when it is not, which is the BEAM's own rule. The
+%% shorter operand is the one written: a fold adds to the side its pieces are
+%% on, and a string grown at both ends writes at both. Two binaries make two
+%% parts only when the first is at most a quarter of the second: a fold from
+%% the front is past that after its first few pieces, and before it each copy
+%% costs at most five times its piece, so it is linear either way; a join of
+%% two halves, as `String.repeat` doubles, stays one binary and is read as one.
+%% A string appended to a longer one is copied into one binary, either way
+%% round: no fold does that, and the copy costs what reversing it would.
+str_append(<<>>, B) -> B;
+str_append(A, <<>>) -> A;
+str_append(A, B) when erlang:is_binary(A), erlang:is_binary(B) ->
+    SA = erlang:byte_size(A),
+    Total = SA + erlang:byte_size(B),
+    case SA * 5 =< Total andalso Total >= ?STR_SMALL
+             andalso Total >= geng_limits:str_parts_from() of
+        true -> {gs, rev(A), B};
+        false -> <<A/binary, B/binary>>
+    end;
+str_append(A, {gs, R, K} = B) when erlang:is_binary(A) ->
+    case erlang:byte_size(A) =< str_end(B) of
+        true -> RA = rev(A), {gs, <<R/binary, RA/binary>>, K};
+        false -> FB = str_flat(B), <<A/binary, FB/binary>>
+    end;
+str_append({gs, R, K} = A, B) when erlang:is_binary(B) ->
+    case erlang:byte_size(B) =< str_end(A) of
+        true -> {gs, R, <<K/binary, B/binary>>};
+        false -> FA = str_flat(A), <<FA/binary, B/binary>>
+    end;
+str_append({gs, R1, K1} = A, {gs, R2, K2} = B) ->
+    case str_end(A) =< str_end(B) of
+        true -> RK1 = rev(K1), {gs, <<R2/binary, RK1/binary, R1/binary>>, K2};
+        false -> RR2 = rev(R2), {gs, R1, <<K1/binary, RR2/binary, K2/binary>>}
+    end.
+
+%% The one binary, which is what leaves Geng (D610) and what the linear
+%% readers fold over.
+str_flat(S) when erlang:is_binary(S) -> S;
+str_flat({gs, R, K}) -> RR = rev(R), <<RR/binary, K/binary>>.
 
 %% Precondition: `0 =< From =< To =< str_end`, both on character boundaries.
-str_slice(S, From, To) -> binary:part(S, From, To - From).
+%% Inside this module the offsets may be any bytes, as `cmp_from` and the
+%% searches cut windows, and the answer is then those bytes.
+str_slice(S, From, To) when erlang:is_binary(S) -> binary:part(S, From, To - From);
+str_slice({gs, R, K}, From, To) ->
+    RL = erlang:byte_size(R),
+    if
+        To =< RL, To - From =< ?REV_CHUNK ->
+            Bits = (To - From) * 8,
+            Skip = RL - To,
+            <<_:Skip/binary, V:Bits/little, _/binary>> = R,
+            <<V:Bits/big>>;
+        To =< RL -> rev(binary:part(R, RL - To, To - From));
+        From >= RL -> binary:part(K, From - RL, To - From);
+        true ->
+            Front = rev(binary:part(R, 0, RL - From)),
+            Rest = binary:part(K, 0, To - RL),
+            <<Front/binary, Rest/binary>>
+    end.
 
-str_eq(A, B) -> A =:= B.
+%% Two strings of different sizes are different at once, as they were when
+%% both were binaries; two of one size are compared a window at a time.
+str_eq(A, B) when erlang:is_binary(A), erlang:is_binary(B) -> A =:= B;
+str_eq(A, B) -> str_end(A) =:= str_end(B) andalso cmp_from(A, B, 0, ?STR_WINDOW) =:= 0.
 
 %% UTF-8's byte order is codepoint order, and Erlang's `<` on two binaries is
 %% byte order with a prefix sorting first -- so D8's rule (`m1b-str.md` §T13)
 %% is `memcmp` here and a scan on the other backend.
-str_cmp(A, B) when A =:= B -> 0;
-str_cmp(A, B) when A < B -> -1;
-str_cmp(_, _) -> 1.
+str_cmp(A, B) when erlang:is_binary(A), erlang:is_binary(B) ->
+    if
+        A =:= B -> 0;
+        A < B -> -1;
+        true -> 1
+    end;
+str_cmp(A, B) -> cmp_from(A, B, 0, ?STR_WINDOW).
+
+%% Byte order from offset `P`, a window of `W` bytes of each at a time, the
+%% window doubling, so that the first difference costs about its own offset
+%% however long the strings are.
+cmp_from(A, B, P, W) ->
+    LA = str_end(A) - P,
+    LB = str_end(B) - P,
+    case erlang:min(W, erlang:min(LA, LB)) of
+        0 ->
+            if
+                LA =:= LB -> 0;
+                LA < LB -> -1;
+                true -> 1
+            end;
+        N ->
+            X = str_slice(A, P, P + N),
+            Y = str_slice(B, P, P + N),
+            if
+                X =:= Y -> cmp_from(A, B, P + N, W * 2);
+                X < Y -> -1;
+                true -> 1
+            end
+    end.
 
 %% A continuation is a Geng function of two arguments, so it is applied one at
 %% a time (C3). `/utf8` in a pattern decodes one character, which is the loop
 %% JavaScript writes as `for (var c of s)`.
+str_foldl({gs, _, _} = S, Acc, F) -> str_foldl(str_flat(S), Acc, F);
 str_foldl(<<>>, Acc, _F) -> Acc;
 str_foldl(<<C/utf8, Rest/binary>>, Acc, F) -> str_foldl(Rest, (F(C))(Acc), F).
 
 str_foldr(S, Acc, F) ->
-    lists:foldr(fun(C, A) -> (F(C))(A) end, Acc, codepoints(S)).
+    lists:foldr(fun(C, A) -> (F(C))(A) end, Acc, codepoints(str_flat(S))).
 
 %% An `Array Char` is a tuple of integers (C7, C8).
 %% `unicode:characters_to_binary/1` answers a tuple rather than a binary when
@@ -855,11 +979,11 @@ str_from_codepoints(A) ->
         Other -> erlang:error({geng_crash, {str_from_codepoints, Other}})
     end.
 
-%% `Bytes` is a binary and a `String` is a UTF-8 binary, so these two are the
-%% identity and the whole of the cost is the validity test between them --
-%% which `core` performs, because `str_from_utf8`'s precondition is
+%% `Bytes` is a binary and a `String` is UTF-8, so these two are the identity
+%% on one binary and the whole of the cost is the validity test between them
+%% -- which `core` performs, because `str_from_utf8`'s precondition is
 %% `str_utf8_valid` and `Bytes.toString` asks first.
-str_to_utf8(S) -> S.
+str_to_utf8(S) -> str_flat(S).
 
 str_from_utf8(B) -> B.
 
@@ -874,22 +998,49 @@ str_utf8_valid(B) ->
         _ -> false
     end.
 
-str_end(S) -> erlang:byte_size(S).
+str_end(S) when erlang:is_binary(S) -> erlang:byte_size(S);
+str_end({gs, R, K}) -> erlang:byte_size(R) + erlang:byte_size(K).
 
 %% -1 when absent, as `indexOf` answers. The offsets are clamped the way
 %% JavaScript clamps them, and an empty needle is found at the clamped offset,
 %% because `"abc".indexOf("", 9)` is 3 and `binary:match/3` raises on an empty
-%% pattern instead.
-str_find(S, Needle, From) ->
-    Len = erlang:byte_size(S),
+%% pattern instead. A needle in two parts is made one binary: it is read whole
+%% at every step of the search anyway.
+str_find(S, Needle0, From) ->
+    Needle = str_flat(Needle0),
+    Len = str_end(S),
     At = clamp(From, Len),
     case Needle of
         <<>> ->
             At;
-        _ ->
+        _ when erlang:is_binary(S) ->
             case binary:match(S, Needle, [{scope, {At, Len - At}}]) of
                 nomatch -> -1;
                 {Found, _} -> Found
+            end;
+        _ ->
+            find_from(S, Needle, At, Len, ?STR_WINDOW)
+    end.
+
+%% In `Rev`, a window of starts `P` to `P + W - 1` at a time, the window
+%% doubling, so a match costs about its distance from `P`; past the split,
+%% `binary:match` over `Back` itself.
+find_from({gs, R, K} = S, Needle, P, Len, W) ->
+    RL = erlang:byte_size(R),
+    NL = erlang:byte_size(Needle),
+    if
+        P + NL > Len ->
+            -1;
+        P >= RL ->
+            case binary:match(K, Needle, [{scope, {P - RL, Len - P}}]) of
+                nomatch -> -1;
+                {Found, _} -> Found + RL
+            end;
+        true ->
+            Window = str_slice(S, P, erlang:min(Len, P + W + NL - 1)),
+            case binary:match(Window, Needle) of
+                {Found, _} -> P + Found;
+                nomatch -> find_from(S, Needle, P + W, Len, W * 2)
             end
     end.
 
@@ -897,13 +1048,26 @@ str_find(S, Needle, From) ->
 %% `lastIndexOf` answers and which may end past it. `binary:matches/2` is not
 %% this: it answers non-overlapping matches, so `"aaa"` and `"aa"` would lose
 %% the one at offset 1. This walks forward from the front and keeps the last
-%% one in range, stopping as soon as a match starts past it.
-str_find_last(S, Needle, From) ->
-    Len = erlang:byte_size(S),
+%% one in range, stopping as soon as a match starts past it. In two parts the
+%% same walk runs over a window of starts ending at `From`, the window
+%% doubling as it moves towards the front.
+str_find_last(S, Needle0, From) ->
+    Needle = str_flat(Needle0),
+    Len = str_end(S),
     At = clamp(From, Len),
     case Needle of
         <<>> -> At;
-        _ -> last_match(S, Needle, At, Len, 0, -1)
+        _ when erlang:is_binary(S) -> last_match(S, Needle, At, Len, 0, -1);
+        _ -> last_from(S, Needle, At, Len, ?STR_WINDOW)
+    end.
+
+last_from(S, Needle, At, Len, W) ->
+    Lo = erlang:max(0, At - W + 1),
+    Window = str_slice(S, Lo, erlang:min(Len, At + erlang:byte_size(Needle))),
+    case last_match(Window, Needle, At - Lo, erlang:byte_size(Window), 0, -1) of
+        -1 when Lo =:= 0 -> -1;
+        -1 -> last_from(S, Needle, Lo - 1, Len, W * 2);
+        Found -> Lo + Found
     end.
 
 last_match(S, Needle, Limit, Len, From, Best) when From =< Len ->
@@ -920,33 +1084,76 @@ clamp(N, Len) when N > Len -> Len;
 clamp(N, _Len) -> N.
 
 %% §Z3's one conversion: an offset to the codepoint index D8's API speaks in.
-%% On JavaScript it counts surrogate pairs; here it counts characters.
-str_offset_to_index(S, Offset) -> codepoints_in(binary:part(S, 0, Offset), 0).
+%% On JavaScript it counts surrogate pairs; here it counts characters. The
+%% first `Offset` bytes of a two-part string are the last `Offset` of `Rev`
+%% while they are inside it.
+str_offset_to_index(S, Offset) when erlang:is_binary(S) ->
+    codepoints_in(binary:part(S, 0, Offset), 0);
+str_offset_to_index({gs, R, K}, Offset) ->
+    RL = erlang:byte_size(R),
+    case Offset =< RL of
+        true -> codepoints_in(binary:part(R, RL - Offset, Offset), 0);
+        false -> codepoints_in(R, 0) + codepoints_in(binary:part(K, 0, Offset - RL), 0)
+    end.
 
 %% The width of the sequence that starts at `Offset`, read from its lead byte.
 %% A byte in `[16#80, 16#BF]` is a continuation and cannot start a sequence, so
 %% the second clause is `[16#C0, 16#DF]` and no guard is needed for it.
-str_next(S, Offset) ->
-    case binary:at(S, Offset) of
-        C when C < 16#80 -> Offset + 1;
-        C when C < 16#E0 -> Offset + 2;
-        C when C < 16#F0 -> Offset + 3;
-        _ -> Offset + 4
-    end.
+str_next(S, Offset) -> Offset + width(byte(S, Offset)).
+
+width(C) when C < 16#80 -> 1;
+width(C) when C < 16#E0 -> 2;
+width(C) when C < 16#F0 -> 3;
+width(_) -> 4.
 
 str_prev(S, Offset) -> back_over_continuations(S, Offset - 1).
 
 back_over_continuations(S, At) ->
-    case binary:at(S, At) band 16#C0 of
+    case byte(S, At) band 16#C0 of
         16#80 -> back_over_continuations(S, At - 1);
         _ -> At
     end.
 
+%% The byte at an offset: in `Rev`, mirrored.
+byte(S, At) when erlang:is_binary(S) -> binary:at(S, At);
+byte({gs, R, K}, At) ->
+    RL = erlang:byte_size(R),
+    case At < RL of
+        true -> binary:at(R, RL - 1 - At);
+        false -> binary:at(K, At - RL)
+    end.
+
 %% The sub-binary is a view and not a copy, so this is the decode and nothing
 %% else.
-str_char_at(S, Offset) ->
+str_char_at(S, Offset) when erlang:is_binary(S) ->
     <<_:Offset/binary, C/utf8, _/binary>> = S,
-    C.
+    C;
+str_char_at({gs, R, K}, Offset) ->
+    RL = erlang:byte_size(R),
+    case Offset >= RL of
+        true ->
+            Skip = Offset - RL,
+            <<_:Skip/binary, C/utf8, _/binary>> = K,
+            C;
+        false ->
+            %% A split is always between two characters, since every append
+            %% joins whole strings, so the character is all in `Rev`, its lead
+            %% byte at the mirrored offset and its continuations before it.
+            %% A `String` is valid UTF-8 (D209), so this is the decode alone.
+            At = RL - 1 - Offset,
+            case binary:at(R, At) of
+                B0 when B0 < 16#80 ->
+                    B0;
+                B0 when B0 < 16#E0 ->
+                    ((B0 band 16#1F) bsl 6) bor (binary:at(R, At - 1) band 16#3F);
+                B0 when B0 < 16#F0 ->
+                    ((B0 band 16#0F) bsl 12) bor ((binary:at(R, At - 1) band 16#3F) bsl 6)
+                        bor (binary:at(R, At - 2) band 16#3F);
+                B0 ->
+                    ((B0 band 16#07) bsl 18) bor ((binary:at(R, At - 1) band 16#3F) bsl 12)
+                        bor ((binary:at(R, At - 2) band 16#3F) bsl 6) bor (binary:at(R, At - 3) band 16#3F)
+            end
+    end.
 
 %% A character is one lead byte and zero or more continuation bytes, so
 %% counting characters is counting the bytes that are not continuations --
@@ -958,6 +1165,19 @@ codepoints_in(<<_, Rest/binary>>, N) -> codepoints_in(Rest, N + 1).
 
 codepoints(<<>>) -> [];
 codepoints(<<C/utf8, Rest/binary>>) -> [C | codepoints(Rest)].
+
+%% A binary's bytes in the opposite order, as one integer read little-endian
+%% and written big-endian, which is the fastest of the four ways measured
+%% (`bench/beam-string/`), a chunk at a time past `?REV_CHUNK`.
+rev(B) when erlang:byte_size(B) =< ?REV_CHUNK ->
+    Bits = erlang:bit_size(B),
+    <<X:Bits/little>> = B,
+    <<X:Bits/big>>;
+rev(B) ->
+    erlang:list_to_binary(rev_chunks(B, [])).
+
+rev_chunks(<<C:?REV_CHUNK/binary, Rest/binary>>, Acc) -> rev_chunks(Rest, [rev(C) | Acc]);
+rev_chunks(C, Acc) -> [rev(C) | Acc].
 
 %% -- ArrOp -------------------------------------------------------------------
 %%

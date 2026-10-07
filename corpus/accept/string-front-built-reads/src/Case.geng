@@ -1,0 +1,257 @@
+module Case exposing (results)
+
+import Bytes
+import Dict exposing (Dict)
+import Json.Encode
+
+
+{-| D608: on the BEAM a string past T bytes may be two parts, the front held
+reversed, and every reader reads the parts where they are (§SW17). Every row
+here reads a string built from the front, or at both ends, through one of the
+operations that reads by position, by search, by comparison or whole, and
+holds it to the same operation on a copy made from its characters, which is
+never built that way. The pieces are one, two, three and four bytes, so the
+point where the building changed ends falls between characters of every width.
+
+D609: a string shorter than T, 64 bytes, is always one binary, and T is raised
+past the program's longest literal pattern. The literal below is 80 bytes, so
+this program's T is 81: a built string of 80 bytes is one binary and matches
+it, and one of 81 does not.
+
+D610: the strings the rows show leave the program through `Console.write`.
+
+Every string is built at run time by a fold, so that no pass can fold it into
+a literal.
+-}
+
+
+row : String -> String -> { name : String, value : String }
+row name value =
+    { name = name, value = value }
+
+
+piece : Int -> String
+piece i =
+    when i - (i // 4) * 4 is
+        0 ->
+            "a"
+
+        1 ->
+            "é"
+
+        2 ->
+            "€"
+
+        _ ->
+            "😀"
+
+
+{-| The same characters, made with no append: `fromArray` makes them whole. -}
+flat : String -> String
+flat s =
+    String.fromArray (String.toArray s)
+
+
+ends : String -> String
+ends s =
+    String.fromInt (String.count s) ++ " " ++ String.takeFirst 6 s ++ "…" ++ String.takeLast 6 s
+
+
+yesNo : Bool -> String
+yesNo b =
+    if b then
+        "yes"
+
+    else
+        "no"
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"
+
+
+{-| A hash step: what a fold over every character shows in one number. -}
+step : Char -> Int -> Int
+step c h =
+    let
+        n =
+            h * 31 + Char.toCode c
+    in
+    n - (n // 1000003) * 1000003
+
+
+ints : Array Int -> String
+ints a =
+    String.join "," (Array.map String.fromInt a)
+
+
+{-| Every slice of three characters, joined. -}
+slices : String -> String
+slices s =
+    String.join "|" (Array.map (\i -> String.slice i (i + 3) s) (Array.range 0 (String.count s)))
+
+
+{-| The characters, taken one at a time from the front. -}
+fromFront : String -> Array Char
+fromFront s =
+    when String.popFirst s is
+        Just { first, rest } ->
+            Array.pushFirst first (fromFront rest)
+
+        Nothing ->
+            []
+
+
+{-| The characters, taken one at a time from the back. -}
+fromBack : String -> Array Char
+fromBack s =
+    when String.popLast s is
+        Just { last, rest } ->
+            Array.pushLast last (fromBack rest)
+
+        Nothing ->
+            []
+
+
+fromFrontOnly : Int -> String
+fromFrontOnly n =
+    Array.foldl (\i acc -> piece i ++ acc) "" (Array.range 1 n)
+
+
+bothEnds : Int -> String
+bothEnds n =
+    Array.foldl (\i acc -> piece i ++ acc ++ piece (i + 1)) "" (Array.range 1 n)
+
+
+thenBack : Int -> String -> String
+thenBack n s =
+    Array.foldl (\i acc -> acc ++ piece (i + 2)) s (Array.range 1 n)
+
+
+tens : Int -> String
+tens n =
+    Array.foldl (\_ acc -> "abcdefghij" ++ acc) "" (Array.range 1 n)
+
+
+matched : String -> String
+matched s =
+    when s is
+        "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+            "the 80-byte literal"
+
+        "abcdefghijabcdefghijabcdefghijabcdefghij" ->
+            "the 40-byte literal"
+
+        _ ->
+            "neither"
+
+
+matchedInside : Maybe String -> String
+matchedInside m =
+    when m is
+        Just "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij" ->
+            "the 80-byte literal, inside Just"
+
+        Just _ ->
+            "another, inside Just"
+
+        Nothing ->
+            "Nothing"
+
+
+keyed : Dict String Int
+keyed =
+    Array.foldl (\i d -> Dict.set (String.fromInt i ++ fromFrontOnly 40) i d) Dict.empty (Array.range 1 50)
+
+
+readings : String -> String -> Array { name : String, value : String }
+readings name s =
+    let
+        f =
+            flat s
+
+        same what g =
+            row (name ++ ", " ++ what) (yesNo (g s == g f))
+    in
+    [ row (name ++ ", ends") (ends s)
+    , row (name ++ ", bytes") (String.fromInt (Bytes.length (Bytes.fromString s)))
+    , row (name ++ ", through bytes and back") (yesNo (Bytes.toString (Bytes.fromString s) == Just f))
+    , row (name ++ ", equal to its copy") (yesNo (s == f && f == s))
+    , row (name ++ ", compared with its copy") (order (compare s f) ++ " " ++ order (compare f s))
+    , same "every slice" slices
+    , same "from the front" (\x -> String.fromArray (fromFront x))
+    , same "from the back" (\x -> String.fromArray (fromBack x))
+    , same "reversed" String.reverse
+    , same "foldl" (\x -> String.fromInt (String.foldl step 7 x))
+    , same "foldr" (\x -> String.fromInt (String.foldr step 7 x))
+    , same "split on €" (\x -> String.join "/" (String.split "€" x))
+    , same "replaced" (String.replace "😀a" "<>")
+    , same "as JSON" (\x -> Json.Encode.encode 0 (Json.Encode.string x))
+    , same "upper" String.toUpper
+    , same "indices of €é" (\x -> ints (String.indices "€é" x))
+    , same "first and last €" (\x -> ints (Array.mapAndKeepJust identity [ String.firstIndexOf "€" x, String.lastIndexOf "€" x ]))
+    , row (name ++ ", how many €é") (String.fromInt (Array.length (String.indices "€é" s)))
+    , row (name ++ ", contains, starts, ends") (yesNo (String.contains "😀€éa" s) ++ " " ++ yesNo (String.startsWith (String.takeFirst 5 f) s) ++ " " ++ yesNo (String.endsWith (String.takeLast 5 f) s))
+    , row (name ++ ", the middle") (String.slice (String.count s // 2 - 3) (String.count s // 2 + 3) s)
+    ]
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        front =
+            fromFrontOnly 120
+
+        both =
+            bothEnds 60
+
+        mixed =
+            thenBack 40 (fromFrontOnly 60)
+
+        differsFirst =
+            "b" ++ String.dropFirst 1 front
+
+        differsLast =
+            String.dropLast 1 front ++ "b"
+
+        longer =
+            front ++ "a"
+
+        digits =
+            Array.foldl (\_ acc -> "0" ++ acc) "1" (Array.range 1 80)
+
+        zeros =
+            Array.foldl (\_ acc -> "0" ++ acc) "42" (Array.range 1 70)
+
+        missing =
+            Array.range 1 50
+                |> Array.keepIf (\i -> Dict.get (flat (String.fromInt i ++ fromFrontOnly 40)) keyed /= Just i)
+    in
+    readings "from the front" front
+        ++ readings "at both ends" both
+        ++ readings "from the front, then the back" mixed
+        ++ [ row "a different first character" (order (compare differsFirst front) ++ " " ++ yesNo (differsFirst == front))
+           , row "a different last character" (order (compare differsLast front) ++ " " ++ yesNo (differsLast == front))
+           , row "one character longer" (order (compare longer front) ++ " " ++ yesNo (longer == front))
+           , row "itself twice" (ends (front ++ front))
+           , row "both ends, twice" (ends (both ++ both))
+           , row "80 bytes from the front" (matched (tens 8))
+           , row "40 bytes from the front" (matched (tens 4))
+           , row "90 bytes from the front" (matched (tens 9))
+           , row "80 bytes, inside Just" (matchedInside (Just (tens 8)))
+           , row "90 bytes, inside Just" (matchedInside (Just (tens 9)))
+           , row "keys built from the front, all found by a copy" (if Array.isEmpty missing then "yes" else ints missing)
+           , row "keys built from the front, first and last" (String.join " " (Array.map (String.takeFirst 4) (Array.keepIf (\k -> k == Maybe.withDefault "" (Array.first (Dict.keys keyed)) || k == Maybe.withDefault "" (Array.last (Dict.keys keyed))) (Dict.keys keyed))))
+           , row "a number built from the front" (yesNo (String.toFloat ("0." ++ digits) == Just 1.0e-81))
+           , row "an integer built from the front" (Maybe.withDefault "-" (Maybe.map String.fromInt (String.toInt ("-" ++ zeros))))
+           , row "the string itself" both
+           ]

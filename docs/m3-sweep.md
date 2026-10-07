@@ -1199,3 +1199,119 @@ Gilbert took all three leanings.
   longer, so that no program is refused for the length of its literals.
 - **D610: a two-part `String` is flattened in `Outbound`'s walk** (D428), as
   a `Dict` and a `Set` are converted there, and not in each extern's Erlang.
+
+## SW18 · D608, D609, D610 built: a `String` in two parts on the BEAM, 2026-10-07
+
+§SW17.5's steps, in its order.
+
+**The form.** `geng_prim.erl`'s string section holds a `String` as one
+binary or as `{gs, Rev, Back}`. `str_append` has five cases:
+
+- Two binaries make two parts only when the first is at most a quarter of
+  the second, and the result is at least `geng_limits:str_parts_from()`
+  bytes (D609). A fold from the front passes the quarter after its first few
+  pieces. Before that, each copy costs at most five times its piece, so the
+  fold is linear either way. A join of two halves, as `String.repeat`
+  doubles, stays one binary.
+- A binary before two parts is reversed onto the end of `Rev`, and a binary
+  after them is appended to `Back`. The BEAM writes each in place when that
+  part is the latest result of an append, and copies it when it is not.
+- Two parts appended to a longer binary, or a binary longer than the two
+  parts it is put before, make one binary. No fold does this, and the copy
+  costs what reversing would. The first version reversed the whole string
+  into `Rev` instead, and left `String.repeat`'s result read from its slow
+  side (below).
+- Two two-part strings keep the longer one's parts and copy the other into
+  them.
+
+`rev/1` reads a binary as one integer, little-endian, and writes it
+big-endian, 32 KB at a time. That was the fastest of four ways measured: 0.08
+µs at 64 bytes and 32 µs at 64 KB, against 0.29 and 640 for a list reversal.
+
+**The readers read in place.** `str_length` counts lead bytes, which does not
+depend on their order. `str_next`, `str_prev` and `str_offset_to_index` read
+the byte at the mirrored offset. `str_char_at` decodes a character in `Rev`
+from its bytes there. A split always falls between two characters, since
+every append joins whole strings. `str_slice` reads a range in `Rev` as one
+integer, and always answers one binary. `str_find`, `str_find_last`,
+`str_eq` and `str_cmp` take windows of 16 bytes, doubling at each miss, so a
+match or a difference costs about its distance. `str_eq` of two sizes still
+answers at once. `str_foldl`, `str_foldr`, `str_to_utf8` and
+`f64_from_decimal` flatten first, since they read the whole string anyway.
+
+**The emitter.**
+
+- Every build, a library as well as a program, emits `geng_limits.erl`.
+  `partsFrom` walks every binding's patterns with a `children` function that
+  `primsIn` now shares, and answers 64, or one more than the longest string
+  literal in a pattern. The fork's build reserves the name `geng_limits`
+  (compiler, `Terminal/Beam.geng`).
+- `str_eq` stays `=:=` when both operands are binaries, and calls `str_eq`
+  otherwise.
+- A `String` goes out through `geng_prim:str_flat/1` in `Outbound`'s walk
+  (D610). `convertedOut` decides the walk, and `holdsCollection`, still
+  `Dict` and `Set` only, decides the `-spec`, since a flattened string is the
+  `binary()` the spec already says.
+- `Debug.todo`'s message is flattened where it is raised.
+- The `-spec` type of a `String` is `geng_prim:str()`. The four interop
+  cases whose expected `dialyzer` warnings print a `Dict String` node now
+  print the union.
+
+**Held.** `accept/string-front-built-reads` reads strings built from the
+front, at both ends, and from the front then the back. Each is read through
+every kind of reader, against a copy made from its characters. It compares
+them, puts them in a `Dict` and matches them against an 80-byte literal.
+That makes its own T 81, and a 90-byte string still does not match. It
+passes on all eleven targets, before the change as after, and stock passes
+it. Stock's indices are UTF-16 units and its floats print differently, so
+those rows compare with the copy rather than print a number.
+`geng_prim_rules` gains 17 rows, 270 in all. Each reader is held to its
+answer on the one binary, with the split at every character boundary of a
+73-byte text of all four widths. Every append of every form to every form is
+held to its bytes and to staying one binary below 64. `beam.py` compiles a
+`geng_limits` of 64 beside the rules.
+
+**Measured**, with `./sweep.py run --targets beam`. Before is
+`results/2026-10-07-47087d40-beam-strings-before.tsv`, HEAD without the
+change, built and swept for this; `string-build`'s before is
+`2026-10-06-2a1bd6da08.tsv` and §SW16. After is
+`2026-10-07-47087d40-beam-strings-after.tsv`. Net times:
+
+| BEAM | before, 1,024,000 | before, 4,096,000 | after, 1,024,000 | after, 4,096,000 |
+|---|---|---|---|---|
+| `append-acc-last` (`piece ++ acc`) | 9.79 s | timeout | 0.37 s | 1.72 s |
+| `pushFirst` | 9.53 s | timeout | 0.37 s | 2.00 s |
+| `wrap` | 5.3 s | 81.9 s | 0.38 s | 2.01 s |
+| `append-acc-first` (`acc ++ piece`) | 0.30 s | 1.32 s | 0.32 s | 1.35 s |
+| `pushLast` | 0.31 s | 1.47 s | 0.31 s | 1.40 s |
+| `json` `encode-string` | 0.18 s | 0.71 s | 0.17 s | 0.76 s |
+| `json` `decode-string` | 0.19 s | 0.75 s | 0.23 s | 0.93 s |
+| `string-parser` `chompWhile` | 0.65 s | 3.72 s | 0.63 s | 3.68 s |
+| `string-parser` `loop` | 10.8 s | cap | 10.6 s | cap |
+
+The three front-building series are linear. Node takes 0.38 to 0.43 s at
+4,096,000, so the BEAM is now within five times of node there, as it is on
+the series that build from the back.
+
+**What it costs.** `decode-string` is 20% slower. Its input is `"\"" ++
+String.repeat …`, two parts with a one-byte front, and every character the
+decoder reads pays the test for the form. Reading one character at a time
+(`bench/beam-string/` beside a binary of 1,200,001 bytes):
+
+| per character | one binary | two parts, read in `Back` | two parts, read in `Rev` |
+|---|---|---|---|
+| `str_next` | 13.8 ms | 18.1 ms | 17.3 ms |
+| `str_char_at` | 29.4 ms | 36.7 ms | 32.0 ms |
+| a one-character `str_slice` | 32.4 ms | 46.1 ms | 55.2 ms |
+| `str_find` of the next quote | 43.4 ms | 47.7 ms | 70.0 ms |
+
+The first versions of `str_char_at` and of `str_append`'s fourth case cost
+more than this. `str_char_at` built a binary to decode from, at 97 ms in
+`Rev`. `str_append` reversed `String.repeat`'s doubling into `Rev`, and that
+showed as `encode-string` and `decode-string` at twice their time. The
+first sweep found both, and the table is after both fixes. Appending to a
+binary costs about 5 ns more per call for the extra clauses: 19.6 ms for a
+million appends, against 14.8. `string-scan` and the other `json` series did
+not move.
+
+Nothing native or JavaScript changed.

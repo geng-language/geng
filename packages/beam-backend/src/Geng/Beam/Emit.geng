@@ -18,7 +18,8 @@ which is the module `erl -s` enters.
 is a map keyed by its fields' own atoms; a constructor is a tuple headed by its
 name as an atom, and a bare atom when it has no fields, which makes a `Bool`
 Erlang's own `true` and `false`; an `Array` is a flat tuple; a `String` is a
-UTF-8 binary; a `Char` is its codepoint. What this module decides is how an
+UTF-8 binary, or two parts once it is long (D608, geng-lang `m3-sweep.md`
+§SW17); a `Char` is its codepoint. What this module decides is how an
 expression is written down.
 
 **Three things about the Erlang.** It is emitted as text rather than built as a
@@ -46,6 +47,7 @@ so that the two backends make the same program out of the same Core.
 
 -}
 
+import Bytes
 import Dict exposing (Dict)
 import Float32
 import Geng.Beam.Erl as Erl
@@ -128,6 +130,7 @@ emitWith direct linked =
     in
     { files =
         Array.map (\m -> m.file) emitted
+            |> Array.pushLast (limitsFile program)
             |> (\files ->
                     if Array.length program.mains == 0 then
                         files
@@ -235,89 +238,168 @@ reached program =
 
 primsIn : Core.Expr -> Set UInt32 -> Set UInt32
 primsIn e found =
-    let
-        each =
-            Array.foldl primsIn
+    Array.foldl primsIn
+        (when e.node is
+            Core.EPrim p ->
+                Set.set p.op found
 
-        binds =
-            Array.foldl (\b acc -> primsIn b.value acc)
+            _ ->
+                found
+        )
+        (children e)
+
+
+{-| The expressions directly inside one, every kind of node, so that a walk
+over a program is the node it cares about and this.
+-}
+children : Core.Expr -> Array Core.Expr
+children e =
+    let
+        values =
+            Array.map (\b -> b.value)
     in
     when e.node is
         Core.EPrim p ->
-            each (Set.set p.op found) p.args
+            p.args
 
         Core.EVar _ ->
-            found
+            []
 
         Core.EGlobal _ ->
-            found
+            []
 
         Core.ELit _ ->
-            found
+            []
 
         Core.ELam l ->
-            primsIn l.body found
+            [ l.body ]
 
         Core.EApp a ->
-            each (primsIn a.fn found) a.args
+            Array.pushFirst a.fn a.args
 
         Core.ELet l ->
-            primsIn l.body (binds found l.binds)
+            Array.pushLast l.body (values l.binds)
 
         Core.ELetRec l ->
-            primsIn l.body (binds found l.binds)
+            Array.pushLast l.body (values l.binds)
 
         Core.ECase c ->
-            Array.foldl (\alt acc -> primsIn alt.body acc)
-                (when c.fallback is
-                    Just f ->
-                        primsIn f (primsIn c.scrutinee found)
+            Array.pushFirst c.scrutinee (Array.map (\alt -> alt.body) c.alts)
+                ++ (when c.fallback is
+                        Just f ->
+                            [ f ]
 
-                    Nothing ->
-                        primsIn c.scrutinee found
-                )
-                c.alts
+                        Nothing ->
+                            []
+                   )
 
         Core.ECtor c ->
-            each found c.args
+            c.args
 
         Core.ERecord r ->
-            Array.foldl (\f acc -> primsIn f.value acc) found r.fields
+            Array.map (\f -> f.value) r.fields
 
         Core.EUpdate u ->
-            Array.foldl (\f acc -> primsIn f.value acc) (primsIn u.base found) u.fields
+            Array.pushFirst u.base (Array.map (\f -> f.value) u.fields)
 
         Core.EAccess a ->
-            primsIn a.base found
+            [ a.base ]
 
         Core.EArray a ->
-            each found a.items
+            a.items
 
         Core.EJoin j ->
-            primsIn j.body (binds found j.binds)
+            Array.pushLast j.body (values j.binds)
 
         Core.EJump j ->
-            each found j.args
+            j.args
 
         Core.ETyLam t ->
-            primsIn t.body found
+            [ t.body ]
 
         Core.ETyApp t ->
-            primsIn t.fn found
+            [ t.fn ]
 
         Core.EWitLam w ->
-            primsIn w.body found
+            [ w.body ]
 
         Core.EWitApp w ->
-            each (primsIn w.fn found) w.args
+            Array.pushFirst w.fn w.args
 
         Core.ECrash crash ->
             when crash is
                 Core.Todo todo ->
-                    primsIn todo.message found
+                    [ todo.message ]
 
                 _ ->
-                    found
+                    []
+
+
+-- HOW LONG A STRING STAYS ONE BINARY
+
+
+{-| D609 (geng-lang `m3-sweep.md` §SW17.6): the size in bytes from which
+`geng_prim:str_append` may answer a `String` in two parts. A string literal in
+a pattern is emitted as a binary pattern, which a two-part string never
+matches; that is right only while the two-part string is longer than the
+literal. So it is 64, or one more than the longest such literal the program
+has, which no program is refused for.
+-}
+partsFrom : Link.Program -> Int
+partsFrom program =
+    program.bindings
+        |> Array.foldl (\b acc -> longestLiteralIn b.bind.value acc) 63
+        |> (\longest -> longest + 1)
+
+
+longestLiteralIn : Core.Expr -> Int -> Int
+longestLiteralIn e longest =
+    Array.foldl longestLiteralIn
+        (when e.node is
+            Core.ECase c ->
+                Array.foldl (\alt acc -> longestLiteralOf alt.pattern acc) longest c.alts
+
+            _ ->
+                longest
+        )
+        (children e)
+
+
+longestLiteralOf : Core.Pattern -> Int -> Int
+longestLiteralOf pat longest =
+    when pat is
+        Core.PLit (Core.LString s) ->
+            max longest (Bytes.length (Bytes.fromString s))
+
+        Core.PCtor c ->
+            Array.foldl longestLiteralOf longest c.args
+
+        Core.PRecord r ->
+            Array.foldl (\f acc -> longestLiteralOf f.pattern acc) longest r.fields
+
+        Core.PArray a ->
+            Array.foldl longestLiteralOf longest a.items
+
+        Core.PAs a ->
+            longestLiteralOf a.pattern longest
+
+        _ ->
+            longest
+
+
+{-| `geng_limits`, which every build has, a library as well as a program,
+since `geng_prim` calls it in both.
+-}
+limitsFile : Link.Program -> File
+limitsFile program =
+    { name = "geng_limits"
+    , text =
+        preamble "geng_limits" [ "str_parts_from/0" ] { types = [], exports = [] }
+            ++ "-spec str_parts_from() -> pos_integer().\n"
+            ++ "str_parts_from() ->\n    "
+            ++ String.fromInt (partsFrom program)
+            ++ ".\n"
+    }
 
 
 -- CONTEXT
@@ -1140,7 +1222,7 @@ replyForm ctx at name type_ state =
             Ok { fns = [], state = state }
 
         Just reply ->
-            if Inbound.holdsCollection ctx.types Set.empty reply then
+            if Inbound.convertedOut ctx.types Set.empty reply then
                 Inbound.outward ctx.types reply state
                     |> Result.map
                         (\r ->
@@ -2065,7 +2147,9 @@ expr ctx env e =
                     expr ctx (down "k" env) todo.message
                         |> Result.map
                             (\message ->
-                                "erlang:error({geng_todo, " ++ Erl.binary todo.todo ++ ", " ++ message ++ "})"
+                                -- The message leaves Geng in the crash report,
+                                -- one binary (D610).
+                                "erlang:error({geng_todo, " ++ Erl.binary todo.todo ++ ", geng_prim:str_flat(" ++ message ++ ")})"
                             )
 
                 Core.IncompleteMatch ->

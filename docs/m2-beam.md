@@ -954,7 +954,7 @@ standing sections say the rest. Gathered, with what Geng changes:
 | `Float` | A1 | `float() \| nan \| infinity \| neg_infinity`, every primitive guarding with `is_float/1` and classifying `badarith` |
 | `Float32` | A8 | a float rounded through `<<X:32/float>>`, plus A1's sentinels |
 | `Char` | C8 | an integer codepoint |
-| `String` | §Z2 | a UTF-8 binary; a codepoint index costs a scan |
+| `String` | §Z2, D608 | a UTF-8 binary, or past T bytes two parts `{gs, Rev, Back}` with the front reversed (`m3-sweep.md` §SW17); a codepoint index costs a scan |
 | `Bytes` | R2, F7 | a binary |
 | function arity | C3, prototype §3.6 | the dual entry: `f/N` holds the body, `f/0` answers the curried `fun/1` chain. They cannot collide, because Erlang keys on name *and* arity |
 | `case` | C4 | real `case … of` clauses; the BEAM does not run the decision-tree pass |

@@ -6737,7 +6737,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       writes in place before its right operand as after its left. 0.11 s
       at 4,096,000 for `piece ++ acc`, `pushFirst` and a string grown at
       both ends, where the first two timed out.*
-- [ ] **BEAM: building a `String` from the front is quadratic** (§SW12.2
+- [x] **BEAM: building a `String` from the front is quadratic** (§SW12.2
       item 2, §SW16). A binary extends only at the back, so `piece ++ acc`,
       `String.pushFirst` and `"(" ++ s ++ ")"` copy the accumulator each
       time: `wrap` takes 5.3 s at 1,024,000 and 81.9 s at 4,096,000, against
@@ -6747,7 +6747,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       thousand reads at 1,024,000). The leaning is a string in two parts,
       the front held reversed so a prepend is an append; `wrap` takes 0.24 s
       at 4,096,000 in plain Erlang. Decided the same day as D608–D610
-      (§SW17.6): two parts, T of 64 or more, flattened in `Outbound`.*
+      (§SW17.6): two parts, T of 64 or more, flattened in `Outbound`.
+      Built the same day (§SW18): `piece ++ acc`, `pushFirst` and `wrap`
+      take 1.72 s, 2.00 s and 2.01 s at 4,096,000, where the first two
+      timed out; a string read behind a front costs up to 20% more per
+      character, which `json`'s `decode-string` shows.*
 - [x] **`String.Parser.sequence` is quadratic on every target** (§SW12.2
       item 3): `pushLast` in `sequenceEnd`'s loop. Fix: `Array.Builder`, as
       in compiler-common `841f6e8`. Line 1380 of `Advanced.geng` has the
