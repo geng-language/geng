@@ -1487,3 +1487,22 @@ Read together:
    its own checkpoint.
 3. The register entry closed, with `json` `decode-string`'s gap left in its
    own entry.
+
+### SW19.8 · D611, D612, D613, D614: the decisions, 2026-10-07
+
+Gilbert took all four leanings.
+
+- **D611: natively each task tag has its own layout**, as `tag.patch` has it:
+  a `succeed` or `fail` 24 bytes, an `andThen`, `onError` or `map` 48, and a
+  reader's answer a `succeed` with a flag and the two fields D377 needs.
+- **D612: a `String` of at most 32 bytes whose buffer or block is still
+  young is promoted as one object with its bytes in itself**, views
+  included.
+- **D613: a `String`'s buffer is promoted with its bytes up to `used`**, its
+  front's room kept so that every offset into it still holds.
+- **D614: there is no `fromInt` primitive.** `String.fromInt` stays in Geng.
+
+Gilbert added a thought for later. When native JSON decoding is taken up,
+look at whether simdjson's techniques help: SIMD instructions that find the
+quotes, backslashes and structural characters many bytes at a time. It is
+in the register, beside `decode-string`'s gap.

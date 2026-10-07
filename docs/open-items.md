@@ -6820,6 +6820,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `decode-string` alone. The `fromInt` primitive has no case: native
       `fromInt` is twice node's speed, and its memory was the promoted
       buffer.*
+      *Decided the same day as D611–D614 (§SW19.8): all four leanings.*
+- [ ] **Native: JSON decoding is slower than node** (§SW12.2 item 7,
+      §SW19.3): `json` `decode-string` takes 0.164 s and 94 MB at 4,096,000
+      with §SW19's patches, against node's 0.105 s and 81 MB. The decoder
+      appends a slice for every run between escapes
+      (`Json/Value.geng:800-878`). Gilbert, 2026-10-07: when native JSON
+      decoding is taken up, see whether simdjson's techniques help, with
+      SIMD instructions finding the quotes, backslashes and structural
+      characters many bytes at a time rather than one. Not surveyed.
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt
