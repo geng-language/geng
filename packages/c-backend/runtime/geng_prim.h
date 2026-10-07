@@ -328,30 +328,45 @@ static inline int32_t geng_prim_str_length(void *s) {
 }
 
 /* An append writes in place when the left string ends where its buffer's
- * written bytes end and there is room: every string already made views only
- * bytes before that end, so none of them changes. Otherwise it copies into a
- * buffer with room for as much again, so a run of appends is amortized O(1),
- * which `Json.Encode` building a 100,000-level document needs
- * (`accept/json-deep`, §NA24). */
+ * written bytes end and there is room, or when the right string starts where
+ * its buffer's written bytes start and there is room before them: every string
+ * already made views only written bytes, so none of them changes. Otherwise it
+ * copies into a buffer with room for as much again, so a run of appends is
+ * amortized O(1), which `Json.Encode` building a 100,000-level document needs
+ * (`accept/json-deep`, §NA24). The room is on both sides, three quarters of it
+ * on the side of the shorter operand, which is the side a fold is adding to
+ * (D607, m3-sweep.md §SW16): `piece ++ acc` and `String.pushFirst` as well
+ * as `acc ++ piece`. Each side keeps a quarter, so a string grown at both
+ * ends, `"(" ++ s ++ ")"`, is amortized O(1) as well. */
 static inline void *geng_prim_str_append(void *a, void *b) {
     geng_bytes *x = a;
     geng_bytes *y = b;
     if (x->length == 0) return b;
     if (y->length == 0) return a;
+    if ((int64_t) x->length + y->length > INT32_MAX) geng_crash("String.append: the result is longer than 2^31 - 1 bytes");
     int32_t n = x->length + y->length;
     geng_buffer *buf = x->buffer;
-    uint8_t *start = buf ? (uint8_t *) (buf + 1) : NULL;
+    geng_buffer *ybuf = y->buffer;
     uint8_t *data;
-    if (buf && x->data + x->length == start + buf->used && buf->used + y->length <= buf->capacity) {
-        memcpy(start + buf->used, y->data, (size_t) y->length);
+    if (buf && x->data + x->length == (uint8_t *) (buf + 1) + buf->used && (int64_t) buf->used + y->length <= buf->capacity) {
+        memcpy((uint8_t *) (buf + 1) + buf->used, y->data, (size_t) y->length);
         buf->used += y->length;
         data = x->data;
+    } else if (ybuf && y->data == (uint8_t *) (ybuf + 1) + ybuf->front && x->length <= ybuf->front) {
+        buf = ybuf;
+        buf->front -= x->length;
+        data = (uint8_t *) (buf + 1) + buf->front;
+        memcpy(data, x->data, (size_t) x->length);
     } else {
-        int32_t capacity = n < 16 ? 32 : n * 2;
+        int32_t capacity = n < 16 ? 32 : n > INT32_MAX / 2 ? n : n * 2;
+        int32_t room = capacity - n;
+        int32_t front = x->length < y->length ? room - room / 4 : room / 4;
         buf = geng_alloc_atomic(sizeof *buf + (size_t) capacity, GENG_HEADER_RAW(sizeof *buf + (size_t) capacity));
-        buf->used = n;
+        buf->front = front;
+        buf->used = front + n;
         buf->capacity = capacity;
-        data = (uint8_t *) (buf + 1);
+        buf->pad = 0;
+        data = (uint8_t *) (buf + 1) + front;
         memcpy(data, x->data, (size_t) x->length);
         memcpy(data + x->length, y->data, (size_t) y->length);
     }

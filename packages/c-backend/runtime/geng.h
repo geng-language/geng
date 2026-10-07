@@ -205,9 +205,14 @@ _Noreturn void geng_crash_todo(const char *where, void *message);
  * sees (D488). A literal is a static object the program emits. The bytes a
  * `String` points at are never written; a bytes transient's are, in place, as
  * JavaScript's `DataView` is. */
+/* A growable buffer's bytes are `capacity` long and follow it; the bytes
+ * written are those from `front` up to `used`, with room on both sides of
+ * them (D607, m3-sweep.md §SW16). */
 typedef struct geng_buffer {
+    int32_t front;
     int32_t used;
     int32_t capacity;
+    int32_t pad;
 } geng_buffer;
 
 typedef struct geng_bytes {
@@ -217,8 +222,9 @@ typedef struct geng_bytes {
     uint8_t *data;
     /* The growable buffer the bytes are in, or NULL for a literal or a view
      * that may not extend: `str_append` writes into the space past a
-     * string's end when nothing else has, as the BEAM appends to a binary
-     * (§NA24), so a run of appends to one accumulator is amortized O(1). */
+     * string's end, or before its start, when nothing else has, as the BEAM
+     * appends to a binary (§NA24), so a run of appends to one accumulator is
+     * amortized O(1) from either end (D607). */
     geng_buffer *buffer;
     /* For a view, the start of the block its bytes are in, or NULL where
      * `data` is in this struct, in `buffer` or in a literal. `data` may be

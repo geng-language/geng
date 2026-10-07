@@ -6503,6 +6503,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       Neither case reads `Bytes` or `os`.*
       *2026-10-04, D577's run: both failed again under the ten gates, the
       same rows, and passed with `beam` alone (695 s).*
+      *2026-10-07, D607's run: `otp-state-machine` alone failed again under
+      the ten gates, the same row, and passed with `beam` alone (715 s).*
 - [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
       family of optimisations natively and on JavaScript, never on the BEAM
       and never a complexity contract. The first case is a `Dict` threaded
@@ -6727,10 +6729,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       it in place would leak its chunk, since nothing learns when it dies. No
       probe has measured it; the runtime's own two cases are allocated old
       (D600).
-- [ ] **Native: prepending to a `String` is quadratic** (§SW12.2 item 2).
+- [x] **Native: prepending to a `String` is quadratic** (§SW12.2 item 2).
       `piece ++ acc` and `String.pushFirst`: 25.7 s at 1,024,000 natively,
       0.10 on node. Fix: spare room at the front of `geng_buffer`. The BEAM
       has the same shape (9.8 s), and its fix is separate.
+      *Built 2026-10-07 as D607 (§SW16): room at both ends, and `++`
+      writes in place before its right operand as after its left. 0.11 s
+      at 4,096,000 for `piece ++ acc`, `pushFirst` and a string grown at
+      both ends, where the first two timed out.*
+- [ ] **BEAM: building a `String` from the front is quadratic** (§SW12.2
+      item 2, §SW16). A binary extends only at the back, so `piece ++ acc`,
+      `String.pushFirst` and `"(" ++ s ++ ")"` copy the accumulator each
+      time: `wrap` takes 5.3 s at 1,024,000 and 81.9 s at 4,096,000, against
+      native's 0.11 s and node's 0.43 s. Not surveyed.
 - [x] **`String.Parser.sequence` is quadratic on every target** (§SW12.2
       item 3): `pushLast` in `sequenceEnd`'s loop. Fix: `Array.Builder`, as
       in compiler-common `841f6e8`. Line 1380 of `Advanced.geng` has the

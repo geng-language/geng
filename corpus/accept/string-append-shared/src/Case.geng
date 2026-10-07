@@ -1,0 +1,109 @@
+module Case exposing (results)
+
+{-| D607: natively, `++` writes in place past the end of its left operand or
+before the start of its right one when nothing has written there, and every
+other string over the same buffer views only bytes already written (§SW16).
+
+Each row would fail if a write in place changed a string that already
+existed: two strings made from one by adding at the same end, the one they
+were made from shown after both, and a string appended to itself. The folds
+are the shapes that write in place many times over: from the back, from the
+front, and at both ends. Each fold is shown by its length and its two ends,
+so a long string is a short line.
+
+Every string a row starts from is built at run time by a fold, so that no
+pass can fold it into a literal, which would have no buffer.
+-}
+
+
+row : String -> String -> { name : String, value : String }
+row name value =
+    { name = name, value = value }
+
+
+built : String -> Int -> String
+built piece n =
+    Array.foldl (\_ acc -> acc ++ piece) "" (Array.range 1 n)
+
+
+ends : String -> String
+ends s =
+    String.fromInt (String.count s) ++ " " ++ String.takeFirst 6 s ++ "…" ++ String.takeLast 6 s
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        base =
+            built "ab" 10
+
+        back1 =
+            base ++ "1"
+
+        back2 =
+            base ++ "2"
+
+        front1 =
+            "1" ++ base
+
+        front2 =
+            "2" ++ base
+
+        frontFirst =
+            "x" ++ base
+
+        thenBack =
+            frontFirst ++ "y"
+
+        thenFront =
+            "z" ++ frontFirst
+
+        grownFront =
+            Array.foldl (\i acc -> String.fromInt (i - (i // 10) * 10) ++ acc) "" (Array.range 1 1000)
+
+        frontA =
+            "A" ++ grownFront
+
+        frontB =
+            "B" ++ grownFront
+
+        wide =
+            Array.foldl (\_ acc -> "é" ++ acc ++ "😀") "" (Array.range 1 300)
+
+        wrapped =
+            Array.foldl (\_ acc -> "(" ++ acc ++ ")") "" (Array.range 1 1000)
+
+        pushed =
+            Array.foldl (\i acc -> String.pushFirst (if i - (i // 2) * 2 == 0 then 'λ' else 'a') acc) "" (Array.range 1 1001)
+
+        middle =
+            String.slice 5 15 base
+
+        sliceFront =
+            "<" ++ middle
+
+        sliceBack =
+            middle ++ ">"
+    in
+    [ row "back, first" back1
+    , row "back, second" back2
+    , row "front, first" front1
+    , row "front, second" front2
+    , row "the one both came from" base
+    , row "front, then back" thenBack
+    , row "front, then front again" thenFront
+    , row "the front one after both" frontFirst
+    , row "itself twice" (base ++ base)
+    , row "itself twice, then the original" base
+    , row "built from the front" (ends grownFront)
+    , row "built from the front, then A" (ends frontA)
+    , row "built from the front, then B" (ends frontB)
+    , row "both ends, two and four bytes" (ends wide)
+    , row "wrapped" (ends wrapped)
+    , row "wrapped, balanced" (if String.count (String.replace "(" "" wrapped) == 1000 && String.startsWith "((" wrapped && String.endsWith "))" wrapped then "yes" else "no")
+    , row "pushFirst" (ends pushed)
+    , row "a slice, before" sliceFront
+    , row "a slice, after" sliceBack
+    , row "the slice" middle
+    , row "base at the end" base
+    ]

@@ -119,6 +119,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 | `accept/task-map2-settled` | D606; `m3-sweep.md` §SW15 | passes — stock's answers are the scope's, which is what the case holds the shortcut to |
+| `accept/string-append-shared` | D607; `m3-sweep.md` §SW16 | passes — the rows hold what any target must; natively they hold the in-place writes at both ends |
 | `accept/bitwise-primitives` | C13; `m1b-int.md` §I10 | passes — the same answers through stock's kernel |
 | `accept/sized-integer-widths` | D2, A3–A6, A10, A11; `m1b-int.md` §I13 | skipped on stock — needs D2's types |
 | `accept/sized-to-sized-conversions` | D2, A10, D150, D151; `m1b-int.md` §I14 | skipped on stock — needs D2's types |

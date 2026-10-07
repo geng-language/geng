@@ -1,0 +1,806 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String
+
+ends : (String.String -> String.String)
+ends =
+  \s ->
+    let
+      $n0 =
+        app
+          String.count
+          s
+      $n6 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
+                    $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
+
+    in
+      let
+        $n3 =
+          app
+            String.slice
+            0i32
+            6i32
+            s
+        $n2 =
+          app
+            String.slice
+            -6i32
+            prim str_length
+              s
+            s
+        $n4 =
+          prim str_append
+            "…"
+            $n2
+        $n5 =
+          prim str_append
+            $n3
+            $n4
+        $n7 =
+          prim str_append
+            " "
+            $n5
+      in
+        prim str_append
+          $n6
+          $n7
+
+foldlHelp$q106 : (String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q106 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q109 =
+                    prim arr_get
+                      array
+                      index
+                  $q110 =
+                    acc
+                  $n0 =
+                    prim str_append
+                      $q110
+                      ")"
+                  $q111 =
+                    prim str_append
+                      "("
+                      $n0
+                  $q112 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q111
+                    array
+                    $q112
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q61 : (String.String, String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q61 =
+  \$q62, acc, array, index, len ->
+    join
+      $t0 =
+        \$q62, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q65 =
+                    prim arr_get
+                      array
+                      index
+                  $q66 =
+                    acc
+                  $q67 =
+                    prim str_append
+                      $q66
+                      $q62
+                  $q68 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q62
+                    $q67
+                    array
+                    $q68
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q62
+        acc
+        array
+        index
+        len
+
+built : (String.String, Basics.Int -> String.String)
+built =
+  \piece, n ->
+    let
+      $q59 =
+        app
+          Array.range
+          1i32
+          n
+    in
+      app
+        Case.foldlHelp$q61
+        piece
+        ""
+        $q59
+        0i32
+        prim arr_length
+          $q59
+
+foldlHelp$q73 : (String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q73 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q76 =
+                    prim arr_get
+                      array
+                      index
+                  $q77 =
+                    acc
+                  $n0 =
+                    prim i32_div
+                      $q76
+                      10i32
+                  $n1 =
+                    prim i32_mul
+                      $n0
+                      10i32
+                  $n2 =
+                    prim i32_sub
+                      $q76
+                      $n1
+                  $n4 =
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n2
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n3 =
+                              app
+                                String.intDigits
+                                $n2
+                          in
+                            prim str_append
+                              "-"
+                              $n3
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n2
+
+                  $q78 =
+                    prim str_append
+                      $n4
+                      $q77
+                  $q79 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q78
+                    array
+                    $q79
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q84 : (String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q84 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q87 =
+                    prim arr_get
+                      array
+                      index
+                  $q88 =
+                    acc
+                  $n0 =
+                    prim i32_div
+                      $q87
+                      2i32
+                  $n1 =
+                    prim i32_mul
+                      $n0
+                      2i32
+                  $n2 =
+                    prim i32_sub
+                      $q87
+                      $n1
+                  $n3 =
+                    let
+                      $m0 =
+                        prim i32_eq
+                          $n2
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          char#955
+                        Basics.False#1 ->
+                          char#97
+
+                  $n4 =
+                    array
+                      $n3
+                  $n5 =
+                    prim str_from_codepoints
+                      $n4
+                  $q89 =
+                    prim str_append
+                      $n5
+                      $q88
+                  $q90 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q89
+                    array
+                    $q90
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+foldlHelp$q95 : (String.String, Array.Array Basics.Int, Basics.Int, Basics.Int -> String.String)
+foldlHelp$q95 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q98 =
+                    prim arr_get
+                      array
+                      index
+                  $q99 =
+                    acc
+                  $n0 =
+                    prim str_append
+                      $q99
+                      "😀"
+                  $q100 =
+                    prim str_append
+                      "é"
+                      $n0
+                  $q101 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q100
+                    array
+                    $q101
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n0 =
+      app
+        Array.range
+        1i32
+        10i32
+    base =
+      app
+        Case.foldlHelp$q61
+        "ab"
+        ""
+        $n0
+        0i32
+        prim arr_length
+          $n0
+  in
+    let
+      back1 =
+        prim str_append
+          base
+          "1"
+    in
+      let
+        back2 =
+          prim str_append
+            base
+            "2"
+      in
+        let
+          front1 =
+            prim str_append
+              "1"
+              base
+        in
+          let
+            front2 =
+              prim str_append
+                "2"
+                base
+          in
+            let
+              frontFirst =
+                prim str_append
+                  "x"
+                  base
+            in
+              let
+                $q71 =
+                  app
+                    Array.range
+                    1i32
+                    1000i32
+                grownFront =
+                  app
+                    Case.foldlHelp$q73
+                    ""
+                    $q71
+                    0i32
+                    prim arr_length
+                      $q71
+              in
+                let
+                  frontA =
+                    prim str_append
+                      "A"
+                      grownFront
+                in
+                  let
+                    frontB =
+                      prim str_append
+                        "B"
+                        grownFront
+                  in
+                    let
+                      middle =
+                        app
+                          String.slice
+                          5i32
+                          15i32
+                          base
+                    in
+                      let
+                        $q82 =
+                          app
+                            Array.range
+                            1i32
+                            1001i32
+                        pushed =
+                          app
+                            Case.foldlHelp$q84
+                            ""
+                            $q82
+                            0i32
+                            prim arr_length
+                              $q82
+                      in
+                        let
+                          sliceBack =
+                            prim str_append
+                              middle
+                              ">"
+                        in
+                          let
+                            sliceFront =
+                              prim str_append
+                                "<"
+                                middle
+                          in
+                            let
+                              thenBack =
+                                prim str_append
+                                  frontFirst
+                                  "y"
+                            in
+                              let
+                                thenFront =
+                                  prim str_append
+                                    "z"
+                                    frontFirst
+                              in
+                                let
+                                  $q93 =
+                                    app
+                                      Array.range
+                                      1i32
+                                      300i32
+                                  wide =
+                                    app
+                                      Case.foldlHelp$q95
+                                      ""
+                                      $q93
+                                      0i32
+                                      prim arr_length
+                                        $q93
+                                in
+                                  let
+                                    $q104 =
+                                      app
+                                        Array.range
+                                        1i32
+                                        1000i32
+                                    wrapped =
+                                      app
+                                        Case.foldlHelp$q106
+                                        ""
+                                        $q104
+                                        0i32
+                                        prim arr_length
+                                          $q104
+                                  in
+                                    array
+                                      record
+                                        .name =
+                                          "back, first"
+                                        .value =
+                                          back1
+                                      record
+                                        .name =
+                                          "back, second"
+                                        .value =
+                                          back2
+                                      record
+                                        .name =
+                                          "front, first"
+                                        .value =
+                                          front1
+                                      record
+                                        .name =
+                                          "front, second"
+                                        .value =
+                                          front2
+                                      record
+                                        .name =
+                                          "the one both came from"
+                                        .value =
+                                          base
+                                      record
+                                        .name =
+                                          "front, then back"
+                                        .value =
+                                          thenBack
+                                      record
+                                        .name =
+                                          "front, then front again"
+                                        .value =
+                                          thenFront
+                                      record
+                                        .name =
+                                          "the front one after both"
+                                        .value =
+                                          frontFirst
+                                      let
+                                        $n1 =
+                                          prim str_append
+                                            base
+                                            base
+                                      in
+                                        record
+                                          .name =
+                                            "itself twice"
+                                          .value =
+                                            $n1
+                                      record
+                                        .name =
+                                          "itself twice, then the original"
+                                        .value =
+                                          base
+                                      let
+                                        $n2 =
+                                          app
+                                            Case.ends
+                                            grownFront
+                                      in
+                                        record
+                                          .name =
+                                            "built from the front"
+                                          .value =
+                                            $n2
+                                      let
+                                        $n3 =
+                                          app
+                                            Case.ends
+                                            frontA
+                                      in
+                                        record
+                                          .name =
+                                            "built from the front, then A"
+                                          .value =
+                                            $n3
+                                      let
+                                        $n4 =
+                                          app
+                                            Case.ends
+                                            frontB
+                                      in
+                                        record
+                                          .name =
+                                            "built from the front, then B"
+                                          .value =
+                                            $n4
+                                      let
+                                        $n5 =
+                                          app
+                                            Case.ends
+                                            wide
+                                      in
+                                        record
+                                          .name =
+                                            "both ends, two and four bytes"
+                                          .value =
+                                            $n5
+                                      let
+                                        $n6 =
+                                          app
+                                            Case.ends
+                                            wrapped
+                                      in
+                                        record
+                                          .name =
+                                            "wrapped"
+                                          .value =
+                                            $n6
+                                      let
+                                        $n7 =
+                                          app
+                                            String.count
+                                            app
+                                              String.replace
+                                              "("
+                                              ""
+                                              wrapped
+                                        $n12 =
+                                          let
+                                            $m3 =
+                                              let
+                                                $m2 =
+                                                  prim i32_eq
+                                                    $n7
+                                                    1000i32
+                                              in
+                                                case
+                                                  $m2
+                                                of
+                                                  Basics.True#0 ->
+                                                    let
+                                                      $m1 =
+                                                        app
+                                                          String.startsWith
+                                                          "(("
+                                                          wrapped
+                                                    in
+                                                      case
+                                                        $m1
+                                                      of
+                                                        Basics.True#0 ->
+                                                          let
+                                                            $n8 =
+                                                              prim str_end
+                                                                wrapped
+                                                            $n9 =
+                                                              prim str_end
+                                                                "))"
+                                                            $n10 =
+                                                              prim i32_sub
+                                                                $n8
+                                                                $n9
+                                                          in
+                                                            let
+                                                              $m0 =
+                                                                prim i32_lt
+                                                                  $n10
+                                                                  0i32
+                                                            in
+                                                              case
+                                                                $m0
+                                                              of
+                                                                Basics.True#0 ->
+                                                                  Basics.False#1
+                                                                Basics.False#1 ->
+                                                                  let
+                                                                    $n11 =
+                                                                      prim str_find_last
+                                                                        wrapped
+                                                                        "))"
+                                                                        $n10
+                                                                  in
+                                                                    prim i32_eq
+                                                                      $n11
+                                                                      $n10
+
+                                                        Basics.False#1 ->
+                                                          Basics.False#1
+
+                                                  Basics.False#1 ->
+                                                    Basics.False#1
+
+                                          in
+                                            case
+                                              $m3
+                                            of
+                                              Basics.True#0 ->
+                                                "yes"
+                                              Basics.False#1 ->
+                                                "no"
+
+                                      in
+                                        record
+                                          .name =
+                                            "wrapped, balanced"
+                                          .value =
+                                            $n12
+                                      let
+                                        $n13 =
+                                          app
+                                            Case.ends
+                                            pushed
+                                      in
+                                        record
+                                          .name =
+                                            "pushFirst"
+                                          .value =
+                                            $n13
+                                      record
+                                        .name =
+                                          "a slice, before"
+                                        .value =
+                                          sliceFront
+                                      record
+                                        .name =
+                                          "a slice, after"
+                                        .value =
+                                          sliceBack
+                                      record
+                                        .name =
+                                          "the slice"
+                                        .value =
+                                          middle
+                                      record
+                                        .name =
+                                          "base at the end"
+                                        .value =
+                                          base
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, value ->
+    record
+      .name =
+        name
+      .value =
+        value
+

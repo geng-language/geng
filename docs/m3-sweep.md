@@ -977,3 +977,60 @@ still reaches the cap at 4,096,000, as it did before.
 **Upstream drift.** `scripts/upstream-drift.sh` over
 `compiler/src/Generate/CoreJS/Prim`, `core`'s `src/Task` and the scheduler
 kernel lists no upstream commit past any merge base.
+
+## SW16 · D607: a `String` grows at either end natively, 2026-10-07
+
+§SW12.2 item 2, built: (d) of the order Gilbert set on 2026-10-06.
+
+**D607: natively, a string's buffer has room at the front as well as the back,
+and `++` writes in place at either end.** `geng_buffer` (`geng.h`) gains
+`front`, so the bytes written are those from `front` to `used`.
+`geng_prim_str_append` (`geng_prim.h`) has three cases:
+
+- **Past the end of the left operand**, when it ends where the written bytes
+  end and there is room. This is the rule it already had.
+- **Before the start of the right operand**, when it starts where the
+  written bytes start and there is room before them. This is the same rule
+  at the other end. Every string already made views only written bytes, so
+  neither write changes one. A second prepend to the same string finds
+  `front` moved and copies.
+- **Otherwise a copy**, into a buffer twice the result's size as before.
+  Three quarters of the room goes on the side of the shorter operand, which is
+  the side a fold adds to, and a quarter on the other side. Since each side
+  keeps a constant share, a string grown at both ends, `"(" ++ s ++ ")"`, is
+  amortized O(1) per byte as well. Room on one side only would leave it
+  quadratic.
+
+The collector needs nothing new. It moves a string's `data` by its offset from
+the block, and the front room is inside the block. Two guards against
+`int32_t` overflow came with it, since the old doubling wrapped past 2^30
+bytes. A result longer than 2^31 − 1 bytes is a crash that names the limit,
+where it had been undefined behaviour. A buffer past 2^30 bytes is not doubled.
+
+`accept/string-append-shared` holds the sharing rule from both ends. It makes
+two strings from one at the same end and shows the one they came from after
+both. It also appends a string to itself, and takes a slice of a buffer and
+adds to both its ends. It holds folds from the front, from both ends and with
+`pushFirst`, over two- and four-byte characters. Stock passes it.
+
+**Measured** with `./sweep.py run --probe string-build`, wall time. The
+before is `results/2026-10-06-2a1bd6da08.tsv`. `wrap` is a new series,
+`digit i ++ acc ++ digit i` folded `size // 2` times:
+
+| `string-build`, native | before, 1,024,000 | before, 4,096,000 | after, 4,096,000 | node, 4,096,000 |
+|---|---|---|---|---|
+| `append-acc-last` (`piece ++ acc`) | 25.7 s | timeout | 0.115 s, 35 MB | 0.406 s |
+| `pushFirst` | 27.9 s | timeout | 0.111 s, 35 MB | 0.384 s |
+| `wrap` | — | — | 0.110 s, 41 MB | 0.434 s |
+| `append-acc-first` (`acc ++ piece`) | 0.056 s | 0.102 s, 31 MB | 0.104 s, 34 MB | 0.389 s |
+| `pushLast` | 0.053 s | 0.106 s, 31 MB | 0.110 s, 34 MB | 0.369 s |
+
+Native has no flag left on `string-build`. The series that already appended
+at the back are within noise. Their 3 MB more is the buffer's eight bytes
+more of header, and the quarter of room now kept at the front. `join` went
+from 0.92 s to 0.34 s between the two files, but that is D600 (§SW13), which
+the before predates.
+
+**The BEAM is unchanged:** `append-acc-last`, `pushFirst` and `wrap` are
+quadratic there, at 5.3 s for `wrap` at 1,024,000 and 81.9 s at 4,096,000.
+A binary extends only at the back. The register keeps that as its own entry.

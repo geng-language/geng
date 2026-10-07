@@ -1,0 +1,387 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+built : (String.String, Basics.Int -> String.String)
+built =
+  \piece, n ->
+    app
+      Array.foldl
+      \$0, acc ->
+        app
+          String.$i$Appendable$String$append
+          acc
+          piece
+      ""
+      app
+        Array.range
+        1i32
+        n
+
+ends : (String.String -> String.String)
+ends =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          s
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            String.takeFirst
+            6i32
+            s
+          app
+            String.$i$Appendable$String$append
+            "…"
+            app
+              String.takeLast
+              6i32
+              s
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, value ->
+    record
+      .name =
+        name
+      .value =
+        value
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    base =
+      app
+        Case.built
+        "ab"
+        10i32
+  in
+    let
+      back1 =
+        app
+          String.$i$Appendable$String$append
+          base
+          "1"
+    in
+      let
+        back2 =
+          app
+            String.$i$Appendable$String$append
+            base
+            "2"
+      in
+        let
+          front1 =
+            app
+              String.$i$Appendable$String$append
+              "1"
+              base
+        in
+          let
+            front2 =
+              app
+                String.$i$Appendable$String$append
+                "2"
+                base
+          in
+            let
+              frontFirst =
+                app
+                  String.$i$Appendable$String$append
+                  "x"
+                  base
+            in
+              let
+                grownFront =
+                  app
+                    Array.foldl
+                    \i, acc ->
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromInt
+                          app
+                            Basics.$i$Num$Int$sub
+                            i
+                            app
+                              Basics.$i$Num$Int$mul
+                              app
+                                Basics.$i$Integral$Int$idiv
+                                i
+                                10i32
+                              10i32
+                        acc
+                    ""
+                    app
+                      Array.range
+                      1i32
+                      1000i32
+              in
+                let
+                  frontA =
+                    app
+                      String.$i$Appendable$String$append
+                      "A"
+                      grownFront
+                in
+                  let
+                    frontB =
+                      app
+                        String.$i$Appendable$String$append
+                        "B"
+                        grownFront
+                  in
+                    let
+                      middle =
+                        app
+                          String.slice
+                          5i32
+                          15i32
+                          base
+                    in
+                      let
+                        pushed =
+                          app
+                            Array.foldl
+                            \i, acc ->
+                              app
+                                String.pushFirst
+                                case
+                                  app
+                                    Basics.$i$Eq$Int$eq
+                                    app
+                                      Basics.$i$Num$Int$sub
+                                      i
+                                      app
+                                        Basics.$i$Num$Int$mul
+                                        app
+                                          Basics.$i$Integral$Int$idiv
+                                          i
+                                          2i32
+                                        2i32
+                                    0i32
+                                of
+                                  Basics.True#0 ->
+                                    char#955
+                                  Basics.False#1 ->
+                                    char#97
+
+                                acc
+                            ""
+                            app
+                              Array.range
+                              1i32
+                              1001i32
+                      in
+                        let
+                          sliceBack =
+                            app
+                              String.$i$Appendable$String$append
+                              middle
+                              ">"
+                        in
+                          let
+                            sliceFront =
+                              app
+                                String.$i$Appendable$String$append
+                                "<"
+                                middle
+                          in
+                            let
+                              thenBack =
+                                app
+                                  String.$i$Appendable$String$append
+                                  frontFirst
+                                  "y"
+                            in
+                              let
+                                thenFront =
+                                  app
+                                    String.$i$Appendable$String$append
+                                    "z"
+                                    frontFirst
+                              in
+                                let
+                                  wide =
+                                    app
+                                      Array.foldl
+                                      \$0, acc ->
+                                        app
+                                          String.$i$Appendable$String$append
+                                          "é"
+                                          app
+                                            String.$i$Appendable$String$append
+                                            acc
+                                            "😀"
+                                      ""
+                                      app
+                                        Array.range
+                                        1i32
+                                        300i32
+                                in
+                                  let
+                                    wrapped =
+                                      app
+                                        Array.foldl
+                                        \$0, acc ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            "("
+                                            app
+                                              String.$i$Appendable$String$append
+                                              acc
+                                              ")"
+                                        ""
+                                        app
+                                          Array.range
+                                          1i32
+                                          1000i32
+                                  in
+                                    array
+                                      app
+                                        Case.row
+                                        "back, first"
+                                        back1
+                                      app
+                                        Case.row
+                                        "back, second"
+                                        back2
+                                      app
+                                        Case.row
+                                        "front, first"
+                                        front1
+                                      app
+                                        Case.row
+                                        "front, second"
+                                        front2
+                                      app
+                                        Case.row
+                                        "the one both came from"
+                                        base
+                                      app
+                                        Case.row
+                                        "front, then back"
+                                        thenBack
+                                      app
+                                        Case.row
+                                        "front, then front again"
+                                        thenFront
+                                      app
+                                        Case.row
+                                        "the front one after both"
+                                        frontFirst
+                                      app
+                                        Case.row
+                                        "itself twice"
+                                        app
+                                          String.$i$Appendable$String$append
+                                          base
+                                          base
+                                      app
+                                        Case.row
+                                        "itself twice, then the original"
+                                        base
+                                      app
+                                        Case.row
+                                        "built from the front"
+                                        app
+                                          Case.ends
+                                          grownFront
+                                      app
+                                        Case.row
+                                        "built from the front, then A"
+                                        app
+                                          Case.ends
+                                          frontA
+                                      app
+                                        Case.row
+                                        "built from the front, then B"
+                                        app
+                                          Case.ends
+                                          frontB
+                                      app
+                                        Case.row
+                                        "both ends, two and four bytes"
+                                        app
+                                          Case.ends
+                                          wide
+                                      app
+                                        Case.row
+                                        "wrapped"
+                                        app
+                                          Case.ends
+                                          wrapped
+                                      app
+                                        Case.row
+                                        "wrapped, balanced"
+                                        case
+                                          case
+                                            app
+                                              Basics.$i$Eq$Int$eq
+                                              app
+                                                String.count
+                                                app
+                                                  String.replace
+                                                  "("
+                                                  ""
+                                                  wrapped
+                                              1000i32
+                                          of
+                                            Basics.True#0 ->
+                                              case
+                                                app
+                                                  String.startsWith
+                                                  "(("
+                                                  wrapped
+                                              of
+                                                Basics.True#0 ->
+                                                  app
+                                                    String.endsWith
+                                                    "))"
+                                                    wrapped
+                                                Basics.False#1 ->
+                                                  Basics.False#1
+
+                                            Basics.False#1 ->
+                                              Basics.False#1
+
+                                        of
+                                          Basics.True#0 ->
+                                            "yes"
+                                          Basics.False#1 ->
+                                            "no"
+
+                                      app
+                                        Case.row
+                                        "pushFirst"
+                                        app
+                                          Case.ends
+                                          pushed
+                                      app
+                                        Case.row
+                                        "a slice, before"
+                                        sliceFront
+                                      app
+                                        Case.row
+                                        "a slice, after"
+                                        sliceBack
+                                      app
+                                        Case.row
+                                        "the slice"
+                                        middle
+                                      app
+                                        Case.row
+                                        "base at the end"
+                                        base
+
