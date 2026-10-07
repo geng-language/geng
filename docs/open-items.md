@@ -6746,7 +6746,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       keep its flattening and every read would flatten again (34 s for a
       thousand reads at 1,024,000). The leaning is a string in two parts,
       the front held reversed so a prepend is an append; `wrap` takes 0.24 s
-      at 4,096,000 in plain Erlang. Three questions wait on Gilbert.*
+      at 4,096,000 in plain Erlang. Decided the same day as D608–D610
+      (§SW17.6): two parts, T of 64 or more, flattened in `Outbound`.*
 - [x] **`String.Parser.sequence` is quadratic on every target** (§SW12.2
       item 3): `pushLast` in `sequenceEnd`'s loop. Fix: `Array.Builder`, as
       in compiler-common `841f6e8`. Line 1380 of `Advanced.geng` has the

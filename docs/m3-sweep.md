@@ -1186,3 +1186,16 @@ need not be slower; the real one decodes all four widths in place.
    `results/2026-10-06-2a1bd6da08.tsv`, since every reader gains a test of
    its argument's form.
 6. The gates, with `beam` the one that moves.
+
+### SW17.6 · D608, D609, D610: the decisions, 2026-10-07
+
+Gilbert took all three leanings.
+
+- **D608: on the BEAM a `String` is a binary or two parts, `{gs, Rev, Back}`,
+  the front held reversed**, and every reader reads the parts where they are.
+  It is built in §SW17.5's order.
+- **D609: a string shorter than T bytes is always a binary.** T is 64, or one
+  more than the program's longest string literal in a pattern when that is
+  longer, so that no program is refused for the length of its literals.
+- **D610: a two-part `String` is flattened in `Outbound`'s walk** (D428), as
+  a `Dict` and a `Set` are converted there, and not in each extern's Erlang.
