@@ -134,10 +134,13 @@ SUITES = [
         # failing tests".
         beam_skip=["src/PerformanceRegressionTests.geng"],
     ),
+    # 428 since 2026-10-06: a literal keeps its text (D602, m1a-fmt.md §F22),
+    # which three tests pin for a char, a string and a multi-line string, and a
+    # raw line break is refused in a char as in a string, which a fourth does.
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 424, "failed": 0})],
+        [Run("Main", {"passed": 428, "failed": 0})],
         beam=True,
     ),
     Suite(

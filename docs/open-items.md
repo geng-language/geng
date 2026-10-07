@@ -4847,14 +4847,13 @@ sweep itself is not a gate.
 
 `m1a-fmt.md` §F22. Decided, and none of it built.
 
-- [ ] **`geng fmt` changes what a program computes.** A multi-line string that
+- [x] **`geng fmt` changes what a program computes.** A multi-line string that
       ends in spaces, a blank line or `\u{0020}` loses them, and one whose
       first content line is blank changes value when it is moved. The two
       parsers read the string by different rules, and the formatter's check
       reads both sides with `compiler-common`, so nothing caught it. D602 and
       D603 together fix it. *Since D603 the two parsers agree and formatting
-      keeps every value measured; D602 is still needed for `geng fmt` to stop
-      respelling an escape such as `\u{000A}`.* The `compiler-common` half is written up as
+      keeps every value measured, and since D602 it respells nothing either.* The `compiler-common` half is written up as
       `docs/upstream/compiler-common-multiline-string-ending.md`, not filed.
 - [x] **D603: one multi-line rule in both parsers.** The indentation is the
       opening `"""`'s column, measured on the raw source, and only the closing
@@ -4865,11 +4864,14 @@ sweep itself is not a gate.
       `reject/multiline-string-misaligned` hold it. Of 592 published files, 4
       are refused for it, as `geng fmt` already refused them. gren-format-lib's
       suite runs again, as a Geng application, and passes 399.*
-- [ ] **D602: every literal is written as its source text,** strings,
+- [x] **D602: every literal is written as its source text,** strings,
       characters, multi-line strings and hex integers, in expressions and
       patterns. D601's `Context.escapes` and `Formatter.Logical.Escapes` are
       taken out, seven fixtures change, and divergences #35 and #36 are
-      retired.
+      retired. *Built 2026-10-06 (§F22): the parser keeps each literal's
+      text beside its value, and eight fixtures had pinned a rewrite, the two
+      hex ones included; `compiler-common` also refuses a raw line break in a
+      single-line string or a character now, as `geng make` does.*
 - [ ] **D604: direction controls are refused written raw** in literals and
       comments in both parsers, U+202A–U+202E and U+2066–U+2069, with the
       escape accepted in a literal.

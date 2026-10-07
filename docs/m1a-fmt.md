@@ -1594,6 +1594,50 @@ under D602 each keeps what it was given: `D09VerbatimLiterals`,
 `pastedFromElsewhere`), `NonPrintableEscapes`, `MultilineStringContent` and
 `MultilineStringControlChars`.
 
+#### D602 built, 2026-10-06
+
+- **`compiler-common`**: `CharLiteral`, `StringLiteral`, `PChr` and `PStr`
+  carry `{ value, text }`, the text being the literal as written, taken by
+  `Parser.mapChompedString` where each is parsed. D601's `Context.escapes` is
+  taken out, and `Context.geng` is as it was before it. A raw line break in a
+  single-line string or a character is now refused, as the Haskell parser
+  refuses it: `compiler-common` had taken one (a CRLF in `"..."` became
+  `"\n"`), and the formatter wrote such a string as a multi-line one, which
+  respelled it. Stock `compiler-common` 3.0.0 accepts all three shapes,
+  and `docs/upstream/compiler-common-raw-line-break-in-string.md` says so,
+  not filed. Its suite pins the text of an escaped character, string and
+  multi-line string, and the refusal, and passes 428 (424 before), on node
+  and on the BEAM; two of its tests had expected the raw line break to be
+  read.
+- **gren-format-lib**: `InsertExpressions` and `InsertPatterns` write each
+  literal's text, hex integers included. A multi-line string's leaf holds its
+  lines with the indentation of its opening quotes' column taken off
+  (`LiteralFormat.multilineContentLines`, the one function left in
+  `LiteralFormat`), so the renderer writes them at the new column; a pattern's
+  multi-line string gets the same leaf, where it had been written as a
+  single-line one. `Formatter.Logical.Escapes` is deleted, and with it the
+  escapers, the printable-character tables, `hexLiteral` and `intToHex`.
+  `Compiler.Ast.Compare` compares a literal's value, and a hex literal's text
+  exactly, since the formatter no longer changes it. The JSON dump carries
+  each literal's `text`. Divergence #9 now says every literal keeps its
+  spelling, #35 and #36 are retired as #8 is, and their fixtures' cases are
+  in `D09VerbatimLiterals`.
+- **The other consumers**: gren-coverage-node renders a literal pattern or
+  expression as its text, where it re-quoted the value. gren-format's own
+  sources match these constructors with `_` and are unchanged.
+
+Eight fixtures had pinned a rewrite: `NonPrintableEscapes`,
+`InvisibleCharacters`, `HexLiteralDigits`, `HexLiteralLarge`,
+`MultilineStringContent`, `MultilineStringControlChars`,
+`D09VerbatimLiterals` and `D35IdeographicSpace`. Each `.formatted.geng` was
+regenerated, and every difference from the old one is a literal coming back as
+its `.dirty.geng` wrote it: lower-case hex digits in escapes and literals,
+`\u{000d}` beside `\r`, a raw zero-width joiner, a raw no-break space, and
+`\"` in a multi-line string. gren-format-lib's suite passes 392: the 13 hex
+unit tests are gone, seven for `multilineContentLines` are new, and #35's
+entry is retired. `corpus-check.py`: the same 513 of 592 published files
+format cleanly, with the same 79 refused.
+
 ### D603 · One rule for a multi-line string, in both parsers
 
 **D603 (Gilbert, 2026-10-06): a multi-line string's indentation is the column
