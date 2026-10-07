@@ -4,7 +4,8 @@
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.5.0 (and `main` at
 `2bd7c75`), `gren-lang/node` 6.2.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-10-06-binding-runs-once
-**Filed:** not yet.
+**Filed:** 2026-10-07 as
+[core#174](https://github.com/gren-lang/core/issues/174).
 
 With core 7.5.0, a program that runs `Time.now` a second time stops there. It
 prints nothing more and exits with status 0. The same program with core 7.4.2

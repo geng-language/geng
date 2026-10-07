@@ -6755,15 +6755,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `[\p{L}\p{N}_]`, and the fork's `core` has no general-category table to
       test it with, so it waits on one. `4250172` is undecided in
       `scripts/upstream-seen.tsv` until then.
+      *2026-10-07: Gilbert files the digit report himself; the table is
+      written later, as its own piece of work (§SW14.1).*
 - [ ] **BEAM: an `Array` holds at most 16,777,215 elements** (§SW14). An
       `Array` is a flat tuple (§BM17.3), and the BEAM makes no tuple larger
       than 2^24 − 1, so building a longer one raises `badarg`, and the
       program crashes where native and node go on.
       `String.Parser.run` over a 30 MB input (`String.toArray`) is where it
       was found. `core`'s documentation says nothing of a limit, and no
-      other target has one this low. Not decided: a chunked representation
-      past the limit, an error that names it, or an accepted hole in the
-      BEAM's release notes.
+      other target has one this low.
+      *Decided 2026-10-07 as D605 (§SW14.1): past the limit, an `Array` is
+      held in chunks; below it, the flat tuple stays. Starts as a survey of
+      the layout and the primitives it touches. Not scheduled; upstream's
+      `Array.maxLength` (`d4b1995`) waits on it.*
 - [x] **BEAM: large heaps fault every page again** (§SW12.2 item 5). Sort
       over 4,096,000 takes 45.1 s, half of it system time; with `+MMscs 3000`
       it takes 18.9 s, at 1.9 GB instead of 1.0. Whether the runner reserves

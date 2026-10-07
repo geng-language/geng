@@ -653,7 +653,8 @@ second time any process reaches it, `_Scheduler_step` returns and the process
 waits on nothing. Core 7.4.2 with node 6.2.0 runs to the end, and core 7.5.0
 with node 6.1.3 stops. Keeping the mark on the process, and clearing it when
 the binding answers, makes the program run to the end. It is written up as
-`docs/upstream/core-binding-task-runs-once.md` (not filed). The fork has not
+`docs/upstream/core-binding-task-runs-once.md`, filed 2026-10-07 as
+core#174. The fork has not
 taken `a2eeb37`, and `scripts/upstream-seen.tsv` now says why.
 
 ### SW12.4 · D599: the BEAM's carrier reservation is the user's to set
@@ -838,7 +839,7 @@ comes from these changes:
   program that builds a longer one crashes, where native and node go on.
   Under the sweep's 4 GB cap the probe is killed first, and the sweep reports
   the cap. Given 8 GB or more, it gets as far as this crash, at 6.7 to
-  8.4 GB. It is new, and it is in the register.
+  8.4 GB. It is new, and it is in the register. D605 below decides it.
 
 **Upstream drift.** `scripts/upstream-drift.sh` over `src/Array`,
 `src/String/Parser` and their tests lists seven `core` commits from 2026-10-01
@@ -873,3 +874,25 @@ sides, a `sequence` run again after `oneOf` backtracks over it, and
 change is fresh names renumbered (`foldlHelp$q77` is `$q61`), since
 `partition` no longer folds through a lambda in `Array`, and `prim-coverage`'s
 `partition`, now `Array.partitionHelp` over `prim tr_new`.
+
+### SW14.1 · D605: the BEAM's `Array` is chunked past the tuple limit, 2026-10-07
+
+**D605 (Gilbert, 2026-10-07): on the BEAM, an `Array` longer than the largest
+tuple is held in chunks, so that every length native and node allow works on
+the BEAM too.** Of the three options, an error that names the limit and an
+accepted hole in the BEAM's release notes both leave a program that runs on
+two targets and not the third. An `Array` up to 16,777,215 elements stays the
+flat tuple it is now (§BM17.3), so nothing below the limit changes. How the
+chunks are laid out, which `arr_` and `tr_` primitives learn them, and what
+they cost, is a survey before it is code. It is not scheduled: (c), `Task.map2`,
+is next.
+
+Upstream's `Array.maxLength` (`d4b1995`) follows from it. With chunks the
+BEAM has no limit below native's and node's, so the port is a question of what
+a 32-bit `Int` can say, not of the BEAM. `d4b1995` stays undecided until then.
+
+The other findings of §SW14, as Gilbert decided them the same day:
+`core-keyword-matches-before-a-digit.md` is reviewed, and he files it. The
+general-category table that the fork's `keyword` port needs is written later,
+as its own piece of work. `core-binding-task-runs-once.md` is filed as
+core#174.

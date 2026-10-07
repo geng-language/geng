@@ -65,34 +65,34 @@ corpus entry changes colour on its own.
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 | `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
+| `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174) |
 | `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-05) |
 | `core-dict-keys-is-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
-| `core-binding-task-runs-once.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-raw-line-break-in-string.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
-| `core-keyword-matches-before-a-digit.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-07) |
+| `core-keyword-matches-before-a-digit.md` | `gren-lang/core` | — | not yet filed — reviewed, Gilbert files it (2026-10-07) |
 
-Fifty-five of the fifty-six were found against **stock `gren` 0.6.6**, with
+Fifty-six of the fifty-seven were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
-the Erlang/OTP 27 this repository's devbox pins. Forty-six have been filed.
-Two were already recorded upstream, and three were reviewed and are not being
-filed: one judged not worth it, one behaviour upstream intends, and one known
-to the maintainer. Six are waiting for review: the parser's quadratic loops
-(2026-10-05, `m3-array.md` §AR13), whose reproduction times the parser on
-generated modules and carries the patch that makes it linear; and two from the
-scaling sweep's library run (2026-10-06, `m3-sweep.md` §SW12): `Dict.keys`
-and `Dict.values` folding with `pushLast`, and core 7.5.0's fix for #136, which
-stops a program the second time it runs `Time.now`. The second was found
-because the first one's reproduction, moved to 7.5.0, stopped after one row.
-The fourth is the end of a multi-line string (2026-10-06, `m1a-fmt.md` §F22):
+the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
+the latest core 7.5.0's fix for #136, which stops a program the second time it
+runs `Time.now` (core#174, 2026-10-07). Two were already recorded upstream,
+and three were reviewed and are not being filed: one judged not worth it, one
+behaviour upstream intends, and one known to the maintainer. One is reviewed
+and Gilbert files it: core 7.5.0's fix for #144 (2026-10-07, `m3-sweep.md`
+§SW14), where `keyword` tests the next character against `\p{L}` or `_` and has
+lost the digits, so `keyword "let"` matches the front of `let1`. Four are
+waiting for review: the parser's quadratic loops (2026-10-05, `m3-array.md`
+§AR13), whose reproduction times the parser on generated modules and carries
+the patch that makes it linear; `Dict.keys` and `Dict.values` folding with
+`pushLast`, from the scaling sweep's library run (2026-10-06, `m3-sweep.md`
+§SW12), whose reproduction, moved to 7.5.0, stopped after one row and so found
+core#174; the end of a multi-line string (2026-10-06, `m1a-fmt.md` §F22):
 `compiler-common` drops its trailing whitespace, an escaped `\u{0020}` with
 it, where `gren make` drops only the closing line, and refuses `\u{000A}`,
-which `gren make` compiles. The fifth is the other side of it (§F22, D602):
+which `gren make` compiles; and the other side of it (§F22, D602):
 `compiler-common` reads a line break written as itself inside `"..."` or a
-character, which `gren make` refuses. The sixth (2026-10-07, `m3-sweep.md`
-§SW14) is core 7.5.0's fix for #144: `keyword` now tests the next character
-against `\p{L}` or `_` and has lost the digits, so `keyword "let"` matches the
-front of `let1`. Of the ones filed on 2026-09-24:
+character, which `gren make` refuses. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
