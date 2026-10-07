@@ -70,13 +70,14 @@ corpus entry changes colour on its own.
 | `core-binding-task-runs-once.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-raw-line-break-in-string.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
+| `core-keyword-matches-before-a-digit.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-07) |
 
 Fifty-five of the fifty-six were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-six have been filed.
 Two were already recorded upstream, and three were reviewed and are not being
 filed: one judged not worth it, one behaviour upstream intends, and one known
-to the maintainer. Five are waiting for review: the parser's quadratic loops
+to the maintainer. Six are waiting for review: the parser's quadratic loops
 (2026-10-05, `m3-array.md` §AR13), whose reproduction times the parser on
 generated modules and carries the patch that makes it linear; and two from the
 scaling sweep's library run (2026-10-06, `m3-sweep.md` §SW12): `Dict.keys`
@@ -88,7 +89,10 @@ The fourth is the end of a multi-line string (2026-10-06, `m1a-fmt.md` §F22):
 it, where `gren make` drops only the closing line, and refuses `\u{000A}`,
 which `gren make` compiles. The fifth is the other side of it (§F22, D602):
 `compiler-common` reads a line break written as itself inside `"..."` or a
-character, which `gren make` refuses. Of the ones filed on 2026-09-24:
+character, which `gren make` refuses. The sixth (2026-10-07, `m3-sweep.md`
+§SW14) is core 7.5.0's fix for #144: `keyword` now tests the next character
+against `\p{L}` or `_` and has lost the digits, so `keyword "let"` matches the
+front of `let1`. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`

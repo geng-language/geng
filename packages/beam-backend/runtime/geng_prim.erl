@@ -975,9 +975,16 @@ arr_get(A, I) -> erlang:element(I + 1, A).
 %% which is the whole of the translation.
 arr_set(A, I, V) -> erlang:setelement(I + 1, A, V).
 
-%% Precondition: `0 =< From =< To =< length`.
+%% Precondition: `0 =< From =< To =< length`. The slice's elements are read
+%% with `element/2`, so a short slice of a long array costs its own length, not
+%% the array's (geng-lang m3-sweep.md §SW12.2 item 4).
 arr_slice(A, From, To) ->
-    erlang:list_to_tuple(lists:sublist(erlang:tuple_to_list(A), From + 1, To - From)).
+    erlang:list_to_tuple(slice_elements(A, From + 1, To, [])).
+
+slice_elements(A, Low, I, Acc) when I >= Low ->
+    slice_elements(A, Low, I - 1, [erlang:element(I, A) | Acc]);
+slice_elements(_, _, _, Acc) ->
+    Acc.
 
 arr_append(A, B) ->
     erlang:list_to_tuple(erlang:tuple_to_list(A) ++ erlang:tuple_to_list(B)).

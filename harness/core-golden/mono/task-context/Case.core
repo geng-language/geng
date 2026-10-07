@@ -12,8 +12,8 @@ module Case
   5 String
   6 Task.Context
 
-foldl$q73 : (String.String, Dict.Dict String.String String.String -> String.String)
-foldl$q73 =
+foldl$q57 : (String.String, Dict.Dict String.String String.String -> String.String)
+foldl$q57 =
   \acc, dict ->
     join
       $t0 =
@@ -29,34 +29,34 @@ foldl$q73 =
               of
                 (Dict.RBNode_gren_builtin#0 { key = key, left = left, right = right, value = value }) ->
                   let
-                    $q77 =
+                    $q61 =
                       key
-                    $q78 =
+                    $q62 =
                       value
-                    $q79 =
+                    $q63 =
                       app
-                        Case.foldl$q73
+                        Case.foldl$q57
                         acc
                         left
                     $n0 =
                       prim str_append
                         "="
-                        $q78
+                        $q62
                     $n1 =
                       prim str_append
-                        $q77
+                        $q61
                         $n0
                     $n2 =
                       prim str_append
                         " "
                         $n1
-                    $q83 =
+                    $q67 =
                       prim str_append
-                        $q79
+                        $q63
                         $n2
                   in
                     jump $t0
-                      $q83
+                      $q67
                       right
 
 
@@ -65,8 +65,8 @@ foldl$q73 =
         acc
         dict
 
-foldlHelp$q88 : (Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never {  }), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q88 =
+foldlHelp$q72 : (Task.Internal.Task Basics.Never {  }, Array.Array (Task.Internal.Task Basics.Never {  }), Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q72 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -82,27 +82,27 @@ foldlHelp$q88 =
             of
               Basics.True#0 ->
                 let
-                  $q92 =
+                  $q76 =
                     prim arr_get
                       array
                       index
-                  $q93 =
+                  $q77 =
                     acc
-                  $q95 =
+                  $q79 =
                     app
                       Task.andThen$kUUP
-                      \$q94 ->
-                        $q92
-                      $q93
-                  $q96 =
+                      \$q78 ->
+                        $q76
+                      $q77
+                  $q80 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q95
+                    $q79
                     array
-                    $q96
+                    $q80
                     len
               Basics.False#1 ->
                 acc
@@ -140,7 +140,7 @@ run =
                 "{}"
               (Dict.RBNode_gren_builtin#0 _) ->
                 app
-                  Case.foldl$q73
+                  Case.foldl$q57
                   ""
                   context
 
@@ -570,14 +570,14 @@ run =
                                 Task.Context.current$kP
             in
               let
-                $q85 =
+                $q69 =
                   app
                     Task.succeed$kUP
                     record
               in
                 app
-                  Case.foldlHelp$q88
-                  $q85
+                  Case.foldlHelp$q72
+                  $q69
                   sections
                   0i32
                   prim arr_length

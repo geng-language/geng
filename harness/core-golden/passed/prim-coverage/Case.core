@@ -163,7 +163,7 @@ bytes =
               $n9
             .width =
               app
-                Bytes.Encode.foldlHelp$q55
+                Bytes.Encode.foldlHelp$q39
                 0i32
                 $n9
                 0i32
@@ -375,7 +375,7 @@ bytes =
                   let
                     $n33 =
                       app
-                        Bytes.foldlHelp$q44
+                        Bytes.foldlHelp$q28
                         0i32
                         $n32
                         0i32
@@ -1390,8 +1390,8 @@ float32 =
               "Float32 strings"
               $n38
 
-foldlHelp$q77 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
-foldlHelp$q77 =
+foldlHelp$q61 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q61 =
   \acc, array, index, len ->
     join
       $t0 =
@@ -1431,12 +1431,12 @@ foldlHelp$q77 =
         index
         len
 
-foldlHelp$q95 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
-foldlHelp$q95 =
-  \$q96, acc, array, index, len ->
+foldlHelp$q79 : ((String.String -> Task.Internal.Task Basics.Never {  }), Task.Internal.Task Basics.Never {  }, Array.Array String.String, Basics.Int, Basics.Int -> Task.Internal.Task Basics.Never {  })
+foldlHelp$q79 =
+  \$q80, acc, array, index, len ->
     join
       $t0 =
-        \$q96, acc, array, index, len ->
+        \$q80, acc, array, index, len ->
           let
             $m0 =
               prim i32_lt
@@ -1448,44 +1448,44 @@ foldlHelp$q95 =
             of
               Basics.True#0 ->
                 let
-                  $q100 =
+                  $q84 =
                     prim arr_get
                       array
                       index
-                  $q101 =
+                  $q85 =
                     acc
-                  $q103 =
+                  $q87 =
                     app
                       Task.andThen
-                      \$q102 ->
+                      \$q86 ->
                         app
-                          $q96
-                          $q100
-                      $q101
-                  $q104 =
+                          $q80
+                          $q84
+                      $q85
+                  $q88 =
                     prim i32_add
                       index
                       1i32
                 in
                   jump $t0
-                    $q96
-                    $q103
+                    $q80
+                    $q87
                     array
-                    $q104
+                    $q88
                     len
               Basics.False#1 ->
                 acc
 
     in
       jump $t0
-        $q96
+        $q80
         acc
         array
         index
         len
 
-foldrHelp$q82 : (Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int -> Array.Array Basics.Int)
-foldrHelp$q82 =
+foldrHelp$q66 : (Array.Array Basics.Int, Array.Array Basics.Int, Basics.Int -> Array.Array Basics.Int)
+foldrHelp$q66 =
   \acc, array, index ->
     join
       $t0 =
@@ -1503,28 +1503,28 @@ foldrHelp$q82 =
                 acc
               Basics.False#1 ->
                 let
-                  $q85 =
+                  $q69 =
                     prim arr_get
                       array
                       index
-                  $q86 =
+                  $q70 =
                     acc
                   $n0 =
                     array
-                      $q85
-                  $q87 =
+                      $q69
+                  $q71 =
                     prim arr_append
-                      $q86
+                      $q70
                       $n0
-                  $q88 =
+                  $q72 =
                     prim i32_add
                       index
                       -1i32
                 in
                   jump $t0
-                    $q87
+                    $q71
                     array
-                    $q88
+                    $q72
 
     in
       jump $t0
@@ -1696,7 +1696,7 @@ arrays =
                   $n23
         $n24 =
           app
-            Case.foldlHelp$q77
+            Case.foldlHelp$q61
             0i32
             xs
             0i32
@@ -1732,12 +1732,12 @@ arrays =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $q79 =
+              $q63 =
                 array
             in
               app
-                Case.foldrHelp$q82
-                $q79
+                Case.foldrHelp$q66
+                $q63
                 xs
                 let
                   $n26 =
@@ -1912,7 +1912,7 @@ arrays =
             "Array sort reverse"
             $n58
       let
-        $n67 =
+        $n66 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
@@ -1949,7 +1949,7 @@ arrays =
               in
                 prim tr_to_array
                   $n60
-        $n64 =
+        $n63 =
           app
             Inspect.$i$Inspect$Maybe$inspect$s2073d3e4
             app
@@ -1976,14 +1976,8 @@ arrays =
               prim arr_length
                 xs
         $n61 =
-          record
-            .falses =
-              array
-            .trues =
-              array
-        $n62 =
           app
-            Array.foldlHelp$q28
+            Array.partitionHelp
             \x ->
               let
                 $m3 =
@@ -2001,12 +1995,15 @@ arrays =
                       1i32
                       x
 
-            $n61
             xs
             0i32
             prim arr_length
               xs
-        $n63 =
+            prim tr_new
+              0i32
+            prim tr_new
+              0i32
+        $n62 =
           app
             Inspect.record
             array
@@ -2017,7 +2014,7 @@ arrays =
                   app
                     Inspect.$i$Inspect$Array$inspect$s481937b7
                     access .falses
-                      $n62
+                      $n61
               record
                 .name =
                   "trues"
@@ -2025,39 +2022,39 @@ arrays =
                   app
                     Inspect.$i$Inspect$Array$inspect$s481937b7
                     access .trues
-                      $n62
-        $n65 =
+                      $n61
+        $n64 =
           prim str_append
             " "
-            $n63
-        $n66 =
+            $n62
+        $n65 =
           prim str_append
+            $n63
             $n64
+        $n67 =
+          prim str_append
+            " "
             $n65
         $n68 =
           prim str_append
-            " "
             $n66
-        $n69 =
-          prim str_append
             $n67
-            $n68
       in
         let
-          $n70 =
+          $n69 =
             prim str_append
               " = "
-              $n69
+              $n68
         in
           prim str_append
             "Array keep find"
-            $n70
+            $n69
       let
-        $n78 =
+        $n77 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $n71 =
+              $n70 =
                 array
                   array
                     1i32
@@ -2066,23 +2063,23 @@ arrays =
                     3i32
             in
               let
-                $n72 =
+                $n71 =
                   app
                     Array.flattenHelp
-                    $n71
+                    $n70
                     0i32
                     prim arr_length
-                      $n71
+                      $n70
                     prim tr_new
                       0i32
               in
                 prim tr_to_array
-                  $n72
-        $n75 =
+                  $n71
+        $n74 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $n73 =
+              $n72 =
                 app
                   Array.mapAndFlattenHelp
                   \x ->
@@ -2097,42 +2094,42 @@ arrays =
                     0i32
             in
               prim tr_to_array
-                $n73
-        $n74 =
+                $n72
+        $n73 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             app
               Array.intersperse
               0i32
               xs
-        $n76 =
+        $n75 =
           prim str_append
             " "
-            $n74
-        $n77 =
+            $n73
+        $n76 =
           prim str_append
+            $n74
             $n75
+        $n78 =
+          prim str_append
+            " "
             $n76
         $n79 =
           prim str_append
-            " "
             $n77
-        $n80 =
-          prim str_append
             $n78
-            $n79
       in
         let
-          $n81 =
+          $n80 =
             prim str_append
               " = "
-              $n80
+              $n79
         in
           prim str_append
             "Array flatten"
-            $n81
+            $n80
       let
-        $n90 =
+        $n89 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             app
@@ -2140,7 +2137,7 @@ arrays =
               1i32
               1i32
               xs
-        $n87 =
+        $n86 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             app
@@ -2148,7 +2145,7 @@ arrays =
               1i32
               7i32
               xs
-        $n84 =
+        $n83 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             app
@@ -2157,137 +2154,137 @@ arrays =
               prim arr_length
                 xs
               xs
-        $n83 =
+        $n82 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $n82 =
+              $n81 =
                 prim arr_length
                   xs
             in
               app
                 Array.slice
                 prim i32_sub
-                  $n82
+                  $n81
                   2i32
-                $n82
+                $n81
                 xs
-        $n85 =
+        $n84 =
           prim str_append
             " "
-            $n83
-        $n86 =
+            $n82
+        $n85 =
           prim str_append
+            $n83
             $n84
+        $n87 =
+          prim str_append
+            " "
             $n85
         $n88 =
           prim str_append
-            " "
             $n86
-        $n89 =
-          prim str_append
             $n87
+        $n90 =
+          prim str_append
+            " "
             $n88
         $n91 =
           prim str_append
-            " "
             $n89
-        $n92 =
-          prim str_append
             $n90
-            $n91
       in
         let
-          $n93 =
+          $n92 =
             prim str_append
               " = "
-              $n92
+              $n91
         in
           prim str_append
             "Array remove"
-            $n93
+            $n92
       let
-        $n100 =
-          app
-            Inspect.$i$Inspect$Array$inspect$s481937b7
-            let
-              $n95 =
-                prim tr_new
-                  4i32
-              $q89 =
-                prim tr_push
-                  $n95
-                  1i32
-              $n96 =
-                array
-                  2i32
-                  3i32
-              $n97 =
-                app
-                  Array.Builder.appendHelp
-                  $n96
-                  0i32
-                  prim arr_length
-                    $n96
-                  $q89
-            in
-              prim tr_to_array
-                $n97
         $n99 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $n98 =
+              $n94 =
+                prim tr_new
+                  4i32
+              $q73 =
+                prim tr_push
+                  $n94
+                  1i32
+              $n95 =
+                array
+                  2i32
+                  3i32
+              $n96 =
+                app
+                  Array.Builder.appendHelp
+                  $n95
+                  0i32
+                  prim arr_length
+                    $n95
+                  $q73
+            in
+              prim tr_to_array
+                $n96
+        $n98 =
+          app
+            Inspect.$i$Inspect$Array$inspect$s481937b7
+            let
+              $n97 =
                 prim tr_from_array
                   xs
             in
               prim tr_to_array
-                $n98
-        $n101 =
+                $n97
+        $n100 =
           prim str_append
             " "
-            $n99
-        $n102 =
+            $n98
+        $n101 =
           prim str_append
+            $n99
             $n100
-            $n101
       in
         let
-          $n103 =
+          $n102 =
             prim str_append
               " = "
-              $n102
+              $n101
         in
           prim str_append
             "Array Builder"
-            $n103
+            $n102
       let
-        $n110 =
+        $n109 =
           app
             Inspect.$i$Inspect$Array$inspect$s3725294c
             array
               let
-                $n104 =
+                $n103 =
                   array
                     3i32
                     1i32
                     2i32
               in
                 let
-                  $n105 =
+                  $n104 =
                     prim arr_length
                       xs
                 in
                   let
-                    $n106 =
+                    $n105 =
                       prim arr_length
-                        $n104
+                        $n103
                   in
                     let
                       $m4 =
                         prim i32_eq
+                          $n104
                           $n105
-                          $n106
                     in
                       case
                         $m4
@@ -2297,23 +2294,23 @@ arrays =
                             Array.eqFrom$s33d80685
                             0i32
                             xs
-                            $n104
+                            $n103
                         Basics.False#1 ->
                           Basics.False#1
 
-        $n107 =
+        $n106 =
           array
             3i32
             1i32
-        $n108 =
+        $n107 =
           app
             Array.compareFrom$s49365843
             0i32
             xs
-            $n107
-        $n109 =
+            $n106
+        $n108 =
           case
-            $n108
+            $n107
           of
             Basics.LT#0 ->
               "LT"
@@ -2322,30 +2319,30 @@ arrays =
             Basics.GT#2 ->
               "GT"
 
-        $n111 =
+        $n110 =
           prim str_append
             " "
-            $n109
-        $n112 =
+            $n108
+        $n111 =
           prim str_append
+            $n109
             $n110
-            $n111
       in
         let
-          $n113 =
+          $n112 =
             prim str_append
               " = "
-              $n112
+              $n111
         in
           prim str_append
             "Array == compare"
-            $n113
+            $n112
       let
-        $n127 =
+        $n126 =
           app
             Inspect.$i$Inspect$Array$inspect$s481937b7
             let
-              $n119 =
+              $n118 =
                 let
                   $m5 =
                     app
@@ -2359,8 +2356,8 @@ arrays =
                       case
                         $m5
                       of
-                        $n118 ->
-                          $n118
+                        $n117 ->
+                          $n117
 
                   in
                     case
@@ -2378,19 +2375,19 @@ arrays =
                                 case
                                   $m5
                                 of
-                                  (Dict.RBNode_gren_builtin#0 { key = $n114, left = $n115, right = $n116, value = $n117 }) ->
+                                  (Dict.RBNode_gren_builtin#0 { key = $n113, left = $n114, right = $n115, value = $n116 }) ->
                                     Dict.RBNode_gren_builtin#0
                                       record
                                         .color =
                                           Dict.Black#1
                                         .key =
-                                          $n114
+                                          $n113
                                         .left =
-                                          $n115
+                                          $n114
                                         .right =
-                                          $n116
+                                          $n115
                                         .value =
-                                          $n117
+                                          $n116
 
                               _ ->
                                 jump $j6
@@ -2399,22 +2396,22 @@ arrays =
                       _ ->
                         jump $j6
 
-              $n125 =
+              $n124 =
                 let
                   $m13 =
                     app
                       Dict.setHelp$s62f97623
                       1i32
                       "a"
-                      $n119
+                      $n118
                 in
                   join
                     $j14 =
                       case
                         $m13
                       of
-                        $n124 ->
-                          $n124
+                        $n123 ->
+                          $n123
 
                   in
                     case
@@ -2432,19 +2429,19 @@ arrays =
                                 case
                                   $m13
                                 of
-                                  (Dict.RBNode_gren_builtin#0 { key = $n120, left = $n121, right = $n122, value = $n123 }) ->
+                                  (Dict.RBNode_gren_builtin#0 { key = $n119, left = $n120, right = $n121, value = $n122 }) ->
                                     Dict.RBNode_gren_builtin#0
                                       record
                                         .color =
                                           Dict.Black#1
                                         .key =
-                                          $n120
+                                          $n119
                                         .left =
-                                          $n121
+                                          $n120
                                         .right =
-                                          $n122
+                                          $n121
                                         .value =
-                                          $n123
+                                          $n122
 
                               _ ->
                                 jump $j14
@@ -2455,25 +2452,25 @@ arrays =
 
             in
               let
-                $n126 =
+                $n125 =
                   app
-                    Dict.foldl$q176
+                    Dict.foldl$q160
                     prim tr_new
                       0i32
-                    $n125
+                    $n124
               in
                 prim tr_to_array
-                  $n126
+                  $n125
       in
         let
-          $n128 =
+          $n127 =
             prim str_append
               " = "
-              $n127
+              $n126
         in
           prim str_append
             "Dict"
-            $n128
+            $n127
 
 json : Array.Array String.String
 json =
@@ -2539,7 +2536,7 @@ json =
         app
           Inspect.$i$Inspect$Result$inspect$s50f20f26
           let
-            $q90 =
+            $q74 =
               app
                 Json.Decode.decodeString
                 Json.Decode.value
@@ -2552,11 +2549,11 @@ json =
                   0i32
             in
               case
-                $q90
+                $q74
               of
                 (Result.Ok#0 _) ->
                   case
-                    $q90
+                    $q74
                   of
                     (Result.Ok#0 $n6) ->
                       Result.Ok#0
@@ -2566,7 +2563,7 @@ json =
 
                 (Result.Err#1 _) ->
                   case
-                    $q90
+                    $q74
                   of
                     (Result.Err#1 $n7) ->
                       Result.Err#1
@@ -5724,15 +5721,15 @@ run =
             Case.tasks
             write
         let
-          $q92 =
+          $q76 =
             app
               Task.succeed
               record
         in
           app
-            Case.foldlHelp$q95
+            Case.foldlHelp$q79
             write
-            $q92
+            $q76
             rows
             0i32
             prim arr_length

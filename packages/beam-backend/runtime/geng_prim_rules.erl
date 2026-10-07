@@ -669,6 +669,10 @@ arr_rows() ->
         fun() -> geng_prim:arr_slice({10, 20}, 0, 2) end),
     row("arr_slice: an empty run", {},
         fun() -> geng_prim:arr_slice({10, 20}, 1, 1) end),
+    row("arr_slice: a run that ends at the last element", {30, 40},
+        fun() -> geng_prim:arr_slice({10, 20, 30, 40}, 2, 4) end),
+    row("arr_slice: an empty run at the end", {},
+        fun() -> geng_prim:arr_slice({10, 20}, 2, 2) end),
 
     row("arr_append: in order", {1, 2, 3, 4},
         fun() -> geng_prim:arr_append({1, 2}, {3, 4}) end),

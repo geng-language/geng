@@ -767,3 +767,109 @@ which `geng make` had compiled. `fmt` found `string-graphemes` and
 `\u{...}` combining marks and U+FE0F as the characters, which hid them. D601
 (`m1a-fmt.md` §F20) keeps the escapes, and the two probes are as they were
 written.
+
+## SW14 · Findings 3 and 4, and `Array.partition`, 2026-10-07
+
+§SW12.2 items 3 and 4 and §SW10's `partition` canary, built together as one
+checkpoint, since each is a few lines.
+
+- **`String.Parser.sequence` builds into an `Array.Builder`** (`core`,
+  `String/Parser/Advanced.geng`). The three `sequenceEnd` loops carry a
+  `Builder` and push each item onto it, and the loop's state is turned into an
+  `Array` once, in the `map` after the token that ends it. It is never an
+  argument to `succeed`, which would evaluate it on every pass. That is
+  compiler-common `841f6e8`'s shape. A transient copies only when it has
+  already been finalized (`m1b-arr-prim.md` D240), and `chompRest` makes a
+  fresh one each time it runs, so a `oneOf` that backtracks over a
+  `sequence` and runs it again starts from nothing. A new test in `core`'s
+  suite holds that.
+- **`gatherEqualsBy` (line 1380) is left as it is.** It runs one
+  `Array.partition` and one `Array.popFirst` per group, each linear in what
+  is left, so its `pushLast` costs no more than the rest of it. It runs only
+  when dead ends are rendered.
+- **`Array.partition` loops into two transients**, as `keepIf` loops into
+  one. The register thought `Array` could not build through
+  `Array.Builder`, which imports it. That is true, but `Array` has
+  imported `Array.Transient` itself since §BY12.2, and every other loop in
+  the module already builds into one. Neither side's size is known in
+  advance, so both start at capacity 0 and grow.
+- **The BEAM's `arr_slice` reads the slice with `element/2`**
+  (`packages/beam-backend/runtime/geng_prim.erl`, and
+  `Geng/Beam/Runtime.geng` regenerated from it by `beam.py --embed`). It
+  had converted the whole tuple to a list. Two rows in
+  `geng_prim_rules.erl` hold a slice that ends at the last element.
+
+**Measured** with the sweep's probes (`./sweep.py run --probe
+partition,string-parser,array-bulk`, wall time; before is §SW10 and §SW12.2):
+
+| series | target | before | after |
+|---|---|---|---|
+| `partition` canary, 256,000 | native | 3.18 s | 0.046 s |
+| | node | 61.8 s | 0.080 s |
+| | BEAM | timeout (5.83 s at 64,000) | 0.221 s |
+| `string-parser` `sequence` | native | 19.9 s at 256,000, timeout at 1,024,000 | 1.51 s at 4,096,000 |
+| | node | 7.98 s at 64,000, timeout at 256,000 | 4.28 s at 4,096,000 |
+| | BEAM | 4.4 s at 16,000, timeout at 64,000 | 0.52 s at 64,000, 11.3 s at 1,024,000 |
+| `string-parser` `loop` | BEAM | 3.5 s at 16,000, timeout at 64,000 | 0.44 s at 64,000, 10.9 s at 1,024,000 |
+| `array-bulk` `slice`, 4,096,000 | BEAM | 1.40 s | 1.19 s |
+
+`partition` is linear on every target, and the open canary has its answer.
+Natively and on node, `sequence` grows as `loop` does.
+
+**What is left on the BEAM.** The run flags three things there, and none
+comes from these changes:
+
+- **The parser's slope from 64,000 to 1,024,000 is 1.3 to 1.5,** and the
+  `array-bulk` series at 4,096,000 are about 1.7× the last committed run
+  (`map` 2.9 s against 1.6 s). That is system time. Timed directly, `map` at
+  4,096,000 takes 2.97 s with 1.66 s of it system time, and 1.70 s (0.56 s
+  system) with `ERL_FLAGS="+MMscs 1024"`. `loop` at 1,024,000 takes 10.7 s
+  (2.8 s system), and 8.7 s (1.0 s system) with `+MMscs 4000`. This is
+  §SW12.2 item 5, which D599 leaves to the user. The swap was full during this
+  run and was not during the last one, which is a plausible reason the
+  same faults cost more. Neither `map` nor `range` calls `arr_slice`, and
+  `tr_to_array` does not slice.
+- **At 4,096,000 the parser fails** (`loop`, `sequence` and `backtrack`):
+  `String.Parser.run` calls `String.toArray` on the input, which is more
+  than 16,777,215 characters, and `list_to_tuple` raises `badarg`. That is
+  the largest tuple the BEAM makes (`erlang:make_tuple(16#1000000, 0)`
+  raises `badarg` too), and an `Array` is a flat tuple there (§BM17.3).
+  **So on the BEAM, no `Array` can hold more than 2^24 − 1 elements**, and a
+  program that builds a longer one crashes, where native and node go on.
+  Under the sweep's 4 GB cap the probe is killed first, and the sweep reports
+  the cap. Given 8 GB or more, it gets as far as this crash, at 6.7 to
+  8.4 GB. It is new, and it is in the register.
+
+**Upstream drift.** `scripts/upstream-drift.sh` over `src/Array`,
+`src/String/Parser` and their tests lists seven `core` commits from 2026-10-01
+to 10-05, all to files the fork has rewritten. Five are recorded as not taken
+in `scripts/upstream-seen.tsv`. `b0e2a0b` is `Task.sequence`, which D287
+fixed. `d797fda`, `3004fc2`, `d90f90d` and `f2d09f9` fix code-unit counting
+in upstream's parser, two of them from reports the fork filed while it
+rewrote the parser onto an `Array Char`. `3004fc2`'s two tests are carried
+into `core`'s suite, and the fork passes them. Two are left undecided:
+
+- **`d4b1995` adds `Array.maxLength`, 2^32 − 1**, and clamps
+  `initialize`, `repeat` and `Builder.empty` to it. A Geng `Int` cannot hold
+  that number, and the BEAM's limit is 2^24 − 1, so the port depends on the
+  register entry above.
+- **`4250172` is upstream's fix for core#144**, `keyword`'s ASCII boundary.
+  It tests the next character against `\p{L}` or `_`, and has lost the
+  digits: on core 7.5.0, `keyword "let"` succeeds on `let1` and `let9x`,
+  where 7.4.2 refused them. Run, not read:
+  `~/prj/gren-bug-reports/2026-10-07-keyword-before-digit`, written up as
+  `docs/upstream/core-keyword-matches-before-a-digit.md` and not filed. The
+  fork's own `keyword` still has core#144's bug. The port wants
+  `[\p{L}\p{N}_]`, and the fork's `core` has no table to test that with.
+  It is in the register.
+
+`core`'s suite moves from 806 to 810: `partition` over interleaved
+sides, a `sequence` run again after `oneOf` backtracks over it, and
+`3004fc2`'s two.
+
+**Gates.** All ten gates other than `fmt-fuzz` pass. `core-golden`, `fmt` and
+`beam`'s link check first failed on 53 cases, and were regenerated with
+`core-golden.py --update`. Apart from the two changed modules' hashes, the
+change is fresh names renumbered (`foldlHelp$q77` is `$q61`), since
+`partition` no longer folds through a lambda in `Array`, and `prim-coverage`'s
+`partition`, now `Array.partitionHelp` over `prim tr_new`.

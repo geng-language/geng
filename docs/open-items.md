@@ -1959,7 +1959,7 @@ from a run.
       What is left is `Array.partition`, which cannot use `Array.Builder` from inside
       `Array`, and it has its own entry below.*
 
-- [ ] **`Array.partition` copies per element** (`m1b-str.md` §T24.4,
+- [x] **`Array.partition` copies per element** (`m1b-str.md` §T24.4,
       2026-09-13). It folds with `pushLast` into two arrays, which D163's
       reasoning says is quadratic. `Array.Builder` imports `Array`, so `Array`
       cannot build through it. The fix is a kernel `partition` (C13 has the
@@ -1968,6 +1968,10 @@ from a run.
       *Measured 2026-10-06 by the sweep's canary (`m3-sweep.md` §SW10):
       quadratic. 3.46 s at 64,000 elements and 61.8 s at 256,000 on node,
       5.83 s and a timeout on the BEAM, 0.28 s and 3.18 s natively.*
+      *Fixed 2026-10-07 (`m3-sweep.md` §SW14): it loops into two
+      `Array.Transient`s, which `Array` has imported since §BY12.2. 256,000
+      elements take 0.046 s natively, 0.080 s on node and 0.221 s on the
+      BEAM.*
       *Gilbert, 2026-10-06: fixed together with the sweep's other findings
       (§SW12).*
 
@@ -6727,13 +6731,39 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `piece ++ acc` and `String.pushFirst`: 25.7 s at 1,024,000 natively,
       0.10 on node. Fix: spare room at the front of `geng_buffer`. The BEAM
       has the same shape (9.8 s), and its fix is separate.
-- [ ] **`String.Parser.sequence` is quadratic on every target** (§SW12.2
+- [x] **`String.Parser.sequence` is quadratic on every target** (§SW12.2
       item 3): `pushLast` in `sequenceEnd`'s loop. Fix: `Array.Builder`, as
       in compiler-common `841f6e8`. Line 1380 of `Advanced.geng` has the
       same shape and has not been measured.
-- [ ] **BEAM: `arr_slice` converts the whole tuple** (§SW12.2 item 4), so
+      *Fixed 2026-10-07 (§SW14): the loops carry an `Array.Builder`. 1.51 s
+      natively and 4.28 s on node at 4,096,000. Line 1380's
+      `gatherEqualsBy` is left: a `partition` and a `popFirst` per group
+      already cost what its `pushLast` does.*
+- [x] **BEAM: `arr_slice` converts the whole tuple** (§SW12.2 item 4), so
       the parser is quadratic on the BEAM alone. Fix: `element/2` over the
       slice's range, in `Geng/Beam/Runtime.geng`.
+      *Fixed 2026-10-07 (§SW14): `element/2` over the range. The parser's
+      `loop` takes 0.44 s at 64,000, where it timed out, and 10.9 s at
+      1,024,000; what slope is left there is item 5's page faults.*
+- [ ] **`core`'s `String.Parser.keyword` still ends a word at ASCII**
+      (§SW14). The fork's `keyword` tests the next character with
+      `Char.isAlphaNum c || c == '_'`, so `keyword "let"` matches the front of
+      `letés`: core#144, which compiler-common works around with a `keyword`
+      of its own (`m1a-fmt.md` §F10). Upstream fixed it in 7.5.0 (`4250172`)
+      with `\p{L}` or `_`, which drops the digits, written up as
+      `docs/upstream/core-keyword-matches-before-a-digit.md`. The port is
+      `[\p{L}\p{N}_]`, and the fork's `core` has no general-category table to
+      test it with, so it waits on one. `4250172` is undecided in
+      `scripts/upstream-seen.tsv` until then.
+- [ ] **BEAM: an `Array` holds at most 16,777,215 elements** (§SW14). An
+      `Array` is a flat tuple (§BM17.3), and the BEAM makes no tuple larger
+      than 2^24 − 1, so building a longer one raises `badarg`, and the
+      program crashes where native and node go on.
+      `String.Parser.run` over a 30 MB input (`String.toArray`) is where it
+      was found. `core`'s documentation says nothing of a limit, and no
+      other target has one this low. Not decided: a chunked representation
+      past the limit, an error that names it, or an accepted hole in the
+      BEAM's release notes.
 - [x] **BEAM: large heaps fault every page again** (§SW12.2 item 5). Sort
       over 4,096,000 takes 45.1 s, half of it system time; with `+MMscs 3000`
       it takes 18.9 s, at 1.9 GB instead of 1.0. Whether the runner reserves
