@@ -6810,6 +6810,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `fromInt`'s digit-by-digit appends and a 32-byte minimum buffer;
       promotion copies a buffer at full capacity. Memory only. Fix: a layout
       per tag, one `fromInt` primitive, buffers trimmed when promoted.
+      *Surveyed 2026-10-07 (§SW19), nothing built; four questions wait on
+      Gilbert (§SW19.6). A layout per tag, prototyped, halves every `task`
+      series' memory and makes native faster than node on all five
+      (`concurrent` 2,714 MB, 2.87 s → 1,218 MB, 1.64 s; node 1,926 MB,
+      2.51 s). The string fix is inlining strings of at most 32 bytes when
+      they are promoted: `array-string` 765 → 509 MB, `dict-build` over
+      string keys 566 → 431 MB, below node's 528. Trimming adds 10 MB on
+      `decode-string` alone. The `fromInt` primitive has no case: native
+      `fromInt` is twice node's speed, and its memory was the promoted
+      buffer.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

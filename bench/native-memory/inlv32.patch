@@ -1,0 +1,28 @@
+--- a/geng.c
++++ b/geng.c
+@@ -526,6 +526,25 @@
+     check_object(object);
+ #endif
+     size_t body = body_of(h, object);
++    if (GENG_HEADER_KIND(h) == GENG_KIND_BYTES) {
++        geng_bytes *b = (geng_bytes *) object;
++        if (b->length <= 32 && (b->buffer ? geng_young(b->buffer) : (b->block && geng_young(b->block)))) {
++            size_t inl = sizeof(geng_bytes) + (size_t) b->length;
++            geng_header nh = GENG_HEADER_BYTES(inl);
++            geng_bytes *c = (geng_bytes *) copy_alloc(inl, nh, 0);
++            c->length = b->length;
++            c->pad = 0;
++            c->data = (uint8_t *) (c + 1);
++            c->buffer = NULL;
++            c->block = NULL;
++            memcpy(c + 1, b->data, (size_t) b->length);
++            ((geng_header *) object)[-1] = (geng_header) (uintptr_t) c | GENG_KIND_FORWARDED;
++            *(uint64_t *) object = body;
++            N.promoted += inl;
++            PUSH(N.copied, ((old_object) {c, nh}));
++            return c;
++        }
++    }
+     int atomic = GENG_HEADER_KIND(h) == GENG_KIND_RAW || (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers);
+     char *copy = copy_alloc(body, h, atomic);
+     copy_body(copy, object, body);

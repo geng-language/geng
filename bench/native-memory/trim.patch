@@ -1,0 +1,44 @@
+--- a/geng.c
++++ b/geng.c
+@@ -513,6 +513,28 @@
+     }
+ }
+ 
++static void *forward(void *p);
++
++/* A string's buffer promoted with only the bytes up to `used`. */
++static void *forward_buffer(void *p) {
++    if (!geng_young(p)) return p;
++    char *object = p;
++    geng_header h = ((geng_header *) object)[-1];
++    if (GENG_HEADER_KIND(h) != GENG_KIND_RAW || pinned(object)) return forward(p);
++    geng_buffer *buf = p;
++    size_t body = body_of(h, object);
++    size_t keep = sizeof(geng_buffer) + (size_t) buf->used;
++    if (keep + 16 > body) return forward(p);
++    geng_header nh = GENG_HEADER_RAW(keep);
++    char *copy = copy_alloc(keep, nh, 1);
++    memcpy(copy, object, keep);
++    ((geng_buffer *) copy)->capacity = buf->used;
++    ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
++    *(uint64_t *) object = body;
++    N.promoted += keep;
++    return copy;
++}
++
+ static void *forward(void *p) {
+     if (!geng_young(p)) return p;
+     char *object = p;
+@@ -613,10 +635,10 @@
+         if (geng_young(b->data) && !in_itself) {
+             char *block = b->buffer ? (char *) b->buffer : (char *) b->block;
+             if (block == NULL || !geng_young(block)) geng_crash("the nursery: a String's bytes outside its block");
+-            b->data = (uint8_t *) forward(block) + (data - (uintptr_t) block);
++            b->data = (uint8_t *) (b->buffer ? forward_buffer(block) : forward(block)) + (data - (uintptr_t) block);
+             young |= geng_young(b->data);
+         }
+-        FORWARD(b->buffer);
++        { void *moved = forward_buffer(b->buffer); b->buffer = moved; young |= geng_young(moved); }
+         FORWARD(b->block);
+         break;
+     }

@@ -1315,3 +1315,175 @@ million appends, against 14.8. `string-scan` and the other `json` series did
 not move.
 
 Nothing native or JavaScript changed.
+
+## SW19 · Survey: native memory, §SW12's finding 7, 2026-10-07
+
+The register entry "Native: small objects are wide", surveyed before any
+code. Its fix had three parts: a layout per task tag, one primitive for
+`String.fromInt`, and buffers trimmed when they are promoted. Each part was
+built as a patch to a copy of the runtime and measured against the runtime
+as it is (10f053a2), on the probes that §SW12 flagged. Nothing is built in
+the tree.
+
+The patches and the driver are `bench/native-memory/`. `proto.py` takes a
+probe the sweep has built, keeps its C and compiles it again with a patch.
+Every run is capped at 8 GB through the sweep's own `measure`. Each patched
+program printed what the base printed, on every series of `task`,
+`equality`, `dict-build` and `json` at 64,000. Nothing else was run against
+them: not the corpus, not `GENG_GC_STRESS`.
+
+### SW19.1 · Where the bytes are
+
+**Task nodes.** `struct geng_task` (`geng_rt.c:106`) holds every tag's
+fields: 128 bytes, plus the header in the nursery. A `succeed` uses the tag
+and a 16-byte slot, an `andThen` a continuation and the inner task, and a
+binding two words. Only a reader's answer (D377) uses `give_back` and
+`given`. The probe's `tasks` is `Array.map Task.succeed` over the range,
+built strictly in every series. So `andThen-chain` and `await-chain`, which
+never read it, spend most of their 597 MB holding 4,096,000 `succeed` nodes.
+
+**Short strings.** A string made by `++` is a 32-byte `geng_bytes` and a
+buffer: a 16-byte `geng_buffer`, and at least 32 bytes of room, since D607
+gives a result under 16 bytes a capacity of 32. Promotion copies both
+whole. Boehm keeps no header (D560), so a promoted 7-digit `fromInt` is
+32 + 48 = 80 bytes, where it could be one 48-byte object with its bytes in
+itself, as `geng_bytes_new` already makes one. §SW12's 88 bytes counted the
+nursery's headers.
+
+**`fromInt`'s appends** cost time, not memory. They are garbage in the
+nursery, and the survivor is the 80 bytes above whatever made it. Natively,
+`string-numbers` `fromInt` takes 0.297 s at 4,096,000 against node's 0.648.
+
+### SW19.2 · The patches
+
+- **`tag`**: `geng_task` is the tag and a flag, and each tag has its own
+  struct and header. `succeed` and `fail` are 24 bytes, a binding 24, an
+  `andThen`, `onError` or `map` 48, a bracket 32, `withContext` 24 and
+  `context` 8. A reader's answer is a `succeed` with the flag set and
+  `give_back` and `given` after the value, 48 bytes. The inner task is at
+  the same offset in every node that has one, so `step_in` reads it in one
+  place.
+- **`inl32`**: in `forward`, a string of at most 32 bytes whose buffer is
+  still young is promoted as one object with its bytes in itself, and its
+  buffer is left behind. `inl64` is the same at 64 bytes.
+- **`inlv32`**: `inl32`, and a view of at most 32 bytes into a young block
+  as well.
+- **`trim`**: a string's buffer is promoted with its bytes up to `used`,
+  and `capacity` set to `used`. The front's room is kept, so every offset
+  into the buffer still holds. A buffer that a view reaches first is copied
+  whole, as now.
+- **`both`**: `inl32` and `trim`.
+
+### SW19.3 · What they measure
+
+Peak RSS and wall time at 4,096,000. "Node" is the same run's node row in
+the baseline sweep. `map2-fold`'s node row is at 1,024,000, because node aborts
+at its heap limit at 4,096,000.
+
+| series | base | `tag` | node |
+|---|---|---|---|
+| `task` `concurrent` | 2,714 MB, 2.87 s | 1,218 MB, 1.64 s | 1,926 MB, 2.51 s |
+| `task` `sequence` | 1,044 MB, 1.30 s | 501 MB, 0.79 s | 694 MB, 1.88 s |
+| `task` `map2-fold` | 1,666 MB, 1.95 s | 923 MB, 1.03 s | 674 MB, 0.62 s (at 1,024,000) |
+| `task` `andThen-chain` | 597 MB, 0.71 s | 193 MB, 0.32 s | 313 MB, 0.54 s |
+| `task` `await-chain` | 597 MB, 0.69 s | 192 MB, 0.31 s | — |
+
+`tag` moves no other series. It halves the task series' memory, and it is
+faster as well, by as much as 2.3×. That is the nursery copying a quarter of
+the bytes at each minor collection. `concurrent`, `andThen-chain` and
+`await-chain` were flagged native-slower, and native is now faster than node
+on every task series.
+
+| series | base | `inl32` | `inl64` | `inlv32` | `trim` | `both` | node |
+|---|---|---|---|---|---|---|---|
+| `equality` `array-string` | 765 MB, 1.22 s | 509, 0.92 | 509, 0.90 | 509, 0.89 | 628, 1.07 | 509, 0.90 | 438, 1.41 |
+| `dict-build` string, asc | 566, 1.83 | 431, 1.75 | 431, 1.71 | 431, 1.72 | 498, 1.72 | 431, 1.72 | 528, 4.65 |
+| `dict-build` string, random | 567, 3.45 | 431, 2.79 | 432, 2.86 | 431, 2.80 | 498, 3.19 | 431, 2.83 | 540, 7.27 |
+| `json` `decode-array` | 1,401, 2.34 | 1,333, 2.22 | 1,348, 2.24 | 1,333, 2.24 | 1,401, 2.29 | 1,333, 2.20 | 1,511, 5.07 |
+| `json` `decode-object` | 1,077, 2.94 | 941, 2.79 | 941, 2.81 | 941, 2.79 | 1,077, 2.96 | 941, 2.81 | 1,569, 5.82 |
+| `json` `decode-dict` | 1,265, 4.02 | 1,129, 3.88 | 1,129, 3.87 | 1,129, 3.87 | 1,264, 4.02 | 1,129, 3.85 | 1,562, 10.1 |
+| `json` `decode-string` | 105, 0.165 | 104, 0.168 | 90, 0.163 | 93, 0.158 | 93, 0.164 | 94, 0.164 | 81, 0.105 |
+| `json` `encode-string` | 99, 0.168 | 98, 0.178 | 98, 0.170 | 81, 0.159 | 97, 0.169 | 80, 0.157 | — |
+
+Times in a row are single runs, and differences under about 5% are noise.
+The integer-keyed `dict-build`, `equality` over records, custom types,
+`Dict` and `String`, and `string-numbers` did not move under any patch.
+
+Read together:
+
+- **Inlining is the string fix.** It takes a third off `array-string` and a
+  quarter off `dict-build` over string keys, which is now below node. It is
+  faster as well, by up to 20% on random keys, since a promoted key is one
+  object and not two.
+- **32 bytes is enough.** `inl64` matches `inl32` everywhere but
+  `decode-string`, where it saves another 14 MB.
+- **Views add little.** `inlv32` differs from `inl32` only on
+  `encode-string` (−17 MB) and `decode-string` (−11 MB). It does one thing
+  the others do not. A short slice of a large young string no longer keeps
+  the large one alive once promoted.
+- **Trimming is mostly subsumed.** Alone it takes a sixth off
+  `array-string`. On top of inlining it gains only on strings over 32 bytes,
+  and of the probes only `decode-string` has those: 104 to 94 MB. No probe
+  builds medium strings that live, so its general case is unmeasured.
+- **`json` `decode-string` stays slower and larger than node** (0.164 s and
+  94 MB against 0.105 s and 81 MB) under every patch. Its time is the
+  slice-per-run appends of §SW12's JSON point, which none of these touch.
+
+### SW19.4 · What the first plan had wrong
+
+- **The `fromInt` primitive has no case left.** Native `fromInt` is already
+  more than twice node's speed, and the memory §SW12 laid on it was the
+  promoted buffer, which inlining removes for every short string, whatever
+  made it. A primitive would be a new row in `Geng.Core.Prim`, the JavaScript
+  kernel, the BEAM runtime and C, to save nursery garbage that no probe
+  shows. It also would not have helped `"k" ++ String.fromInt k`, which is an
+  append afterwards.
+- **Trimming was meant as the string fix, and inlining is.** At 32 bytes and
+  under, which covers numbers, keys and identifiers, a trimmed buffer is
+  still a second object.
+
+### SW19.5 · What a build has to hold
+
+- **`tag`.** Only `geng_rt.c` reads a task's fields. `geng.h` declares the
+  struct incomplete (`geng.h:362`), and the emitted C and the C externs of
+  `core` and `os` reach a task only through its functions. Two layout tables
+  (`succeed` and a reader's answer, which hold a slot) and four word maps
+  replace `task_layout`.
+- **Inlining.** A promoted short string loses its spare room. An
+  accumulator of at most 32 bytes that is promoted part-way through a fold
+  copies once more on its next append, and then has room again. A buffer
+  shared by k short strings becomes k copies, each at most 32 bytes past the
+  struct each string has anyway. A bytes transient has its bytes in itself,
+  with no buffer or block, so no patch touches one, and a view of it exists
+  only after `bt_to_bytes`. The `geng_bytes` keeps its `buffer` and `block`
+  words, NULL, so an inlined 7-digit string is 48 bytes and not 32. A layout
+  without them would change every reader of `->buffer` and is not proposed.
+- **Both** move objects and change what promotion copies. That is `native`
+  and the GC-stress run of `run.py` (`geng-c-gc`), and then the ten gates.
+
+### SW19.6 · For Gilbert
+
+1. **Build `tag`, a layout per task tag?** Leaning: yes. It halves the task
+   series' memory, and native is then faster than node on all five.
+2. **Inline strings of at most 32 bytes when they are promoted, views
+   included?** Leaning: yes, at 32 and with views. Views cost nothing
+   measurable and stop a short slice from keeping a large young block.
+3. **Trim a buffer to `used` when it is promoted, with inlining?** Leaning:
+   yes. It is the same rule for strings over 32 bytes, about 20 lines in the
+   same function, and costs nothing measured, though no probe shows its
+   general case.
+4. **Drop the `fromInt` primitive from the register entry?** Leaning: yes,
+   for §SW19.4's reasons.
+
+### SW19.7 · The steps, in order
+
+1. `tag`, with the `native` and `geng-c-gc` runs, then the `task` probe and
+   the ten gates; its own checkpoint.
+2. Inlining and trimming together, with an accept case: short strings built
+   by `++`, by slices of a long young string and by `fromInt`, kept across
+   collections in an `Array` and a `Dict`, then appended to again from either
+   end, then compared and sliced. Stock passes it. Then `equality`,
+   `dict-build`, `json` and `string-build` in the sweep, and the ten gates;
+   its own checkpoint.
+3. The register entry closed, with `json` `decode-string`'s gap left in its
+   own entry.
