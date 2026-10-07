@@ -1323,7 +1323,7 @@ Core; `fmt-fuzz` passes its four fuzzers; `suites` holds `compiler-common` at
 424.
 
 
-## F20 · The formatter keeps the author's `\u{...}` escapes — **DONE 2026-10-06** (D601)
+## F20 · The formatter keeps the author's `\u{...}` escapes — **DONE 2026-10-06** (D601, superseded by D602, §F22)
 
 §SW13's checkpoint formatted two of the sweep's probes, and `geng fmt`
 respelled their `"e\u{0301}a\u{0300}"` and `"🏳\u{FE0F}\u{200D}🌈"` with the
@@ -1375,7 +1375,7 @@ Core and its 387 fixture pairs reproduce; `fmt-fuzz` passes its four fuzzers.
 line, the flake under load the register already has, and passed alone.
 
 
-## F21 · D601's mechanism, and ways to keep every spelling — **FOR REVIEW 2026-10-06**
+## F21 · D601's mechanism, and ways to keep every spelling — **REVIEWED 2026-10-06: D** (D602, §F22)
 
 Gilbert, on §F20: he does not like that D601 changes what an author wrote in a
 multi-line string. This section says what D601 does and where it changes
@@ -1485,3 +1485,163 @@ the digits, which A cannot keep. It replaces D601's mechanism rather than
 patching it. It also keeps the no-break-space rule that D gives up. If B's
 re-indentation proves fragile, A fixes the stated concern with less work, and
 D601's tables stay as they are.
+
+
+## F22 · Literals are left as written, both parsers read one multi-line rule, and direction controls are refused — **DECIDED 2026-10-06** (D602, D603, D604)
+
+Gilbert, on §F21: D sounds the best, since it is the clearest rule an author
+can be given, and the reason written against it may come from a decision
+made under other circumstances. It did. This section is the analysis of D
+that followed, and the three decisions he took from it. Nothing in it is
+built yet.
+
+### Where the invisible-character rule came from
+
+elm-format, and gren-format after it, are handed each literal as a decoded
+value. Once `\u{00A0}` and a pasted no-break space arrive as the same thing,
+the formatter has to invent a spelling for every character, and "a printable
+character as itself, an invisible one as an escape" is the least surprising
+way to invent one. gren-format-lib's divergence #9 says so: integers and
+string escapes are rewritten "because the parser hands it a decoded value
+rather than the source text", while a float, whose text the parser keeps, is
+printed as written, which #9 calls a considered choice. #35 (2026-09-04,
+U+3000 exempted) and #36 (D601) were both decided inside that forced choice.
+Neither asked whether the formatter should choose a spelling at all, because
+it had to. #35's own example is D's argument: `gren-tui`'s spinner frames
+stop being readable once they are escaped.
+
+### What the rule protects, measured
+
+- **It rarely fires on real code.** Over the 1,003 `.geng` and `.gren` files
+  in `corpus/`, `packages/`, `bench/` and `vendor/`, with the formatter's
+  fixtures left out, there are 38,850 literals. The rule would rewrite 21 raw
+  code points in them, all in one file, gren-toml's
+  `tests/src/Literals.geng`, where they are a TOML test's deliberate input.
+  Most of that code has been through a formatter with this rule, so the count
+  cannot say how often a character is pasted in. It says the rule mostly
+  meets authors who meant it.
+- **Comments were never covered.** A zero-width space, a no-break space and
+  U+202E RIGHT-TO-LEFT OVERRIDE in a comment pass through `geng fmt`
+  unchanged, and a comment is where Trojan Source puts its overrides (D604).
+- **It applies only to code someone formats.**
+
+### What `geng fmt` does to multi-line strings today
+
+The two parsers read a multi-line string by different rules, and the
+formatter's check of its own output (`Compiler.Ast.Compare`) reads both sides
+with `compiler-common`, so it cannot see where they differ. Measured with the
+fork at `55e94ffb`, the value `geng make` compiles, and what
+`compiler-common` makes of the same source as `geng fmt` shows it:
+
+| | source | `geng make` | `compiler-common` |
+|---|---|---|---|
+| A | `"""` at column 5, lines `one` and `  two` at column 5 | `"one\n  two"` | the same |
+| B | `"""` at column 5, `one` 4 columns deeper, then `two` 2 deeper | `"one\ntwo"`: the first line sets the indentation, and `two` loses its 2 | `"    one\n  two"` |
+| C | content and closing `"""` at column 1 (compiler-common#20) | `"one\ntwo"` | refused, "not indented equally" |
+| D | a blank first line, then `one` | `"\n    one\n    "`: nothing is stripped, the closing line's indentation included | `"\none"` |
+| D′ | D, moved 2 columns by `geng fmt` | `"\n  one\n  "` becomes `"\n    one\n    "` | unchanged |
+| E | `one` and two spaces, `two`, a blank line | `"one  \ntwo\n"`; **after `geng fmt`, `"one  \ntwo"`** | `"one  \ntwo"` |
+| F | `one\u{0020}` | `"one "`; **after `geng fmt`, `"one"`** | `"one"` |
+| G | `one\u{000A}two` | `"one\ntwo"` | refused, so `geng fmt` refuses the file |
+
+**So `geng fmt` changes what a program computes** in E and F, and in D′. The
+Haskell parser measures the indentation from the first content line on the
+raw source, and removes only the final line break. `compiler-common`
+measures it from the opening `"""`'s column, which upstream says is the
+intended rule (compiler-common#20, closed as a syntax change), on the decoded
+text, and then `trimRight`s the whole string. The trim and G's refusal are
+written up for upstream as
+`docs/upstream/compiler-common-multiline-string-ending.md`, against stock
+`gren` 0.6.6 and `compiler-common` 3.0.0, not filed. Stock has no formatter
+of its own, so there it is a disagreement only a tool built on
+`compiler-common` reaches.
+
+### D602 · The formatter writes every literal as its source text
+
+**D602 (Gilbert, 2026-10-06): a string, multi-line string or character
+literal, in an expression or a pattern, and a number literal, is written
+exactly as the author wrote it.** The formatter moves a multi-line string's
+lines with it and changes nothing else between the quotes. It supersedes
+D601. The rule an author is given is that `geng fmt` never respells a
+literal.
+
+- **The parser keeps each literal's text**, as it already keeps an
+  integer's (`lit.text`). This is what compiler-common#34 asks for. D601's
+  `Context.escapes` (compiler-common `43d1069`) is taken out, and
+  `Formatter.Logical.Escapes` with it.
+- **Single-line strings and characters are written verbatim.**
+  `"\u{000d}"` is no longer `"\r"`, `\u{001b}` keeps its lower case, an
+  unneeded `\"` in a multi-line string stays, a raw tab in a single-line
+  string stays a tab, and a pasted no-break space stays raw.
+- **Hex integers too** (Gilbert): `0xff` stays `0xff`, as a float already
+  keeps its spelling (#9).
+- **A multi-line string's lines move by the distance its opening `"""`
+  moved**, by adding or removing leading spaces only. Under D603 the
+  indentation moves with the quotes, so no move can change a value. Today's
+  formatter rewrites each line from the decoded value, which is how E, F and
+  D′ above change.
+- **What goes away** in gren-format-lib: most of
+  `Formatter/Logical/LiteralFormat.geng` (523 lines: the escapers, the
+  printable-character tables, `respellEscapes`, `hexLiteral`) and all of
+  `Formatter/Logical/Escapes.geng` (133). `Compiler.Ast.Compare`, which
+  compares decoded values, stays as it is.
+- **Divergences:** #35 and #36 have nothing left to describe and are
+  retired. #9 becomes "every literal keeps its spelling".
+
+Seven of the formatter's 387 fixture pairs rewrite a literal today, and
+under D602 each keeps what it was given: `D09VerbatimLiterals`,
+`D35IdeographicSpace`, `D36KeptEscapes`, `InvisibleCharacters` (with
+`pastedFromElsewhere`), `NonPrintableEscapes`, `MultilineStringContent` and
+`MultilineStringControlChars`.
+
+### D603 · One rule for a multi-line string, in both parsers
+
+**D603 (Gilbert, 2026-10-06): a multi-line string's indentation is the column
+of its opening `"""`, and the closing `"""` is in the same column. It is
+measured on the raw source, so an escape is never indentation and never a
+line break. Only the closing line is removed, never the content's trailing
+whitespace.** It is upstream's intended rule, with the ending the Haskell
+parser already has, and both parsers change to it (D86).
+
+Under it, A is `"one\n  two"`, B keeps its relative indentation as
+`"    one\n  two"`, C is refused, D and D′ are both `"\none"`, E is
+`"one  \ntwo\n"`, F is `"one "`, and G is `"one\ntwo"`.
+
+**What it changes:** of the 237 multi-line strings in `corpus/`,
+`packages/`, `bench/` and `vendor/`, simulated by both rules, 229 have the
+same value and none is refused. The 8 that differ are four gren-format-lib
+fixtures, each in its dirty and its formatted file, which use shapes B and D
+on purpose: `MultilineStringCommentBackwardPipeBinop`,
+`MultilineStringCommentBinopPrecedence`,
+`MultilineStringCommentBackwardPipeSeed` and
+`MultilineStringTrailingLineComment`. No program's value changes.
+
+### D604 · Direction controls are refused written raw
+
+**D604 (Gilbert, 2026-10-06): both parsers refuse U+202A–U+202E (LRE, RLE,
+PDF, LRO, RLO) and U+2066–U+2069 (LRI, RLI, FSI, PDI) written raw in a
+string, a character or a comment, doc comments included. In a literal the
+escape is accepted. The error names the code point and gives the `\u{...}`
+spelling.** It is the set Rust refuses by default.
+
+These are the characters that change the order text is *displayed* in, and
+one left open inside a literal or a comment keeps reordering what follows it
+on the line. That is Trojan Source (Boucher and Anderson, 2021,
+CVE-2021-42574): a line that shows `if accessLevel /= "user" then -- check
+if admin` can be read by the compiler as a comparison with a longer string.
+Right-to-left text written as letters, with no controls, is untouched, and
+the three marks U+200E, U+200F and U+061C, which cannot reorder a run, are
+left alone. A no-break or zero-width space is a different hazard, an
+accidental bug rather than hidden code, and under D602 nothing checks for one.
+
+### What is left
+
+In this order, since D602's re-indentation relies on D603:
+
+1. **D603**, in the Haskell parser and `compiler-common`, with an accept case
+   for shapes A, B, D, E, F and G and a reject case for C. The four fixtures
+   above get their new values.
+2. **D602**: the parser keeps literal text, the formatter writes it, and the
+   seven fixtures and divergences #9, #35 and #36 change.
+3. **D604**, in both parsers, with a reject case for a literal and one for a
+   comment.

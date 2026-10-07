@@ -68,19 +68,24 @@ corpus entry changes colour on its own.
 | `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-05) |
 | `core-dict-keys-is-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
 | `core-binding-task-runs-once.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
+| `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 
-Fifty-three of the fifty-four were found against **stock `gren` 0.6.6**, with
+Fifty-four of the fifty-five were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-six have been filed.
 Two were already recorded upstream, and three were reviewed and are not being
 filed: one judged not worth it, one behaviour upstream intends, and one known
-to the maintainer. Three are waiting for review: the parser's quadratic loops
+to the maintainer. Four are waiting for review: the parser's quadratic loops
 (2026-10-05, `m3-array.md` §AR13), whose reproduction times the parser on
 generated modules and carries the patch that makes it linear; and two from the
 scaling sweep's library run (2026-10-06, `m3-sweep.md` §SW12): `Dict.keys`
 and `Dict.values` folding with `pushLast`, and core 7.5.0's fix for #136, which
 stops a program the second time it runs `Time.now`. The second was found
-because the first one's reproduction, moved to 7.5.0, stopped after one row. Of the ones filed on 2026-09-24:
+because the first one's reproduction, moved to 7.5.0, stopped after one row.
+The fourth is the end of a multi-line string (2026-10-06, `m1a-fmt.md` §F22):
+`compiler-common` drops its trailing whitespace, an escaped `\u{0020}` with
+it, where `gren make` drops only the closing line, and refuses `\u{000A}`,
+which `gren make` compiles. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`

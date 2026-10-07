@@ -4843,6 +4843,30 @@ sweep itself is not a gate.
       with the formatter's column-1 head then a layout choice rather than a
       reparse that only passed by the bug. Not built. Registered 2026-09-24.
 
+### The formatter's literals — 2026-10-06
+
+`m1a-fmt.md` §F22. Decided, and none of it built.
+
+- [ ] **`geng fmt` changes what a program computes.** A multi-line string that
+      ends in spaces, a blank line or `\u{0020}` loses them, and one whose
+      first content line is blank changes value when it is moved. The two
+      parsers read the string by different rules, and the formatter's check
+      reads both sides with `compiler-common`, so nothing caught it. D602 and
+      D603 together fix it. The `compiler-common` half is written up as
+      `docs/upstream/compiler-common-multiline-string-ending.md`, not filed.
+- [ ] **D603: one multi-line rule in both parsers.** The indentation is the
+      opening `"""`'s column, measured on the raw source, and only the closing
+      line is removed. No program in the repository changes value, and four
+      formatter fixtures do. Built first, since D602 relies on it.
+- [ ] **D602: every literal is written as its source text,** strings,
+      characters, multi-line strings and hex integers, in expressions and
+      patterns. D601's `Context.escapes` and `Formatter.Logical.Escapes` are
+      taken out, seven fixtures change, and divergences #35 and #36 are
+      retired.
+- [ ] **D604: direction controls are refused written raw** in literals and
+      comments in both parsers, U+202A–U+202E and U+2066–U+2069, with the
+      escape accepted in a literal.
+
 ### M2 — the BEAM survey
 
 M2 opens only after the final pre-M2 review session above. It starts the way M1b's pieces did: a survey document that measures before the
