@@ -4845,7 +4845,7 @@ sweep itself is not a gate.
 
 ### The formatter's literals — 2026-10-06
 
-`m1a-fmt.md` §F22. Decided, and none of it built.
+`m1a-fmt.md` §F22. Decided and built on 2026-10-06, but for one message.
 
 - [x] **`geng fmt` changes what a program computes.** A multi-line string that
       ends in spaces, a blank line or `\u{0020}` loses them, and one whose
@@ -4872,9 +4872,15 @@ sweep itself is not a gate.
       text beside its value, and eight fixtures had pinned a rewrite, the two
       hex ones included; `compiler-common` also refuses a raw line break in a
       single-line string or a character now, as `geng make` does.*
-- [ ] **D604: direction controls are refused written raw** in literals and
+- [x] **D604: direction controls are refused written raw** in literals and
       comments in both parsers, U+202A–U+202E and U+2066–U+2069, with the
-      escape accepted in a literal.
+      escape accepted in a literal. *Built 2026-10-06 (§F22): two reject cases
+      and an accept case; no source in the repository or the published
+      packages held one.*
+- [ ] **D604's error shows the line it refuses as written,** so a terminal
+      reorders the snippet as the controls direct. The caret is right; the
+      line is not what the compiler read. Showing the line with the control
+      escaped would say it plainly. Registered 2026-10-06 (§F22).
 
 ### M2 — the BEAM survey
 

@@ -649,6 +649,10 @@ class GengHaskell(GrenJsTarget):
                 # whose lines start left of its quotes and there is no
                 # rejection to check.
                 "multiline-quote-indentation",
+                # D604: a direction control written as itself in a literal or a
+                # comment is refused (m1a-fmt.md §F22). Stock compiles one, so
+                # there is no rejection to check.
+                "bidi-controls-refused",
                 "ascii-module-names",
                 "constrained-binding-monomorphic",
                 "protobuf-runtime",

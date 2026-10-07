@@ -1487,13 +1487,12 @@ re-indentation proves fragile, A fixes the stated concern with less work, and
 D601's tables stay as they are.
 
 
-## F22 · Literals are left as written, both parsers read one multi-line rule, and direction controls are refused — **DECIDED 2026-10-06** (D602, D603, D604)
+## F22 · Literals are left as written, both parsers read one multi-line rule, and direction controls are refused — **DONE 2026-10-06** (D602, D603, D604)
 
 Gilbert, on §F21: D sounds the best, since it is the clearest rule an author
 can be given, and the reason written against it may come from a decision
 made under other circumstances. It did. This section is the analysis of D
-that followed, and the three decisions he took from it. Nothing in it is
-built yet.
+that followed, the three decisions he took from it, and how each was built.
 
 ### Where the invisible-character rule came from
 
@@ -1739,14 +1738,44 @@ the three marks U+200E, U+200F and U+061C, which cannot reorder a run, are
 left alone. A no-break or zero-width space is a different hazard, an
 accidental bug rather than hidden code, and under D602 nothing checks for one.
 
+#### D604 built, 2026-10-06
+
+- **The Haskell parser**: `Parse.Primitives.bidiControl` reads the nine code
+  points at a position from their UTF-8 bytes (E2 80 AA to AE, E2 81 A6 to A9).
+  The single-line and multi-line string scanners, the character scanner, line
+  and block comments and doc comments each check it where they take an
+  ordinary character, and refuse with `StringBidiControl`, `CharBidiControl`
+  or the `Space` error `HasBidiControl`. All three are reported as
+  "DIRECTION CONTROL CHARACTER", naming the code point and saying to write it
+  as `\u{...}` in a literal, or to take it out of a comment, which has no
+  escape. `tests/Parse/BidiControlSpec.hs` holds a string, a multi-line string
+  and a character refused, and the escape and a right-to-left mark accepted:
+  419 examples pass.
+- **`compiler-common`**: `Space.isBidiControl` and `firstBidiControl`.
+  `String`'s `coreParser` refuses one as `BidiControl`, and line and block
+  comments and `Declaration.docParser` refuse a comment holding one. Its suite
+  pins each, and the escape, the mark and Hebrew letters accepted: 436 pass.
+
+`reject/bidi-control-in-literal` holds a string with U+202E and U+2066, the
+shape of Trojan Source's own example, and `reject/bidi-control-in-comment` a
+comment with U+2067, both behind the `bidi-controls-refused` feature, since
+stock compiles them. `accept/bidi-control-escape` holds all nine escaped, the
+three marks, and Hebrew and Arabic letters written raw, on every target, stock
+included. Of the 2,450 `.geng` and `.gren` files in the corpus, `packages/`,
+`bench/`, `vendor/` and the published packages, none but those two cases holds
+one raw, so D604 refuses nothing that was there.
+
+The error's snippet shows the line as written, so a terminal displays the
+snippet reordered too. The caret is placed by column and is right; the line
+above it is what the controls make of it. Showing the line with the control
+escaped would be clearer, and is not built.
+
 ### What is left
 
 In this order, since D602's re-indentation relies on D603:
 
-1. **D603**, in the Haskell parser and `compiler-common`, with an accept case
-   for shapes A, B, D, E, F and G and a reject case for C. The four fixtures
-   above get their new values.
-2. **D602**: the parser keeps literal text, the formatter writes it, and the
-   seven fixtures and divergences #9, #35 and #36 change.
-3. **D604**, in both parsers, with a reject case for a literal and one for a
-   comment.
+1. ~~**D603**~~, built (above).
+2. ~~**D602**~~, built (above).
+3. ~~**D604**~~, built (above).
+
+Nothing of §F22 is left but the snippet above, which is registered.
