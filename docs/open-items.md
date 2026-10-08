@@ -6871,6 +6871,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       Go and Python check at the prototype's cost. Next is step 3, the
       generator, whose first question is whether the compiler carries
       Boehm's 1.35 MB of source.*
+      *Step 3's first part built 2026-10-08 (§EM17, D627–D629): `geng make`
+      writes a library and its header from a `host` module, with nothing
+      written by hand. Scalars, `Bool`, enumerations and the empty record
+      cross by value; everything else is a handle of a checked type; a host
+      function is made for each function type an export takes. Boehm's
+      source is carried in the compiler gzipped (D627, Gilbert's choice, to
+      revisit if wanted): the bundle is 4.81 MB from 4.26. C, Go and Python
+      hosts pass at the prototype's cost. Next: §EM17.4's four questions, on
+      record names, custom types' accessors, calling a Geng closure from the
+      host, and reads from inside a host function; then step 4, the gate.*
 - [ ] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does

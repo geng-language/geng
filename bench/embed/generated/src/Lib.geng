@@ -1,0 +1,181 @@
+module Lib exposing
+    ( Color(..)
+    , Shape
+    , add1
+    , applyTwice
+    , area
+    , build
+    , circle
+    , compareInts
+    , countIf
+    , fib
+    , greet
+    , isEven
+    , lookup
+    , next
+    , origin
+    , plus
+    , point
+    , pointX
+    , retitle
+    , scale
+    , square
+    , table
+    , unitIn
+    , unitOut
+    , widen
+    )
+
+{-| The library `embed.py generated` builds (`docs/m3-embed.md` §EM17): one
+export of each shape that crosses, as `host.c` and `gohost/` call them.
+-}
+
+import Dict exposing (Dict)
+import Int64
+import UInt32
+
+
+type Color
+    = Red
+    | Green
+    | Blue
+
+
+type Shape
+    = Circle Float
+    | Square Float
+
+
+add1 : Int -> Int
+add1 n =
+    n + 1
+
+
+fib : Int -> Int
+fib n =
+    if n < 2 then
+        n
+
+    else
+        fib (n - 1) + fib (n - 2)
+
+
+greet : String -> String
+greet name =
+    "Hello, " ++ name ++ "!"
+
+
+applyTwice : (Int -> Int) -> Int -> Int
+applyTwice f n =
+    f (f n)
+
+
+table : Dict Int Int
+table =
+    build 1000
+
+
+build : Int -> Dict Int Int
+build n =
+    Array.range 0 (n - 1)
+        |> Array.foldl (\i d -> Dict.set i (i * i) d) Dict.empty
+
+
+lookup : Dict Int Int -> Int -> Maybe Int
+lookup d k =
+    Dict.get k d
+
+
+isEven : Int -> Bool
+isEven n =
+    modBy 2 n == 0
+
+
+compareInts : Int -> Int -> Order
+compareInts a b =
+    compare a b
+
+
+widen : UInt32 -> Int64 -> Float
+widen a b =
+    Int64.toFloat b + UInt32.toFloat a
+
+
+scale : Float32 -> Char -> Float32
+scale f c =
+    f
+
+
+plus : Int -> Int -> Int
+plus =
+    (+)
+
+
+next : Color -> Color
+next c =
+    when c is
+        Red ->
+            Green
+
+        Green ->
+            Blue
+
+        Blue ->
+            Red
+
+
+circle : Float -> Shape
+circle r =
+    Circle r
+
+
+square : Float -> Shape
+square side =
+    Square side
+
+
+area : Shape -> Float
+area shape =
+    when shape is
+        Circle r ->
+            3 * r * r
+
+        Square side ->
+            side * side
+
+
+point : Int -> Float -> { x : Int, y : Float }
+point x y =
+    { x = x, y = y }
+
+
+pointX : { x : Int, y : Float } -> Int
+pointX p =
+    p.x
+
+
+origin : { x : Int, y : Float }
+origin =
+    { x = 0, y = 0 }
+
+
+unitIn : {} -> Int
+unitIn _ =
+    7
+
+
+unitOut : Int -> {}
+unitOut _ =
+    {}
+
+
+countIf : (Int -> Bool) -> Int -> Int
+countIf keep n =
+    Array.range 1 n
+        |> Array.keepIf keep
+        |> Array.length
+
+
+retitle : (String -> String) -> String -> String
+retitle f s =
+    f (f s)

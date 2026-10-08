@@ -3,7 +3,10 @@
 Status: **survey, written 2026-10-08, before any code; §EM12's questions
 decided the same day (§EM12.1, D615–D620), and a Python host added (§EM14).
 §EM13's first step, the compiler's side, built the same day (§EM15,
-D621–D623), and its second, the runtime's side (§EM16, D624–D626).**
+D621–D623), and its second, the runtime's side (§EM16, D624–D626). The first
+part of its third, the generator, built the same day (§EM17, D627–D629): `geng
+make` writes a library and its header, with every export but a record's or a
+custom type's insides reachable; §EM17.4's questions wait on Gilbert.**
 This is `m3-native.md` §NA16's tenth step, the last: "the embedding ABI, a
 survey first, with D19 on a host's thread prototyped before anything is built
 on it". Every figure was measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16
@@ -809,3 +812,225 @@ the unusable state by itself, `crash_in_runtime` tests it directly.
 - **The library's runtime has no gate yet**, since step 4 is the gate. It
   is held by `bench/embed`'s `runtime` mode, by hand, as the table above
   records.
+
+
+## EM17 · Step 3, first part: the generator (D627–D629)
+
+Built 2026-10-08. `geng make Lib --output=libgen.so` on a `runtime = "host"`
+project now writes `libgen.so` and `gen.h` beside it. The header has layer 0
+and F5's layer 1, and a host function type for each function an export takes
+(F5's "one closure"). Nothing in the library is written by hand. A value that is
+not a number, a `Bool` or an enumeration crosses as a handle the host can hold,
+release and hand back, but cannot look inside: F5's record accessors, layer 2's
+`geng_call`, and anything for a custom type, a `Maybe` or an `Array` are not
+built, for the questions in §EM17.4.
+
+### D627 · Boehm's source is carried in the compiler, compressed
+
+Gilbert's choice, 2026-10-08, from four: carry it compressed, fetch the release
+the first time a library is built, make it a package, or install it beside the
+compiler. Carrying it keeps D389's reason for carrying the runtime: one
+compiler, no network, no files to find. It is the only one of the four with no
+new way to fail. He noted it may be revisited.
+
+`harness/native.py --embed` writes `Geng.C.Runtime.boehm`: every file under
+`packages/c-backend/boehm/` but our `README.md`, each its path and then its
+text after a NUL, gzipped at level 9 with no name or time in its header, in
+base64. The 42 files' 1.35 MB is 0.45 MB as written. The same run writes
+`Runtime.library`, `geng_embed.h` and `geng_embed.c`, as strings beside the
+runtime's four. Measured:
+
+| | |
+|---|---|
+| the front end's bundle | 4.81 MB, from 4.26 (+13%) |
+| decoding the base64, in Geng, during a library build | 74 ms of a 7.4 s build (node's `--cpu-prof`) |
+| Boehm's compile, devbox clang at `-O2 -g` | 1.25 s |
+| the library's own compile and link | 0.77 s |
+
+Two things found doing it:
+
+- **`boehmSources` is a function of `{}`, not a value.** As a top-level
+  `Task`, its base64 decode ran each time the compiler started, for every
+  command. The first decoder, which built its bytes with `Array.pushLast`, was
+  quadratic and still running after two minutes. The one built decodes byte
+  `i` from its group of four sextets by `Array.map`.
+- **`Stream.readBytesAsString` reads one chunk**, not the stream. The
+  decompressed bundle stopped inside `allchblk.c`, the second file. The build
+  reads to the end with `Stream.readUntilClosed`.
+
+### D628 · What each export is, and how it crosses
+
+`Low` describes the boundary and `Print` writes it, from `Low.Library` alone,
+since `Print` reads no Core type (§NA21). For each root, `Low.lower` synthesizes
+a Core binding beside it, `name$export = \geng$0 .. geng$n -> name geng$0 ..
+geng$n`, with as many arguments as the type has arrows, and lowers it as it
+lowers any binding. So an export written point-free (`plus = (+)`), or one
+answering a function, is called by the same C as any other, and the C wrapper
+takes the type's arguments whatever arity the export was written at. A root
+that is not a function is called through its constant's slot.
+
+How a value crosses (F2's C column), as `Low.Cross`:
+
+| Geng | C | |
+|---|---|---|
+| `Int`, `Char` | `int32_t` | |
+| `UInt32`, `Int64`, `UInt64`, `Int16`, `UInt16`, `Int8`, `UInt8` | the C type of the same name | |
+| `Float`, `Float32` | `double`, `float` | |
+| `Bool` | `bool` | |
+| a type whose constructors have no fields (`Order`, a user's `Color`) | its tag, an `int32_t`: the header has `typedef int32_t gen_Color` and `gen_Color_Red = 0` | a tag the type has not got is `GENG_TYPE_ERROR`, before the call is entered |
+| `{}` | nothing: no argument, and no answer | |
+| everything else | a `geng_handle` | |
+
+**Every handle has a type, which `geng_embed_handle_get` checks.** `String` is
+type 1, the runtime's own, and every other type numbers from 2 by its first
+mention, the exports' types and then the host functions'. Two types are one
+when they spell the same with every name qualified. A `Dict` handed where a
+`Shape` is asked for is `GENG_TYPE_ERROR`.
+
+**A host function is made for each function type an export takes.** `(Int ->
+Bool) -> Int -> Int` gives the header
+
+```c
+typedef geng_status (*gen_fn1_Int_Bool)(void *ctx, int32_t a0, bool *out);
+geng_status gen_fn1_Int_Bool_new(gen_fn1_Int_Bool f, void *ctx, geng_handle *out);
+```
+
+The closure it makes is a `Low` closure, not a C one. `Low.hostFnMaker` writes
+a function of two `I8`s, the host's function and its context, that answers a
+closure capturing both. The closure's code calls `geng_host_fn1_Int_Bool_call`,
+which `Print` writes in C: it runs the host's function on the host's stack
+(D615), answers its result as Geng's, and turns a failed status into a crash of
+the call it came from. Being a `Low` closure, it has its `geng_info` and its
+partial-application makers. So Geng code may apply a host function of three
+arguments to one, which a hand-written C closure would not have allowed. The
+closure captures only scalars, so it is allocated atomic.
+
+A type is spelled in a C name with every name's arguments after it, a function
+as `fn` and its number of arguments, then them and its answer, and a record as
+`rec` and its number of fields, then each field and its type. A name is bare
+when it is `core`'s or the library's own module's, and has its module before
+it otherwise. Each part's arguments are counted, so the spelling reads back
+one way: `(Int -> Int) -> Int` is `fn1_fn1_Int_Int_Int`.
+
+Each export is a struct of its arguments and answer, a job, and the function
+the header names. The function checks enumeration tags, hands the job to
+`geng_embed_enter`, and copies the answer out when the status is `GENG_OK`. The
+job reads each handle and calls the wrapper. All of it names itself with
+`GENG_EXPORT`, so `program.c` does not depend on the library's name, which only
+the compile's `-DGENG_LIBRARY` and the header carry.
+
+Smaller rules settled while writing it:
+
+- **A handle handed to a host function is the host's to release**, like every
+  handle. One it answers is read and stays its own. A host function cannot call
+  into the library (D20: `GENG_REENTRANT`), so it cannot read a `String` it is
+  handed, or make one. It can only pass a handle through, or answer one it
+  made before the call. That is D20 as written, and §EM17.4 asks about it.
+- **An export named like layer 0** (`init`, `shutdown`, `last_error`,
+  `release`, `call`, `string_from_utf8`, `string_to_utf8`, `bytes_from`,
+  `collect`, `stats`, `crash_in_runtime`) would have the same C name as one of
+  its functions. The build refuses it, naming each.
+- **Two libraries' headers in one host** share `geng_status` and `geng_handle`
+  under one guard, `GENG_STATUS_DEFINED`, since they are the same in every
+  library. Everything else in a header carries its library's name.
+
+### D629 · The library's name, and its build
+
+**The name is `--output`'s file name, less a leading `lib` and everything from
+its first dot.** `libgen.so` builds `gen`, whose functions are `gen_init` and
+the rest, and the header is `gen.h` beside it. The name has to be a C
+identifier, since every symbol starts with it. `lib9x.so` is refused as `THAT IS
+NOT A LIBRARY'S NAME`, with the rule. Putting the name in the manifest was the
+other way. It would be one more key for one value, which the output already
+says, and which C's convention of `lib<name>.so` names anyway.
+
+**The build** writes `program.c`, the runtime's four files and the boundary's
+two, and Boehm's 42 files under `boehm/`. Then it compiles in two steps:
+
+1. **Boehm, on its own**, with the release's flags for a library (`-c -fPIC
+   -fvisibility=hidden -I boehm/include/gc`) and none of the program's, since it
+   is the release's C and not the backend's (D626).
+2. **The library**, with D490's flags, then `-fPIC -shared
+   -fvisibility=hidden -Wl,-z,nodelete -DGENG_LIBRARY=<name>`, and Boehm's
+   object. Boehm's headers come ahead of anything in `GENG_CFLAGS`, so that a
+   machine's own Boehm is not the one compiled against. Nothing is linked but
+   libc and libm: no `-lgc` and no `-lpthread`.
+
+`--debug-info` keeps the directory and compiles both with `-g`, as for an
+executable (D512).
+
+### What it measured
+
+`bench/embed/embed.py generated [system]` builds `bench/embed/generated/`'s
+module with `geng make` alone, with `GENG_CC` as the compiler and no
+`GENG_CFLAGS`. Its 24 exports cover every row of D628's table, a point-free
+one, a constant `Dict`, a constant record, a user enumeration, a custom type
+with fields and three host function types. Then it builds two hosts against
+`gen.h`:
+
+- `generated/host.c`, in C, at `-Wall -Wextra -Werror`, calls every export and
+  meets every status. That includes a host function that fails (`GENG_CRASH`,
+  with `last_error` naming its type), one that calls back in
+  (`GENG_REENTRANT`), and handles of the wrong type, released twice, and handed
+  to a host function and released by the host.
+- `generated/gohost/`, in Go, runs 32 goroutines on as many threads for 64,000
+  rounds of `add1`, `greet`, `applyTwice` with a Go function, `table`, `lookup`
+  and `isEven`, releasing every handle, with `runtime.GC` in a loop beside them.
+
+| build | `host` | `gohost` |
+|---|---|---|
+| devbox clang 21, glibc 2.42 | ok | ok: 128,000 callbacks into Go, 0.7 s |
+| `system`: gcc 13, glibc 2.39, 218 KB, links libc and libm only | ok | ok |
+
+The system build was also loaded by the system's Python 3.12 through `ctypes`:
+`add1`, `applyTwice` with a Python function, and `greet` answered. Called in a
+loop from C, `add1` costs 24–27 ns and `applyTwice` with a C host function 60
+ns, the prototype's 25 and 58 (§EM16), so generating the boundary cost nothing.
+
+### What holds it
+
+`bench/embed generated`, by hand, as the table above records. Step 4 is the
+gate, and `generated/`'s hosts are where its cases start. The executable's path
+through `Terminal.Native` is changed only by `compile` being split into its
+flags and `cc`, and every gate that builds a native program holds it. The
+carried runtime is held by `native`'s check, which now covers the boundary and
+Boehm too.
+
+### EM17.4 · What waits on Gilbert
+
+The handles above can be held, released and handed back. Looking inside one
+needs a shape for each kind of value, and F5 has given one only for a record
+and a closure. Four questions, each with a recommendation:
+
+1. **A record's name.** F5's example is `mypkg_Point_new` and `mypkg_Point_x`.
+   Core keeps no type alias (they are gone by the type check), so the
+   generator sees `{ x : Int, y : Float }`, which spells as
+   `rec2_x_Int_y_Float`. There are three ways to get `Point` back:
+   - carry each export's alias names into Core, for the generator alone (a
+     wire change, at v7 an addition);
+   - spell the record structurally;
+   - accessors only for a custom type, so that an export wanting a named
+     shape wraps its record in one.
+
+   **Recommended:** carry the alias names. A header is read by people, and
+   `rec2_x_Int_y_Float_new` is the generator's convenience, not theirs.
+2. **A custom type's shape**, which F5 does not give. `gen_Shape_tag`, and per
+   constructor a maker and its fields' readers, `gen_Shape_Circle_new(double,
+   geng_handle *)` and `gen_Shape_Circle_0(geng_handle, double *)`, with a
+   constructor whose one field is a record (D443's case) read by field name.
+   `Maybe` and `Result` would be this rule with nothing special. **Recommended**,
+   since it is the BEAM's rule (D367) said in C.
+3. **Layer 2's `geng_call`**, F5's call of a Geng closure the host holds,
+   takes every argument as a handle. So an `Int` would need a handle of its
+   own, which nothing makes. **Recommended:** instead, a typed caller per
+   function type an export answers, `gen_fn1_Int_Int_call(geng_handle f,
+   int32_t a0, int32_t *out)`, the mirror of the host function's `_new`.
+4. **A host function that reads what it is handed.** Under D20, a host function
+   cannot call `string_to_utf8` on the `String` it is handed, so it can only
+   pass the handle through. **Recommended:** let layer 0's reads, and a typed
+   caller's reads of a value, run from inside a host function, since they
+   allocate nothing that could move what the call is holding. A call that
+   computes would still be `GENG_REENTRANT`.
+
+Until they are decided the handles are opaque, which nothing built depends on.
+

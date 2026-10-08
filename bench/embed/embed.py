@@ -8,6 +8,12 @@
                                    in .harness-work/embed/MODE[-FLAGS]/
     ./embed.py two MODE [FLAG...]  two libraries, libprobe and libprobe2, and
                                    host2.c against both (§EM8)
+    ./embed.py generated [system]  generated/'s module built by `geng make` as
+                                   the library `gen`, with nothing written by
+                                   hand, and generated/host.c and
+                                   generated/gohost/ against its header, in
+                                   .harness-work/embed/generated[-system]
+                                   (§EM17)
 
 MODE is `thread` (each call handed to a thread the library owns), `switch`
 (each call run on a stack the library owns, on the caller's thread) or
@@ -327,6 +333,30 @@ def gohost(where: Path, flags: set[str]) -> None:
     sh(["go", "build", "-o", str(where / "gohost"), "."], HERE / "gohost", env)
 
 
+def generated(flags: set[str]) -> Path:
+    """generated/src/Lib.geng as a `host` library, built by `geng make` with
+    the compiler `toolchain` names, and the C and Go hosts against the header
+    it writes."""
+    if flags - {"system"}:
+        sys.exit("`generated` takes `system`")
+    out = WORK / "-".join(["generated", *sorted(flags)])
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(HERE / "generated" / "src", out / "src")
+    target = run.TARGETS["geng-c"]
+    name, text = target.manifest(application={"target": "native", "runtime": "host"})
+    (out / name).write_text(text)
+    cc, env = toolchain(flags)
+    # No GENG_CFLAGS: run.c_env()'s are UBSan's, and a library carries its own
+    # Boehm, so it needs no flags to find one.
+    env = {**env, **target.env(), "GENG_CC": cc, "GENG_CFLAGS": ""}
+    env.pop("GENG_MONO_STRICT", None)
+    sh(target.gren() + ["make", "Lib", "--output=libgen.so"], out, env)
+    sh([cc, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I.", "-o", "host", str(HERE / "generated" / "host.c"), "-L.", "-lgen", "-Wl,-rpath,$ORIGIN"], out, env)
+    goenv = {**env, "CC": cc, "CGO_CFLAGS": f"-I{out}", "CGO_LDFLAGS": f"-L{out} -Wl,-rpath,{out}", "GOFLAGS": "-mod=mod"}
+    sh(["go", "build", "-o", str(out / "gohost"), "."], HERE / "generated" / "gohost", goenv)
+    return out
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -352,6 +382,8 @@ def main() -> None:
         cc, env = toolchain(flags)
         sh([cc, "-O2", "-I", str(HERE), "-o", "host2", str(HERE / "host2.c"), "-L.", "-lprobe", "-lprobe2", "-Wl,-rpath,$ORIGIN", "-lpthread"], out, env)
         print(out)
+    elif cmd == "generated":
+        print(generated(set(sys.argv[2:])))
     else:
         sys.exit(__doc__)
 

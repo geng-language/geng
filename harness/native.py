@@ -225,27 +225,54 @@ def check(c_app: Path, program: Program) -> str | None:
 
 EMBEDDED = run.C_PKG / "src" / "Geng" / "C" / "Runtime.geng"
 CARRIED = ["geng.h", "geng_prim.h", "geng.c", "geng_rt.c"]
+# A library's (`docs/m3-embed.md` §EM17): the boundary, and Boehm's source,
+# compressed (D627).
+CARRIED_LIBRARY = ["geng_embed.h", "geng_embed.c"]
+BOEHM = run.C_PKG / "boehm"
+
+
+def boehm_files() -> list[Path]:
+    """What a library's Boehm is built from: every file under boehm/ but its
+    README.md, which is ours and says where the rest came from."""
+    return sorted(p for p in BOEHM.rglob("*") if p.is_file() and p.name != "README.md")
+
+
+def boehm_bundle() -> str:
+    """boehm/'s files, each its path and its text after a NUL, gzipped at
+    level 9 with no name and no time in its header, as base64: 1.35 MB of C
+    is 0.45 MB here, which `Geng.C.Build.boehm` reads back (D627)."""
+    import base64
+    import gzip
+
+    parts = []
+    for path in boehm_files():
+        text = path.read_text(encoding="utf-8")
+        if "\0" in text:
+            sys.exit(f"{path} holds a NUL, which the bundle separates files by")
+        parts += [path.relative_to(BOEHM).as_posix(), text]
+    return base64.b64encode(gzip.compress("\0".join(parts).encode("utf-8"), compresslevel=9, mtime=0)).decode("ascii")
 
 
 def embedded() -> str:
     import beam
 
     lines = [
-        "module Geng.C.Runtime exposing (sources)",
+        "module Geng.C.Runtime exposing (boehm, library, sources)",
         "",
         "{-| The C a native build needs that no program emits: the runtime's header,",
-        "the kernel, the allocator and D489's thread, and §E18's scheduler.",
+        "the kernel, the allocator and D489's thread, and §E18's scheduler; and for a",
+        "library (`docs/m3-embed.md` §EM17), its boundary and Boehm's source.",
         "",
         "**This module is generated.** `./harness/native.py --embed` writes it from",
-        "`packages/c-backend/runtime/`, and a plain run of that gate holds it to the",
-        "files, so the two cannot drift.",
+        "`packages/c-backend/runtime/` and `packages/c-backend/boehm/`, and a plain",
+        "run of that gate holds it to the files, so the two cannot drift.",
         "",
         "It is carried rather than found on disk for D389's reason: the runtime is the",
         "backend's, and a compiler that had to be told where its own backend keeps its",
         "C would need an install step this one does not. A package's `src/Ext/*.c` is",
         "not carried: an extern's implementation is the package's (`ffi.md` F1).",
         "",
-        "@docs sources",
+        "@docs sources, library, boehm",
         "",
         "-}",
         "",
@@ -254,13 +281,37 @@ def embedded() -> str:
         "sources : Array { name : String, text : String }",
         "sources =",
     ]
-    names = [n.replace(".", "_").replace("geng_", "geng") for n in CARRIED]
     names = ["gengH", "gengPrimH", "gengC", "gengRtC"]
     for index, (file, name) in enumerate(zip(CARRIED, names)):
         head = "    [ " if index == 0 else "    , "
         lines.append(f'{head}{{ name = "{file}", text = {name} }}')
     lines.append("    ]")
-    for file, name in zip(CARRIED, names):
+    library_names = ["gengEmbedH", "gengEmbedC"]
+    lines += [
+        "",
+        "",
+        "{-| What a library adds to them: the boundary its exports are entered by",
+        "(D624), compiled only into a library. -}",
+        "library : Array { name : String, text : String }",
+        "library =",
+    ]
+    for index, (file, name) in enumerate(zip(CARRIED_LIBRARY, library_names)):
+        head = "    [ " if index == 0 else "    , "
+        lines.append(f'{head}{{ name = "{file}", text = {name} }}')
+    lines.append("    ]")
+    lines += [
+        "",
+        "",
+        "{-| Boehm's source, which a library compiles into itself single-threaded and",
+        "hidden (D616, D626): `packages/c-backend/boehm/`'s files, each its path and its",
+        "text after a NUL, gzipped and in base64 (D627), which",
+        "[`Geng.C.Build.boehm`](Geng-C-Build#boehm) reads back once it is",
+        "decompressed. -}",
+        "boehm : String",
+        "boehm =",
+        "    " + beam.literal(boehm_bundle()),
+    ]
+    for file, name in [*zip(CARRIED, names), *zip(CARRIED_LIBRARY, library_names)]:
         lines += ["", "", f"{name} : String", f"{name} =", "    " + beam.literal((run.C_RUNTIME / file).read_text(encoding="utf-8"))]
     return "\n".join(lines) + "\n"
 
@@ -269,12 +320,12 @@ def check_embedded(write: bool) -> str | None:
     want = embedded()
     if write:
         EMBEDDED.write_text(want, encoding="utf-8")
-        print(f"embed: {EMBEDDED.relative_to(REPO)} written from {len(CARRIED)} files")
+        print(f"embed: {EMBEDDED.relative_to(REPO)} written from {len(CARRIED) + len(CARRIED_LIBRARY)} files and Boehm's {len(boehm_files())}")
         return None
     have = EMBEDDED.read_text(encoding="utf-8") if EMBEDDED.exists() else ""
     if have != want:
         return f"the carried runtime has drifted from {run.C_RUNTIME.relative_to(REPO)}: run ./harness/native.py --embed"
-    print(f"[  ok  ] the carried runtime: {len(CARRIED)} files, as the compiler has them")
+    print(f"[  ok  ] the carried runtime: {len(CARRIED) + len(CARRIED_LIBRARY)} files and Boehm's {len(boehm_files())}, as the compiler has them")
     return None
 
 

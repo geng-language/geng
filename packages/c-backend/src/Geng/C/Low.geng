@@ -2,12 +2,16 @@ module Geng.C.Low exposing
     ( Arm
     , Cannot
     , Crash(..)
+    , Cross(..)
     , Ctor
     , Entry(..)
+    , Export
     , Expr(..)
     , Field
     , Fun
     , Group
+    , HostFn
+    , Library
     , Lit(..)
     , Param
     , Program
@@ -52,7 +56,8 @@ collects them; a build refuses a program holding any, naming each, as the BEAM
 backend refuses one holding what it has no Erlang for.
 
 @docs Shape, shapeCode, Field, Ctor, Lit, Expr, Arm, Crash, Param, Fun, Group
-@docs Entry, Program, lower, shapeOfExpr, recordName, Cannot, cannots
+@docs Entry, Library, Export, HostFn, Cross, Program, lower, shapeOfExpr
+@docs recordName, Cannot, cannots
 
 -}
 
@@ -279,11 +284,11 @@ runs as a `Task` (§NA16 step 6). The other three print a root that is a value:
 the spike's programs are rooted at an `answer`, since they have to run before
 there is a runtime to run a `Task` with. `EntryLibrary` is a library for
 `runtime = "host"` (`docs/m3-embed.md` D619), which has no `main()`: its roots
-are its exports, each a function or a static slot by its C name.
+are its exports, and what each takes and answers at the boundary.
 -}
 type Entry
     = EntryMain String
-    | EntryLibrary (Array String)
+    | EntryLibrary Library
     | EntryInt String
     | EntryFloat String
     | EntryString String
@@ -865,11 +870,19 @@ bindLocal name local ctx =
 
 A root that is a `main` is run by the runtime; a root that is a value is
 printed, which is what the spike's programs are. A library (`how.library`,
-`runtime = "host"`) has every root lowered as any binding is and no `main()`.
+`runtime = "host"`) has every root lowered as any binding is and no `main()`,
+and each root that is a function a wrapper beside it ([`Library`](#Library)).
 -}
 lower : { library : Bool } -> Link.Program -> Program
-lower how program =
+lower how linked =
     let
+        program =
+            if how.library then
+                { linked | bindings = linked.bindings ++ Array.mapAndKeepJust (exportWrapper linked) linked.roots }
+
+            else
+                linked
+
         t =
             tables program
 
@@ -929,9 +942,16 @@ lower how program =
         root =
             Array.first program.roots
 
+        library =
+            if how.library then
+                libraryOf t linked
+
+            else
+                { exports = [], hostFns = [], enums = [], clashes = [] }
+
         entry =
             if how.library then
-                EntryLibrary (Array.map globalName program.roots)
+                EntryLibrary library
 
             else
                 programEntry
@@ -964,11 +984,592 @@ lower how program =
                             _ ->
                                 EntryNone ("the root " ++ Link.key q ++ " is not a value")
     in
-    { funs = bounce groups funs
+    { funs =
+        bounce groups funs
+            ++ (if how.library then
+                    Array.map hostFnMaker library.hostFns
+
+                else
+                    []
+               )
     , cafs = Array.mapAndKeepJust .caf lowered
     , groups = groups
     , entry = entry
     , defines = tags program.declared
+    }
+
+
+-- LIBRARIES
+
+
+{-| A library's boundary (`docs/m3-embed.md` §EM17, `ffi.md` F5): every export,
+the host functions a host may hand one, and the enumerations they mention.
+`Print` writes the C each export is entered by, and the header, from this
+alone.
+
+`clashes` are the exports whose names a host could not tell from layer 0's,
+which a build refuses.
+-}
+type alias Library =
+    { exports : Array Export
+    , hostFns : Array HostFn
+    , enums : Array { spelled : String, ctors : Array { name : String, tag : Int } }
+    , clashes : Array String
+    }
+
+
+{-| One export: its name, which the host's is the library's prefix and this;
+its Geng type, for the header to say; the C function that computes it, which is
+a function's wrapper (taking the leading closure, as every function does) or a
+constant's slot (`caf`, taking nothing); and how each argument and the answer
+cross.
+-}
+type alias Export =
+    { name : String
+    , type_ : String
+    , call : String
+    , caf : Bool
+    , params : Array Cross
+    , result : Cross
+    }
+
+
+{-| A function type an export takes, which a host makes from a C function and
+a context (F5's "one closure"). `spelled` names it in C, after the library's
+prefix; `handle` is its handle type; `maker` is the `Fun` that makes the
+closure from the function and the context, each held as an `I8`; and `call` is
+the C function the closure's code calls with them and its arguments, which
+`Print` writes, since it runs the host's function on the host's stack.
+-}
+type alias HostFn =
+    { spelled : String
+    , type_ : String
+    , handle : Int
+    , maker : String
+    , call : String
+    , params : Array Cross
+    , result : Cross
+    }
+
+
+{-| How one value crosses (F2's C column). A scalar is its C type, by value;
+`Bool` is C's `bool`; the empty record is not passed at all; a type whose
+constructors have no fields is its tag, an `int32_t` the header names; and
+every other type is a handle, of the handle type `handle` numbers, which
+`geng_embed_handle_get` checks. `String` is handle type 1, the runtime's own
+(`GENG_HANDLE_STRING`).
+-}
+type Cross
+    = CrossScalar { c : String, shape : Shape }
+    | CrossBool
+    | CrossUnit
+    | CrossEnum { spelled : String, tags : Array Int }
+    | CrossHandle { handle : Int, spelled : String }
+
+
+{-| A root that is a function, wrapped: `\geng$0 .. geng$n -> root geng$0 ..
+geng$n`, at every arrow its type has. Its C function takes the root's whole
+type's arguments whatever arity the root was written at, and `Low` lowers the
+call as it lowers any, so a root written point-free or answering a function is
+called the same way.
+-}
+exportWrapper : Link.Program -> Core.QualName -> Maybe { name : Core.QualName, bind : Core.Bind }
+exportWrapper program q =
+    program.bindings
+        |> Array.findFirst (\b -> Link.key b.name == Link.key q)
+        |> Maybe.andThen
+            (\found ->
+                let
+                    bind =
+                        found.value.bind
+
+                    type_ =
+                        unforall bind.binder.type_
+
+                    a =
+                        arrows type_
+
+                    span =
+                        bind.binder.span
+
+                    expr node ty =
+                        { node = node, type_ = ty, span = span }
+
+                    binders =
+                        Array.indexedMap (\i ty -> { name = "geng$" ++ String.fromInt i, type_ = ty, span = span }) a.args
+
+                    name =
+                        { q | name = q.name ++ "$export" }
+                in
+                if Array.length a.args == 0 then
+                    Nothing
+
+                else
+                    Just
+                        { name = name
+                        , bind =
+                            { binder = { name = name.name, type_ = type_, span = span }
+                            , value =
+                                expr
+                                    (Core.ELam
+                                        { binders = binders
+                                        , body =
+                                            expr
+                                                (Core.EApp
+                                                    { fn = expr (Core.EGlobal q) type_
+                                                    , args = Array.map (\b -> expr (Core.EVar b.name) b.type_) binders
+                                                    }
+                                                )
+                                                a.result
+                                        }
+                                    )
+                                    type_
+                            }
+                        }
+            )
+
+
+unforall : Core.Type -> Core.Type
+unforall type_ =
+    when type_ is
+        Core.TForall f ->
+            unforall f.body
+
+        _ ->
+            type_
+
+
+libraryOf : Tables -> Link.Program -> Library
+libraryOf t program =
+    let
+        typed =
+            program.roots
+                |> Array.mapAndKeepJust
+                    (\q ->
+                        program.bindings
+                            |> Array.findFirst (\b -> Link.key b.name == Link.key q)
+                            |> Maybe.map (\found -> { q = q, type_ = unforall found.value.bind.binder.type_ })
+                    )
+
+        home =
+            Array.first program.roots
+                |> Maybe.map .home
+                |> Maybe.withDefault { package = "", module_ = "" }
+
+        -- A host function is a function type an export takes.
+        hostTypes =
+            typed
+                |> Array.foldl
+                    (\r acc ->
+                        Array.foldl
+                            (\arg inner ->
+                                when unforall arg is
+                                    Core.TFun _ ->
+                                        if Array.any (\seen -> typeKey seen == typeKey arg) inner then
+                                            inner
+
+                                        else
+                                            Array.pushLast (unforall arg) inner
+
+                                    _ ->
+                                        inner
+                            )
+                            acc
+                            (arrows r.type_).args
+                    )
+                    []
+
+        -- Every type that crosses as a handle, in the order the exports and
+        -- then the host functions first mention it; String is the runtime's.
+        mentioned =
+            Array.foldl (\r acc -> acc ++ crossed r.type_) [] typed
+                ++ Array.foldl (\h acc -> acc ++ crossed h) [] hostTypes
+
+        crossed type_ =
+            let
+                a =
+                    arrows type_
+            in
+            Array.pushLast a.result a.args
+
+        handles =
+            mentioned
+                |> Array.keepIf (\ty -> isHandle t ty && typeKey ty /= stringKey)
+                |> Array.foldl
+                    (\ty acc ->
+                        if Dict.member (typeKey ty) acc then
+                            acc
+
+                        else
+                            Dict.set (typeKey ty) (Dict.count acc + 2) acc
+                    )
+                    Dict.empty
+
+        cross ty =
+            crossOf t home handles ty
+
+        exports =
+            typed
+                |> Array.map
+                    (\r ->
+                        let
+                            a =
+                                arrows r.type_
+
+                            q =
+                                r.q
+                        in
+                        { name = q.name
+                        , type_ = showType 0 r.type_
+                        , call =
+                            if Array.length a.args == 0 then
+                                globalName q
+
+                            else
+                                globalName { q | name = q.name ++ "$export" }
+                        , caf = Array.length a.args == 0
+                        , params = Array.map cross a.args
+                        , result = cross a.result
+                        }
+                    )
+
+        hostFns =
+            hostTypes
+                |> Array.map
+                    (\ty ->
+                        let
+                            a =
+                                arrows ty
+
+                            spelled =
+                                spell home ty
+                        in
+                        { spelled = spelled
+                        , type_ = showType 0 ty
+                        , handle = Dict.get (typeKey ty) handles |> Maybe.withDefault 0
+                        , maker = "geng_host_" ++ spelled
+                        , call = "geng_host_" ++ spelled ++ "_call"
+                        , params = Array.map cross a.args
+                        , result = cross a.result
+                        }
+                    )
+
+        enums =
+            mentioned
+                |> Array.foldl
+                    (\ty acc ->
+                        when cross ty is
+                            CrossEnum e ->
+                                when enumOf t ty is
+                                    Just decl ->
+                                        if Array.any (\seen -> seen.spelled == e.spelled) acc then
+                                            acc
+
+                                        else
+                                            Array.pushLast
+                                                { spelled = e.spelled
+                                                , ctors = Array.map (\c -> { name = c.name.name, tag = UInt32.toInt c.tag }) decl.ctors
+                                                }
+                                                acc
+
+                                    Nothing ->
+                                        acc
+
+                            _ ->
+                                acc
+                    )
+                    []
+    in
+    { exports = exports
+    , hostFns = hostFns
+    , enums = enums
+    , clashes = exports |> Array.map .name |> Array.keepIf (\n -> Set.member n reserved)
+    }
+
+
+{-| Layer 0's names, and layer 2's, which an export may not take. -}
+reserved : Set String
+reserved =
+    Set.fromArray [ "init", "shutdown", "last_error", "release", "call", "string_from_utf8", "string_to_utf8", "bytes_from", "collect", "stats", "crash_in_runtime" ]
+
+
+stringKey : String
+stringKey =
+    "core:String.String"
+
+
+{-| The declaration of a type whose constructors have no fields, other than
+`Bool`, which crosses as C's own. -}
+enumOf : Tables -> Core.Type -> Maybe Core.DataDecl
+enumOf t type_ =
+    when unforall type_ is
+        Core.TCon c ->
+            if isBool c.name then
+                Nothing
+
+            else if Set.member (Link.key c.name) t.enums then
+                Dict.get (Link.key c.name) t.datas
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+isBool : Core.QualName -> Bool
+isBool q =
+    q.home.package == "core" && q.home.module_ == "Basics" && q.name == "Bool"
+
+
+isHandle : Tables -> Core.Type -> Bool
+isHandle t type_ =
+    when crossOf t { package = "", module_ = "" } Dict.empty type_ is
+        CrossHandle _ ->
+            True
+
+        _ ->
+            False
+
+
+crossOf : Tables -> Core.ModuleName -> Dict String Int -> Core.Type -> Cross
+crossOf t home handles type_ =
+    let
+        handle =
+            CrossHandle
+                { handle =
+                    if typeKey type_ == stringKey then
+                        1
+
+                    else
+                        Dict.get (typeKey type_) handles |> Maybe.withDefault 0
+                , spelled = spell home type_
+                }
+    in
+    when unforall type_ is
+        Core.TCon c ->
+            if isBool c.name then
+                CrossBool
+
+            else if c.name.home.package == "core" && c.name.home.module_ == "Char" && c.name.name == "Char" then
+                CrossScalar { c = "int32_t", shape = I4 }
+
+            else if c.name.home.package == "core" && c.name.home.module_ == "Basics" && Array.length c.args == 0 && scalarC c.name.name /= Nothing then
+                CrossScalar { c = scalarC c.name.name |> Maybe.withDefault "", shape = shapeOf t type_ }
+
+            else
+                when enumOf t type_ is
+                    Just decl ->
+                        CrossEnum { spelled = spell home type_, tags = Array.map (\x -> UInt32.toInt x.tag) decl.ctors }
+
+                    Nothing ->
+                        handle
+
+        Core.TRecord r ->
+            if Array.length r.fields == 0 && r.row == Nothing then
+                CrossUnit
+
+            else
+                handle
+
+        _ ->
+            handle
+
+
+{-| A scalar's C type (F2). -}
+scalarC : String -> Maybe String
+scalarC name =
+    when name is
+        "Int" ->
+            Just "int32_t"
+
+        "UInt32" ->
+            Just "uint32_t"
+
+        "Int64" ->
+            Just "int64_t"
+
+        "UInt64" ->
+            Just "uint64_t"
+
+        "Int16" ->
+            Just "int16_t"
+
+        "UInt16" ->
+            Just "uint16_t"
+
+        "Int8" ->
+            Just "int8_t"
+
+        "UInt8" ->
+            Just "uint8_t"
+
+        "Float" ->
+            Just "double"
+
+        "Float32" ->
+            Just "float"
+
+        _ ->
+            Nothing
+
+
+{-| A type as one key, every name in it by its package and module. -}
+typeKey : Core.Type -> String
+typeKey type_ =
+    spellBy Link.key type_
+
+
+{-| A type as a C identifier, after a library's prefix: a name bare when it is
+`core`'s or the library's own module's and with its module otherwise, its
+arguments after it, a function as `fn` and its number of arguments, then them
+and its answer, and a record as `rec` and its number of fields, then each name
+and type. Every part's arguments are counted, so the spelling reads back one
+way: `Dict Int (Maybe Int)` is `Dict_Int_Maybe_Int`, and `(Int -> Int) -> Int`
+is `fn1_fn1_Int_Int_Int`.
+-}
+spell : Core.ModuleName -> Core.Type -> String
+spell home type_ =
+    spellBy
+        (\q ->
+            if q.home.package == "core" || q.home == home then
+                q.name
+
+            else
+                String.join "_" (String.split "." q.home.module_) ++ "_" ++ q.name
+        )
+        type_
+
+
+spellBy : (Core.QualName -> String) -> Core.Type -> String
+spellBy name type_ =
+    when unforall type_ is
+        Core.TCon c ->
+            String.join "_" (Array.pushFirst (name c.name) (Array.map (spellBy name) c.args))
+
+        Core.TFun _ ->
+            let
+                a =
+                    arrows type_
+            in
+            String.join "_" (Array.pushFirst ("fn" ++ String.fromInt (Array.length a.args)) (Array.map (spellBy name) (Array.pushLast a.result a.args)))
+
+        Core.TRecord r ->
+            if Array.length r.fields == 0 then
+                "Unit"
+
+            else
+                String.join "_" (Array.pushFirst ("rec" ++ String.fromInt (Array.length r.fields)) (Array.flatten (Array.map (\f -> [ f.field, spellBy name f.type_ ]) r.fields)))
+
+        Core.TVar v ->
+            v
+
+        Core.TForall f ->
+            spellBy name f.body
+
+
+{-| A type as Geng writes it, for the header to say: `nested` is 0 at the top,
+1 as an argument of an arrow, where only a function is parenthesized, and 2 as
+a type's argument, where anything with arguments is.
+-}
+showType : Int -> Core.Type -> String
+showType nested type_ =
+    when unforall type_ is
+        Core.TCon c ->
+            if Array.length c.args == 0 then
+                c.name.name
+
+            else
+                parensIf (nested >= 2) (String.join " " (Array.pushFirst c.name.name (Array.map (showType 2) c.args)))
+
+        Core.TFun _ ->
+            let
+                a =
+                    arrows type_
+            in
+            parensIf (nested >= 1) (String.join " -> " (Array.map (showType 1) a.args ++ [ showType 0 a.result ]))
+
+        Core.TRecord r ->
+            if Array.length r.fields == 0 then
+                "{}"
+
+            else
+                "{ " ++ String.join ", " (Array.map (\f -> f.field ++ " : " ++ showType 0 f.type_) r.fields) ++ " }"
+
+        Core.TVar v ->
+            v
+
+        Core.TForall f ->
+            showType nested f.body
+
+
+parensIf : Bool -> String -> String
+parensIf yes text =
+    if yes then
+        "(" ++ text ++ ")"
+
+    else
+        text
+
+
+{-| The function that makes a host function's closure: it takes the host's
+function and context, each as an `I8`, and answers a closure capturing both
+whose code hands them and its arguments to the host function's `call`. A
+closure of scalars, so atomic, and like every closure it can be applied to
+fewer arguments than it takes.
+-}
+hostFnMaker : HostFn -> Fun
+hostFnMaker h =
+    let
+        shapeOfCross c =
+            when c is
+                CrossScalar s ->
+                    s.shape
+
+                CrossBool ->
+                    I4
+
+                CrossUnit ->
+                    U
+
+                CrossEnum _ ->
+                    I4
+
+                CrossHandle _ ->
+                    P
+
+        held =
+            [ { name = "geng_f", shape = I8 }, { name = "geng_ctx", shape = I8 } ]
+
+        params =
+            Array.indexedMap (\i c -> { name = "geng_a" ++ String.fromInt i, shape = shapeOfCross c }) h.params
+
+        result =
+            shapeOfCross h.result
+    in
+    { name = h.maker
+    , captures = []
+    , params = held
+    , result = P
+    , body =
+        XClosure
+            { fun =
+                { name = h.maker ++ "_code"
+                , captures = held
+                , params = params
+                , result = result
+                , body =
+                    XCallExtern
+                        { id = "h"
+                        , symbol = h.call
+                        , task = False
+                        , args = Array.map (\p -> XCapture { name = p.name, shape = p.shape }) held ++ Array.map (\p -> XVar { name = p.name, shape = p.shape }) params
+                        , argShapes = Array.map .shape (held ++ params)
+                        , shape = result
+                        }
+                }
+            , captures = Array.map (\p -> XVar { name = p.name, shape = p.shape }) held
+            }
     }
 
 

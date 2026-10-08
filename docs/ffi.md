@@ -644,7 +644,11 @@ type with no `Task`, `Source` or `Process.Id` in it (D619, built as D621–D623,
 the eighth status, after `GENG_BAD_UTF8`, and `release` answers a status.
 `shutdown` is not built. A library is linked `-z nodelete`, since the fault
 handler and Boehm's roots point into it (§EM11), so what `shutdown` would
-free is a question for step 3.
+free is a question for step 3. `geng make` writes the library and its header
+(§EM17, D627–D629): layer 0 and layer 1 as above, an all-nullary type as its
+tag, `{}` as nothing, and a host function type, `mypkg_fn1_Int_Int` with its
+`_new`, for each function an export takes. A record's accessors, a custom
+type's, and layer 2's `call` wait on §EM17.4.
 
 ### Layer 0 — lifecycle, and D20's global lock
 

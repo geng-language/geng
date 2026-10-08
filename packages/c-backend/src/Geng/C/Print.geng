@@ -64,11 +64,15 @@ type alias Options =
 each with the signatures: the ones a kernel written by shape has to be told
 apart. `noEntry` is why the C has no `main`, when it has none: a driver asks
 this rather than reading the text, which for a program holding the backend
-holds the backend's own strings (§NA32).
+holds the backend's own strings (§NA32). `header` is a library's
+(`docs/m3-embed.md` §EM17), for the name it is built under, which the C does
+not need: it names every export through `GENG_EXPORT`, and the build defines
+`GENG_LIBRARY`.
 -}
 type alias Output =
     { text : String
     , noEntry : Maybe String
+    , header : Maybe (String -> String)
     , polymorphicPrims : Array { name : String, signatures : Array String }
     , polymorphicExterns : Array { name : String, signatures : Array String }
     }
@@ -533,6 +537,13 @@ program options low =
 
             Low.EntryLibrary _ ->
                 Just "a library for runtime = \"host\", which has no main"
+
+            _ ->
+                Nothing
+    , header =
+        when low.entry is
+            Low.EntryLibrary lib ->
+                Just (\name -> libraryHeader name lib)
 
             _ ->
                 Nothing
@@ -2412,5 +2423,451 @@ entry e =
         Low.EntryNone why ->
             "/* no entry: " ++ why ++ " */\n"
 
-        Low.EntryLibrary exports ->
-            "/* no entry: a library, whose exports are " ++ String.join ", " exports ++ " */\n"
+        Low.EntryLibrary lib ->
+            libraryC lib
+
+
+-- A LIBRARY
+
+
+{-| A library's exports, as `geng_embed.h` has them entered (`docs/m3-embed.md`
+§EM17, `ffi.md` F5's layer 1): each a struct of its arguments and answer, a job
+that runs on the library's stack, and the function a host calls, which hands the
+job to `geng_embed_enter` and answers its status. A handle is read inside the
+job, since the table is the runtime's; an enumeration's tag is checked before
+it, since no Geng code need run to refuse one.
+-}
+libraryC : Low.Library -> String
+libraryC lib =
+    String.join ""
+        [ "/* the library's boundary (docs/m3-embed.md §EM17): layer 1, and the host\n * functions its exports take */\n"
+        , "#ifndef GENG_LIBRARY\n#error \"a library is compiled with GENG_LIBRARY defined to its name\"\n#endif\n"
+        , "#include <stdbool.h>\n#include \"geng_embed.h\"\n\n"
+        , String.join "" (Array.map hostFnC lib.hostFns)
+        , String.join "" (Array.map exportC lib.exports)
+        ]
+
+
+crossShape : Low.Cross -> Low.Shape
+crossShape c =
+    when c is
+        Low.CrossScalar s ->
+            s.shape
+
+        Low.CrossBool ->
+            Low.I4
+
+        Low.CrossUnit ->
+            Low.U
+
+        Low.CrossEnum _ ->
+            Low.I4
+
+        Low.CrossHandle _ ->
+            Low.P
+
+
+{-| The C type a host sees, in the program's C: an enumeration is its tag,
+which the header's typedef names. Nothing for the empty record. -}
+hostC : Low.Cross -> Maybe String
+hostC c =
+    when c is
+        Low.CrossScalar s ->
+            Just s.c
+
+        Low.CrossBool ->
+            Just "bool"
+
+        Low.CrossUnit ->
+            Nothing
+
+        Low.CrossEnum _ ->
+            Just "int32_t"
+
+        Low.CrossHandle _ ->
+            Just "geng_handle"
+
+
+{-| A v the host handed in, as Geng's, once a handle has been read into
+`held`. -}
+toGeng : Low.Cross -> String -> String -> String
+toGeng c v held =
+    when c is
+        Low.CrossScalar s ->
+            "(" ++ ctype s.shape ++ ") " ++ v
+
+        Low.CrossBool ->
+            "(" ++ v ++ " ? GENG_TRUE : GENG_FALSE)"
+
+        Low.CrossUnit ->
+            "(geng_unit) 0"
+
+        Low.CrossEnum _ ->
+            v
+
+        Low.CrossHandle _ ->
+            held
+
+
+{-| A Geng v as the host's: a handle is made for it. -}
+toHost : Low.Cross -> String -> String
+toHost c v =
+    when c is
+        Low.CrossScalar s ->
+            "(" ++ s.c ++ ") " ++ v
+
+        Low.CrossBool ->
+            "(" ++ v ++ " == GENG_TRUE)"
+
+        Low.CrossUnit ->
+            ""
+
+        Low.CrossEnum _ ->
+            v
+
+        Low.CrossHandle h ->
+            "geng_embed_handle_new(" ++ v ++ ", " ++ String.fromInt h.handle ++ "u)"
+
+
+tagCheck : Low.Cross -> String -> Maybe String
+tagCheck c v =
+    when c is
+        Low.CrossEnum e ->
+            Just ("!(" ++ String.join " || " (Array.map (\t -> v ++ " == " ++ String.fromInt t) e.tags) ++ ")")
+
+        _ ->
+            Nothing
+
+
+{-| The struct's members, the parameters a host passes and the arguments in
+the order the struct has them: the empty record has no member and no
+parameter. -}
+argMembers : Array Low.Cross -> Array { i : Int, c : Low.Cross, t : String }
+argMembers cs =
+    cs
+        |> Array.indexedMap (\i c -> Maybe.map (\t -> { i = i, c = c, t = t }) (hostC c))
+        |> Array.mapAndKeepJust identity
+
+
+exportC : Low.Export -> String
+exportC e =
+    let
+        n =
+            e.name
+
+        args =
+            argMembers e.params
+
+        out =
+            hostC e.result
+
+        members =
+            Array.map (\m -> "    " ++ m.t ++ " a" ++ String.fromInt m.i ++ ";\n") args
+                ++ (when out is
+                        Just t ->
+                            [ "    " ++ t ++ " out;\n" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        reads =
+            args
+                |> Array.mapAndKeepJust
+                    (\m ->
+                        when m.c is
+                            Low.CrossHandle h ->
+                                Just
+                                    ("    void *h" ++ String.fromInt m.i ++ ";\n    if ((a->status = geng_embed_handle_get(a->a" ++ String.fromInt m.i ++ ", " ++ String.fromInt h.handle ++ "u, &h" ++ String.fromInt m.i ++ ")) != GENG_OK) return;\n")
+
+                            _ ->
+                                Nothing
+                    )
+
+        callArgs =
+            Array.indexedMap (\i c -> toGeng c ("a->a" ++ String.fromInt i) ("h" ++ String.fromInt i)) e.params
+
+        call =
+            if e.caf then
+                e.call ++ "()"
+
+            else
+                e.call ++ "(" ++ params (Array.pushFirst "NULL" callArgs) ++ ")"
+
+        hostParams =
+            Array.map (\m -> m.t ++ " a" ++ String.fromInt m.i) args
+                ++ (when out is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        checks =
+            args
+                |> Array.mapAndKeepJust (\m -> tagCheck m.c ("a" ++ String.fromInt m.i))
+                |> Array.map (\cond -> "    if (" ++ cond ++ ") return GENG_TYPE_ERROR;\n")
+    in
+    String.join ""
+        [ "/* " ++ n ++ " : " ++ e.type_ ++ " */\n"
+        , "typedef struct {\n"
+        , String.join "" members
+        , "    geng_status status;\n} geng_x_" ++ n ++ ";\n\n"
+        , "static void geng_job_" ++ n ++ "(void *geng_arg) {\n"
+        , "    geng_x_" ++ n ++ " *a = geng_arg;\n"
+        , String.join "" reads
+        , when out is
+            Just _ ->
+                "    " ++ ctype (crossShape e.result) ++ " r = " ++ call ++ ";\n    a->out = " ++ toHost e.result "r" ++ ";\n"
+
+            Nothing ->
+                "    (void) " ++ call ++ ";\n"
+        , "}\n\n"
+        , "GENG_API geng_status GENG_EXPORT("
+            ++ n
+            ++ ")("
+            ++ (if Array.length hostParams == 0 then
+                    "void"
+
+                else
+                    params hostParams
+               )
+            ++ ") {\n"
+        , String.join "" checks
+        , "    geng_x_" ++ n ++ " a;\n"
+        , String.join "" (Array.map (\m -> "    a.a" ++ String.fromInt m.i ++ " = a" ++ String.fromInt m.i ++ ";\n") args)
+        , "    a.status = GENG_OK;\n"
+        , "    geng_status s = geng_embed_enter(geng_job_" ++ n ++ ", &a);\n"
+        , "    if (s != GENG_OK) return s;\n"
+        , when out is
+            Just _ ->
+                "    if (a.status == GENG_OK) *out = a.out;\n"
+
+            Nothing ->
+                ""
+        , "    return a.status;\n}\n\n"
+        ]
+
+
+{-| A host function: its type, the call its closure's code makes, which runs
+the host's function on the host's stack (D615) and turns a failure into a
+crash of the call it was called from, and the maker a host calls. A handle
+handed to the host function is the host's, to release; the one it answers is
+read, and stays the host's.
+-}
+hostFnC : Low.HostFn -> String
+hostFnC h =
+    let
+        sp =
+            h.spelled
+
+        ty =
+            "GENG_EXPORT(" ++ sp ++ ")"
+
+        args =
+            argMembers h.params
+
+        out =
+            hostC h.result
+
+        members =
+            [ "    " ++ ty ++ " f;\n", "    void *ctx;\n" ]
+                ++ Array.map (\m -> "    " ++ m.t ++ " a" ++ String.fromInt m.i ++ ";\n") args
+                ++ (when out is
+                        Just t ->
+                            [ "    " ++ t ++ " out;\n" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        typeParams =
+            Array.pushFirst "void *ctx" (Array.map (\m -> m.t ++ " a" ++ String.fromInt m.i) args)
+                ++ (when out is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        callParams =
+            [ "int64_t geng_f", "int64_t geng_ctx" ]
+                ++ Array.indexedMap (\i c -> ctype (crossShape c) ++ " geng_a" ++ String.fromInt i) h.params
+
+        unused i c =
+            if c == Low.CrossUnit then
+                "    (void) geng_a" ++ String.fromInt i ++ ";\n"
+
+            else
+                ""
+
+        outArg =
+            when out is
+                Just _ ->
+                    [ "&c->out" ]
+
+                Nothing ->
+                    []
+
+        failed what =
+            "geng_crash(\"a host function for " ++ h.type_ ++ " " ++ what ++ "\")"
+
+        answer =
+            when h.result is
+                Low.CrossUnit ->
+                    "    return 0;\n"
+
+                Low.CrossHandle handle ->
+                    "    void *v;\n    if (geng_embed_handle_get(c.out, " ++ String.fromInt handle.handle ++ "u, &v) != GENG_OK) " ++ failed "answered a handle that is not one of its type" ++ ";\n    return v;\n"
+
+                Low.CrossEnum _ ->
+                    "    if ("
+                        ++ (tagCheck h.result "c.out" |> Maybe.withDefault "0")
+                        ++ ") "
+                        ++ failed "answered a tag its type has not got"
+                        ++ ";\n    return c.out;\n"
+
+                other ->
+                    "    return " ++ toGeng other "c.out" "" ++ ";\n"
+    in
+    String.join ""
+        [ "/* a host function for " ++ h.type_ ++ " */\n"
+        , "typedef geng_status (*" ++ ty ++ ")(" ++ params typeParams ++ ");\n\n"
+        , "typedef struct {\n"
+        , String.join "" members
+        , "    geng_status status;\n} geng_hc_" ++ sp ++ ";\n\n"
+        , "static void geng_hcjob_" ++ sp ++ "(void *geng_arg) {\n"
+        , "    geng_hc_" ++ sp ++ " *c = geng_arg;\n"
+        , "    c->status = c->f(" ++ params (Array.pushFirst "c->ctx" (Array.map (\m -> "c->a" ++ String.fromInt m.i) args) ++ outArg) ++ ");\n"
+        , "}\n\n"
+        , ctype (crossShape h.result) ++ " " ++ h.call ++ "(" ++ params callParams ++ ") {\n"
+        , "    geng_hc_" ++ sp ++ " c;\n"
+        , "    c.f = (" ++ ty ++ ") (intptr_t) geng_f;\n"
+        , "    c.ctx = (void *) (intptr_t) geng_ctx;\n"
+        , String.join "" (Array.map (\m -> "    c.a" ++ String.fromInt m.i ++ " = " ++ toHost m.c ("geng_a" ++ String.fromInt m.i) ++ ";\n") args)
+        , String.join "" (Array.indexedMap unused h.params)
+        , "    c.status = GENG_OK;\n"
+        , "    geng_embed_on_host(geng_hcjob_" ++ sp ++ ", &c);\n"
+        , "    if (c.status != GENG_OK) " ++ failed "failed" ++ ";\n"
+        , answer
+        , "}\n\n"
+        , "typedef struct {\n    " ++ ty ++ " f;\n    void *ctx;\n    geng_handle out;\n} geng_mk_" ++ sp ++ ";\n\n"
+        , "static void geng_mkjob_" ++ sp ++ "(void *geng_arg) {\n"
+        , "    geng_mk_" ++ sp ++ " *a = geng_arg;\n"
+        , "    a->out = geng_embed_handle_new(" ++ h.maker ++ "(NULL, (int64_t) (intptr_t) a->f, (int64_t) (intptr_t) a->ctx), " ++ String.fromInt h.handle ++ "u);\n"
+        , "}\n\n"
+        , "GENG_API geng_status GENG_EXPORT(" ++ sp ++ "_new)(" ++ ty ++ " f, void *ctx, geng_handle *out) {\n"
+        , "    geng_mk_" ++ sp ++ " a;\n    a.f = f;\n    a.ctx = ctx;\n"
+        , "    geng_status s = geng_embed_enter(geng_mkjob_" ++ sp ++ ", &a);\n"
+        , "    if (s == GENG_OK) *out = a.out;\n"
+        , "    return s;\n}\n\n"
+        ]
+
+
+{-| The header a host includes: layer 0, and every export, enumeration and
+host function, each under the library's name (D617). Two libraries' headers
+in one host share the statuses and the handle type, which are the same in
+every library. -}
+libraryHeader : String -> Low.Library -> String
+libraryHeader name lib =
+    let
+        prefixed x =
+            name ++ "_" ++ x
+
+        guard =
+            "GENG_LIBRARY_" ++ name ++ "_H"
+
+        host c =
+            when c is
+                Low.CrossEnum e ->
+                    Just (prefixed e.spelled)
+
+                _ ->
+                    hostC c
+
+        hostSignature params_ result =
+            let
+                args =
+                    params_
+                        |> Array.indexedMap (\i c -> Maybe.map (\t -> t ++ " a" ++ String.fromInt i) (host c))
+                        |> Array.mapAndKeepJust identity
+            in
+            args
+                ++ (when host result is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        enum e =
+            "typedef int32_t "
+                ++ prefixed e.spelled
+                ++ ";\nenum {\n"
+                ++ String.join "" (Array.map (\c -> "    " ++ prefixed (e.spelled ++ "_" ++ c.name) ++ " = " ++ String.fromInt c.tag ++ ",\n") e.ctors)
+                ++ "};\n\n"
+
+        fn h =
+            "/* a host function for "
+                ++ h.type_
+                ++ ", made into a handle with "
+                ++ prefixed (h.spelled ++ "_new")
+                ++ " */\ntypedef geng_status (*"
+                ++ prefixed h.spelled
+                ++ ")("
+                ++ params (Array.pushFirst "void *ctx" (hostSignature h.params h.result))
+                ++ ");\ngeng_status "
+                ++ prefixed (h.spelled ++ "_new")
+                ++ "("
+                ++ prefixed h.spelled
+                ++ " f, void *ctx, geng_handle *out);\n\n"
+
+        exported e =
+            let
+                ps =
+                    hostSignature e.params e.result
+            in
+            "/* "
+                ++ e.name
+                ++ " : "
+                ++ e.type_
+                ++ " */\ngeng_status "
+                ++ prefixed e.name
+                ++ "("
+                ++ (if Array.length ps == 0 then
+                        "void"
+
+                    else
+                        params ps
+                   )
+                ++ ");\n\n"
+    in
+    String.join ""
+        [ "/* " ++ name ++ ".h: the library " ++ name ++ ", written by geng make. Do not edit.\n"
+        , " *\n"
+        , " * Call " ++ prefixed "init" ++ " first. Every call answers a status, and an answer through\n"
+        , " * its last argument when the status is GENG_OK. One call runs at a time, and a\n"
+        , " * call made from a host function the library called answers GENG_REENTRANT.\n"
+        , " * A v that is not a number, a Bool or an enumeration is a handle, which\n"
+        , " * the host releases with " ++ prefixed "release" ++ ", including one a host function\n"
+        , " * is handed. (geng-lang docs/ffi.md F5, docs/m3-embed.md §EM17.) */\n\n"
+        , "#ifndef " ++ guard ++ "\n#define " ++ guard ++ "\n\n"
+        , "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n"
+        , "#ifndef GENG_STATUS_DEFINED\n#define GENG_STATUS_DEFINED\n"
+        , "typedef enum {\n    GENG_OK = 0,\n    GENG_CRASH,\n    GENG_INVALID_HANDLE,\n    GENG_TYPE_ERROR,\n    GENG_NOT_INITIALIZED,\n    GENG_REENTRANT,\n    GENG_BAD_UTF8,\n    GENG_UNUSABLE,\n} geng_status;\n\n"
+        , "typedef uint64_t geng_handle;\n#endif\n\n"
+        , "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
+        , "geng_status " ++ prefixed "init" ++ "(void);\n"
+        , "geng_status " ++ prefixed "last_error" ++ "(const char **message, size_t *length);\n"
+        , "geng_status " ++ prefixed "release" ++ "(geng_handle h);\n"
+        , "geng_status " ++ prefixed "string_from_utf8" ++ "(const uint8_t *bytes, size_t length, geng_handle *out);\n"
+        , "/* Borrowed: valid until the next call into the library, or the handle's release. */\n"
+        , "geng_status " ++ prefixed "string_to_utf8" ++ "(geng_handle s, const uint8_t **bytes, size_t *length);\n\n"
+        , String.join "" (Array.map enum lib.enums)
+        , String.join "" (Array.map fn lib.hostFns)
+        , String.join "" (Array.map exported lib.exports)
+        , "#ifdef __cplusplus\n}\n#endif\n\n#endif\n"
+        ]

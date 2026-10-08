@@ -1,6 +1,8 @@
 module Geng.C.Build exposing
     ( File
     , Linked
+    , base64
+    , boehm
     , generate
     , isCore
     , link
@@ -17,16 +19,18 @@ when `Terminal.Native` exists (§NA16 step 5) — and a rule that held in one an
 not the other would be a rule the corpus does not state. It reads and writes
 nothing, which keeps the package's `runtime = "any"` honest.
 
-@docs File, Linked, programFile, isCore, link, linkFrom, generate
+@docs File, Linked, programFile, isCore, link, linkFrom, generate, base64, boehm
 
 -}
 
 import Bytes exposing (Bytes)
+import Bytes.Encode as Encode
 import Geng.C.Low as Low
 import Geng.C.Print as Print
 import Geng.Core as Core
 import Geng.Core.Link as Link
 import Geng.Core.Wire as Wire
+import UInt8
 
 
 {-| One file of a stage directory, by the name it has in it. -}
@@ -135,8 +139,22 @@ generate options built =
 
         cannot =
             Low.cannots low
+
+        clashes =
+            when low.entry is
+                Low.EntryLibrary lib ->
+                    lib.clashes
+
+                _ ->
+                    []
     in
-    if Array.length cannot /= 0 then
+    if Array.length clashes /= 0 then
+        Err
+            ("these exports would have the C names of layer 0's functions, since a host's name for each is the library's name and the export's, so rename them (docs/m3-embed.md §EM17):\n"
+                ++ String.join "" (Array.map (\c -> "  " ++ c ++ "\n") clashes)
+            )
+
+    else if Array.length cannot /= 0 then
         Err
             ("the C backend cannot lower "
                 ++ String.fromInt (Array.length cannot)
@@ -146,3 +164,94 @@ generate options built =
 
     else
         Ok (Print.program options low)
+
+
+-- A LIBRARY'S BOEHM
+
+
+{-| Base64's bytes (RFC 4648, with padding), as `Geng.C.Runtime.boehm` carries
+Boehm's gzipped source (`docs/m3-embed.md` D627). A character outside the
+alphabet is skipped, so the text may be wrapped.
+-}
+base64 : String -> Bytes
+base64 text =
+    let
+        sextet c =
+            let
+                code =
+                    Char.toCode c
+            in
+            if code >= 65 && code <= 90 then
+                code - 65
+
+            else if code >= 97 && code <= 122 then
+                code - 71
+
+            else if code >= 48 && code <= 57 then
+                code + 4
+
+            else if c == '+' then
+                62
+
+            else if c == '/' then
+                63
+
+            else
+                -1
+
+        sextets =
+            String.toArray text
+                |> Array.map sextet
+                |> Array.keepIf (\s -> s >= 0)
+
+        count =
+            Array.length sextets
+
+        at i =
+            Array.get i sextets |> Maybe.withDefault 0
+
+        -- Byte `i` is in the group of four sextets `i // 3`, after `i mod 3`
+        -- bytes of it.
+        byte i =
+            let
+                g =
+                    (i // 3) * 4
+
+                bits =
+                    ((at g * 64 + at (g + 1)) * 64 + at (g + 2)) * 64 + at (g + 3)
+            in
+            modBy 256 (bits // (2 ^ (16 - 8 * modBy 3 i)))
+    in
+    Array.range 0 ((count * 6) // 8 - 1)
+        |> Array.map (\i -> Encode.unsignedInt8 (UInt8.fromInt (byte i)))
+        |> Encode.sequence
+        |> Encode.encode
+
+
+{-| Boehm's files from the carried text once it is decompressed: each path,
+then its text, after a NUL.
+-}
+boehm : String -> Result String (Array { name : String, text : String })
+boehm bundle =
+    let
+        parts =
+            String.split "\u{0000}" bundle
+
+        pairs index acc =
+            when Array.get index parts is
+                Just name ->
+                    when Array.get (index + 1) parts is
+                        Just text ->
+                            pairs (index + 2) (Array.pushLast { name = name, text = text } acc)
+
+                        Nothing ->
+                            acc
+
+                Nothing ->
+                    acc
+    in
+    if modBy 2 (Array.length parts) /= 0 || Array.length parts == 0 then
+        Err "the carried Boehm is not its files, each a path and a text"
+
+    else
+        Ok (pairs 0 [])

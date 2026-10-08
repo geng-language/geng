@@ -40,13 +40,22 @@ scheduler behind the same names.
 `-DGENG_LIBRARY=name`, under which `geng.c` leaves out its program thread and
 reports each crash, its slow path and its collections' roots to them.
 
+A library's exports are `Low`'s and `Print`'s (§EM17, D628): `Low.lower` gives
+a library's `EntryLibrary` a `Low.Library`, how each export and each host
+function crosses, and `Print` writes from it the C each export is entered by,
+at the end of `program.c`, and the header, as `Print.Output.header`.
+`Geng.C.Build.boehm` and `base64` read back the Boehm source
+`Geng.C.Runtime.boehm` carries (D627).
+
 ## `boehm/`
 
 Boehm 8.2.12, which a library compiles into itself, single-threaded and hidden
 (D616, D626): the release's files, unmodified, less the nine a
 single-threaded build for Linux compiles to nothing, and `geng_gc.c`, the
 one unit that includes the rest. Its README says what is in it and how to
-build it.
+build it. The compiler carries it gzipped in `Geng.C.Runtime.boehm`, which
+`./harness/native.py --embed` writes and its plain run holds to these files
+(D627).
 
 ## How it is held
 
