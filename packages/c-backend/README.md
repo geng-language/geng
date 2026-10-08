@@ -35,6 +35,19 @@ layouts — the string and bytes struct, the flat array, the transient — and
 `geng.c` is the spike's bump allocator until step 6 puts Boehm and §E18's
 scheduler behind the same names.
 
+`geng_embed.c` and `geng_embed.h` are a library's boundary
+(`docs/m3-embed.md` §EM16, D624): compiled only into a library, with
+`-DGENG_LIBRARY=name`, under which `geng.c` leaves out its program thread and
+reports each crash, its slow path and its collections' roots to them.
+
+## `boehm/`
+
+Boehm 8.2.12, which a library compiles into itself, single-threaded and hidden
+(D616, D626): the release's files, unmodified, less the nine a
+single-threaded build for Linux compiles to nothing, and `geng_gc.c`, the
+one unit that includes the rest. Its README says what is in it and how to
+build it.
+
 ## How it is held
 
 - `./harness/native.py`: the primitive differential (`harness/c-prim-diff`)

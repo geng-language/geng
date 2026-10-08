@@ -6,6 +6,13 @@
 
 #include "geng_embed.h"
 
+/* Built against packages/c-backend/runtime (embed.py's `runtime` mode), whose
+ * geng_embed.h names these as the generator will. */
+#ifdef GENG_LIBRARY
+#define EMBED(name) GENG_EXPORT(name)
+#define EMBED_API GENG_API
+#endif
+
 /* Geng: add1 : Int -> Int */
 EMBED_API geng_status EMBED(add1)(int32_t n, int32_t *out);
 /* Geng: fib : Int -> Int */

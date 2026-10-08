@@ -11,7 +11,12 @@
 
 MODE is `thread` (each call handed to a thread the library owns), `switch`
 (each call run on a stack the library owns, on the caller's thread) or
-`direct` (no boundary but the lock and the jump: the cost floor), §EM4.
+`direct` (no boundary but the lock and the jump: the cost floor), §EM4; or
+`runtime`, which is none of the prototypes: packages/c-backend/runtime's own
+boundary (geng_embed.c, built with GENG_LIBRARY) and packages/c-backend/boehm's
+Boehm, with geng.c unedited (§EM16). Of the FLAGs it takes `system`,
+`noreserve`, which builds it with GENG_EMBED_RESERVE=0, and `stress`, with
+GENG_GC_STRESS=1000 as run.py's geng-c-gc builds a program.
 FLAGs are runtime choices the survey measures one against another:
 
     asm         `switch` by fifteen instructions of x86-64, not ucontext
@@ -198,7 +203,65 @@ def edit(source: str, flags: set[str]) -> str:
     return source
 
 
+BOEHM_VENDORED = REPO / "packages" / "c-backend" / "boehm"
+
+
+def vendored_gc(out: Path, flags: set[str]) -> Path:
+    """packages/c-backend/boehm's one unit, as `geng make` will build it."""
+    cc, env = toolchain(flags)
+    sh([cc, "-c", "-O2", "-fPIC", "-fvisibility=hidden", "-I", str(BOEHM_VENDORED / "include" / "gc"), "-o", "gc.o", str(BOEHM_VENDORED / "geng_gc.c")], out, env)
+    return out / "gc.o"
+
+
+def runtime_so(flags: set[str]) -> Path:
+    """The library from the runtime as it is, with no edit: geng_embed.c's
+    boundary, under the prefix `probe` or `probe2`."""
+    if flags - {"system", "noreserve", "stress", "probe2"}:
+        sys.exit("`runtime` takes `system`, `noreserve` and `stress`")
+    name = "-".join(["runtime", *sorted(flags - {"probe2"})]) + ("-probe2" if "probe2" in flags else "")
+    out = WORK / name
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    shutil.copy(LIB / "program.native-build" / "program.c", out / "program.c")
+    for f in ["geng.h", "geng_prim.h", "geng.c", "geng_rt.c", "geng_embed.h", "geng_embed.c"]:
+        shutil.copy(RUNTIME / f, out / f)
+    for f in ["exports.c", "probe.h"]:
+        shutil.copy(HERE / f, out / f)
+    # lib/ is an `os` program whose `main` calls geng_main, which a library's
+    # runtime has not got: a host build has no `main` (D622).
+    (out / "unit.c").write_text(
+        '#define main geng_program_main\n#include "program.c"\n#undef main\n#include "exports.c"\n'
+        "int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) { (void) argc, (void) argv, (void) entry; return 1; }\n"
+    )
+    prefix = "probe2" if "probe2" in flags else "probe"
+    cc, env = toolchain(flags)
+    args = (LIB / "cc.log").read_text().split("\0")[:-1]
+    # The build's own flags and its packages' externs, less its runtime, its
+    # output and its Boehm, which was nix's.
+    keep = []
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a in ("-o", "-I"):
+            skip = True
+            continue
+        if a.startswith("program.native-build") or a == "-lgc" or "/nix/store/" in a or a.startswith("-ffile-prefix-map"):
+            continue
+        keep.append(a)
+    gc = vendored_gc(out, flags)
+    library = f"lib{prefix}.so"
+    sh([cc, *keep, "-fPIC", "-shared", "-fvisibility=hidden", "-Wl,-z,nodelete", f"-DGENG_LIBRARY={prefix}", "-DGENG_EMBED_PROBES", *(["-DGENG_EMBED_RESERVE=0"] if "noreserve" in flags else []),
+        *(["-DGENG_GC_STRESS=1000"] if "stress" in flags else []),
+        "-I", ".", "-I", str(BOEHM_VENDORED / "include" / "gc"), "-I", str(BOEHM_VENDORED / "include"),
+        "-o", library, "unit.c", "geng.c", "geng_rt.c", "geng_embed.c", str(gc)], out, env)
+    return out / library
+
+
 def so(mode: str, flags: set[str]) -> Path:
+    if mode == "runtime":
+        return runtime_so(flags)
     name = "-".join([mode, *sorted(flags)])
     out = WORK / name
     shutil.rmtree(out, ignore_errors=True)

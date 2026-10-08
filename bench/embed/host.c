@@ -4,6 +4,8 @@
  *     host crashes N      N stacks exhausted while allocating, then the heap
  *     host threads T N    T threads making N calls each, at once
  *     host time           the cost of a call, and of the work behind it
+ *     host unusable       a crash inside the runtime, then every call
+ *                         GENG_UNUSABLE (D618; the `runtime` mode's only)
  *
  * It prints one line per check and exits 1 on the first that fails. */
 
@@ -146,6 +148,26 @@ static void check(void) {
            (unsigned long long) minors, (unsigned long long) majors, (unsigned long long) live);
 }
 
+/* Weak, since only the runtime's library has it. */
+#pragma weak probe_crash_in_runtime
+
+static void unusable(void) {
+    CHECK(probe_crash_in_runtime != NULL, "this library has no probe_crash_in_runtime: build it in the `runtime` mode");
+    if (failures) return;
+    probe_init();
+    int32_t v;
+    CHECK(probe_add1(1, &v) == GENG_OK && v == 2, "add1 before");
+    geng_status s = probe_crash_in_runtime();
+    CHECK(s == GENG_UNUSABLE, "the crash: status %d", s);
+    const char *why = error();
+    CHECK(strstr(why, "unusable") != NULL && strstr(why, "a crash the harness made") != NULL, "last_error: %s", why);
+    CHECK(probe_add1(1, &v) == GENG_UNUSABLE, "add1 after");
+    CHECK(probe_release(1) == GENG_UNUSABLE, "release after");
+    CHECK(probe_init() == GENG_UNUSABLE, "init after");
+    CHECK(strcmp(error(), why) == 0, "last_error kept: %s", error());
+    printf("unusable: %s, %d failed; %s\n", failures ? "FAIL" : "ok", failures, why);
+}
+
 static void crashes(int n) {
     probe_init();
     probe_build(100000, &kept);
@@ -155,7 +177,7 @@ static void crashes(int n) {
         seed = seed * 1103515245 + 12345;
         geng_status s = probe_deepAlloc(100000000 + (int) (seed % 1000000), &v);
         CHECK(s == GENG_CRASH, "round %d: status %d (%s)", i, s, error());
-        if (s == GENG_NOT_INITIALIZED) {
+        if (s == GENG_NOT_INITIALIZED || s == GENG_UNUSABLE) {
             printf("crashes: poisoned at round %d: %s\n", i, error());
             break;
         }
@@ -296,6 +318,7 @@ int main(int argc, char **argv) {
     else if (strcmp(argv[1], "time") == 0) timing();
     else if (strcmp(argv[1], "startup") == 0) startup();
     else if (strcmp(argv[1], "fork") == 0) forked();
+    else if (strcmp(argv[1], "unusable") == 0) unusable();
     else return 2;
     return failures ? 1 : 0;
 }

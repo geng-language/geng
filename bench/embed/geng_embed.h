@@ -17,6 +17,8 @@ typedef enum {
     GENG_NOT_INITIALIZED, /* before init, or after a crash the runtime cannot recover from */
     GENG_REENTRANT,       /* D20: a call from inside a call */
     GENG_BAD_UTF8,        /* a String handed in that is not UTF-8 */
+    GENG_UNUSABLE,        /* D618, the runtime's (embed.py's `runtime` mode); the
+                           * prototypes answer GENG_NOT_INITIALIZED for it */
 } geng_status;
 
 typedef uint64_t geng_handle;
@@ -44,3 +46,5 @@ EMBED_API geng_status EMBED(string_to_utf8)(geng_handle s, const uint8_t **bytes
 EMBED_API geng_status EMBED(collect)(void);
 /* For the prototypes' measurements: counts since init. */
 EMBED_API void EMBED(stats)(uint64_t *minors, uint64_t *majors, uint64_t *handles_live);
+/* The runtime's only (embed.py's `runtime` mode), for `host unusable`. */
+EMBED_API geng_status EMBED(crash_in_runtime)(void);

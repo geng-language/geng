@@ -14,12 +14,32 @@
  * the stack exhausted, a crash like any other, its message written with
  * `write(2)` and exit 1; any other fault takes its default action. §E18's
  * scheduler is `geng_rt.c`, run on the same thread.
+ *
+ * Built with -DGENG_LIBRARY=name, it is a library's runtime (m3-embed.md
+ * §EM16): Boehm single-threaded and the library's own (D616), no program
+ * thread, and `geng_embed.c`'s boundary told of every crash, every entry to
+ * the slow path and every collection's roots.
  */
 
 #define _GNU_SOURCE
+#ifndef GENG_LIBRARY
 #define GC_THREADS
+#endif
 
 #include "geng.h"
+#ifdef GENG_LIBRARY
+#include "geng_embed.h"
+#ifdef GENG_NO_NURSERY
+#error "a library's runtime has the nursery: GENG_NO_NURSERY is a measurement of the executable's"
+#endif
+/* The runtime's slow path, where both collections start, marked for the
+ * boundary (D618). */
+#define SLOW_ENTER() geng_embed_slow_enter()
+#define SLOW_LEAVE() geng_embed_slow_leave()
+#else
+#define SLOW_ENTER() ((void) 0)
+#define SLOW_LEAVE() ((void) 0)
+#endif
 
 #include <gc.h>
 #include <pthread.h>
@@ -113,7 +133,9 @@ static void *geng_typed(size_t bytes, geng_header header, int atomic) {
 
 /* An object in Boehm, the old generation. */
 static void *old_alloc(size_t bytes, geng_header header, int atomic) {
+    SLOW_ENTER();
     void *it = atomic || GENG_HEADER_KIND(header) == GENG_KIND_RAW ? GENG_MALLOC_ATOMIC(bytes, header) : GENG_MALLOC(bytes, header);
+    SLOW_LEAVE();
     if (it == NULL) geng_crash("out of memory");
     return it;
 }
@@ -338,7 +360,16 @@ static void *old_object_alloc(size_t bytes, geng_header header, int atomic) {
     return it;
 }
 
+static void *alloc_slow(size_t bytes, geng_header header, int atomic);
+
 void *geng_alloc_slow(size_t bytes, geng_header header, int atomic) {
+    SLOW_ENTER();
+    void *it = alloc_slow(bytes, header, atomic);
+    SLOW_LEAVE();
+    return it;
+}
+
+static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
 #ifdef GENG_GC_STRESS
     if (geng_stress_countdown == 0) {
         geng_stress_countdown = (GENG_GC_STRESS) / 4;
@@ -790,6 +821,10 @@ static __attribute__((noinline)) void minor_scan(void) {
 #endif
         if (scan(o.object, o.header, 1)) PUSH(N.remembered_next, o);
     }
+#ifdef GENG_LIBRARY
+    /* A handle the host holds is a root (ffi.md F4), and its object moves. */
+    geng_embed_minor_roots(forward);
+#endif
     while (N.copied.count > 0) {
         old_object o = N.copied.items[--N.copied.count];
 #ifdef GENG_GC_STRESS
@@ -847,6 +882,9 @@ static GC_push_other_roots_proc pushed_before;
 
 static void push_nursery(void) {
     if (pushed_before) pushed_before();
+#ifdef GENG_LIBRARY
+    geng_embed_push_roots();
+#endif
     size_t k = 0;
     while (k < N.active) {
         if (N.state[k] == CHUNK_FREE) {
@@ -866,15 +904,25 @@ static void push_nursery(void) {
     PUSH_VECTOR(N.copied);
 }
 
+/* The writable segments of the object this runtime is in, which `data`, an
+ * address in it, finds: the program's executable, or a library's `.so`, whose
+ * static slots hold its top-level values (m3-embed.md §EM3). The other
+ * objects hold none of the program's values. */
 static int program_statics(struct dl_phdr_info *info, size_t size, void *data) {
-    (void) size, (void) data;
+    (void) size;
+    int ours = 0;
+    for (int i = 0; i < info->dlpi_phnum; i++) {
+        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
+        uintptr_t low = info->dlpi_addr + ph->p_vaddr;
+        if (ph->p_type == PT_LOAD && (uintptr_t) data >= low && (uintptr_t) data < low + ph->p_memsz) ours = 1;
+    }
+    if (!ours) return 0;
     for (int i = 0; i < info->dlpi_phnum; i++) {
         const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
         if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
         PUSH(N.statics, (uintptr_t) (info->dlpi_addr + ph->p_vaddr));
         PUSH(N.statics, (uintptr_t) (info->dlpi_addr + ph->p_vaddr + ph->p_memsz));
     }
-    /* The first is the program itself; the libraries hold none of its values. */
     return 1;
 }
 
@@ -898,7 +946,7 @@ static void nursery_start(void) {
     N.pins = calloc(CHUNKS, 1);
     N.free = calloc(CHUNKS, sizeof *N.free);
     if (N.state == NULL || N.pins == NULL || N.free == NULL) geng_crash("out of memory");
-    dl_iterate_phdr(program_statics, NULL);
+    dl_iterate_phdr(program_statics, (void *) &geng_nursery_next);
     pushed_before = GC_get_push_other_roots();
     GC_set_push_other_roots(push_nursery);
     if (getenv("GENG_NURSERY_STATS")) atexit(write_stats);
@@ -910,6 +958,10 @@ static void nursery_start(void) {
 /* The program thread's stack, which a collection scans to its top. */
 static void nursery_thread(char *stack_high) { N.stack_high = stack_high; }
 
+#ifdef GENG_LIBRARY
+uint64_t geng_nursery_minors(void) { return N.minors; }
+#endif
+
 #endif
 
 /* D521: with interior pointers off, a pointer in the heap keeps an object only
@@ -917,6 +969,34 @@ static void nursery_thread(char *stack_high) { N.stack_high = stack_high; }
  * end of every object for a pointer one past it. A pointer on a stack or in a
  * register keeps any object it points into, which Boehm always allows. */
 #define GENG_DISPLACEMENTS 4096
+
+#ifdef GENG_LIBRARY
+
+/* A LIBRARY'S START (D616): Boehm single-threaded, its one stack the
+ * library's, whichever thread is on it; run on that stack by the boundary's
+ * init. */
+void geng_library_start(char *stack_high) {
+    GC_set_free_space_divisor(1);
+    GC_set_all_interior_pointers(0);
+    /* Before GC_INIT, which otherwise takes the process's main stack for its
+     * one stack, and collects from here to the bottom of that (misc.c's
+     * GC_init leaves a bottom already set alone). */
+    struct GC_stack_base base = {stack_high};
+    GC_set_stackbottom(NULL, &base);
+    GC_INIT();
+    for (size_t n = 1; n < GENG_DISPLACEMENTS; n++) GC_register_displacement(n);
+    nursery_start();
+    nursery_thread(stack_high);
+}
+
+void geng_library_collect(void) {
+    SLOW_ENTER();
+    minor();
+    GC_gcollect();
+    SLOW_LEAVE();
+}
+
+#else
 
 /* THE PROGRAM'S THREAD (D489) */
 
@@ -998,9 +1078,14 @@ int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
     return program.status;
 }
 
+#endif
+
 /* CRASHES */
 
 _Noreturn void geng_crash(const char *message) {
+#ifdef GENG_LIBRARY
+    geng_embed_crash("", message, (int) strlen(message));
+#endif
     fflush(stdout);
     fprintf(stderr, "%s\n", message);
     exit(1);
@@ -1008,6 +1093,9 @@ _Noreturn void geng_crash(const char *message) {
 
 _Noreturn void geng_crash_todo(const char *where, void *message) {
     geng_bytes *text = message;
+#ifdef GENG_LIBRARY
+    geng_embed_crash(where, (const char *) text->data, (int) text->length);
+#endif
     fflush(stdout);
     fprintf(stderr, "Error: %s\n\n%.*s\n", where, (int) text->length, text->data);
     exit(1);
@@ -1032,6 +1120,12 @@ static geng_slot handle_open(void *place, void *handle, int32_t shape) {
     if (box == NULL || box->shape != shape) {
         geng_bytes *where = place;
         const char *held = box == NULL ? "nothing" : box->shape >= 0 && box->shape <= GENG_P ? shape_names[box->shape] : "no Geng value";
+#ifdef GENG_LIBRARY
+        char message[512];
+        int n = snprintf(message, sizeof message, "the Handle at %.*s holds %s where its type asks for %s", (int) where->length, where->data, held,
+                         shape_names[shape]);
+        geng_embed_crash("", message, n < 0 ? 0 : n < (int) sizeof message ? n : (int) sizeof message - 1);
+#endif
         fflush(stdout);
         fprintf(stderr, "Error: the Handle at %.*s holds %s where its type asks for %s\n", (int) where->length, where->data, held,
                 shape_names[shape]);

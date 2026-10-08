@@ -6863,6 +6863,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       a type variable or a `Task`, `Source` or `Process.Id` is refused by
       name. The build stops after the link. Next is step 2, the runtime's
       side.*
+      *Step 2 built 2026-10-08 (§EM16, D624–D626): the boundary is the
+      runtime's `geng_embed.c`, compiled into a library only, with `geng.c`'s
+      differences under `GENG_LIBRARY`; init runs its own work on the
+      library's stack; Boehm 8.2.12 is vendored in `packages/c-backend/boehm`.
+      The prototype's library, built against it unedited, passes every C,
+      Go and Python check at the prototype's cost. Next is step 3, the
+      generator, whose first question is whether the compiler carries
+      Boehm's 1.35 MB of source.*
 - [ ] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does
@@ -6872,7 +6880,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       allocation is old and starts a minor collection that scans the whole
       stack. So D19's crash can take minutes to arrive. Boehm printed `GC
       Warning: Repeated allocation of very large block` to stderr on the way,
-      which a library should send to `GC_set_warn_proc` instead (§EM7).
+      which a library should send to `GC_set_warn_proc` instead (§EM7);
+      *a library's runtime does, since §EM16, and sends them nowhere.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

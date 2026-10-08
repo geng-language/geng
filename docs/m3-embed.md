@@ -3,7 +3,7 @@
 Status: **survey, written 2026-10-08, before any code; §EM12's questions
 decided the same day (§EM12.1, D615–D620), and a Python host added (§EM14).
 §EM13's first step, the compiler's side, built the same day (§EM15,
-D621–D623).**
+D621–D623), and its second, the runtime's side (§EM16, D624–D626).**
 This is `m3-native.md` §NA16's tenth step, the last: "the embedding ABI, a
 survey first, with D19 on a host's thread prototyped before anything is built
 on it". Every figure was measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16
@@ -642,3 +642,170 @@ The report is `EXPORT DOES NOT CROSS`:
   module. It was run by hand.
 - The fork's 419 tests, and the gates listed in the commit.
 
+
+## EM16 · Step 2 built: the runtime's side (D624–D626)
+
+Built 2026-10-08: §EM13's second step. The boundary the survey prototyped is
+now the runtime's own, in `packages/c-backend/runtime`, and Boehm's source is
+vendored beside it. Nothing writes a library yet: `geng make` still stops at
+`A NATIVE LIBRARY IS NOT BUILT YET`, and writing the exports, the header and
+the `.so` is step 3. So the prototype's library is what was built against it.
+`bench/embed/embed.py so runtime` compiles `lib/`'s program and the
+hand-written `exports.c` against the runtime's files as they are, with no edit
+made to `geng.c`, and every host's check passes (below).
+
+### D624 · The boundary is `geng_embed.c`, compiled into a library only
+
+`geng_embed.c` and `geng_embed.h` sit beside `geng.c`. A library is the
+runtime compiled with `-DGENG_LIBRARY=name`, which prefixes every name a host
+sees (D617): `-DGENG_LIBRARY=probe` makes `probe_init`. An executable never
+compiles `geng_embed.c`, and for it `geng.c` is what it was, apart from the
+statics fix below. Under `GENG_LIBRARY`, `geng.c`:
+
+- leaves out `GC_THREADS`, D489's program thread and `geng_main`, and has
+  `geng_library_start` in their place, which starts Boehm and the nursery with
+  the library's stack as the only stack (D616);
+- tells the boundary of every crash: `geng_crash`, `geng_crash_todo`, and
+  `handle_open`'s, which in an executable prints and exits (D516);
+- marks the slow path, `geng_alloc_slow` and the old allocation under it,
+  as runtime code (`SLOW_ENTER`, `SLOW_LEAVE`), which D618's reserve and
+  unusable status read;
+- forwards the handle table in each minor collection, and pushes it for each
+  whole collection;
+- refuses `GENG_NO_NURSERY`, which measures the executable.
+
+`geng_embed.c` is the survey's `switch` mode with `asm` and `privategc`, and
+none of the others. It holds:
+
+- the switch, x86-64 only (`#error` elsewhere, since D615 writes one per
+  architecture);
+- D20's lock, with `GENG_REENTRANT` for a call from a host function that a
+  call called back;
+- D21's jump, the fault handler, and the 256 KB reserve;
+- `GENG_UNUSABLE`;
+- the handle table;
+- the layer-0 functions: `init`, `last_error`, `release`,
+  `string_from_utf8` and `string_to_utf8`.
+
+`GENG_EMBED_PROBES` adds `collect`, `stats` and `crash_in_runtime` for a
+harness. A library a person builds will not have them.
+
+Six smaller things were settled while writing it:
+
+- **`GENG_UNUSABLE` is the eighth status**, after the seven the survey's hosts
+  numbered, so their numbers do not move. Once it has been answered, `init`
+  answers it too. `last_error` keeps the crash that caused it, prefixed with
+  "the library is unusable, since this crash came inside its runtime and left
+  its heap half done".
+- **`release` answers a status**, which F5's `void` did not. A handle
+  released twice is `GENG_INVALID_HANDLE`, as §EM5 measured, and `release`
+  runs as a call, so it can also be `GENG_REENTRANT` or `GENG_UNUSABLE`.
+- **`GENG_TRUE` and `GENG_FALSE` are the program's**, and `geng_embed.c` is
+  compiled apart from the program, as a row's C is. It reads them through
+  `geng.h`'s `geng_true` and `geng_false`, so the UTF-8 check on a string
+  handed in is `geng_prim.h`'s own.
+- **Boehm's warnings go nowhere.** They would be written to the host's
+  stderr, and `last_error` is for the call that failed, not for a call that
+  succeeded with a warning (§EM7).
+- **The statics fix is the executable's too** (§EM3). The nursery scans the
+  writable segments of the object that holds `geng_nursery_next`, where it
+  scanned the first object `dl_iterate_phdr` reported. In an executable these
+  are the same object.
+- **`GENG_EMBED_STACK`** sets the stack in bytes, for a harness's crash tests,
+  and is 1 GiB unless set. A value below 1 MiB is ignored.
+
+### D625 · Init runs its own work on the library's stack
+
+`init` maps the stack and installs the fault handler. Then it runs Boehm's
+start and the nursery's on the library's stack, as a call, behind the lock.
+So a failure in either, such as running out of memory or getting no
+reservation for the nursery, answers `GENG_CRASH` with the reason in
+`last_error`, where the prototype's `geng_crash` would have exited the host.
+That leaves the runtime half started, so every later call answers
+`GENG_UNUSABLE`. A stack that cannot be mapped answers `GENG_CRASH` and
+leaves nothing behind.
+
+**Found while doing it: the stack's bottom has to be set before `GC_INIT`.**
+On the library's stack, `GC_INIT` took the process's main stack as its one
+stack. Its first collection, inside `GC_INIT`, then scanned from the library's
+stack up to the bottom of the host's, and faulted in the unmapped memory
+between the two (`GC_push_all_eager`, under `GC_init`). The prototype called
+`GC_INIT` on the host's stack, which is why it had not seen this. Boehm's
+`GC_init` leaves a bottom that is already set alone (`misc.c`), so
+`geng_library_start` sets it first.
+
+### D626 · Boehm 8.2.12 is vendored, as the release less what compiles to nothing
+
+`packages/c-backend/boehm` holds the release devbox's Boehm is built from:
+
+- **22 `.c` files**: the ones `extra/gc.c` includes that compile to anything
+  in a single-threaded build for Linux;
+- **18 headers**: the ones those include, under `include/gc/` so that the
+  runtime's `<gc/gc_mark.h>` finds them;
+- **the release's `README.QUICK`**, for its notices.
+
+Every one of those is unmodified. The release's `extra/gc.c` is replaced by
+`geng_gc.c`, which says it is not the release's. It includes the same files
+in the same order, less the nine that compile to nothing:
+
+- the thread files: `pthread_support.c`, `pthread_stop_world.c`,
+  `pthread_start.c`, `specific.c` and `thread_local_alloc.c`;
+- `darwin_stop_world.c` and `win32_threads.c`;
+- `gc_dlopen.c` and `checksums.c`.
+
+`geng_gc.c` refuses `GC_THREADS`. Compiled by gcc 13 at `-O2 -fPIC
+-fvisibility=hidden`, it and the release's `extra/gc.c` give objects with the
+same 799 symbols and the same text, data and bss: 106,746, 804 and 250,176
+bytes. The compile takes 1.3 s.
+
+It is 1.35 MB of source. Carrying it in the compiler, as `Geng.C.Runtime`
+carries the runtime (D389), would add about a third to the front end's 4.25 MB
+bundle. That is step 3's choice, since step 3 is where `geng make` first
+compiles it.
+
+### What it measured
+
+`embed.py so runtime` was built by devbox's clang, and `so runtime system` by
+the system's gcc 13 against glibc 2.39. All runs used a 16 MiB stack unless
+noted, and each was capped by `systemd-run` at 8 GB.
+
+| host | check | result |
+|---|---|---|
+| C | `check` | ok: 6 minor and 3 whole collections, 7 handles live |
+| C | `crashes 1000`, at 16, 4 and 1 MiB | ok, 0 failed |
+| C | `threads 8 20000` | ok, 607 ns a call |
+| C | `time` | `add1` 25 ns, `applyTwice` with a host function 58 ns, `fib 32` 4 ms, `churn 4000000` 189 ms |
+| C | `fork` | the child's calls answered |
+| C | `unusable` (new) | `crash_in_runtime` answers `GENG_UNUSABLE`, and so do `add1`, `release` and `init` after it, with `last_error` kept |
+| Go | `check` | ok: 512 callbacks into Go, 637 minor and 18 whole collections |
+| Go | `sigpwr`, `time` | survived; `add1` 42 ns, `applyTwice` 149 ns |
+| C, two libraries | `host2` | ok: 503 and 503 minor collections, one apart from the other |
+| Python 3.12, system gcc | `check`, `crashes 200`, `threads 8 5000`, `fork` (fork and spawn), `faulthandler` | all ok; `add1` 393 ns, of which `ctypes` is 186 |
+| C, Go, `stress` (`GENG_GC_STRESS=1000`) | `check`, `crashes 200`, `threads 8 2000`, `unusable`; `gohost check` | all ok; 2,970 minor and 745 whole collections in `check` |
+
+The library built by the system's gcc links only libc and libm (`ldd`).
+Devbox's links glibc 2.42, as §EM9 found. The only dynamic symbols either
+defines are the `probe_` names. Both compilers compile `geng_embed.c` and
+`geng.c` under `GENG_LIBRARY` with no warning at `-Wall -Wextra`. These are
+the private-Boehm prototype's figures again (§EM4, §EM14), so the runtime's
+boundary costs what the prototype's did.
+
+**The reserve was not what kept the private Boehm usable.** Built without it
+(`runtime noreserve`), the library passed 1,000 rounds at 1 MiB and at 4 MiB,
+and so did the prototype's `privategc noreserve`. Only the shared, threaded
+Boehm reached the unusable state, at round 40 at 1 MiB, as §EM6 measured.
+§EM6 measured that run against the shared Boehm, and its finding stands for
+that build. D618 keeps the reserve all the same, since a fault inside a
+collection is still possible wherever the guard falls. Because no run reached
+the unusable state by itself, `crash_in_runtime` tests it directly.
+
+### What holds it
+
+- **The executable's runtime is held by every gate.** The statics fix and the
+  hooks, which an executable compiles out, run under `native`, `run`'s
+  native targets (`geng-c-gc` among them), `cache` and `suites`. The runtime
+  is re-embedded in `Geng.C.Runtime`, which carries `geng.c` and the files it
+  had before, and not `geng_embed.c` or Boehm. Those are step 3's to carry.
+- **The library's runtime has no gate yet**, since step 4 is the gate. It
+  is held by `bench/embed`'s `runtime` mode, by hand, as the table above
+  records.

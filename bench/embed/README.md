@@ -12,6 +12,12 @@ modes and flags.
                                                  #     time, startup, fork
     GENG_EMBED_STACK=16777216 ./gohost check     # or: signals, sigpwr, time
 
+    ./embed.py so runtime                        # the runtime's own boundary,
+                                                 # packages/c-backend/runtime's
+                                                 # geng_embed.c (§EM16); also
+                                                 # `system`, `noreserve`, `stress`
+    GENG_EMBED_STACK=16777216 ./host unusable    # D618's status, `runtime` only
+
     ./embed.py two switch asm privategc          # two libraries in one process
     cd ../two-switch-asm-privategc && GENG_EMBED_STACK=16777216 ./host2
 

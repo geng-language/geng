@@ -4,6 +4,15 @@
 
 #include "probe.h"
 
+#ifdef GENG_LIBRARY
+/* The runtime's geng_embed.c (embed.py's `runtime` mode), which has the
+ * strings itself. */
+#define embed_enter geng_embed_enter
+#define embed_handle_new geng_embed_handle_new
+#define embed_handle_get geng_embed_handle_get
+#define embed_on_host geng_embed_on_host
+enum { TYPE_STRING = GENG_HANDLE_STRING, TYPE_DICT_INT_INT = GENG_HANDLE_FIRST_GENERATED, TYPE_FN_I32_I32 };
+#else
 /* embed_rt.c's, in geng.c's unit. */
 typedef void (*embed_job)(void *);
 geng_status embed_enter(embed_job job, void *arg);
@@ -12,6 +21,7 @@ geng_status embed_handle_get(geng_handle h, uint32_t type, void **out);
 void embed_on_host(void (*job)(void *), void *arg);
 
 enum { TYPE_DICT_INT_INT = 1, TYPE_STRING, TYPE_FN_I32_I32 };
+#endif
 
 #define I32_TO_I32(NAME, CALL)                                                          \
     typedef struct {                                                                    \
@@ -76,6 +86,8 @@ geng_status EMBED(lookup)(geng_handle dict, int32_t k, int32_t *out) {
 
 /* STRINGS */
 
+#ifndef GENG_LIBRARY
+
 typedef struct {
     const uint8_t *bytes;
     size_t length;
@@ -130,6 +142,7 @@ geng_status EMBED(string_to_utf8)(geng_handle s, const uint8_t **bytes, size_t *
     }
     return a.status;
 }
+#endif
 
 typedef struct {
     geng_handle name, out;

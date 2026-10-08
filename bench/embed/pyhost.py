@@ -24,7 +24,7 @@ import threading
 import time
 from ctypes import POINTER, byref, c_char_p, c_int, c_int32, c_size_t, c_uint64, c_void_p
 
-OK, CRASH, INVALID_HANDLE, TYPE_ERROR, NOT_INITIALIZED, REENTRANT, BAD_UTF8 = range(7)
+OK, CRASH, INVALID_HANDLE, TYPE_ERROR, NOT_INITIALIZED, REENTRANT, BAD_UTF8, UNUSABLE = range(8)
 
 CALLBACK = ctypes.CFUNCTYPE(c_int, c_void_p, c_int32, POINTER(c_int32))
 

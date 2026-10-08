@@ -640,7 +640,11 @@ runtime's own code makes every later call answer `GENG_UNUSABLE` (D618).
 registered with `GC_add_roots` (§EM1). A library is declared by
 `runtime = "host"` and exports the values its one module exposes, each of one
 type with no `Task`, `Source` or `Process.Id` in it (D619, built as D621–D623,
-§EM15).
+§EM15). The runtime's side is built (§EM16, D624–D626). `GENG_UNUSABLE` is
+the eighth status, after `GENG_BAD_UTF8`, and `release` answers a status.
+`shutdown` is not built. A library is linked `-z nodelete`, since the fault
+handler and Boehm's roots point into it (§EM11), so what `shutdown` would
+free is a question for step 3.
 
 ### Layer 0 — lifecycle, and D20's global lock
 
