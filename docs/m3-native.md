@@ -684,7 +684,9 @@ installed; nix has it, and whether it is worth the toolchain is Gilbert's.
    questions for Gilbert in §OS12. Built 2026-09-29 and 30 (`m3-os.md`
    §OS16–§OS21), the last step `gren-format` natively (§OS21).*
 10. **The embedding ABI**, a survey first, with D19 on a host's thread
-    prototyped before anything is built on it.
+    prototyped before anything is built on it. *Surveyed 2026-10-08 in `m3-embed.md`, with
+    both ways of reaching a stack Geng owns built and run from C and Go
+    hosts; its questions for Gilbert are §EM12.*
 
 ## NA17 · The decisions, 2026-09-27
 

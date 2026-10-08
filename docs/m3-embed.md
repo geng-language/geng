@@ -1,0 +1,441 @@
+# M3 · The embedding ABI: a survey
+
+Status: **survey, written 2026-10-08, before any code.** This is `m3-native.md`
+§NA16's tenth step, the last: "the embedding ABI, a survey first, with D19 on a
+host's thread prototyped before anything is built on it". Every figure was
+measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16 threads). The libraries
+and the C hosts were built with clang 21.1.8 and glibc 2.42 from devbox's
+toolchain, and the Go host with go1.27.1 through the same compiler. The fork
+was at `1c31ed9a`, `core` at `6b0442c` and this repository at `2e9ed9ce`. The
+prototypes are in `bench/embed/`. As with the other surveys, these sections
+stay as written when the work lands below them.
+
+What was decided before this survey: D7 (a Geng program compiled ahead of time
+is loadable from C, Python and Go), D15 (synchronous, pure entry points only,
+and no runtime that owns a thread), D20 (one call at a time, behind a lock),
+D21 (no entry point may abort: a status, and a `longjmp` to the boundary), and
+`ffi.md` F4 and F5, which give the handle table and the header's shape.
+`m3-native.md` §NA11 added two findings against them. D19 was written for an
+executable, so each call should run on a stack Geng owns, perhaps by
+`swapcontext`. And Boehm aborts on an allocation from a thread it does not
+know, so each call registers its thread. Both were left as a prototype to
+build, and none had been built.
+
+Related sections: `DESIGN.md` §4.3d; `ffi.md` F4, F5; `m3-native.md` §NA8,
+§NA11, §NA24 (the program's thread); `m3-memory.md` §MM12 (the nursery),
+§MM14 (D565); `concurrency-native.md` §N7.
+
+---
+
+## EM1 · What has moved since the decisions
+
+The decisions were made before the native backend existed. Six of their
+premises no longer hold, and a seventh was never checked.
+
+1. **The heap moves.** F4 registers the handle table with `GC_add_roots`.
+   Since D561 a minor collection copies young objects out of the nursery, and
+   it does not scan Boehm's roots, which F4's 2026-10-02 amendment already
+   noted. The table has to be forwarded by every minor collection and pushed
+   to Boehm at every whole one (§EM5). One consequence is useful.
+   `string_to_utf8`'s borrowed pointer is valid until the next call into the
+   library, which F5 took from Lua. That is now not a rule of thumb but
+   exactly the condition, since only a call can move the bytes.
+2. **The runtime looks for its static data in the wrong object.** The
+   nursery scans the writable segments of the first object
+   `dl_iterate_phdr` lists, which is the executable. In a library that is the
+   host's, so a top-level value the library computes is not a root (§EM3).
+3. **D15 rejects a thread the runtime owns because "two schedulers in one
+   process" make Boehm in a host harder.** A thread that only runs while its
+   caller waits is not a second scheduler. It turns out to make Boehm easier
+   (only one thread is registered), so D15's reason does not hold. Its
+   conclusion does, for reasons D15 did not give: `fork`, callbacks, and the
+   cost of each call (§EM4).
+4. **§NA11's `swapcontext` costs 1.4 µs a call**, because `getcontext`,
+   `setcontext` and `swapcontext` each save or restore the signal mask with a
+   system call. With a switch written by hand a call costs 117–121 ns, and 25
+   ns with §EM10's Boehm, against 13 with no boundary at all. A callback into
+   Go made on the library's stack kills the host, since Go checks that a
+   callback runs on the stack it knows, so a callback goes back to the
+   caller's stack (§EM4).
+5. **§NA11's per-call registration with Boehm works, but it is the wrong
+   fix.** A threaded Boehm installs `SIGPWR` and `SIGXCPU` handlers for the
+   whole process, so a `SIGPWR` from outside aborts a Go host (§EM7). Boehm
+   built single-threaded into the library is cheaper and installs nothing
+   (§EM10).
+6. **F5's layer-0 names are `geng_init`, `geng_release` and the rest**, one
+   set for every library. Two Geng libraries in one process then collide, and
+   with default visibility so does the whole runtime (§EM8).
+7. **Nothing declares a library.** `Core.Whole.Runtime` is `Common`,
+   `Browser` or `Node`. P8's table has a `host` runtime with no `main`, but no
+   manifest or compiler knows it. The inliner also removes an exported
+   function's body when the only caller is `main`, so `add1` disappeared
+   from the first build. An export has to be a root of the link whose body is
+   kept (§EM5).
+
+## EM2 · The prototypes
+
+`bench/embed/lib/src/Main.geng` is a native program with eleven functions and a
+top-level value, each a shape an embedding has to carry. `add1` is a call that
+does almost nothing. `fib` computes, and `churn` allocates enough to collect.
+`build` and `lookup` keep a `Dict` in the host across calls, and `greet` takes
+and gives a `String`. `check` is a `Debug.todo`. `deep` exhausts the stack, and
+`deepAlloc` does so while allocating on every frame. `fromTable` reads a
+top-level value, and `applyTwice` calls a function the host handed in. `main`
+calls each once, so that each is reachable.
+
+`embed.py build` makes it with `geng make` and keeps its C. `embed.py so MODE
+[FLAG...]` compiles that C again as a shared library: `program.c` with `main`
+renamed, then `exports.c` in the same unit, and a copy of `geng.c` with the
+edits `embed.py` lists, each of them a change this survey names.
+`embed_rt.c`, included into that copy, is the boundary: the lock, the jump,
+the handle table, the fault handler and the two ways of reaching the
+library's stack. `exports.c` and `probe.h` are what a generator would write
+for this module's exports, written by hand. Three hosts load the library:
+
+- `host.c`, in C: `check` (every export and every status, the heap
+  afterwards), `crashes N` (N stacks exhausted while allocating, the heap
+  read after each), `threads T N`, `time`, `startup` and `fork`;
+- `host2.c`, two libraries in one process (§EM8);
+- `gohost/`, in Go: `check` (32 goroutines on as many threads, `GOGC=1`
+  and `runtime.GC` in a loop beside them, Go's nil-pointer panics recovered
+  throughout), `signals`, `sigpwr` and `time`.
+
+Every run was capped by `systemd-run` at 8 GB.
+
+## EM3 · The program's static data
+
+`geng.c`'s `program_statics` takes the writable segments of the first object
+`dl_iterate_phdr` reports, with a comment saying that the libraries hold none
+of the program's values. In a library the first object is the host
+executable. A top-level value the program computes on first use, such as
+`table = build 1000`, is kept in a static slot of the library. The minor
+collection does not see that slot, so the value is moved or freed under it.
+
+Measured with `nostatics`, which leaves `geng.c` as it is: `fromTable` answers
+before a collection and crashes after the next minor one (`GENG_CRASH`, three
+of `host check`'s reads). With the edit, which takes the object holding
+`geng_nursery_next`, every read passes. Boehm scans every loaded object's
+data itself, so only the nursery was wrong. The fix is a few lines, and it is
+right for the executable too, where the first object is the one holding
+`geng_nursery_next` anyway.
+
+## EM4 · Where a call runs
+
+Every call has to run on a stack Geng owns: 1 GiB with a 1 MiB guard, as
+D489's program thread has. On a host's stack, a recursion that a Geng
+executable survives would fault in the host's guard, or overwrite it on a
+thread that has none. There are two ways to get there, and both were built.
+
+**`thread`.** The library starts a thread at init with the D489 stack.
+A call stores its job, wakes the thread through a futex and waits for the
+answer. The variant `spin` spins for 20,000 `pause`s before it sleeps. The
+thread is the only one Boehm knows: init unregisters the host's thread, which
+Boehm allows once for its main thread.
+
+**`switch`.** The caller's own thread moves onto the library's stack (mapped
+once at init with its guard) for the duration of the call. It moves with
+`swapcontext` in the plain build, and with fifteen instructions of x86-64 in
+the `asm` build (six pushes, two moves, six pops and a return). Under a
+threaded Boehm the thread is registered on the way in, with the library's stack
+top as its base, and unregistered on the way out, so at most one thread is ever
+registered. A thread that has no signal stack gets one, since a fault on an
+exhausted stack cannot be handled on it. A Go thread already has one.
+
+Per call, single caller (`host time`, `gohost time`; ns):
+
+| mode | C: `add1` | C: `applyTwice`, two callbacks | Go: `add1` | Go: `applyTwice` | 8 C threads at once, per call |
+|---|---|---|---|---|---|
+| no boundary (`direct`: the floor, no D19) | 13 | 18 | | | |
+| `thread`, futex | 5,839 | 5,963 | | | 7,873 |
+| `thread`, `spin` | 360 | 351 | 374 | 384 | 1,052 |
+| `switch`, `swapcontext` | 1,449 | 1,453 | | | 2,755 |
+| `switch`, `asm` | 117–121 | 162 | 139 | 250 | 909 |
+| `switch`, `asm`, private Boehm (§EM10) | 25 | 69 | 44 | 158 | 574 |
+
+A call that does work costs the same in every mode. `fib 32` took 4–5 ms
+and `churn 4000000` 187–194 ms in all of them, the floor included. With
+eight threads, D20's lock is the cost, and that is D20 working as decided.
+
+What decides between the two, besides the cost:
+
+- **`fork`.** A child forked after init has no library thread. Under
+  `thread` its first call waits forever, and `host fork`'s child was killed
+  by its five-second alarm. Under `switch` the child's calls answer. Python's
+  `multiprocessing` forked by default on Linux until 3.14.
+- **Callbacks.** Under `thread` a host's function runs on the library's
+  thread. Go allows that (cgo binds an extra M to a foreign thread), and so
+  does Python under `PyGILState_Ensure`. A host whose state belongs to a
+  thread, such as Lua, a JNI environment or a UI toolkit, does not allow it.
+  Running the callback on the waiting caller instead would cost two more
+  handoffs per callback. Under `switch`, a callback made on the library's
+  stack **kills a Go host**: `runtime: morestack on g0`. Go records each
+  thread's system stack and checks that a callback from C runs on it. The
+  fix is to run the callback on the host's own stack, below where the call
+  left it (`embed_on_host`), since that stack is idle while Geng runs. With
+  that, `gohost check` made 512 callbacks into Go, and Go's collector
+  allocated inside them.
+- **Spinning.** `spin` makes `thread` a tenth of the futex's cost by burning
+  a core on each side for up to 20,000 `pause`s after every call, which a
+  host does not expect from a library.
+
+`switch` with `asm` is the one that passes everything. The switch has to be
+written once per architecture, as Go's runtime carries one for each of its
+own. x86-64 is the only one here.
+
+## EM5 · Handles and exports
+
+The handle table is F4's: a 64-bit handle made of an index and a generation,
+in memory from `malloc`. Every minor collection forwards each live entry
+(`embed_minor_roots`), and every whole collection pushes the table
+(`embed_push_roots`). Releasing a handle twice, using a released one,
+passing one never made, and handing a `String` where a `Dict` is expected
+answer `GENG_INVALID_HANDLE` or `GENG_TYPE_ERROR`, never a crash. A `Dict`
+of 100,000 entries built in the first call was read correctly after every
+other test, in both modes and both hosts.
+
+What the generator will have to do that F5 does not say:
+
+- **An export is a root, and its body stays.** The inliner put `add1`,
+  `check`, `lookup`, `applyTwice`, `build` and `churn` into `main` and left
+  no function. The prototype keeps them by making each one recursive on a
+  value no caller passes.
+- **`Bool` is a tag.** `GENG_TRUE` is 0 (`core`'s constructors are
+  numbered alphabetically), so F2's `bool` row needs a conversion both ways.
+  The prototype's first `string_from_utf8` refused every valid string
+  because it tested `!valid`.
+- **A string from the host is checked.** `string_from_utf8` copies the bytes
+  into a young `String` and runs D209's strict check, and anything else is
+  `GENG_BAD_UTF8`. F5's `geng_string_from_utf8` had no status for it.
+- **A host function is an atomic closure** of arity one holding the host's
+  pointer and context, so it costs a minor collection nothing to scan. A
+  host function that fails is a crash of the call it was called from.
+- **`release` runs as a call.** It writes the table, which only code
+  running under the lock may do.
+
+## EM6 · Crashes (D21)
+
+Every crash in the runtime goes through `geng_crash` or `geng_crash_todo`:
+the lines naming them are 14 in `geng.c`, 7 in `geng.h`, 2 in `geng_prim.h`,
+43 in this program's `program.c` (41 incomplete matches and 2 closure
+arities), and 3 in `os`'s rows. Besides those, there is `handle_open`'s
+`exit` (D516) and `geng_exit`, which `Os.Env`'s exit row calls.
+A library needs one line at the top of the first two, `embed_crash`, which
+jumps back to the boundary when a call is running and otherwise falls through
+to the executable's behaviour. An exhausted stack is a fault in the guard. The
+process-wide handler recognises it by the address and jumps back the same
+way. The jump does not save the signal mask, which would cost a system call
+on every call. So after a fault the boundary unblocks `SIGSEGV` and `SIGBUS`
+itself, since otherwise the next exhausted stack would be the kernel's to
+end.
+
+`Debug.todo`'s message and the exhausted stack's both reach
+`last_error`, and the call after either answers normally.
+
+**A crash inside the runtime leaves the heap half done.** A recursion that
+allocates on every frame finds the guard wherever the frame happens to be,
+and sometimes that is inside a minor collection. The prototype marks the
+runtime's slow path (`embed_in_runtime`), where both collections start. A
+crash inside it marks the library unusable, and every later call answers
+`GENG_NOT_INITIALIZED`. Measured with `noreserve` at a 1 MiB stack: the
+library became unusable at round 40 of `host crashes 1000`, the same round in
+three runs. At 16 MiB, 3,000 rounds passed twice, so the hazard depends on
+where the guard falls, not on whether it exists. The fix is
+`embed_reserve_check`: the slow path does not start with less than 256 KB of
+stack left, and the call becomes an ordinary stack-exhausted crash before
+anything is touched. With it, `switch` passed 1,000 rounds at 1 MiB and at
+4 MiB, `thread` 300 at 16 MiB, and each `gohost check` 256 more.
+
+**Found on the way, and not the embedding's:** natively, a recursion that
+allocates on every frame takes 1.45 s to reach 8,000,000 frames and more than
+588 s to reach 16,000,000 (`deepAlloc`, measured through the library;
+`deep`, which does not allocate, reaches the 1 GiB guard in 0.41 s). The
+arithmetic fits the reservation filling: each frame keeps one young
+`String`, 40 bytes with its header, pinned by the stack, and 16,000,000 of
+them are more than the nursery's 512 MiB. From then on every allocation is
+old and starts a minor collection that scans the whole stack. That is
+inferred, not verified. The executable has the same runtime, so D19's crash
+on an exhausted stack can take minutes to arrive there too. On the way Boehm
+printed `GC Warning: Repeated allocation of very large block` to stderr, which
+in a library is the host's stderr (§EM7). It is registered on its own.
+
+## EM7 · Signals
+
+`gohost signals` prints the handlers before and after init. Go installs its
+own for every signal (`flags 0x1c000004`, with `SA_ONSTACK`). After init:
+
+- **`SIGSEGV` and `SIGBUS` are the library's**, installed with
+  `SA_ONSTACK`. A fault that is not in the library's guard goes to the
+  handler that was there before, called with the same arguments. Go's
+  nil-pointer panic was recovered after init, and throughout `gohost check`
+  beside 256 exhausted stacks.
+- **Under a threaded Boehm, `SIGPWR` and `SIGXCPU` are Boehm's**, its
+  suspend and restart signals, installed without `SA_ONSTACK`. With at most
+  one registered thread Boehm never sends them. But a `SIGPWR` from outside
+  reaches whichever thread the kernel picks, and Boehm's handler, finding no
+  registered thread, prints `Lookup self failed` and aborts the process. That
+  happened in `thread` and in `switch` alike. It also takes those signals from
+  a Go program that asked for them with `signal.Notify`.
+- **Under a private, single-threaded Boehm, only `SIGSEGV` and `SIGBUS`
+  change**, and `gohost sigpwr` survives 20 of them.
+
+Boehm also writes its warnings to stderr, which is the host's. The library
+should hand them to `GC_set_warn_proc`, and from there to `last_error`
+or nowhere.
+
+## EM8 · Two libraries in one process
+
+`host2` loads `libprobe.so` and `libprobe2.so`, the same program under two
+prefixes, and calls each from four threads at once with collections and
+crashes. Results:
+
+- **With the runtime's symbols hidden** (`-fvisibility=hidden`, and only the
+  exports `default`), both pass in every mode. In `thread` and in `switch`
+  with the shared Boehm they share one heap; with private Boehms each has
+  its own. Minor collections were 511 and 508 in one run, and 503 and 503 in
+  another.
+- **With default visibility**, the second library's references to
+  `geng_nursery_next`, `geng_alloc_slow` and the rest bind to the first
+  library's copies. The run passed, but the second library recorded no
+  minor collections at all (992 and 0): one runtime served both, behind two
+  locks, which is a data race on the nursery's bump pointer that this run did
+  not happen to lose. With two different versions of the runtime it would be
+  one library's code against the other's data. Hiding costs nothing measured
+  (`add1` 117–121 ns either way, `churn` 189 against 190–194 ms).
+
+So each library carries its own runtime and hides it, and F5's layer 0 is
+prefixed with the library's name (`mypkg_init`, `mypkg_release`), as the
+prototype's `probe_` and `probe2_` are. The alternative, one shared
+`libgeng.so` that every library uses, ties every Geng library in a process to
+one runtime version and adds a file to ship.
+
+## EM9 · The toolchain is part of the ABI
+
+The library links devbox's glibc 2.42 and `libgc.so.1` from `/nix/store`:
+
+- a host built by the system's gcc against Ubuntu's glibc 2.39 cannot load it
+  (`version 'GLIBC_ABI_GNU2_TLS' not found`, and the same for `libgc` and
+  `libpthread`);
+- devbox's own `python3` is built against glibc 2.40 and cannot load it either,
+  which is why there is no Python host here;
+- the Go host loads it because cgo was pointed at devbox's clang, and so at its
+  glibc and dynamic loader.
+
+This is what nix gives an executable too, and §NA20 found that a native
+program runs outside devbox through its `rpath`. A library is different: it
+is loaded into a process whose C library has already been chosen. A library
+for others to load has to be built against an old glibc, as Python's
+`manylinux` wheels are, and carry its Boehm inside it. §EM10 does the second.
+The first is M7's, for the native target's release notes.
+
+## EM10 · Boehm private and single-threaded
+
+Under `switch`, all Geng code runs on one stack, the library's, whichever
+thread is on it, and D20 allows only one call at a time. That is the case
+Boehm's single-threaded build is for. `embed.py`'s `privategc` compiles
+Boehm 8.2.12, the release devbox's Boehm is built from (fetched once and
+checked by its SHA-256), as one file with every symbol hidden and without
+`GC_THREADS`. The library's stack top becomes the stack's base
+(`GC_set_stackbottom`) at init. `geng.c` then needs three edits: its
+`GC_THREADS` and `GC_set_markers_count` go, and its `GC_pthread_create`
+becomes `pthread_create`.
+
+What it measured, against the shared threaded Boehm:
+
+- **25 ns a call from C and 44 from Go**, where the shared one took 117–121
+  and 139. The registration on every call was most of the boundary's cost.
+- **Only `SIGSEGV` and `SIGBUS` change** (§EM7), so `SIGPWR` from outside
+  is harmless, and no signal belongs to Boehm.
+- **No `libgc.so` to find.** `ldd` lists none, and §EM9's second half is
+  done.
+- **Two libraries keep two heaps**, which never scan each other. Boehm's heap
+  is mapped memory, not a data segment.
+- Every check passes: `host check`, 1,000 crashes at 1 MiB and at 16 MiB,
+  eight threads, `fork`, `gohost check` with 512 callbacks into Go under
+  `GOGC=1`, and `host2`.
+- Init takes 0.19–0.29 ms, where the shared one took 0.34–0.51 and
+  `thread` 0.64–0.69. Resident memory grows by 0.7 MB. Mapped memory grows
+  by 1.5 GB: the 1 GiB stack and the nursery's 512 MiB reservation, neither
+  of them touched until it is used.
+
+The cost: a second Boehm in a process that already has one, such as a host
+using Boehm itself or two Geng libraries, means two heaps, each growing to
+about twice its own live data (D520). The executable is unchanged by this. It
+keeps the shared, threaded Boehm and D489's thread, since an executable is
+never loaded into a process that already exists.
+
+## EM11 · What was not done
+
+- **No Python host**, for §EM9's reason. A Python built against devbox's
+  glibc, or a library built against an old one, would allow it. Whether
+  Python objects to a callback on a stack it does not know, as Go does, is
+  untested; `embed_on_host` avoids the question.
+- **No aarch64 and no Windows.** `asm`'s switch is x86-64 only. Windows has
+  fibers for the switch, and a vectored handler for the guard (D19's own
+  note).
+- **Records and custom types were not exported.** F5's accessors (`Point_x`,
+  `Point_new`) are a generator's work over the same handle table. Nothing
+  here tests them beyond what `Dict`'s handle does.
+- **No generator.** `exports.c` and `probe.h` are hand-written, and so is the
+  list of exports.
+- **Thread-affine callbacks under `thread`** were not built, since `switch`
+  does not need them.
+- **`dlclose`** was not tried. The fault handler and Boehm's roots point into
+  the library, so it has to be linked `-z nodelete`.
+
+## EM12 · For Gilbert
+
+1. **Where a call runs.** Should every call run on the library's 1 GiB stack
+   on the caller's own thread, moved there by a switch written per
+   architecture, with a callback run back on the caller's stack? The other
+   way is a thread the library owns. *Leaning: the switch. It is 25 ns a call
+   against 360 (spinning) or 5,839 (sleeping), a forked child can still call
+   it, and a callback runs on the caller's thread. D15's rejection of a
+   library thread stands, for these reasons in place of its own (§EM1, item
+   3). §NA11's `swapcontext` is amended to a switch by hand.*
+2. **Boehm inside the library, single-threaded.** Should each library carry
+   its own Boehm, built from the same release, hidden, without threads, with
+   the library's stack as its only stack? *Leaning: yes. It is the cheapest
+   boundary measured, it leaves the host's signals alone apart from the
+   guard's two, and there is nothing to ship beside the `.so`. The executable
+   keeps the shared Boehm.*
+3. **Names.** Should F5's layer 0 be prefixed with the library's name, and
+   every runtime symbol hidden? *Leaning: yes (§EM8).*
+4. **A crash that leaves the runtime unusable.** Should a crash inside the
+   runtime's slow path make the library answer a status of its own from then
+   on, with `last_error` saying why, and should the slow path refuse to start
+   with less than 256 KB of stack? *Leaning: yes to both, with a new status,
+   `GENG_UNUSABLE`, rather than reusing `GENG_NOT_INITIALIZED`. The reserve
+   made it unreachable in every run here, and the status is for what is left
+   (a fault in Boehm's own code, say). It is what the keep-the-reason rule
+   asks for.*
+5. **How a library is declared.** *Leaning: a `native` application with
+   `runtime = "host"` (P8's row) and no `main`, whose exports are the
+   functions one module exposes, each monomorphic and over F2's types, kept
+   whole by the link. Details in step 1 below, since this is the compiler's
+   side and nothing here measured it.*
+6. **Still no `Task` across the boundary** (D15)? Since §E18 the native
+   runtime has a scheduler, so an export that runs a `Task` to completion
+   before it answers is buildable. *Leaning: still refused at M3. It brings
+   `os` and its `poll` into the host's process, and every question this
+   survey asked about signals and threads would come back for it. The
+   register keeps it as D15's later extension.*
+
+## EM13 · The steps, once answered
+
+1. **The compiler's side.** `runtime = "host"` in the manifest and in
+   `Core.Whole.Runtime`, and an export list. An export is a root of the
+   link, and the inliner keeps its body. D320's gate holds the exports to
+   F2's types. A corpus `reject` case for a polymorphic export.
+2. **The runtime's side**, in `packages/c-backend/runtime`: `embed_rt.c`'s
+   boundary, the reserve, the unusable status, the statics fix (which the
+   executable takes too), `GC_set_warn_proc`, and the private Boehm built by
+   `geng make` from a vendored copy of the release.
+3. **The generator.** `geng make --output=libx.so` writes the exports, the
+   header (layers 0, 1 and 2, F5's record and closure shapes) and the
+   library, with `-fvisibility=hidden` and `-z nodelete`.
+4. **A harness gate.** The corpus's pure cases as exports, called from a C
+   host and a Go host, with `GENG_GC_STRESS`, crashes, threads and `fork`,
+   and `host2`'s two libraries. `bench/embed`'s checks become its first
+   cases.
+5. **The native allocating-recursion cliff** (§EM6) is its own register entry
+   and is not part of this work.

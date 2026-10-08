@@ -6839,6 +6839,28 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       decoding is taken up, see whether simdjson's techniques help, with
       SIMD instructions finding the quotes, backslashes and structural
       characters many bytes at a time rather than one. Not surveyed.
+- [ ] **The embedding ABI** (§NA16 step 10, `m3-embed.md`). Surveyed
+      2026-10-08 with prototypes in `bench/embed/`: a library built from a
+      native program's C, loaded by C and Go hosts. Six of the decisions'
+      premises have moved (§EM1), among them that the nursery scans the host's
+      static data and not the library's (§EM3), and that a callback into Go on
+      the library's stack kills the host (§EM4). The leanings: each call
+      switched onto the library's 1 GiB stack on the caller's thread by hand,
+      25 ns a call (§EM4); Boehm private to the library and single-threaded
+      (§EM10); layer 0 prefixed and the runtime hidden (§EM8); a status of its
+      own for a crash inside the runtime, and a 256 KB stack reserve (§EM6).
+      Six questions wait on Gilbert (§EM12). A library for others to load needs
+      an old glibc baseline (§EM9), which is M7's.
+- [ ] **Natively, a recursion that allocates on every frame falls off a
+      cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
+      1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does
+      not allocate, fills the 1 GiB stack in 0.41 s. Inferred, not verified:
+      each frame pins a 40-byte young `String`, 16,000,000 of them are more
+      than the nursery's 512 MiB reservation, and from then on every
+      allocation is old and starts a minor collection that scans the whole
+      stack. So D19's crash can take minutes to arrive. Boehm printed `GC
+      Warning: Repeated allocation of very large block` to stderr on the way,
+      which a library should send to `GC_set_warn_proc` instead (§EM7).
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

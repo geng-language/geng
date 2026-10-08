@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""The prototypes of docs/m3-embed.md: a native Geng program's C, kept by
+`geng make`, compiled again as a shared library a host loads.
+
+    ./embed.py build               lib/ built natively, its C kept, in
+                                   .harness-work/embed/lib
+    ./embed.py so MODE [FLAG...]   the library, host.c and gohost/ against it,
+                                   in .harness-work/embed/MODE[-FLAGS]/
+    ./embed.py two MODE [FLAG...]  two libraries, libprobe and libprobe2, and
+                                   host2.c against both (§EM8)
+
+MODE is `thread` (each call handed to a thread the library owns), `switch`
+(each call run on a stack the library owns, on the caller's thread) or
+`direct` (no boundary but the lock and the jump: the cost floor), §EM4.
+FLAGs are runtime choices the survey measures one against another:
+
+    asm         `switch` by fifteen instructions of x86-64, not ucontext
+    spin        `thread`'s handoff spins before it sleeps
+    privategc   Boehm built single-threaded into the library (§EM10)
+    nostatics   the nursery's statics as `geng.c` finds them, the first ELF
+                object's, which in a library is the host's (§EM3)
+    noreserve   no stack kept back for the runtime's slow path (§EM6)
+    default     every symbol visible, as `geng.c` is compiled for an
+                executable (§EM8)
+
+The library is lib/'s program with its `main` renamed, `exports.c`
+compiled into the same unit, and `geng.c` copied with the edits `edit` makes,
+each one a change the embedding runtime needs and the survey names.
+
+GENG_EMBED_STACK sets the library's stack in bytes, 1 GiB unless it is set:
+the crash tests run at 16 MiB, since a recursion that allocates on every frame
+takes minutes to fill 1 GiB (§EM6)."""
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+sys.path.insert(0, str(REPO / "harness"))
+sys.path.insert(0, str(REPO / "bench" / "sweep"))
+import run  # noqa: E402
+import sweep  # noqa: E402
+
+WORK = REPO / ".harness-work" / "embed"
+LIB = WORK / "lib"
+RUNTIME = REPO / "packages" / "c-backend" / "runtime"
+
+
+def sh(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
+    capped = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=6G", "-p", "MemorySwapMax=0", "--"]
+    done = subprocess.run(capped + cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    if done.returncode != 0:
+        sys.exit(f"{' '.join(cmd[:3])}... failed:\n{done.stdout}{done.stderr}")
+
+
+def build() -> None:
+    shutil.rmtree(LIB, ignore_errors=True)
+    LIB.mkdir(parents=True)
+    shutil.copytree(HERE / "lib" / "src", LIB / "src")
+    name, text = run.TARGETS["geng-c"].manifest()
+    (LIB / name).write_text(text)
+    sh(run.TARGETS["geng-c"].gren() + ["make", "Main", "--output=program", "--debug-info"], LIB, sweep.native_env(LIB / "cc.log"))
+
+
+# Each edit is (the flag that leaves it out, what geng.c says, what the
+# embedding runtime says instead). `embed_rt.c` is included before the
+# runtime's own code, and declares what it uses of it.
+EDITS: list[tuple[str | None, str, str]] = [
+    (None, "#include <unistd.h>\n", "#include <unistd.h>\n\n#include \"embed_rt.c\"\n"),
+    # §EM3: the nursery scans the writable segments of the object holding the
+    # runtime, not of the first object, which is the host executable.
+    (
+        "nostatics",
+        "static int program_statics(struct dl_phdr_info *info, size_t size, void *data) {\n    (void) size, (void) data;\n",
+        "static int program_statics(struct dl_phdr_info *info, size_t size, void *data) {\n    (void) size;\n"
+        "    int ours = 0;\n"
+        "    for (int i = 0; i < info->dlpi_phnum; i++) {\n"
+        "        const ElfW(Phdr) *ph = &info->dlpi_phdr[i];\n"
+        "        uintptr_t low = info->dlpi_addr + ph->p_vaddr;\n"
+        "        if (ph->p_type == PT_LOAD && (uintptr_t) data >= low && (uintptr_t) data < low + ph->p_memsz) ours = 1;\n"
+        "    }\n"
+        "    if (!ours) return 0;\n",
+    ),
+    ("nostatics", "dl_iterate_phdr(program_statics, NULL);", "dl_iterate_phdr(program_statics, (void *) &geng_nursery_next);"),
+    # §EM5: the handle table is a root of both collections.
+    (
+        None,
+        "    N.remembered_next.count = 0;\n    for (size_t i = 0; i < N.remembered.count; i++) {",
+        "    embed_minor_roots();\n    N.remembered_next.count = 0;\n    for (size_t i = 0; i < N.remembered.count; i++) {",
+    ),
+    (None, "    if (pushed_before) pushed_before();\n", "    if (pushed_before) pushed_before();\n    embed_push_roots();\n"),
+    # §EM6: the runtime's slow path, where both collections start, is marked,
+    # so that a crash inside it is known to have left the heap half done, and
+    # is not begun with too little stack left to finish.
+    (
+        None,
+        "void *geng_alloc_slow(size_t bytes, geng_header header, int atomic) {\n#ifdef GENG_GC_STRESS",
+        "static void *alloc_slow(size_t bytes, geng_header header, int atomic);\n"
+        "void *geng_alloc_slow(size_t bytes, geng_header header, int atomic) {\n"
+        "    embed_reserve_check();\n"
+        "    embed_in_runtime++;\n"
+        "    void *it = alloc_slow(bytes, header, atomic);\n"
+        "    embed_in_runtime--;\n"
+        "    return it;\n"
+        "}\n"
+        "static void *alloc_slow(size_t bytes, geng_header header, int atomic) {\n#ifdef GENG_GC_STRESS",
+    ),
+    # D21: a crash goes back to the boundary.
+    (None, "_Noreturn void geng_crash(const char *message) {\n", "_Noreturn void geng_crash(const char *message) {\n    embed_crash(\"\", message, (int) strlen(message));\n"),
+    (
+        None,
+        "    geng_bytes *text = message;\n    fflush(stdout);\n    fprintf(stderr, \"Error: %s\\n\\n%.*s\\n\", where, (int) text->length, text->data);",
+        "    geng_bytes *text = message;\n    embed_crash(where, (const char *) text->data, (int) text->length);\n"
+        "    fflush(stdout);\n    fprintf(stderr, \"Error: %s\\n\\n%.*s\\n\", where, (int) text->length, text->data);",
+    ),
+]
+
+
+# §EM10: Boehm built single-threaded into the library, where `geng.c` asks
+# the shared, threaded one for its program thread.
+PRIVATE_GC_EDITS = [
+    ("#define GC_THREADS\n", ""),
+    ("GC_pthread_create(", "pthread_create("),
+    ("GC_pthread_join(", "pthread_join("),
+    ("    GC_set_markers_count(1);\n", ""),
+]
+
+BOEHM_URL = "https://github.com/ivmai/bdwgc/releases/download/v8.2.12/gc-8.2.12.tar.gz"
+BOEHM_SHA256 = "42e5194ad06ab6ffb806c83eb99c03462b495d979cda782f3c72c08af833cd4e"
+BOEHM = WORK / "boehm" / "gc-8.2.12"
+
+
+def boehm_source() -> None:
+    """The release devbox's Boehm is built from, fetched once and checked."""
+    if (BOEHM / "extra" / "gc.c").exists():
+        return
+    import hashlib
+    import tarfile
+    import urllib.request
+
+    (WORK / "boehm").mkdir(parents=True, exist_ok=True)
+    archive = WORK / "boehm" / "gc-8.2.12.tar.gz"
+    urllib.request.urlretrieve(BOEHM_URL, archive)
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != BOEHM_SHA256:
+        sys.exit(f"{archive} is not the release it should be")
+    with tarfile.open(archive) as t:
+        t.extractall(WORK / "boehm", filter="data")
+
+
+def private_gc(out: Path) -> Path:
+    """Boehm 8.2.12's one-file build, single-threaded, every symbol hidden."""
+    boehm_source()
+    sh(
+        [str(run.devbox_bin() / "clang"), "-c", "-O2", "-fPIC", "-fvisibility=hidden", "-I", str(BOEHM / "include"), "-o", "gc.o", str(BOEHM / "extra" / "gc.c")],
+        out,
+        {**os.environ, **run.c_env()},
+    )
+    return out / "gc.o"
+
+
+def edit(source: str, flags: set[str]) -> str:
+    if "privategc" in flags:
+        for old, new in PRIVATE_GC_EDITS:
+            if source.count(old) != 1:
+                sys.exit(f"geng.c no longer says, once: {old!r}")
+            source = source.replace(old, new)
+    for flag, old, new in EDITS:
+        if flag in flags:
+            continue
+        if source.count(old) != 1:
+            sys.exit(f"geng.c no longer says, once: {old[:60]!r}")
+        source = source.replace(old, new)
+    return source
+
+
+def so(mode: str, flags: set[str]) -> Path:
+    name = "-".join([mode, *sorted(flags)])
+    out = WORK / name
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    built = LIB / "program.native-build"
+    for f in ["geng.h", "geng_prim.h", "geng_rt.c", "program.c"]:
+        shutil.copy(built / f, out / f)
+    (out / "geng.c").write_text(edit((built / "geng.c").read_text(), flags))
+    for f in ["embed_rt.c", "exports.c", "geng_embed.h", "probe.h"]:
+        shutil.copy(HERE / f, out / f)
+    (out / "unit.c").write_text('#define main geng_program_main\n#include "program.c"\n#undef main\n#include "exports.c"\n')
+    args = (LIB / "cc.log").read_text().split("\0")[:-1]
+    cc, skip = [], False
+    for a in args:
+        if skip:
+            skip = False
+            continue
+        if a == "-o":
+            skip = True
+            continue
+        if a == "program.native-build/program.c":
+            a = "unit.c"
+        elif a.startswith("program.native-build/"):
+            a = a[len("program.native-build/") :]
+        elif a == "program.native-build":
+            a = "."
+        cc.append(a)
+    if "privategc" in flags:
+        cc = [a for a in cc if a != "-lgc"] + [str(private_gc(out))]
+    defines = [f"-DEMBED_MODE_{mode.upper()}"] + [f"-DEMBED_{f.upper()}" for f in sorted(flags - {"probe2"})]
+    library = "libprobe.so"
+    if "probe2" in flags:
+        defines.append("-DEMBED_PREFIX=probe2")
+        library = "libprobe2.so"
+    visibility = [] if "default" in flags else ["-fvisibility=hidden"]
+    sh([str(run.devbox_bin() / "clang"), "-fPIC", "-shared", *visibility, *defines, "-o", library, *cc], out, {**os.environ, **run.c_env()})
+    return out / library
+
+
+def host(where: Path) -> None:
+    """host.c against the library in `where`, by devbox's compiler, so that
+    both are against nix's glibc (§EM9)."""
+    sh(
+        [str(run.devbox_bin() / "clang"), "-O2", "-I", str(HERE), "-o", "host", str(HERE / "host.c"), "-L.", "-lprobe", "-Wl,-rpath,$ORIGIN", "-lpthread"],
+        where,
+        {**os.environ, **run.c_env()},
+    )
+
+
+def gohost(where: Path) -> None:
+    """gohost/ against the library in `where`, cgo through devbox's compiler
+    for host()'s reason."""
+    env = {
+        **os.environ,
+        **run.c_env(),
+        "CC": str(run.devbox_bin() / "clang"),
+        "CGO_LDFLAGS": f"-L{where} -Wl,-rpath,{where}",
+        "GOFLAGS": "-mod=mod",
+    }
+    sh(["go", "build", "-o", str(where / "gohost"), "."], HERE / "gohost", env)
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    cmd = sys.argv[1]
+    if cmd == "build":
+        build()
+    elif cmd == "so":
+        flags = set(sys.argv[3:])
+        built = so(sys.argv[2], flags)
+        if "probe2" not in flags:
+            host(built.parent)
+            gohost(built.parent)
+        print(built.parent)
+    elif cmd == "two":
+        # Both libraries of one mode and flags, and host2.c against them.
+        mode, flags = sys.argv[2], set(sys.argv[3:])
+        one, two = so(mode, flags), so(mode, flags | {"probe2"})
+        out = WORK / ("two-" + "-".join([mode, *sorted(flags)]))
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir(parents=True)
+        shutil.copy(one, out)
+        shutil.copy(two, out)
+        sh(
+            [str(run.devbox_bin() / "clang"), "-O2", "-I", str(HERE), "-o", "host2", str(HERE / "host2.c"), "-L.", "-lprobe", "-lprobe2", "-Wl,-rpath,$ORIGIN", "-lpthread"],
+            out,
+            {**os.environ, **run.c_env()},
+        )
+        print(out)
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()
