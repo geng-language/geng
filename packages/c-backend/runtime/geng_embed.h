@@ -60,6 +60,7 @@ void geng_embed_on_host(geng_embed_job job, void *arg);
 void geng_embed_crash(const char *where, const char *message, int length);
 void geng_embed_slow_enter(void);
 void geng_embed_slow_leave(void);
+void geng_embed_minor_pins(void (*consider)(uintptr_t));
 void geng_embed_minor_roots(void *(*forward)(void *));
 void geng_embed_push_roots(void);
 
@@ -74,9 +75,8 @@ GENG_API geng_status GENG_EXPORT(init)(void);
 GENG_API geng_status GENG_EXPORT(last_error)(const char **message, size_t *length);
 GENG_API geng_status GENG_EXPORT(release)(geng_handle h);
 GENG_API geng_status GENG_EXPORT(string_from_utf8)(const uint8_t *bytes, size_t length, geng_handle *out);
-/* Borrowed: valid until the next call into the library, or the handle's
- * release, whichever comes first; inside a host function, until it
- * returns. */
+/* Borrowed: valid until the handle's release, whatever is called meanwhile,
+ * from this thread or another (D635). */
 GENG_API geng_status GENG_EXPORT(string_to_utf8)(geng_handle s, const uint8_t **bytes, size_t *length);
 
 #ifdef GENG_EMBED_PROBES

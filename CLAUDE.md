@@ -106,10 +106,13 @@ it to §E18's rules, and holds the Geng linker to the compiler's own link on
 129 of the 131 accept cases, `Geng.Core.Prim` to the compiler's own
 primitive table, every emitted form's `-file` attribute to a real Geng row,
 and the emitted Erlang to the `-spec`s derived from its Core types under
-`dialyzer` (`m2-beam.md` §BM19, §BM21, §BM26), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
+`dialyzer` (`m2-beam.md` §BM19, §BM21, §BM26), `./harness/embed.py` builds
+every pure accept case as a `runtime = "host"` library and holds it to its
+expected output from C and Go hosts, threads, `fork` and `GENG_GC_STRESS`
+(`m3-embed.md` §EM19), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
 over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
 runs all of them at once, each into
-`.harness-work/gates/<gate>.log`, all eleven (the ten a non-syntax change
+`.harness-work/gates/<gate>.log`, all twelve (the eleven a non-syntax change
 needs, and `fmt-fuzz`, 35 minutes on top), `suites` alone first because
 some suites measure wall-clock time and the others together after it, instead
 of run one after another

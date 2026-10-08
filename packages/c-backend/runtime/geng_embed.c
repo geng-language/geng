@@ -159,8 +159,14 @@ static void ensure_altstack(void) {
 typedef struct {
     void *value;
     uint32_t generation;
+    /* The handle's type, and BORROWED once string_to_utf8 has lent out a
+     * String's bytes: from then until its release, the String and the block
+     * its bytes are in are pinned at every minor collection, so the pointer
+     * lent stays good whatever another thread calls meanwhile (D635). */
     uint32_t type;
 } entry;
+
+#define BORROWED 0x80000000u
 
 static entry *handles;
 static size_t handles_count, handles_capacity;
@@ -202,9 +208,17 @@ static entry *handle_entry(geng_handle h) {
 geng_status geng_embed_handle_get(geng_handle h, uint32_t type, void **out) {
     entry *e = handle_entry(h);
     if (e == NULL) return GENG_INVALID_HANDLE;
-    if (e->type != type) return GENG_TYPE_ERROR;
+    if ((e->type & ~BORROWED) != type) return GENG_TYPE_ERROR;
     *out = e->value;
     return GENG_OK;
+}
+
+void geng_embed_minor_pins(void (*consider)(uintptr_t)) {
+    for (size_t i = 0; i < handles_count; i++)
+        if (handles[i].value != NULL && (handles[i].type & BORROWED)) {
+            consider((uintptr_t) handles[i].value);
+            consider((uintptr_t) ((geng_bytes *) handles[i].value)->data);
+        }
 }
 
 void geng_embed_minor_roots(void *(*forward)(void *)) {
@@ -451,6 +465,7 @@ static void to_utf8_job(void *arg) {
     void *s;
     if ((a->status = geng_embed_handle_get(a->s, GENG_HANDLE_STRING, &s)) != GENG_OK) return;
     geng_bytes *b = s;
+    handle_entry(a->s)->type |= BORROWED;
     a->bytes = b->data;
     a->length = (size_t) b->length;
 }

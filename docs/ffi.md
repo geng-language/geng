@@ -720,6 +720,14 @@ the next call into the library or `geng_release` on that handle, whichever comes
 first. A host that needs the bytes longer copies them. This is the Lua rule and
 it is the only one that works under a moving-or-collecting heap.
 
+*Amended by D635 (`m3-embed.md` §EM19), 2026-10-08: valid until `release` on
+that handle, whatever is called meanwhile. "The next call" is any thread's,
+so a host calling from two threads could not keep the rule without a lock of
+its own around every borrow and copy; `harness/embed.py`'s Go host, eight
+goroutines under `GOGC=1`, read bytes another goroutine's call had moved. A
+String whose bytes were lent is pinned, with the block they are in, at every
+minor collection until its release.*
+
 ### A generated header — one record
 
 ```gren

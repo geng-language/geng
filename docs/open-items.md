@@ -456,9 +456,13 @@ from a run.
       C14 (D79) answers for every list of bindings. One obligation is left
       behind it: the type-variable naming scheme (§T3), which waits on L2's
       elaborator.*
-- [ ] **A Go host** exercising the embedding handle table under `GOGC=1`
+- [x] **A Go host** exercising the embedding handle table under `GOGC=1`
       (`ffi.md` F8). Go is the hardest of the three hosts and should be the one
       proved against early, not the one reached last.
+      *Done 2026-10-08 (`m3-embed.md` §EM19): `harness/embed.py` runs a Go
+      host under `GOGC=1`, eight goroutines and a collection every eighth
+      call, against every pure case's library, and `bench/embed`'s Go host
+      makes 256,000 callbacks into Go. It is the host that found D635.*
 - [ ] **A source-to-source migration tool** must exist and be trusted *before*
       the first keyword-adding major version, not at it (D61). The parser
       round-trip property of `DESIGN §8` item 3 is its correctness argument —
@@ -6889,6 +6893,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       that crosses has a caller beside its `_new`; reads run from inside a
       host function at 5.5 ns. All of it is Core bindings `Low` synthesizes,
       not C. Next is step 4, the gate.*
+      *Step 4 built 2026-10-08 (§EM19, D634): `harness/embed.py`, the
+      twelfth gate, builds every pure accept case as a library under UBSan
+      and `-Werror` and holds it to `expected.txt` from C (once, threads,
+      `fork`), Go (goroutines under `GOGC=1`) and a `GENG_GC_STRESS` build,
+      then two libraries in one process and `bench/embed generated`. It
+      found `qsort` handed a null array by a collection with no candidate,
+      and a borrowed String moved by another thread's call, which D635 fixes
+      by pinning a lent String until its release (`ffi.md` F5 amended). The
+      Python host is not in it.*
 - [ ] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does

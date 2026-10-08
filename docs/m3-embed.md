@@ -6,7 +6,10 @@ decided the same day (§EM12.1, D615–D620), and a Python host added (§EM14).
 D621–D623), and its second, the runtime's side (§EM16, D624–D626). The first
 part of its third, the generator, built the same day (§EM17, D627–D629): `geng
 make` writes a library and its header, with every export but a record's or a
-custom type's insides reachable; §EM17.4's questions wait on Gilbert.**
+custom type's insides reachable; §EM17.4's questions decided (§EM17.5,
+D630–D633) and its second part built (§EM18). The fourth, the gate, built
+the same day (§EM19, D634), found that a borrowed String could move under a
+threaded host, which D635 fixes: `harness/embed.py`.**
 This is `m3-native.md` §NA16's tenth step, the last: "the embedding ABI, a
 survey first, with D19 on a host's thread prototyped before anything is built
 on it". Every figure was measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16
@@ -46,6 +49,9 @@ premises no longer hold, and a seventh was never checked.
    `string_to_utf8`'s borrowed pointer is valid until the next call into the
    library, which F5 took from Lua. That is now not a rule of thumb but
    exactly the condition, since only a call can move the bytes.
+   *But a call from any thread, which a threaded host cannot keep without a
+   lock of its own; since D635 (§EM19) a lent String is pinned until its
+   release.*
 2. **The runtime looks for its static data in the wrong object.** The
    nursery scans the writable segments of the first object
    `dl_iterate_phdr` lists, which is the executable. In a library that is the
@@ -1218,3 +1224,126 @@ and no export in the corpus wants one read from C. The Python host (§EM14)
 still loads the library through `ctypes` with hand-written signatures, and was
 not rerun against these gates.
 
+## EM19 · Step 4: the gate (D634, D635)
+
+### D634 · The corpus's pure cases, each a library with one export
+
+`harness/embed.py` is the twelfth gate. Each pure accept case, a module `Case`
+exposing `results`, is wrapped in a generated module
+
+    module Library exposing (output)
+    output : {} -> String
+
+whose answer is the rows as `run.py`'s runners write them, and built by `geng
+make Library --output=libcorpus.so` on `runtime = "host"`, as a person builds
+a library. A wrapper is all a case needs: D622 refuses two named modules, not
+a module that imports another, so the case's source is untouched, as `run.py`
+leaves it.
+
+Every case is the library `corpus` with one export, `output`, so every header
+is the same. One host of each kind serves them all: a probe library, whose
+`output` answers `"probe\n"`, is built first, and `host.c` and `gohost/` are
+built once against its header, linked by name and pointed at each case's
+library by `LD_LIBRARY_PATH`. Each case's `corpus.h` is held to the probe's
+byte for byte, which is also a check that a header depends on nothing but
+the exports' types.
+
+The C is compiled under the native gate's flags, D490's UBSan with
+`-fno-sanitize-recover=all` and `-Wall -Wextra -Werror`, through
+`GENG_CFLAGS`, so a warning in a gate `Print` writes fails the case, and so
+does one in Boehm, which `compileBoehm` compiles with the same flags. §EM13
+left open whether UBSan works in a shared library. It does: the library's
+references to the sanitizer's runtime are resolved from the host, which is
+linked with `-fsanitize=undefined`, the Go host through `CGO_LDFLAGS`.
+
+Each case is built twice and its output held to `expected.txt` five times:
+
+| build | host | what it does |
+|---|---|---|
+| UBSan | `host once` | one call, written out |
+| UBSan | `host threads 4 25` | then 4 threads, 25 calls each |
+| UBSan | `host fork` | then a call in a forked child, and one in the parent after it |
+| UBSan | `gohost 8 10` | 8 goroutines, 10 calls each, `GOGC=1` and `runtime.GC()` every 8th |
+| `GENG_GC_STRESS=1000` | `host threads 4 10` | the nursery collected every 250 allocations |
+
+Every call after the first must answer the first's bytes, and a status other
+than `GENG_OK` fails the case with `last_error`. The C host reads each later
+call's bytes only after making another call while they are lent, which under
+`GENG_GC_STRESS` collects the nursery every time: D635's rule, held on every
+case. A case `run.py` skips on
+`geng-c` is skipped here for the same reason, and so is one that requires
+`os`, which `host` does not have (D621); one `geng-c-gc` skips is not built
+with `GENG_GC_STRESS`.
+
+After the cases come two checks that are not cases. **Two libraries** (§EM8):
+`record-witness-deep` and `gc-wide-layouts` built as `one` and `two`, each
+with its own Boehm and its own layer 0, in one process, called alternately
+from 8 threads (`host2.c`). **`bench/embed generated`** (§EM17, §EM18): its
+library, and its C and Go hosts, which check every export, status, maker,
+reader and caller the header has, a crash, `Debug.todo`, the stack exhausted
+and a call that reenters. That is §EM13's list: `GENG_GC_STRESS`, crashes,
+threads, `fork` and two libraries.
+
+### What it found
+
+`accept/array-eq-large` failed under UBSan at its first call:
+`geng.c:458: null pointer passed as argument 1, which is declared to never be
+null`. A minor collection that finds no candidate on the stack sorts its
+candidate list anyway, and the list's array is `NULL` until its first push.
+glibc declares `qsort`'s base `nonnull`, so sorting nothing is still
+undefined. `pin_candidates` now sorts only two or more. The executable has
+the same code and no case had reached it there; this was the only case in
+which it was reached here. `os-path` failed to build, needing `os`, and is
+now skipped for it.
+
+### D635 · A borrowed String is pinned until its release
+
+On the next full run `json-test-suite-messages` failed in the Go host: a
+goroutine read 21,760 bytes that were not the first call's 21,760. F5 lends
+`string_to_utf8`'s bytes "until the next call into the library", and the next
+call is any thread's: another goroutine's call had collected the nursery and
+moved the String between the borrow and the copy. The hosts broke the rule as
+written, but no host calling from two threads can keep it without a lock of
+its own around every borrow and copy, which is D20's lock again, in every
+host.
+
+So the rule is now that a borrow is good until the handle's release, whatever
+is called meanwhile (`ffi.md` F5, amended). `string_to_utf8` marks the handle
+`BORROWED`, a bit of its entry's type, and every minor collection hands each
+borrowed String, and the word its bytes start at, to `consider`, as a stack
+word is, before anything is forwarded: so the struct and whichever object holds
+its bytes (itself, a buffer or a view's block) are pinned where they are. An
+old String's bytes are in Boehm, which does not move them. Nothing is
+allocated, which matters because since D633 `string_to_utf8` called from
+inside a host function runs on the host's stack, where a collection may not
+start. The cost is a pinned nursery chunk for each String a host holds lent,
+until it releases it.
+
+Measured on `json-test-suite-messages`, 32 goroutines of 100 calls under
+`GOGC=1`: without the mark, 3 of 25 runs failed and 16 C threads of 100 calls
+none of 23, since the window between borrow and copy is a `memcpy` wide. That
+is why the C host now reads after a call in between (above): without the mark,
+4 of the 6 `json` cases fail under `GENG_GC_STRESS` every time, and with it all
+pass. With it, at those sizes, 25 Go runs and 20 runs of the C host as
+it now is failed none, nor did 20 of it against the `GENG_GC_STRESS`
+library.
+
+### What it measured
+
+125 pure cases: 119 pass and 6 are skipped, three for `extern-js` and one
+each for `node`, `crypto` and `stream` together, and `os`. `json-deep` is not
+built with `GENG_GC_STRESS`, as `geng-c-gc` skips it. A library builds in
+8.2 s alone, Boehm's 42 files compiled again by every build, and the host runs
+take a few milliseconds each. The gate took 1,015 s at `-j 3` beside
+`native`, and 2,836 s at `-j 3` among all eleven gates, which with `run` at
+5,843 s does not lengthen the run. How much of a build is Boehm's was not
+measured; the gate builds a library as a person does, and `geng make` has no
+way to be handed a compiled Boehm.
+
+### Not built
+
+The Python host (§EM14) is not in the gate: it needs the library built by the
+system's compiler against the system's glibc, which would be a third build of
+every case, and the `ctypes` signatures it uses are written by hand. A crash
+inside a corpus case is not tested, since no pure case crashes; `generated`'s
+hosts test it.

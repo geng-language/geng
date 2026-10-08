@@ -500,6 +500,26 @@ OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` 
 ./harness/beam.py -f bracket -v
 ```
 
+## Native libraries: `embed.py`
+
+`./harness/embed.py` holds `runtime = "host"` (`docs/m3-embed.md` §EM19,
+D634). Each pure accept case is wrapped in a generated module, `Library
+exposing (output)`, `output : {} -> String`, built by `geng make Library
+--output=libcorpus.so` under UBSan and `-Werror`, and called from a C host
+(`embed/host.c`: once, from 4 threads, and in a forked child) and a Go host
+(`embed/gohost/`: 8 goroutines under `GOGC=1`), then built again with
+`GENG_GC_STRESS=1000` and called from 4 threads; every answer is held to
+`expected.txt`. Every case's header is the same, so the hosts are built once,
+against a probe library's, and each case's is held to it. Then two cases are
+loaded as two libraries in one process (`embed/host2.c`), and `bench/embed
+generated` is built and its C and Go hosts run. Its work directory is
+`.harness-work/embed-gate`, and `-j` is cases at once.
+
+```bash
+./harness/embed.py
+./harness/embed.py -f literals -j 2
+```
+
 ## The formatter's fuzzers: `fmt-fuzz.py`
 
 `./harness/fmt-fuzz.py` builds the `gren-format` CLI on
@@ -545,7 +565,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
@@ -591,7 +611,7 @@ totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
 
 - **A work directory per gate.** `run.py` uses `.harness-work/<target>/w<n>`,
   `core-golden.py` `.harness-work/core-golden`, `fmt.py` `.harness-work/fmt`,
-  `cache.py` `.harness-work/cache`, `beam.py` `.harness-work/beam`, `native.py` `.harness-work/native` and `wire.py`
+  `cache.py` `.harness-work/cache`, `beam.py` `.harness-work/beam`, `native.py` `.harness-work/native`, `embed.py` `.harness-work/embed-gate` and `wire.py`
   `$TMPDIR/geng-wire`. `fmt.py` runs
   `core-golden.py` over its formatted sources, and that run used to share
   `core-golden.py`'s own directory. It passes `--work .harness-work/fmt/core-golden`
