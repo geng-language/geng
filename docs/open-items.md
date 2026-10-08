@@ -6851,6 +6851,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       own for a crash inside the runtime, and a 256 KB stack reserve (§EM6).
       Six questions wait on Gilbert (§EM12). A library for others to load needs
       an old glibc baseline (§EM9), which is M7's.
+      *Decided 2026-10-08 (§EM12.1): all six leanings, D615–D620. A Python
+      host added the same day (§EM14): built against the system's glibc,
+      with Boehm inside it, the library loads into the system's Python 3.12
+      and a 3.14 through `ctypes`, and every check passes. A Python binding
+      must turn a callback's exception into `GENG_CRASH`. Next is §EM13's
+      step 1, the compiler's side.*
 - [ ] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does

@@ -628,6 +628,17 @@ and what its state holds when it stops is in `Beam.Server`'s documentation.
 
 Two layers, as `DESIGN.md` §4.3d sets out, now with D21's shape applied.
 
+*Amended by D615–D619 (`m3-embed.md` §EM12.1), 2026-10-08, from prototypes
+run under C, Go and Python hosts.* Every call runs on the library's own 1 GiB
+stack on the caller's thread, and a callback runs back on the caller's stack
+(D615). Each library carries its own single-threaded Boehm (D616). Layer 0
+below is prefixed with the library's name, `mypkg_init` and the rest, not
+`geng_`, and the runtime's symbols are hidden (D617). A crash inside the
+runtime's own code makes every later call answer `GENG_UNUSABLE` (D618).
+`string_from_utf8` answers `GENG_BAD_UTF8` for bytes that are not UTF-8
+(§EM5). The handle table is forwarded by every minor collection, not
+registered with `GC_add_roots` (§EM1).
+
 ### Layer 0 — lifecycle, and D20's global lock
 
 ```c

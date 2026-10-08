@@ -15,13 +15,22 @@ modes and flags.
     ./embed.py two switch asm privategc          # two libraries in one process
     cd ../two-switch-asm-privategc && GENG_EMBED_STACK=16777216 ./host2
 
+    # Python (§EM14): the system's compiler and glibc, which the system's
+    # Python can load
+    ./embed.py so switch asm privategc system
+    GENG_EMBED_STACK=16777216 python3 pyhost.py \
+        ../../.harness-work/embed/switch-asm-privategc-system check
+                                # or: crashes 200, threads 8 5000, fork,
+                                #     faulthandler, time; `two` against
+                                #     `embed.py two ... system`'s directory
+
 | file | what it is |
 |---|---|
 | `embed_rt.c` | the boundary: D20's lock, D21's jump, the handle table, the fault handler, and the ways of reaching the library's stack |
 | `exports.c`, `probe.h` | what a generator would write for `Main`'s exports, by hand |
 | `geng_embed.h` | F5's layers 0 and 2, prefixed |
-| `host.c`, `host2.c`, `gohost/` | the hosts |
+| `host.c`, `host2.c`, `gohost/`, `pyhost.py` | the hosts |
 
 `privategc` fetches Boehm 8.2.12's release once, checked by its SHA-256. The
-hosts are built by devbox's compiler: the library links devbox's glibc 2.42,
-which a host on the system's 2.39 cannot load (§EM9).
+hosts are built by the library's compiler: devbox's links glibc 2.42, which a
+host on the system's 2.39 cannot load (§EM9), and `system` the system's.

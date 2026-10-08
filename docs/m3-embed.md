@@ -1,14 +1,15 @@
 # M3 · The embedding ABI: a survey
 
-Status: **survey, written 2026-10-08, before any code.** This is `m3-native.md`
-§NA16's tenth step, the last: "the embedding ABI, a survey first, with D19 on a
-host's thread prototyped before anything is built on it". Every figure was
-measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16 threads). The libraries
-and the C hosts were built with clang 21.1.8 and glibc 2.42 from devbox's
-toolchain, and the Go host with go1.27.1 through the same compiler. The fork
-was at `1c31ed9a`, `core` at `6b0442c` and this repository at `2e9ed9ce`. The
-prototypes are in `bench/embed/`. As with the other surveys, these sections
-stay as written when the work lands below them.
+Status: **survey, written 2026-10-08, before any code; §EM12's questions
+decided the same day (§EM12.1, D615–D620), and a Python host added (§EM14).**
+This is `m3-native.md` §NA16's tenth step, the last: "the embedding ABI, a
+survey first, with D19 on a host's thread prototyped before anything is built
+on it". Every figure was measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16
+threads). The libraries and the C hosts were built with clang 21.1.8 and glibc
+2.42 from devbox's toolchain, and the Go host with go1.27.1 through the same
+compiler. The fork was at `1c31ed9a`, `core` at `6b0442c` and this repository
+at `2e9ed9ce`. The prototypes are in `bench/embed/`. As with the other surveys,
+these sections stay as written when the work lands below them.
 
 What was decided before this survey: D7 (a Geng program compiled ahead of time
 is loadable from C, Python and Go), D15 (synchronous, pure entry points only,
@@ -368,7 +369,7 @@ never loaded into a process that already exists.
 - **No Python host**, for §EM9's reason. A Python built against devbox's
   glibc, or a library built against an old one, would allow it. Whether
   Python objects to a callback on a stack it does not know, as Go does, is
-  untested; `embed_on_host` avoids the question.
+  untested; `embed_on_host` avoids the question. *Done the same day: §EM14.*
 - **No aarch64 and no Windows.** `asm`'s switch is x86-64 only. Windows has
   fibers for the switch, and a vectored handler for the guard (D19's own
   note).
@@ -420,6 +421,32 @@ never loaded into a process that already exists.
    survey asked about signals and threads would come back for it. The
    register keeps it as D15's later extension.*
 
+### EM12.1 · D615–D620: the decisions, 2026-10-08
+
+Gilbert took all six leanings.
+
+- **D615: every call into a library runs on the library's 1 GiB stack, on the
+  caller's own thread**, moved there and back by a switch written per
+  architecture, and a host's function called back runs on the caller's stack
+  (`embed_on_host`). A library owns no thread: D15's rejection stands, for
+  §EM4's reasons (`fork`, callbacks on the caller's thread, the cost of a
+  call). §NA11's `swapcontext` is replaced by the switch.
+- **D616: each library carries its own Boehm**, built from the release
+  devbox's is built from, single-threaded and hidden, with the library's
+  stack as its only stack. The executable keeps the shared, threaded Boehm
+  and D489's thread.
+- **D617: F5's layer 0 is prefixed with the library's name**
+  (`mypkg_init`, `mypkg_release`, `mypkg_last_error`), and every symbol of the
+  runtime is hidden.
+- **D618: a crash inside the runtime's slow path makes the library answer
+  `GENG_UNUSABLE` from then on**, with `last_error` saying why, and the slow
+  path does not start with less than 256 KB of stack left.
+- **D619: a library is a `native` application with `runtime = "host"`** (P8's
+  row) and no `main`, whose exports are the functions one module exposes,
+  each monomorphic and over F2's types, kept whole by the link.
+- **D620: no `Task` crosses the boundary at M3.** D15 stands, and an export
+  that runs a `Task` to completion stays its later extension.
+
 ## EM13 · The steps, once answered
 
 1. **The compiler's side.** `runtime = "host"` in the manifest and in
@@ -439,3 +466,69 @@ never loaded into a process that already exists.
    cases.
 5. **The native allocating-recursion cliff** (§EM6) is its own register entry
    and is not part of this work.
+
+## EM14 · A Python host, 2026-10-08
+
+§EM9 left Python out, since both Pythons on this machine were built against
+an older glibc than the library's. D616 removed what else the library needed
+from nix. With Boehm inside it, the library's only dependency is the C
+library, so it can be built against the system's glibc. `embed.py`'s `system`
+flag does that with `/usr/bin/gcc` (13.3, Ubuntu's glibc 2.39), and the
+library, `host.c` and `gohost/` are then all the system's. `ldd` lists the
+system's `libc.so.6` and nothing from `/nix/store`. Any host on glibc 2.39 or
+newer can load it, which is §EM9's release rule on a small scale.
+
+`pyhost.py` loads it through `ctypes`, the way a Python user with no build
+step would. It ran under the system's Python 3.12.3 and under a 3.14.7 from
+the nix store, built against glibc 2.42. Everything below held on both:
+
+- **`check`**: every export and status, as `host check` has them. That
+  includes a Hangul string, a string that is not UTF-8, a type error,
+  `Debug.todo`, the stack exhausted at the full 1 GiB, and the stack
+  exhausted while allocating. Callbacks into Python run on the caller's
+  thread (`threading.get_ident` inside the callback is the caller's), can
+  call `gc.collect()`, can recurse 900 deep in Python, and a call from one
+  answers `GENG_REENTRANT`. Python checks nothing about the stack a callback
+  runs on, since the callback is on the caller's own stack (D615).
+- **`crashes 200`** at 16 MiB: every round `GENG_CRASH`, the heap intact
+  after each.
+- **`threads 8 5000`**: eight Python threads. `ctypes` lets go of the GIL
+  for each call, so the threads meet at D20's lock, and a callback takes the
+  GIL back on the caller's thread. That is 40,000 calls and 400 callbacks
+  with no wrong answer, in 0.15 s.
+- **`fork`**: `multiprocessing`'s `fork` and `spawn` children both answer.
+  A forked child inherits the initialized library, and a spawned one loads it
+  afresh.
+- **`faulthandler`**: with `-X faulthandler`, a fault in Python's own code
+  after init still prints `Fatal Python error: Segmentation fault`, and the
+  process ends by `SIGSEGV`. The library's handler hands the fault on to
+  Python's.
+- **`two`**: `libprobe` and `libprobe2` from six Python threads, three on
+  each, with collections and crashes.
+
+What a call costs (ns), against `ctypes`'s own cost for calling libc's
+`labs`:
+
+| | 3.12 | 3.14 |
+|---|---|---|
+| `labs`, one argument | 188 | 268 |
+| `add1`, two arguments, one by reference | 386 | 508 |
+| `applyTwice`, two callbacks into Python | 1,142 | 1,491 |
+
+Most of a call from Python is `ctypes`. The boundary itself is the 26 ns
+`host time` measures against the same library. A Python binding that has to
+be fast is a C extension, which the generator could write as it writes the
+header. At M3 it does not need to.
+
+**One finding for the generator.** A callback that raises a Python
+exception does not fail the call. `ctypes` prints the traceback and returns
+0 from the C function, which is `GENG_OK`, with the answer never written:
+`applyTwice` answered `(GENG_OK, 0)`. A Python binding must wrap every
+function it hands in so that an exception is the callback's failure,
+`GENG_CRASH`, as a callback's failure is. Otherwise a host's bug is a wrong
+answer, not a crash.
+
+The gcc build is the same C under another compiler. `churn 4000000` took
+0.223 s where clang's took 0.188, as `m3-native.md` §NA32 found gcc slower
+elsewhere. A call costs the same: 26 ns from C and 45 from Go.
+

@@ -955,6 +955,13 @@ an embedded runtime owning its own thread is rejected — two schedulers in one
 process is worst-case under D7's Go host and makes Boehm-in-a-host considerably
 harder.
 
+*Re-argued 2026-10-08 (`docs/m3-embed.md` §EM4, D615).* The rejection stands
+for other reasons than these. A thread that runs only while its caller waits
+is no second scheduler, and it is the easier case for Boehm. But a forked
+child's calls wait forever, a host's callback runs off its own thread, and a
+call costs 360 ns spinning or 5.8 µs sleeping, where switching the caller's
+own thread onto the library's stack costs 25.
+
 ### 4.4 WASM — two different targets wearing one name
 
 > **Closed by O7 — see `docs/wasm.md` (D46, D47).** Re-verified September 2026:

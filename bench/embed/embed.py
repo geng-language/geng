@@ -17,6 +17,8 @@ FLAGs are runtime choices the survey measures one against another:
     asm         `switch` by fifteen instructions of x86-64, not ucontext
     spin        `thread`'s handoff spins before it sleeps
     privategc   Boehm built single-threaded into the library (§EM10)
+    system      the system's compiler and glibc, not devbox's, so that the
+                system's Python can load it; needs `privategc` (§EM14)
     nostatics   the nursery's statics as `geng.c` finds them, the first ELF
                 object's, which in a library is the host's (§EM3)
     noreserve   no stack kept back for the runtime's slow path (§EM6)
@@ -150,15 +152,35 @@ def boehm_source() -> None:
         t.extractall(WORK / "boehm", filter="data")
 
 
-def private_gc(out: Path) -> Path:
+SYSTEM_CC = os.environ.get("GENG_EMBED_SYSTEM_CC", "/usr/bin/gcc")
+
+
+def toolchain(flags: set[str]) -> tuple[str, dict[str, str]]:
+    """The C compiler and its environment: devbox's clang, whose glibc is
+    2.42, or with `system` the system's compiler and glibc, which a host
+    built the ordinary way can load (§EM9, §EM14)."""
+    if "system" in flags:
+        return SYSTEM_CC, dict(os.environ)
+    return str(run.devbox_bin() / "clang"), {**os.environ, **run.c_env()}
+
+
+def private_gc(out: Path, flags: set[str]) -> Path:
     """Boehm 8.2.12's one-file build, single-threaded, every symbol hidden."""
     boehm_source()
-    sh(
-        [str(run.devbox_bin() / "clang"), "-c", "-O2", "-fPIC", "-fvisibility=hidden", "-I", str(BOEHM / "include"), "-o", "gc.o", str(BOEHM / "extra" / "gc.c")],
-        out,
-        {**os.environ, **run.c_env()},
-    )
+    cc, env = toolchain(flags)
+    sh([cc, "-c", "-O2", "-fPIC", "-fvisibility=hidden", "-I", str(BOEHM / "include"), "-o", "gc.o", str(BOEHM / "extra" / "gc.c")], out, env)
     return out / "gc.o"
+
+
+def boehm_includes() -> Path:
+    """The release's headers as `<gc/...>`, which is how the runtime names
+    them, where the release keeps them in `include/` itself."""
+    boehm_source()
+    inc = WORK / "boehm" / "inc"
+    inc.mkdir(exist_ok=True)
+    if not (inc / "gc").exists():
+        (inc / "gc").symlink_to(BOEHM / "include")
+    return inc
 
 
 def edit(source: str, flags: set[str]) -> str:
@@ -204,35 +226,38 @@ def so(mode: str, flags: set[str]) -> Path:
         elif a == "program.native-build":
             a = "."
         cc.append(a)
+    if "system" in flags:
+        if "privategc" not in flags:
+            sys.exit("`system` needs `privategc`: there is no Boehm for the system's glibc")
+        # Nothing of nix's: its Boehm's headers, library and rpath.
+        cc = [a for a in cc if "/nix/store/" not in a]
     if "privategc" in flags:
-        cc = [a for a in cc if a != "-lgc"] + [str(private_gc(out))]
-    defines = [f"-DEMBED_MODE_{mode.upper()}"] + [f"-DEMBED_{f.upper()}" for f in sorted(flags - {"probe2"})]
+        cc = [a for a in cc if a != "-lgc"] + ["-I", str(boehm_includes()), "-I", str(BOEHM / "include"), str(private_gc(out, flags))]
+    defines = [f"-DEMBED_MODE_{mode.upper()}"] + [f"-DEMBED_{f.upper()}" for f in sorted(flags - {"probe2", "system"})]
     library = "libprobe.so"
     if "probe2" in flags:
         defines.append("-DEMBED_PREFIX=probe2")
         library = "libprobe2.so"
     visibility = [] if "default" in flags else ["-fvisibility=hidden"]
-    sh([str(run.devbox_bin() / "clang"), "-fPIC", "-shared", *visibility, *defines, "-o", library, *cc], out, {**os.environ, **run.c_env()})
+    compiler, env = toolchain(flags)
+    sh([compiler, "-fPIC", "-shared", *visibility, *defines, "-o", library, *cc], out, env)
     return out / library
 
 
-def host(where: Path) -> None:
-    """host.c against the library in `where`, by devbox's compiler, so that
-    both are against nix's glibc (§EM9)."""
-    sh(
-        [str(run.devbox_bin() / "clang"), "-O2", "-I", str(HERE), "-o", "host", str(HERE / "host.c"), "-L.", "-lprobe", "-Wl,-rpath,$ORIGIN", "-lpthread"],
-        where,
-        {**os.environ, **run.c_env()},
-    )
+def host(where: Path, flags: set[str]) -> None:
+    """host.c against the library in `where`, by the library's compiler, so
+    that both are against one glibc (§EM9)."""
+    cc, env = toolchain(flags)
+    sh([cc, "-O2", "-I", str(HERE), "-o", "host", str(HERE / "host.c"), "-L.", "-lprobe", "-Wl,-rpath,$ORIGIN", "-lpthread"], where, env)
 
 
-def gohost(where: Path) -> None:
-    """gohost/ against the library in `where`, cgo through devbox's compiler
-    for host()'s reason."""
+def gohost(where: Path, flags: set[str]) -> None:
+    """gohost/ against the library in `where`, cgo through the library's
+    compiler for host()'s reason."""
+    cc, env = toolchain(flags)
     env = {
-        **os.environ,
-        **run.c_env(),
-        "CC": str(run.devbox_bin() / "clang"),
+        **env,
+        "CC": cc,
         "CGO_LDFLAGS": f"-L{where} -Wl,-rpath,{where}",
         "GOFLAGS": "-mod=mod",
     }
@@ -249,8 +274,8 @@ def main() -> None:
         flags = set(sys.argv[3:])
         built = so(sys.argv[2], flags)
         if "probe2" not in flags:
-            host(built.parent)
-            gohost(built.parent)
+            host(built.parent, flags)
+            gohost(built.parent, flags)
         print(built.parent)
     elif cmd == "two":
         # Both libraries of one mode and flags, and host2.c against them.
@@ -261,11 +286,8 @@ def main() -> None:
         out.mkdir(parents=True)
         shutil.copy(one, out)
         shutil.copy(two, out)
-        sh(
-            [str(run.devbox_bin() / "clang"), "-O2", "-I", str(HERE), "-o", "host2", str(HERE / "host2.c"), "-L.", "-lprobe", "-lprobe2", "-Wl,-rpath,$ORIGIN", "-lpthread"],
-            out,
-            {**os.environ, **run.c_env()},
-        )
+        cc, env = toolchain(flags)
+        sh([cc, "-O2", "-I", str(HERE), "-o", "host2", str(HERE / "host2.c"), "-L.", "-lprobe", "-lprobe2", "-Wl,-rpath,$ORIGIN", "-lpthread"], out, env)
         print(out)
     else:
         sys.exit(__doc__)
