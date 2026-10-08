@@ -103,20 +103,57 @@ typedef struct geng_thunk {
 
 typedef struct geng_source geng_source;
 
+/* A task node is its tag and the fields that tag uses, each tag its own
+ * struct beginning with this one (D611, m3-sweep.md §SW19): one struct for
+ * every tag was 128 bytes, which a `succeed` paid as an `andThen` did.
+ * `answer` is set on a `succeed` that is a source's answer. */
 struct geng_task {
     int32_t tag;
+    int32_t answer;
+};
+
+/* `succeed` and `fail`. */
+typedef struct {
+    geng_task t;
     geng_slot value;
-    geng_cont cont;
-    geng_task *task;
-    geng_run_fn run;
-    void *env;
-    geng_thunk release;
-    void *context;
-    /* A source's answer, which a kill before it is read hands back (D377),
-     * and the event it holds. */
+} geng_task_settled;
+
+/* A source's answer, which a kill before it is read hands back (D377), and
+ * the event it holds. */
+typedef struct {
+    geng_task_settled settled;
     geng_source *give_back;
     geng_slot given;
-};
+} geng_task_answer;
+
+typedef struct {
+    geng_task t;
+    geng_run_fn run;
+    void *env;
+} geng_task_bound;
+
+/* `andThen` and `onError`, and so `map`. The inner task is the word after
+ * the tag in every node that has one, which `INNER` reads. */
+typedef struct {
+    geng_task t;
+    geng_task *task;
+    geng_cont cont;
+} geng_task_then;
+
+typedef struct {
+    geng_task t;
+    geng_task *task;
+    geng_thunk release;
+} geng_task_bracketed;
+
+typedef struct {
+    geng_task t;
+    geng_task *task;
+    void *context;
+} geng_task_with;
+
+#define VALUE(x) (((geng_task_settled *) (x))->value)
+#define INNER(x) (((geng_task_then *) (x))->task)
 
 typedef struct geng_frame {
     int32_t tag;
@@ -142,21 +179,25 @@ struct geng_wait {
 /* A continuation's `fn`, a thunk's and a cancel's are code, and an adapter is
  * the program's static data, which a header may name or not; they are named,
  * so that nothing here depends on where the program puts an adapter. */
-static _Alignas(8) const uint32_t task_layout[] = {
-    sizeof(geng_task),
-    10,
-    GENG_LAYOUT_SLOT(geng_task, value),
-    offsetof(geng_task, cont.env),
-    offsetof(geng_task, cont.closure),
-    offsetof(geng_task, cont.adapter),
-    offsetof(geng_task, task),
-    offsetof(geng_task, env),
-    offsetof(geng_task, release.env),
-    offsetof(geng_task, context),
-    offsetof(geng_task, give_back),
-    GENG_LAYOUT_SLOT(geng_task, given),
+static _Alignas(8) const uint32_t settled_layout[] = {
+    sizeof(geng_task_settled),
+    1,
+    GENG_LAYOUT_SLOT(geng_task_settled, value),
 };
-#define H_TASK GENG_HEADER_LAYOUT(task_layout)
+static _Alignas(8) const uint32_t answer_layout[] = {
+    sizeof(geng_task_answer),
+    3,
+    GENG_LAYOUT_SLOT(geng_task_answer, settled.value),
+    offsetof(geng_task_answer, give_back),
+    GENG_LAYOUT_SLOT(geng_task_answer, given),
+};
+#define H_SETTLED GENG_HEADER_LAYOUT(settled_layout)
+#define H_ANSWER GENG_HEADER_LAYOUT(answer_layout)
+#define H_BOUND WORDS1(geng_task_bound, env)
+#define H_THEN WORDS4(geng_task_then, task, cont.env, cont.closure, cont.adapter)
+#define H_BRACKETED WORDS2(geng_task_bracketed, task, release.env)
+#define H_WITH WORDS2(geng_task_with, task, context)
+#define H_CONTEXT GENG_HEADER_WORDS(geng_task)
 #define H_FRAME                                                                                               \
     (WORDS4(geng_frame, cont.env, cont.closure, cont.adapter, release.env) | GENG_HEADER_POINTER(geng_frame, context) | \
      GENG_HEADER_POINTER(geng_frame, rest))
@@ -169,37 +210,37 @@ static void set_cancel(geng_process *p, geng_cancel cancel) {
     geng_write_barrier(p, &p->cancel.env, p->cancel.env);
 }
 
-static geng_task *node(int32_t tag) {
-    geng_task *it = geng_alloc(sizeof *it, H_TASK);
-    memset(it, 0, sizeof *it);
+static void *node(int32_t tag, size_t size, geng_header h) {
+    geng_task *it = geng_alloc(size, h);
+    memset(it, 0, size);
     it->tag = tag;
     return it;
 }
 
 geng_task *geng_task_succeed(geng_slot value) {
-    geng_task *it = node(T_SUCCEED);
+    geng_task_settled *it = node(T_SUCCEED, sizeof *it, H_SETTLED);
     it->value = value;
-    return it;
+    return &it->t;
 }
 
 geng_task *geng_task_fail(geng_slot error) {
-    geng_task *it = node(T_FAIL);
+    geng_task_settled *it = node(T_FAIL, sizeof *it, H_SETTLED);
     it->value = error;
-    return it;
+    return &it->t;
 }
 
 geng_task *geng_task_binding(geng_run_fn run, void *env) {
-    geng_task *it = node(T_BINDING);
+    geng_task_bound *it = node(T_BINDING, sizeof *it, H_BOUND);
     it->run = run;
     it->env = env;
-    return it;
+    return &it->t;
 }
 
 static geng_task *then(int32_t tag, geng_cont cont, geng_task *task) {
-    geng_task *it = node(tag);
+    geng_task_then *it = node(tag, sizeof *it, H_THEN);
     it->cont = cont;
     it->task = task;
-    return it;
+    return &it->t;
 }
 
 static geng_cont geng_cont_of(void *closure, geng_adapter *adapter) {
@@ -281,9 +322,9 @@ static geng_task *map2_half(void *closure, geng_adapter *adapter, geng_slot sett
 }
 
 geng_task *geng_task_map2(void *closure, geng_adapter *adapter, geng_task *a, geng_task *b) {
-    if (a->tag == T_SUCCEED) return map2_half(closure, adapter, a->value, 1, b);
+    if (a->tag == T_SUCCEED) return map2_half(closure, adapter, VALUE(a), 1, b);
     if (a->tag == T_FAIL) return a;
-    if (b->tag == T_SUCCEED) return map2_half(closure, adapter, b->value, 0, a);
+    if (b->tag == T_SUCCEED) return map2_half(closure, adapter, VALUE(b), 0, a);
     geng_array *both = pointers_alloc(2);
     ITEMS(geng_task *, both)[0] = a;
     ITEMS(geng_task *, both)[1] = b;
@@ -315,10 +356,10 @@ static geng_task *bracket_acquired(void *env, geng_slot resource) {
     geng_bracket *b = geng_alloc(sizeof *b, GENG_HEADER_LAYOUT(bracket_layout));
     *b = *(geng_bracket *) env;
     b->resource = resource;
-    geng_task *it = node(T_BRACKET);
+    geng_task_bracketed *it = node(T_BRACKET, sizeof *it, H_BRACKETED);
     it->release = (geng_thunk) {bracket_release, b};
     SET(it, task, b->use.adapter->call(b->use.closure, &resource).v.p);
-    return it;
+    return &it->t;
 }
 
 geng_task *geng_task_bracket(geng_task *acquire, void *release, geng_adapter *release_adapter, void *use,
@@ -330,13 +371,13 @@ geng_task *geng_task_bracket(geng_task *acquire, void *release, geng_adapter *re
     return then(T_AND_THEN, c_cont(bracket_acquired, b), acquire);
 }
 
-geng_task *geng_task_context(void) { return node(T_CONTEXT); }
+geng_task *geng_task_context(void) { return node(T_CONTEXT, sizeof(geng_task), H_CONTEXT); }
 
 geng_task *geng_task_with_context(void *context, geng_task *task) {
-    geng_task *it = node(T_WITH);
+    geng_task_with *it = node(T_WITH, sizeof *it, H_WITH);
     it->context = context;
     it->task = task;
-    return it;
+    return &it->t;
 }
 
 /* Run one release handler, then carry on with the outcome that reached it. */
@@ -433,10 +474,11 @@ static void source_give_back(geng_source *source, geng_slot value);
 /* What this cancellation has left to do, or NULL if it is finished. */
 static geng_task *raw_kill(geng_process *p) {
     geng_steps steps = {0};
-    if (p->root && p->root->give_back && !p->wait) {
-        geng_source *source = p->root->give_back;
-        p->root->give_back = NULL;
-        source_give_back(source, p->root->given);
+    if (p->root && p->root->answer && ((geng_task_answer *) p->root)->give_back && !p->wait) {
+        geng_task_answer *a = (geng_task_answer *) p->root;
+        geng_source *source = a->give_back;
+        a->give_back = NULL;
+        source_give_back(source, a->given);
     }
     if (p->wait) {
         geng_cancel cancel = p->cancel;
@@ -471,7 +513,7 @@ static void step_in(geng_process *p) {
     while (p->root) {
         int32_t tag = p->root->tag;
         if (tag == T_SUCCEED || tag == T_FAIL) {
-            if (p->root->give_back) p->root->give_back = NULL;
+            if (p->root->answer) ((geng_task_answer *) p->root)->give_back = NULL;
             int unwound = 0;
             while (p->stack && p->stack->tag != tag) {
                 if (p->stack->tag == F_RELEASE) {
@@ -491,23 +533,24 @@ static void step_in(geng_process *p) {
             if (!p->stack) return;
             geng_frame *f = p->stack;
             SET(p, stack, f->rest);
-            SET(p, root, call(&f->cont, p->root->value));
+            SET(p, root, call(&f->cont, VALUE(p->root)));
         } else if (tag == T_BINDING) {
             geng_wait *wait = geng_alloc(sizeof *wait, H_WAIT);
             wait->process = p;
             SET(p, wait, wait);
             p->cancel = (geng_cancel) {0};
-            geng_cancel cancel = p->root->run(p->root->env, wait);
+            geng_task_bound *b = (geng_task_bound *) p->root;
+            geng_cancel cancel = b->run(b->env, wait);
             if (p->wait == wait) set_cancel(p, cancel);
             return;
         } else if (tag == T_BRACKET) {
             geng_frame *f = geng_alloc(sizeof *f, H_FRAME);
             memset(f, 0, sizeof *f);
             f->tag = F_RELEASE;
-            f->release = p->root->release;
+            f->release = ((geng_task_bracketed *) p->root)->release;
             f->rest = p->stack;
             SET(p, stack, f);
-            SET(p, root, p->root->task);
+            SET(p, root, INNER(p->root));
         } else if (tag == T_CONTEXT) {
             SET(p, root, geng_task_succeed(geng_slot_P(p->context)));
         } else if (tag == T_WITH) {
@@ -517,16 +560,16 @@ static void step_in(geng_process *p) {
             f->context = p->context;
             f->rest = p->stack;
             SET(p, stack, f);
-            SET(p, context, p->root->context);
-            SET(p, root, p->root->task);
+            SET(p, context, ((geng_task_with *) p->root)->context);
+            SET(p, root, INNER(p->root));
         } else {
             geng_frame *f = geng_alloc(sizeof *f, H_FRAME);
             memset(f, 0, sizeof *f);
             f->tag = tag == T_AND_THEN ? F_SUCCEED : F_FAIL;
-            f->cont = p->root->cont;
+            f->cont = ((geng_task_then *) p->root)->cont;
             f->rest = p->stack;
             SET(p, stack, f);
-            SET(p, root, p->root->task);
+            SET(p, root, INNER(p->root));
         }
     }
 }
@@ -764,10 +807,13 @@ static geng_array *one_of(geng_slot value) {
 
 /* A reader's answer: an array of the one event, which can go back (D377). */
 static geng_task *source_answer(geng_source *s, geng_slot value) {
-    geng_task *it = geng_task_succeed(geng_slot_P(one_of(value)));
+    void *event = one_of(value);
+    geng_task_answer *it = node(T_SUCCEED, sizeof *it, H_ANSWER);
+    it->settled.value = geng_slot_P(event);
+    it->settled.t.answer = 1;
     it->give_back = s;
     it->given = value;
-    return it;
+    return &it->settled.t;
 }
 
 static void source_push(geng_source *s, geng_slot value, int front) {

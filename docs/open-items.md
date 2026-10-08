@@ -6821,6 +6821,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `fromInt` is twice node's speed, and its memory was the promoted
       buffer.*
       *Decided the same day as D611–D614 (§SW19.8): all four leanings.*
+      *D611 built the same day (§SW20): every `task` series at 4,096,000 is
+      half its memory or less and faster than node, `concurrent` 1,218 MB
+      and 1.63 s against node's 1,926 MB and 2.51 s.*
 - [ ] **Native: JSON decoding is slower than node** (§SW12.2 item 7,
       §SW19.3): `json` `decode-string` takes 0.164 s and 94 MB at 4,096,000
       with §SW19's patches, against node's 0.105 s and 81 MB. The decoder

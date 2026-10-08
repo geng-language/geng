@@ -1386,7 +1386,7 @@ at its heap limit at 4,096,000.
 | `task` `sequence` | 1,044 MB, 1.30 s | 501 MB, 0.79 s | 694 MB, 1.88 s |
 | `task` `map2-fold` | 1,666 MB, 1.95 s | 923 MB, 1.03 s | 674 MB, 0.62 s (at 1,024,000) |
 | `task` `andThen-chain` | 597 MB, 0.71 s | 193 MB, 0.32 s | 313 MB, 0.54 s |
-| `task` `await-chain` | 597 MB, 0.69 s | 192 MB, 0.31 s | — |
+| `task` `await-chain` | 597 MB, 0.69 s | 192 MB, 0.31 s | 311 MB, 0.55 s |
 
 `tag` moves no other series. It halves the task series' memory, and it is
 faster as well, by as much as 2.3×. That is the nursery copying a quarter of
@@ -1506,3 +1506,31 @@ Gilbert added a thought for later. When native JSON decoding is taken up,
 look at whether simdjson's techniques help: SIMD instructions that find the
 quotes, backslashes and structural characters many bytes at a time. It is
 in the register, beside `decode-string`'s gap.
+
+## SW20 · D611 built: a layout per task tag, 2026-10-07
+
+§SW19.7's first step. `geng_rt.c` has `bench/native-memory/tag.patch`, with
+the structs named and commented in the file's way. A source's answer makes
+its event before its node, as it did before. The emitted C, the other
+runtime files and the C externs did not change, since none of them reads a
+task's fields.
+
+Both native targets pass the corpus: `geng-c` and `geng-c-gc`, 445 runs and
+63 skips. The `task` probe through the sweep, built by the compiler with the
+runtime embedded, at 4,096,000:
+
+| series | before | after | node |
+|---|---|---|---|
+| `sequence` | 1,044 MB, 1.30 s | 502 MB, 0.78 s | 694 MB, 1.88 s |
+| `concurrent` | 2,714 MB, 2.87 s | 1,218 MB, 1.63 s | 1,926 MB, 2.51 s |
+| `map2-fold` | 1,666 MB, 1.95 s | 923 MB, 1.02 s | aborts at its heap limit |
+| `andThen-chain` | 597 MB, 0.71 s | 192 MB, 0.31 s | 313 MB, 0.54 s |
+| `await-chain` | 597 MB, 0.69 s | 192 MB, 0.30 s | 311 MB, 0.55 s |
+
+These are the prototype's numbers to within 1%. The sweep's native-larger
+and native-slower flags on the task series are gone.
+
+All ten gates other than `fmt-fuzz` pass. `run` was run again alone, since
+step 2's accept case, not yet finished, had been in the corpus when the ten
+ran first and stopped it. Every failure in `core-golden` and `fmt` on that
+first run named that case and nothing else.
