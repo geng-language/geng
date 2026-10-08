@@ -1534,3 +1534,88 @@ All ten gates other than `fmt-fuzz` pass. `run` was run again alone, since
 step 2's accept case, not yet finished, had been in the corpus when the ten
 ran first and stopped it. Every failure in `core-golden` and `fmt` on that
 first run named that case and nothing else.
+
+## SW21 · D612 and D613 built: a short string promoted as one object, 2026-10-07
+
+§SW19.7's second step. `geng.c`'s `forward` promotes a `geng_bytes` of at
+most `GENG_INLINE_STRING` (32) bytes, over a young buffer or a view into a
+young block, as one object with its bytes in itself. `forward_buffer`
+promotes a string's buffer with its bytes up to `used`, keeping the front's
+room, and the `BYTES` case of `scan` takes a string's buffer through it. An
+inlined string holds no pointers, so it is not queued to be scanned. The
+emitted C did not change; the runtime is re-embedded.
+
+### SW21.1 · The accept case
+
+`accept/string-promoted` keeps strings across collections and then reads,
+compares and appends to them: `fromInt` results in an `Array`, `"k" ++` keys
+in a `Dict`, 1,000 ten-byte slices of a 12,000-byte string, strings of 1 to
+100 characters in one, two and four bytes either side of 32, two strings
+sharing one buffer, a string built from the front, and accumulators
+promoted part-way through a fold. Each is handed to `churn`, which
+allocates about 5 MB that dies at once, more than the nursery's 4 MB
+budget. Natively, a run promotes 152 KB over 33 minor collections. Stock
+passes it, and so do the other ten targets.
+
+Three things in the case were found by running it:
+
+- **The long string has to be young when its slices are promoted.** As a
+  binding of its own it was built before `numbers`, since the bindings are
+  made in dependency order, and promoted by that `churn`. A counter in a
+  scratch build of `forward` showed 1,000 views reaching promotion with
+  their block already old. It is now built and sliced in the expression
+  that `churn` is handed. At 100,000 bytes it would have been allocated old
+  in any case, past a nursery chunk.
+- **No long range and no long tail call.** Without the passes
+  (`geng-hs-nopasses`, `geng-hs-spec`), `Array.range 1 200000` and a self
+  tail call each overflow node's stack. `churn` folds over two ranges of
+  400.
+- **Little live data in `churn`.** `geng-c-gc` collects the whole heap every
+  thousand allocations. A `churn` that held 200,000-element arrays timed
+  out there, and so did one called at every step of a fold. It is called
+  16 times, and `geng-c-gc` takes about two minutes on the case.
+
+The case was checked against a broken runtime, built and then reverted.
+Inlining copied one byte short and wrote a `Z` in its place, and trimming
+dropped the front's room. The `numbers`, `keys`, `slices` and `size` rows
+failed for the first, and the `shared`, `built from the front`, `grown` and
+`long` rows for the second.
+
+### SW21.2 · What it measures
+
+The sweep, native, at 4,096,000, against the same morning's baseline:
+
+| series | before | after | node |
+|---|---|---|---|
+| `equality` `array-string` | 765 MB, 1.23 s | 509 MB, 0.85 s | 438 MB, 1.41 s |
+| `dict-build` string, asc | 566 MB, 1.85 s | 431 MB, 1.70 s | 528 MB, 4.65 s |
+| `dict-build` string, random | 566 MB, 3.43 s | 432 MB, 2.83 s | 540 MB, 7.27 s |
+| `json` `decode-object` | 1,077 MB, 3.08 s | 941 MB, 2.76 s | 1,569 MB, 5.82 s |
+| `json` `decode-dict` | 1,264 MB, 4.22 s | 1,129 MB, 3.82 s | 1,562 MB, 10.1 s |
+| `json` `decode-array` | 1,401 MB, 2.36 s | 1,333 MB, 2.21 s | 1,511 MB, 5.07 s |
+| `json` `decode-oneOf` | 1,402 MB, 2.75 s | 1,333 MB, 2.59 s | 1,530 MB, 5.42 s |
+| `json` `encode-object` | 1,578 MB, 3.32 s | 1,265 MB, 2.88 s | 1,592 MB, 6.71 s |
+
+Nothing else in `equality`, `dict-build`, `json` or `string-numbers` moved
+by more than noise. `string-build`'s nine series are 0.075 to 0.34 s, as
+after D607. The sweep raises no flag on these five probes, where the
+baseline had `dict-build` over string keys and `array-string` larger than
+node.
+
+**Two of §SW19.3's numbers were noise.** `json` `encode-string` and
+`decode-string` each have two peaks from run to run, with or without these
+changes: 80 or 98 MB for the first, 89 to 105 MB for the second, measured
+four times each on D611's runtime and on this one. So the gains §SW19.3 gave
+to views on `encode-string` (−17 MB), to `inl64` on `decode-string` (−14) and
+to trimming on top of inlining (−10) are inside that spread, and nothing in
+the sweep measures views or trimming apart from inlining. Views are kept for
+the reason D612 gives, that a short slice no longer keeps a long young
+string. Trimming is kept as D613 decided. Alone it took `array-string` from
+765 to 628 MB, which is real, and it is the same rule for the strings past
+32 bytes that no probe keeps. 32 stays, since 64 measured no better.
+`decode-string` stays 0.16 s against node's 0.105, in the register.
+
+All ten gates other than `fmt-fuzz` pass. `core-golden` and `fmt` were run
+again after the new case's goldens were recorded. `beam` was run again alone
+after `probe-app-stop`'s driver exited early under all ten, as the register
+has recorded before.

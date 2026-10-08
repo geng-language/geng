@@ -6805,7 +6805,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       0.50 s natively, 0.63 on node and 0.87 on the BEAM, where it took 1.48,
       7.15 and 12.4. One child rather than two when neither side is settled
       is not built, since no measured shape needs it.*
-- [ ] **Native: small objects are wide** (§SW12.2 item 7): a 128-byte
+- [x] **Native: small objects are wide** (§SW12.2 item 7): a 128-byte
       `geng_task` for every node; about 88 bytes for a short string, from
       `fromInt`'s digit-by-digit appends and a 32-byte minimum buffer;
       promotion copies a buffer at full capacity. Memory only. Fix: a layout
@@ -6824,6 +6824,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *D611 built the same day (§SW20): every `task` series at 4,096,000 is
       half its memory or less and faster than node, `concurrent` 1,218 MB
       and 1.63 s against node's 1,926 MB and 2.51 s.*
+      *D612 and D613 built the same day (§SW21): a promoted string of at most
+      32 bytes is one object. `array-string` 765 → 509 MB, `dict-build` over
+      string keys 566 → 431 MB (node 528), the `json` decoders and
+      `encode-object` 68–313 MB smaller and 6–13% faster.
+      `accept/string-promoted` holds it. Two of §SW19.3's smaller numbers
+      were run-to-run noise, which §SW21.2 says. JSON decoding's gap is its
+      own entry, below.*
 - [ ] **Native: JSON decoding is slower than node** (§SW12.2 item 7,
       §SW19.3): `json` `decode-string` takes 0.164 s and 94 MB at 4,096,000
       with §SW19's patches, against node's 0.105 s and 81 MB. The decoder

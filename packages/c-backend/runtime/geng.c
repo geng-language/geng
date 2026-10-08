@@ -192,6 +192,10 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
 #define RESERVE ((size_t) 512 << 20)
 #define CHUNKS (RESERVE / CHUNK)
 #define BUDGET ((size_t) 4 << 20)
+/* The longest string promoted with its bytes in itself (D612). 64 measured
+ * no better than 32 on the sweep's probes (m3-sweep.md §SW21), and a buffer
+ * shared by several strings is copied once for each, which this bounds. */
+#define GENG_INLINE_STRING 32
 
 enum { CHUNK_FREE, CHUNK_USED, CHUNK_PINNED };
 
@@ -513,6 +517,37 @@ static inline void copy_body(char *to, const char *from, size_t body) {
     }
 }
 
+static void *forward(void *p);
+
+/* A string's buffer, `b->buffer` of a `geng_bytes`, promoted with the bytes
+ * up to `used` and no further (D613, m3-sweep.md §SW21): no string reaches
+ * past `used`, and the room there is the room for an append in place that
+ * an old string will rarely be given. The front's room is kept, since every
+ * string over the buffer holds its offset into it. A buffer a view reached
+ * first was copied whole by `forward`, which does not know a buffer from
+ * other raw bytes. */
+static void *forward_buffer(void *p) {
+    if (!geng_young(p)) return p;
+    char *object = p;
+    geng_header h = ((geng_header *) object)[-1];
+    if (GENG_HEADER_KIND(h) != GENG_KIND_RAW || pinned(object)) return forward(p);
+#ifdef GENG_GC_STRESS
+    check_object(object);
+#endif
+    geng_buffer *buf = p;
+    size_t body = body_of(h, object);
+    size_t keep = sizeof(geng_buffer) + (size_t) buf->used;
+    if (keep + 16 > body) return forward(p);
+    geng_header trimmed = GENG_HEADER_RAW(keep);
+    char *copy = copy_alloc(keep, trimmed, 1);
+    memcpy(copy, object, keep);
+    ((geng_buffer *) copy)->capacity = buf->used;
+    ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
+    *(uint64_t *) object = body;
+    N.promoted += keep;
+    return copy;
+}
+
 static void *forward(void *p) {
     if (!geng_young(p)) return p;
     char *object = p;
@@ -526,6 +561,33 @@ static void *forward(void *p) {
     check_object(object);
 #endif
     size_t body = body_of(h, object);
+    if (GENG_HEADER_KIND(h) == GENG_KIND_BYTES) {
+        /* A short string over a young buffer or a view into a young block
+         * is promoted as one object with its bytes in itself, as
+         * `geng_bytes_new` makes one, and leaves the buffer or block behind
+         * (D612, m3-sweep.md §SW21): 48 bytes for a 7-digit number, where
+         * the struct and a buffer of 32 bytes' room were 80, and a short
+         * slice no longer keeps a long string. The bytes are where they
+         * were in the nursery until the collection ends, even in a buffer or
+         * block already forwarded, whose header and first word alone have
+         * been written. A bytes transient has its bytes in itself, so this
+         * never copies one away from its writer. */
+        geng_bytes *b = (geng_bytes *) object;
+        if (b->length <= GENG_INLINE_STRING && (b->buffer ? geng_young(b->buffer) : b->block && geng_young(b->block))) {
+            size_t own = sizeof(geng_bytes) + (size_t) b->length;
+            geng_bytes *copy = copy_alloc(own, GENG_HEADER_BYTES(own), 0);
+            copy->length = b->length;
+            copy->pad = 0;
+            copy->data = (uint8_t *) (copy + 1);
+            copy->buffer = NULL;
+            copy->block = NULL;
+            memcpy(copy + 1, b->data, (size_t) b->length);
+            ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
+            *(uint64_t *) object = body;
+            N.promoted += own;
+            return copy;
+        }
+    }
     int atomic = GENG_HEADER_KIND(h) == GENG_KIND_RAW || (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers);
     char *copy = copy_alloc(body, h, atomic);
     copy_body(copy, object, body);
@@ -613,10 +675,11 @@ static int scan(char *object, geng_header h, int old) {
         if (geng_young(b->data) && !in_itself) {
             char *block = b->buffer ? (char *) b->buffer : (char *) b->block;
             if (block == NULL || !geng_young(block)) geng_crash("the nursery: a String's bytes outside its block");
-            b->data = (uint8_t *) forward(block) + (data - (uintptr_t) block);
+            b->data = (uint8_t *) (b->buffer ? forward_buffer(block) : forward(block)) + (data - (uintptr_t) block);
             young |= geng_young(b->data);
         }
-        FORWARD(b->buffer);
+        b->buffer = forward_buffer(b->buffer);
+        young |= geng_young(b->buffer);
         FORWARD(b->block);
         break;
     }

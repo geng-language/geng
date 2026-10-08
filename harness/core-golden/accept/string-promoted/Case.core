@@ -1,0 +1,793 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+built : (String.String, Basics.Int -> String.String)
+built =
+  \piece, n ->
+    app
+      Array.foldl
+      \$0, acc ->
+        app
+          String.$i$Appendable$String$append
+          acc
+          piece
+      ""
+      app
+        Array.range
+        1i32
+        n
+
+ends : (String.String -> String.String)
+ends =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          s
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            String.takeFirst
+            6i32
+            s
+          app
+            String.$i$Appendable$String$append
+            "…"
+            app
+              String.takeLast
+              6i32
+              s
+
+rem : (Basics.Int, Basics.Int -> Basics.Int)
+rem =
+  \d, n ->
+    app
+      Basics.$i$Num$Int$sub
+      n
+      app
+        Basics.$i$Num$Int$mul
+        app
+          Basics.$i$Integral$Int$idiv
+          n
+          d
+        d
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, value ->
+    record
+      .name =
+        name
+      .value =
+        value
+
+spin : (Basics.Int -> Basics.Int)
+spin =
+  \seed ->
+    app
+      Array.foldl
+      \i, s ->
+        app
+          Array.foldl
+          \j, t ->
+            app
+              Case.rem
+              1000003i32
+              app
+                Basics.$i$Num$Int$add
+                t
+                app
+                  Maybe.withDefault
+                  0i32
+                  app
+                    Array.last
+                    app
+                      Array.pushLast
+                      app
+                        Basics.$i$Num$Int$add
+                        i
+                        j
+                      array
+                        t
+          s
+          app
+            Array.range
+            1i32
+            400i32
+      seed
+      app
+        Array.range
+        1i32
+        400i32
+
+churn : (a -> a)
+churn =
+  \x ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        app
+          Case.spin
+          1i32
+        0i32
+    of
+      Basics.True#0 ->
+        x
+      Basics.False#1 ->
+        app
+          Case.churn
+          x
+
+
+sometimes : (Basics.Int, a -> a)
+sometimes =
+  \i, x ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        app
+          Case.rem
+          5i32
+          i
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Case.churn
+          x
+      Basics.False#1 ->
+        x
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    both =
+      app
+        Array.foldl
+        \i, acc ->
+          app
+            Case.sometimes
+            i
+            app
+              String.$i$Appendable$String$append
+              "<"
+              app
+                String.$i$Appendable$String$append
+                acc
+                app
+                  String.fromInt
+                  app
+                    Case.rem
+                    10i32
+                    i
+        ""
+        app
+          Array.range
+          1i32
+          12i32
+  in
+    let
+      fromFront =
+        app
+          Array.foldl
+          \i, acc ->
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                app
+                  Case.rem
+                  10i32
+                  i
+              acc
+          ""
+          app
+            Array.range
+            1i32
+            100i32
+    in
+      let
+        growing =
+          app
+            Array.foldl
+            \i, acc ->
+              app
+                Case.sometimes
+                i
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  app
+                    String.fromInt
+                    app
+                      Case.rem
+                      10i32
+                      i
+            ""
+            app
+              Array.range
+              1i32
+              40i32
+      in
+        let
+          keptFront =
+            app
+              Case.churn
+              fromFront
+        in
+          let
+            keys =
+              app
+                Case.churn
+                app
+                  Array.foldl
+                  \i, d ->
+                    app
+                      witapp
+                        Dict.set
+                        String.$i$Ord$String
+                      app
+                        String.$i$Appendable$String$append
+                        "k"
+                        app
+                          String.fromInt
+                          i
+                      i
+                      d
+                  Dict.empty
+                  app
+                    Array.range
+                    1i32
+                    1000i32
+          in
+            let
+              numbers =
+                app
+                  Case.churn
+                  app
+                    Array.map
+                    \i ->
+                      app
+                        String.fromInt
+                        app
+                          Basics.$i$Num$Int$mul
+                          i
+                          7919i32
+                    app
+                      Array.range
+                      1i32
+                      1000i32
+            in
+              let
+                shared =
+                  app
+                    Case.built
+                    "s"
+                    50i32
+              in
+                let
+                  sharedLonger =
+                    app
+                      String.$i$Appendable$String$append
+                      shared
+                      "LONGER"
+                in
+                  let
+                    keptShared =
+                      app
+                        Case.churn
+                        record
+                          .longer =
+                            sharedLonger
+                          .short =
+                            shared
+                  in
+                    let
+                      sizeRow =
+                        \s ->
+                          app
+                            Case.row
+                            app
+                              String.$i$Appendable$String$append
+                              "size "
+                              app
+                                String.fromInt
+                                access .n
+                                  s
+                            app
+                              String.join
+                              " "
+                              array
+                                app
+                                  String.fromInt
+                                  app
+                                    String.count
+                                    access .ascii
+                                      s
+                                app
+                                  String.fromInt
+                                  app
+                                    String.count
+                                    access .two
+                                      s
+                                app
+                                  String.fromInt
+                                  app
+                                    String.count
+                                    access .four
+                                      s
+                                app
+                                  String.takeLast
+                                  2i32
+                                  access .two
+                                    s
+                                app
+                                  String.takeFirst
+                                  1i32
+                                  access .four
+                                    s
+                                case
+                                  case
+                                    app
+                                      String.$i$Eq$String$eq
+                                      access .ascii
+                                        s
+                                      app
+                                        Case.built
+                                        "a"
+                                        access .n
+                                          s
+                                  of
+                                    Basics.True#0 ->
+                                      case
+                                        app
+                                          String.$i$Eq$String$eq
+                                          access .two
+                                            s
+                                          app
+                                            Case.built
+                                            "é"
+                                            access .n
+                                              s
+                                      of
+                                        Basics.True#0 ->
+                                          app
+                                            String.$i$Eq$String$eq
+                                            access .four
+                                              s
+                                            app
+                                              Case.built
+                                              "😀"
+                                              access .n
+                                                s
+                                        Basics.False#1 ->
+                                          Basics.False#1
+
+                                    Basics.False#1 ->
+                                      Basics.False#1
+
+                                of
+                                  Basics.True#0 ->
+                                    "equal"
+                                  Basics.False#1 ->
+                                    "differ"
+
+                                app
+                                  Case.ends
+                                  app
+                                    String.$i$Appendable$String$append
+                                    "["
+                                    app
+                                      String.$i$Appendable$String$append
+                                      access .two
+                                        s
+                                      "]"
+                    in
+                      let
+                        sizes =
+                          app
+                            Case.churn
+                            app
+                              Array.map
+                              \n ->
+                                record
+                                  .ascii =
+                                    app
+                                      Case.built
+                                      "a"
+                                      n
+                                  .four =
+                                    app
+                                      Case.built
+                                      "😀"
+                                      n
+                                  .n =
+                                    n
+                                  .two =
+                                    app
+                                      Case.built
+                                      "é"
+                                      n
+                              array
+                                1i32
+                                7i32
+                                8i32
+                                15i32
+                                16i32
+                                17i32
+                                31i32
+                                32i32
+                                33i32
+                                64i32
+                                100i32
+                      in
+                        let
+                          sliced =
+                            app
+                              Case.churn
+                              let
+                                made =
+                                  app
+                                    Case.built
+                                    app
+                                      Case.built
+                                      "abcdefghij"
+                                      100i32
+                                    12i32
+                              in
+                                record
+                                  .long =
+                                    made
+                                  .slices =
+                                    app
+                                      Array.map
+                                      \i ->
+                                        app
+                                          String.slice
+                                          app
+                                            Basics.$i$Num$Int$mul
+                                            i
+                                            11i32
+                                          app
+                                            Basics.$i$Num$Int$add
+                                            app
+                                              Basics.$i$Num$Int$mul
+                                              i
+                                              11i32
+                                            10i32
+                                          made
+                                      app
+                                        Array.range
+                                        0i32
+                                        999i32
+                        in
+                          let
+                            long =
+                              access .long
+                                sliced
+                          in
+                            let
+                              slices =
+                                access .slices
+                                  sliced
+                            in
+                              app
+                                Array.$i$Appendable$Array$append
+                                array
+                                  app
+                                    Case.row
+                                    "numbers, first and last"
+                                    app
+                                      String.join
+                                      " "
+                                      array
+                                        app
+                                          Maybe.withDefault
+                                          ""
+                                          app
+                                            Array.first
+                                            numbers
+                                        app
+                                          Maybe.withDefault
+                                          ""
+                                          app
+                                            Array.last
+                                            numbers
+                                  app
+                                    Case.row
+                                    "numbers, all equal"
+                                    case
+                                      app
+                                        witapp
+                                          Array.$i$Eq$Array$eq
+                                          String.$i$Eq$String
+                                        numbers
+                                        app
+                                          Array.map
+                                          \i ->
+                                            app
+                                              String.fromInt
+                                              app
+                                                Basics.$i$Num$Int$mul
+                                                i
+                                                7919i32
+                                          app
+                                            Array.range
+                                            1i32
+                                            1000i32
+                                    of
+                                      Basics.True#0 ->
+                                        "yes"
+                                      Basics.False#1 ->
+                                        "no"
+
+                                  app
+                                    Case.row
+                                    "numbers, each appended to at both ends"
+                                    app
+                                      String.join
+                                      ","
+                                      app
+                                        Array.map
+                                        \s ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            "("
+                                            app
+                                              String.$i$Appendable$String$append
+                                              s
+                                              ")"
+                                        app
+                                          Array.slice
+                                          0i32
+                                          3i32
+                                          numbers
+                                  app
+                                    Case.row
+                                    "numbers, after the appends"
+                                    app
+                                      String.join
+                                      ","
+                                      app
+                                        Array.slice
+                                        0i32
+                                        3i32
+                                        numbers
+                                  app
+                                    Case.row
+                                    "keys, found"
+                                    app
+                                      String.fromInt
+                                      app
+                                        Array.foldl
+                                        \i, n ->
+                                          case
+                                            app
+                                              witapp
+                                                Maybe.$i$Eq$Maybe$eq
+                                                Basics.$i$Eq$Int
+                                              app
+                                                witapp
+                                                  Dict.get
+                                                  String.$i$Ord$String
+                                                app
+                                                  String.$i$Appendable$String$append
+                                                  "k"
+                                                  app
+                                                    String.fromInt
+                                                    i
+                                                keys
+                                              Maybe.Just#0
+                                                i
+                                          of
+                                            Basics.True#0 ->
+                                              app
+                                                Basics.$i$Num$Int$add
+                                                n
+                                                1i32
+                                            Basics.False#1 ->
+                                              n
+
+                                        0i32
+                                        app
+                                          Array.range
+                                          1i32
+                                          1000i32
+                                  app
+                                    Case.row
+                                    "keys, first and last"
+                                    app
+                                      String.join
+                                      " "
+                                      app
+                                        Array.$i$Appendable$Array$append
+                                        app
+                                          Array.slice
+                                          0i32
+                                          2i32
+                                          app
+                                            Dict.keys
+                                            keys
+                                        app
+                                          Array.slice
+                                          998i32
+                                          1000i32
+                                          app
+                                            Dict.keys
+                                            keys
+                                  app
+                                    Case.row
+                                    "slices, a few"
+                                    app
+                                      String.join
+                                      " "
+                                      app
+                                        Array.$i$Appendable$Array$append
+                                        app
+                                          Array.slice
+                                          0i32
+                                          3i32
+                                          slices
+                                        app
+                                          Array.slice
+                                          997i32
+                                          1000i32
+                                          slices
+                                  app
+                                    Case.row
+                                    "slices, all equal"
+                                    case
+                                      app
+                                        witapp
+                                          Array.$i$Eq$Array$eq
+                                          String.$i$Eq$String
+                                        slices
+                                        app
+                                          Array.map
+                                          \i ->
+                                            app
+                                              String.slice
+                                              app
+                                                Basics.$i$Num$Int$mul
+                                                i
+                                                11i32
+                                              app
+                                                Basics.$i$Num$Int$add
+                                                app
+                                                  Basics.$i$Num$Int$mul
+                                                  i
+                                                  11i32
+                                                10i32
+                                              long
+                                          app
+                                            Array.range
+                                            0i32
+                                            999i32
+                                    of
+                                      Basics.True#0 ->
+                                        "yes"
+                                      Basics.False#1 ->
+                                        "no"
+
+                                  app
+                                    Case.row
+                                    "slices, appended to"
+                                    app
+                                      String.join
+                                      " "
+                                      app
+                                        Array.map
+                                        \s ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            "<"
+                                            app
+                                              String.$i$Appendable$String$append
+                                              s
+                                              ">"
+                                        app
+                                          Array.slice
+                                          0i32
+                                          2i32
+                                          slices
+                                  app
+                                    Case.row
+                                    "slices, after"
+                                    app
+                                      String.join
+                                      " "
+                                      app
+                                        Array.slice
+                                        0i32
+                                        2i32
+                                        slices
+                                  app
+                                    Case.row
+                                    "long, after its slices"
+                                    app
+                                      Case.ends
+                                      long
+                                app
+                                  Array.$i$Appendable$Array$append
+                                  app
+                                    Array.map
+                                    sizeRow
+                                    sizes
+                                  array
+                                    app
+                                      Case.row
+                                      "shared, the shorter appended to"
+                                      app
+                                        Case.ends
+                                        app
+                                          String.$i$Appendable$String$append
+                                          access .short
+                                            keptShared
+                                          "!"
+                                    app
+                                      Case.row
+                                      "shared, the longer after it"
+                                      app
+                                        Case.ends
+                                        access .longer
+                                          keptShared
+                                    app
+                                      Case.row
+                                      "shared, the shorter after both"
+                                      app
+                                        Case.ends
+                                        access .short
+                                          keptShared
+                                    app
+                                      Case.row
+                                      "built from the front, kept"
+                                      app
+                                        Case.ends
+                                        keptFront
+                                    app
+                                      Case.row
+                                      "built from the front, then front again"
+                                      app
+                                        Case.ends
+                                        app
+                                          String.$i$Appendable$String$append
+                                          "^"
+                                          keptFront
+                                    app
+                                      Case.row
+                                      "built from the front, then back"
+                                      app
+                                        Case.ends
+                                        app
+                                          String.$i$Appendable$String$append
+                                          keptFront
+                                          "$"
+                                    app
+                                      Case.row
+                                      "built from the front, after both"
+                                      app
+                                        Case.ends
+                                        keptFront
+                                    app
+                                      Case.row
+                                      "grown across collections"
+                                      growing
+                                    app
+                                      Case.row
+                                      "grown at both ends across collections"
+                                      both
+
