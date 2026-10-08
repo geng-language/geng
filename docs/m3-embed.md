@@ -824,6 +824,7 @@ not a number, a `Bool` or an enumeration crosses as a handle the host can hold,
 release and hand back, but cannot look inside: F5's record accessors, layer 2's
 `geng_call`, and anything for a custom type, a `Maybe` or an `Array` are not
 built, for the questions in §EM17.4.
+§EM18 builds them, from D630–D633.
 
 ### D627 · Boehm's source is carried in the compiler, compressed
 
@@ -1033,4 +1034,187 @@ and a closure. Four questions, each with a recommendation:
    computes would still be `GENG_REENTRANT`.
 
 Until they are decided the handles are opaque, which nothing built depends on.
+
+### EM17.5 · D630–D633: the decisions, 2026-10-08
+
+Gilbert took all four recommendations.
+
+- **D630: a record that crosses is named by its alias.** Each module's Core
+  carries the type aliases it declares whose body is a closed record, and
+  the types it exposes with their constructors, both pure additions to v7's
+  `Module`. The generator names a record by the alias whose body it is, the
+  library's own module's first. A record no alias names is spelled
+  structurally, as D628 spells it.
+- **D631: a custom type's shape is F5's record rule said for each
+  constructor**: `gen_Shape_tag`, and per constructor a maker,
+  `gen_Shape_Circle_new`, and a reader per field, `gen_Shape_Circle_0`, a
+  flat constructor's (D443) by its record's field names. `Maybe` and
+  `Result` take the rule with nothing special. Only a type whose module
+  exposes its constructors has a shape; any other stays an opaque handle.
+- **D632: a function type that crosses has a typed caller**,
+  `gen_fn1_Int_Int_call(geng_handle f, int32_t a0, int32_t *out)`, beside
+  its host function's `_new`, instead of layer 2's `geng_call` over handles.
+- **D633: a read runs from inside a host function.** `string_to_utf8`, a
+  tag and a field's reader allocate nothing that could move what the
+  suspended call holds, so they run on the host's stack while the call is
+  waiting on it, as `release` does. A call that computes or allocates, a
+  maker, a caller or `string_from_utf8`, is still `GENG_REENTRANT`.
+
+## EM18 · Step 3, second part: looking inside a handle (D630–D633)
+
+Built 2026-10-08, from §EM17.5's decisions. A host can now make and read the
+values the exports take and answer, and call the functions they answer. For
+each type that crosses as a handle, other than `String`, the header has a
+section:
+
+- **a record**: `gen_Point_new` taking each field, in Core's alphabetical
+  order, and a reader per field, `gen_Point_x(geng_handle v, int32_t *out)`;
+- **a custom type whose module exposes its constructors**: its tags as
+  constants (`gen_Item_Named = 0`), `gen_Item_tag`, and per constructor a
+  maker, `gen_Item_Plain_new`, and a reader per field, `gen_Item_Plain_0`, or
+  `gen_Item_Named_label` for a flat constructor (D443), whose record's fields
+  are its own. A reader handed another constructor's value answers
+  `GENG_TYPE_ERROR`;
+- **a function type**: the host function's typedef and `_new`, as §EM17 had
+  them for a function an export takes, and a caller, `gen_fn1_Int_Int_call`;
+- **anything else**, `Dict`, `Array`, a type whose module keeps its
+  constructors to itself: nothing, and one comment names them as handles a
+  host holds and cannot look inside.
+
+`Maybe Int` is `gen_Maybe_Int_tag`, `gen_Maybe_Int_Just_new` and
+`gen_Maybe_Int_Just_0`, with nothing written for `Maybe`. A field that is the
+empty record is neither a maker's parameter nor read. A parameter in the
+header has its field's name, with `_` after one that C or the header would read
+as something else (`int`, `out`), and a positional one is `a0`.
+
+### Which types, numbered how
+
+The types that cross are found breadth first from the exports' types in order:
+a function's arguments and answer, a record's fields and an open custom type's
+constructors' fields cross too. `Maybe (Int -> Int)` in a record's field brings
+`Int -> Int` with it, and so a caller and a host function type, which no export
+mentions on its own. Handle types are numbered from 2 in that order, so the
+numbers §EM17 gave are not kept, which nothing holds a host to. Two records of
+one shape are one type, as they are to Geng.
+
+### D630 · Aliases in Core
+
+Core expands every alias, so `Core.Module` gains `aliases`, wire field 17 at
+v7, a pure addition as `inline` was: each alias a module declares whose body,
+lowered, is a closed record with a field, its parameters and its body, sorted by
+name. The Haskell lowering writes it, `Core.Wire` in both languages reads and
+writes it, refusing an alias named in another module or one out of order, the
+dump prints it as a section, `v7.proto` and the generated `V7.geng` carry it,
+and `Link.Program` gathers every module's. No pass reads it.
+
+A record is named by the first alias whose body it is an instance of, the
+library's own module's first and then the others in link order. An alias with
+parameters is matched one way, so `Pair String` names `{ first : String,
+second : String }` as `gen_Pair_String`. An alias with a parameter its body
+does not use cannot be recovered from the record and names nothing. Where two
+aliases have one body, the first by name names the type, since it is one C type
+either way. A record no alias names is spelled as §EM17 spelled it,
+`rec3_add_fn1_Int_Int_name_String_twice_Maybe_fn1_Int_Int`.
+
+### D631 · Which custom types a host may look inside
+
+Whether a module exposes a type's constructors was already Core's to say,
+`DataDecl.transparency` (`core.md`, `classes.md` §2.5), but the lowering wrote
+`Transparent` for every type. It now writes `Abstract` for a type exposed
+without its constructors, which is `Canonicalize`'s own `isAbstract`, and a
+type not exposed at all stays `Transparent`, as that function has it. No pass
+read the field, and the C backend now does. So `bench/embed`'s `Shape`,
+exposed as `Shape`, is opaque, and its `Item`, exposed as `Item(..)`, is not.
+
+### D632 · Callers
+
+Every function type that crosses gets a caller as well as a `_new`, whichever
+way it crosses, since a handle a host made with `_new` and one a Geng function
+answered are of one type: `gen_fn1_Int_Int_call` on a host function's handle
+calls the host function back, through Geng.
+
+### D633 · Reads from inside a host function
+
+`geng_embed_read` is `geng_embed_enter` for a job that allocates nothing: from
+inside a host function, which is the only time a thread holding the lock runs
+host code, it runs the job there and then on the host's stack, and from
+anywhere else it enters as any job does. `string_to_utf8`, each tag and each
+field's reader use it, and so does `release`, which writes only the handle
+table, `malloc`'s, and was not among the decision's reads but is one by its
+rule. A reader that answers a handle makes one in the table, which a minor
+collection forwards like every other. The lent bytes of `string_to_utf8` called
+from a host function last until the host function returns. A maker, a caller
+and `string_from_utf8` allocate, and are still `GENG_REENTRANT` there.
+
+### How it is built
+
+Nothing that reads a value's layout is written in C. For each gate `Low`
+synthesizes a Core binding in the library's module, named `geng$host$` and the
+gate's name, which no Geng name can be, and lowers it as it lowers any binding:
+a maker is `\x y -> { x = x, y = y }` or a constructor applied, a record's
+reader `\v -> v.x`, a constructor's reader a `case` with one arm and an
+`Unreachable` fallback, the tag a `case` answering each constructor's tag, and
+a caller `\f a0 -> f a0`. `Print` writes the job around each, checking the
+tag with the tag's own function before a constructor's reader runs. Built with
+`-O2`, the readers are the loads they should be: `gen_Item_Plain_0`'s Geng half
+is a switch on the tag and one field read.
+
+The refusal of a name a host could not tell apart now covers every name the
+header has, not only an export against layer 0. A record with a field `new`
+is refused, since `gen_Box_new` would be its maker and its reader:
+
+```
+  Box_new: Box's Box_new, which makes one; Box's Box_new, which reads its new
+```
+
+### What it measured
+
+`bench/embed generated`'s module gains the alias `Point` and `Pair a`, an open
+`Item` with a flat constructor, a positional one and a nullary one, an export
+answering a record of two functions and a `Maybe` of one, and `measure`, which
+hands a host function a `String`. `host.c` checks every gate the header has
+and every status they answer, including a reader of the wrong constructor, a
+maker handed a handle of the wrong type, a caller handed a host function's
+handle, one that fails, and two host functions that read, and release, what
+they are handed from inside the call while a maker there is `GENG_REENTRANT`.
+`gohost`'s 32 goroutines add a `Maybe`'s tag and field, a flat constructor's
+field, a maker, a record's function called, and a Go host function that reads
+its `String`, with `runtime.GC` beside them.
+
+| build | `host` | `gohost`, 64,000 rounds |
+|---|---|---|
+| devbox clang 21, glibc 2.42 | ok | ok: 256,000 callbacks into Go, 3.0 s |
+| `system`: gcc 13, glibc 2.39, 250 KB (§EM17's 218 KB with 24 exports) | ok | ok |
+
+Called in a loop from C, devbox clang, three runs:
+
+| call | ns |
+|---|---|
+| `add1`, for comparison | 26.6–27.5 |
+| `Point_x`, `Point_y` | 26.4–27.7 |
+| `fn1_Int_Int_call` on a Geng closure | 26.9–27.7 |
+| `Point_new` and `release` | 53.0–53.9 |
+| `Point_x` from inside a host function | 5.4–5.8 |
+
+A read from outside a host function costs a call, since it is entered on the
+library's stack like one. Run on the caller's stack under the lock it would
+cost about what it costs from inside a host function; at 21 ns a read that is
+not worth a second path until a host is measured to need it.
+
+### What holds it
+
+`bench/embed generated`, by hand, both builds, as above. Step 4 is the gate.
+Core's new field is held by `core-golden`, whose dumps gain an `aliases`
+section and `abstract` on a type exposed without its constructors, by the
+fork's 422 tests (an alias round trip, and both refusals), by `wire`'s second
+codec and by `proto`, which regenerates `V7.geng`. `wire`'s malformed
+`unknown-field` case, which wrote field 17, writes 18, and its `SIZES.txt`
+grows by the aliases, 2,700 bytes over 264 modules, 0.1%.
+
+### Not built
+
+An `Array`, a `Dict`, `Bytes` and a `Set` stay opaque: F5 gives them no shape
+and no export in the corpus wants one read from C. The Python host (§EM14)
+still loads the library through `ctypes` with hand-written signatures, and was
+not rerun against these gates.
 

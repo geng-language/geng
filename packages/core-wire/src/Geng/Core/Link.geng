@@ -106,6 +106,9 @@ type alias Program =
     , missing : Array Missing
     , files : Array { home : Core.ModuleName, table : Array Core.FileEntry }
     , declared : Array Core.DataDecl
+    -- | Every module's record aliases, reached or not, for a native library's
+    -- header to name a record by (D630).
+    , aliases : Array Core.Alias
     -- | The types whose `Ord` instance is written rather than derived
     -- structurally, by their key. A `Dict` crossing the boundary is built
     -- in Erlang under a comparator generated from the key's type (D425),
@@ -468,6 +471,7 @@ link modules roots =
             |> Array.keepIf (\m -> Set.member (homeKey m.name) reachedHomes)
             |> Array.map (\m -> { home = m.name, table = m.files })
     , declared = Array.mapAndFlatten .dataDecls modules
+    , aliases = Array.mapAndFlatten .aliases modules
     , writtenOrd =
         modules
             |> Array.mapAndFlatten .instances

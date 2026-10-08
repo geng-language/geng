@@ -174,6 +174,8 @@ type Table
   - `InlineNotABinding`: an entry of `inline` that is not the name of a binding
     in this module's `defs` (D545). Entries out of name order, or one named
     twice, are `NotAscending`.
+  - `AliasNotThisModule`: an entry of `aliases` named in another module (D630).
+    Entries out of name order, or one named twice, are `NotAscending`.
 
 -}
 type Rule
@@ -194,6 +196,7 @@ type Rule
     | BodyWithoutBinding
     | BindingWithoutBody
     | InlineNotABinding
+    | AliasNotThisModule
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -684,8 +687,17 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                             |> Result.andThen (\_ -> each "inline" (inlineBinding name (Array.map (\b -> b.binder.name) defs)) ctx inline)
                                                                                                                                             |> Result.map (\_ -> inline)
                                                                                                                                     )
-                                                                                                                                |> Result.map
+                                                                                                                                |> Result.andThen
                                                                                                                                     (\inline ->
+                                                                                                                                        each "aliases" (alias name) ctx m.aliases
+                                                                                                                                            |> Result.andThen
+                                                                                                                                                (\aliases ->
+                                                                                                                                                    ascending "aliases" ctx compare (Array.map (\(V7.Alias a) -> a.name) m.aliases)
+                                                                                                                                                        |> Result.map (\_ -> { inline = inline, aliases = aliases })
+                                                                                                                                                )
+                                                                                                                                    )
+                                                                                                                                |> Result.map
+                                                                                                                                    (\kept ->
                                                                                                                                         { name = name
                                                                                                                                         , files = files
                                                                                                                                         , dataDecls = dataDecls
@@ -696,7 +708,8 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , exports = exports
                                                                                                                                         , main = main
                                                                                                                                         , externs = externs
-                                                                                                                                        , inline = inline
+                                                                                                                                        , inline = kept.inline
+                                                                                                                                        , aliases = kept.aliases
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1120,6 +1133,25 @@ inlineBinding home bound ctx q =
 
     else
         fail ctx InlineNotABinding
+
+
+{-| D630: a record alias of this module, its parameters and its body. -}
+alias : Core.ModuleName -> Ctx -> V7.Alias -> Result Failure Core.Alias
+alias home ctx (V7.Alias a) =
+    name_ "name" ctx a.name
+        |> Result.andThen
+            (\name ->
+                if name.home /= home then
+                    fail ctx AliasNotThisModule
+
+                else
+                    each "params" stringAt ctx a.params
+                        |> Result.andThen
+                            (\params ->
+                                type_ "type" ctx a.type_
+                                    |> Result.map (\body -> { name = name, params = params, type_ = body })
+                            )
+            )
 
 
 {-| D196, in the Haskell reader's order: the binder, each implementation and its
@@ -1859,6 +1891,7 @@ seeModule m seen =
         |> (\s -> Array.foldl (\group acc -> Array.foldl seeName acc group) s m.defsRec)
         |> (\s -> Array.foldl seeName s m.exports)
         |> (\s -> Array.foldl seeName s m.inline)
+        |> (\s -> Array.foldl (\a acc -> seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params)) s m.aliases)
         |> (\s -> Array.foldl seeExtern s m.externs)
 
 
@@ -2297,6 +2330,7 @@ toWire m =
                                                                                                                         (\exports ->
                                                                                                                             allOk (emitExtern t) m.externs
                                                                                                                                 |> Result.andThen (\externs -> allOk (nameIx t) m.inline |> Result.map (\inline -> { externs = externs, inline = inline }))
+                                                                                                                                |> Result.andThen (\partial -> allOk (emitAlias t) m.aliases |> Result.map (\aliases -> { externs = partial.externs, inline = partial.inline, aliases = aliases }))
                                                                                                                                 |> Result.map
                                                                                                                                     (\emitted ->
                                                                                                                                         V7.Module
@@ -2314,6 +2348,7 @@ toWire m =
                                                                                                                                             , main = Maybe.map (\_ -> V7.Main { kind = V7.MainKindTask, unknown_fields = [] }) m.main
                                                                                                                                             , externs = emitted.externs
                                                                                                                                             , inline = emitted.inline
+                                                                                                                                            , aliases = emitted.aliases
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )
@@ -2403,6 +2438,15 @@ emitTypeEntry t x =
                     f.constraints
                 )
                 (typeIx t f.body)
+
+
+emitAlias : Tables -> Core.Alias -> Result String V7.Alias
+emitAlias t a =
+    Result.map3
+        (\name params body -> V7.Alias { name = name, params = params, type_ = body, unknown_fields = [] })
+        (nameIx t a.name)
+        (allOk (strIx t) a.params)
+        (typeIx t a.type_)
 
 
 emitDataDecl : Tables -> Core.DataDecl -> Result String V7.DataDecl

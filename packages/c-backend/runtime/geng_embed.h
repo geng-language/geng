@@ -44,6 +44,12 @@ typedef uint64_t geng_handle;
  * D20's lock, its crash the call's status (D21). */
 typedef void (*geng_embed_job)(void *);
 geng_status geng_embed_enter(geng_embed_job job, void *arg);
+/* D633: a job that reads and allocates nothing a collection could move, a
+ * handle's release, a String's bytes, a tag or a field. From inside a host
+ * function it runs there and then, on the host's stack, while the call that
+ * called the host function waits; from anywhere else it is entered as any
+ * job is. */
+geng_status geng_embed_read(geng_embed_job job, void *arg);
 geng_handle geng_embed_handle_new(void *value, uint32_t type);
 geng_status geng_embed_handle_get(geng_handle h, uint32_t type, void **out);
 /* A host's function, called back from Geng: run on the host's own stack
@@ -69,7 +75,8 @@ GENG_API geng_status GENG_EXPORT(last_error)(const char **message, size_t *lengt
 GENG_API geng_status GENG_EXPORT(release)(geng_handle h);
 GENG_API geng_status GENG_EXPORT(string_from_utf8)(const uint8_t *bytes, size_t length, geng_handle *out);
 /* Borrowed: valid until the next call into the library, or the handle's
- * release, whichever comes first. */
+ * release, whichever comes first; inside a host function, until it
+ * returns. */
 GENG_API geng_status GENG_EXPORT(string_to_utf8)(geng_handle s, const uint8_t **bytes, size_t *length);
 
 #ifdef GENG_EMBED_PROBES

@@ -323,6 +323,18 @@ geng_status geng_embed_enter(geng_embed_job job, void *arg) {
     return status;
 }
 
+/* D633: this thread holds the lock only while a call runs, and while a call
+ * runs its code runs here only inside a host function, with Geng suspended
+ * behind it. A read there touches the handle table, which is malloc's, and
+ * the heap, which nothing is moving. */
+geng_status geng_embed_read(geng_embed_job job, void *arg) {
+    if (holding && !inside) {
+        job(arg);
+        return GENG_OK;
+    }
+    return geng_embed_enter(job, arg);
+}
+
 /* LAYER 0 */
 
 /* Boehm's warnings would be the host's stderr, which is not the library's to
@@ -393,7 +405,7 @@ static void release_job(void *arg) {
 
 GENG_API geng_status GENG_EXPORT(release)(geng_handle h) {
     release_args a = {h, GENG_OK};
-    geng_status status = geng_embed_enter(release_job, &a);
+    geng_status status = geng_embed_read(release_job, &a);
     return status == GENG_OK ? a.status : status;
 }
 
@@ -445,7 +457,7 @@ static void to_utf8_job(void *arg) {
 
 GENG_API geng_status GENG_EXPORT(string_to_utf8)(geng_handle s, const uint8_t **bytes, size_t *length) {
     to_utf8_args a = {s, NULL, 0, GENG_OK};
-    geng_status status = geng_embed_enter(to_utf8_job, &a);
+    geng_status status = geng_embed_read(to_utf8_job, &a);
     if (status != GENG_OK) return status;
     if (a.status == GENG_OK) {
         *bytes = a.bytes;

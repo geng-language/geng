@@ -1,5 +1,6 @@
 module Geng.Core.V7 exposing
     ( Abs(..)
+    , Alias(..)
     , Alt(..)
     , App(..)
     , Bind(..)
@@ -63,6 +64,7 @@ module Geng.Core.V7 exposing
     , Type_Type(..)
     , Unit(..)
     , decodeAbs
+    , decodeAlias
     , decodeAlt
     , decodeApp
     , decodeBind
@@ -122,6 +124,7 @@ module Geng.Core.V7 exposing
     , decodeType
     , decodeUnit
     , defaultAbs
+    , defaultAlias
     , defaultAlt
     , defaultApp
     , defaultBind
@@ -172,6 +175,7 @@ module Geng.Core.V7 exposing
     , defaultType
     , defaultUnit
     , encodeAbs
+    , encodeAlias
     , encodeAlt
     , encodeApp
     , encodeBind
@@ -1589,6 +1593,7 @@ type Module
         , main : Maybe.Maybe Main
         , externs : Array.Array Extern
         , inline : Array.Array Basics.UInt32
+        , aliases : Array.Array Alias
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1610,6 +1615,7 @@ defaultModule =
         , main = Maybe.Nothing
         , externs = []
         , inline = []
+        , aliases = []
         , unknown_fields = []
         }
 
@@ -1663,6 +1669,9 @@ decodeModule =
                     16 ->
                         Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Module m) -> m.inline) (\v (Module m) -> Module { m | inline = v }))
 
+                    17 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeAlias (\(Module m) -> m.aliases) (\v (Module m) -> Module { m | aliases = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1687,6 +1696,60 @@ encodeModule =
             , Protobuf.Encode.optional encodeMain 14 m.main
             , Protobuf.Encode.repeated encodeExtern 15 m.externs
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 16 m.inline
+            , Protobuf.Encode.repeated encodeAlias 17 m.aliases
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type Alias
+    = Alias
+        { name : Basics.UInt32
+        , params : Array.Array Basics.UInt32
+        , type_ : Basics.UInt32
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultAlias : Alias
+defaultAlias =
+    Alias
+        { name = 0
+        , params = []
+        , type_ = 0
+        , unknown_fields = []
+        }
+
+
+decodeAlias : Protobuf.Decode.Decoder Alias
+decodeAlias =
+    Protobuf.Decode.message
+        { default = defaultAlias
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Alias m) -> Alias { m | name = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Alias m) -> m.params) (\v (Alias m) -> Alias { m | params = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Alias m) -> Alias { m | type_ = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Alias m) -> Alias { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeAlias : Protobuf.Encode.Encoder Alias
+encodeAlias =
+    Protobuf.Encode.message
+        (\(Alias m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.uint32 1 m.name
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 2 m.params
+            , Protobuf.Encode.field Protobuf.Encode.uint32 3 m.type_
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

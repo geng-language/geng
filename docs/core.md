@@ -73,7 +73,21 @@ InstanceDecl ::= { class : QualName, head : Type, origin : Derived | Written
 
 `transparency` and `classes` are preserved because backends need layout and
 because the class set is a published, semver-relevant property
-(`classes.md` §2.4). `openness` distinguishes `Eq`/`Ord`/`Inspect` from the
+(`classes.md` §2.4). `transparency` is `Abstract` when the module exposes
+the type without its constructors and `Transparent` otherwise, a type the
+module does not expose included (`Can.isAbstract`); until D631 every
+declaration was written `Transparent`, and a native library's header reads it
+to decide whether a host may look inside a value (`m3-embed.md` §EM18).
+
+```
+Alias ::= { name : QualName, params : [Name], type : Type }   -- D630
+```
+
+A module also carries the type aliases it declares whose body is a closed
+record with a field, sorted by name (`Module.aliases`, wire field 17). Every
+type in Core has its aliases expanded and no pass reads these: they are there
+so that a native library's header can name a record that crosses into C by the
+name its author gave it (`m3-embed.md` D630). `openness` distinguishes `Eq`/`Ord`/`Inspect` from the
 closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
 
 An `InstanceDecl`'s methods are **references, not bodies** — each `Expr` is an

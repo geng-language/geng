@@ -647,8 +647,22 @@ handler and Boehm's roots point into it (§EM11), so what `shutdown` would
 free is a question for step 3. `geng make` writes the library and its header
 (§EM17, D627–D629): layer 0 and layer 1 as above, an all-nullary type as its
 tag, `{}` as nothing, and a host function type, `mypkg_fn1_Int_Int` with its
-`_new`, for each function an export takes. A record's accessors, a custom
-type's, and layer 2's `call` wait on §EM17.4.
+`_new`, for each function an export takes.
+
+*Amended by D630–D633 (`m3-embed.md` §EM17.5, built as §EM18), 2026-10-08.*
+The header below for one record is built as written: a record is named by its
+alias (D630), carried into Core for the purpose, and spelled structurally when
+no alias names it. A custom type whose module exposes its constructors gets
+the same rule for each constructor, `mypkg_Shape_tag`, `mypkg_Shape_Circle_new`
+and `mypkg_Shape_Circle_0`, and its tags as constants; a flat constructor's
+(D443) fields are read by name; `Maybe` and `Result` are this rule (D631).
+Layer 2's `geng_call` over handles is replaced by a typed caller for each
+function type that crosses, `mypkg_fn1_Int_Int_call(geng_handle f, int32_t a0,
+int32_t *out)`, beside the host function's `_new` (D632). D20 is relaxed for
+reads: `release`, `string_to_utf8`, a tag and a field's reader run from inside
+a host function, since they allocate nothing that could move what the waiting
+call holds; anything that computes or allocates is still `GENG_REENTRANT`
+(D633).
 
 ### Layer 0 — lifecycle, and D20's global lock
 

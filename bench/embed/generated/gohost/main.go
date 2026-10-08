@@ -1,7 +1,8 @@
 // A Go host for the library `geng make` generates from bench/embed/generated
-// (docs/m3-embed.md §EM17): the generated header read by cgo, every export
-// called from 32 goroutines on as many threads with Go's collector running
-// beside them, and a Go function handed in as a host function. It exits 1 on
+// (docs/m3-embed.md §EM17, §EM18): the generated header read by cgo, exports,
+// makers, readers and callers called from 32 goroutines on as many threads
+// with Go's collector running beside them, and Go functions handed in as host
+// functions, one of which reads the String it is handed (D633). It exits 1 on
 // the first failure.
 package main
 
@@ -13,9 +14,12 @@ package main
 #include "gen.h"
 
 geng_status goTimes3(void *ctx, int32_t n, int32_t *out);
+geng_status goCount(void *ctx, geng_handle s, int32_t *out);
 
 static geng_status callTimes3(void *ctx, int32_t n, int32_t *out) { return goTimes3(ctx, n, out); }
 static geng_status makeTimes3(geng_handle *out) { return gen_fn1_Int_Int_new(callTimes3, NULL, out); }
+static geng_status callCount(void *ctx, geng_handle s, int32_t *out) { return goCount(ctx, s, out); }
+static geng_status makeCount(geng_handle *out) { return gen_fn1_String_Int_new(callCount, NULL, out); }
 */
 import "C"
 
@@ -34,6 +38,20 @@ var callbacks atomic.Int64
 func goTimes3(ctx unsafe.Pointer, n C.int32_t, out *C.int32_t) C.geng_status {
 	callbacks.Add(1)
 	*out = n * 3
+	return C.GENG_OK
+}
+
+// Reads the String it is handed and releases it, from inside the call.
+//
+//export goCount
+func goCount(ctx unsafe.Pointer, s C.geng_handle, out *C.int32_t) C.geng_status {
+	callbacks.Add(1)
+	var p *C.uint8_t
+	var length C.size_t
+	if C.gen_string_to_utf8(s, &p, &length) != C.GENG_OK || C.gen_release(s) != C.GENG_OK {
+		return C.GENG_CRASH
+	}
+	*out = C.int32_t(length)
 	return C.GENG_OK
 }
 
@@ -83,7 +101,30 @@ func round(i int) {
 	must(C.gen_isEven(C.int32_t(i), &even), "isEven")
 	check(bool(even) == (i%2 == 0), "isEven's answer")
 
-	for _, h := range []C.geng_handle{name, greeting, f, table, answer} {
+	var tag C.int32_t
+	must(C.gen_Maybe_Int_tag(answer, &tag), "Maybe_Int_tag")
+	must(C.gen_Maybe_Int_Just_0(answer, &n), "Maybe_Int_Just_0")
+	check(tag == C.gen_Maybe_Int_Just && int(n) == (i%1000)*(i%1000), "lookup's answer")
+
+	var item, label, point C.geng_handle
+	must(C.gen_item(C.int32_t(2+2*(i%50)), &item), "item")
+	must(C.gen_Item_Named_label(item, &label), "Item_Named_label")
+	must(C.gen_string_to_utf8(label, &p, &length), "string_to_utf8")
+	check(C.GoStringN((*C.char)(unsafe.Pointer(p)), C.int(length)) == fmt.Sprintf("item %d", 2+2*(i%50)), "Named's label")
+	must(C.gen_Point_new(C.int32_t(i), 0.5, &point), "Point_new")
+	must(C.gen_pointX(point, &n), "pointX")
+	check(int(n) == i, "pointX's answer")
+
+	var ops, add, counter C.geng_handle
+	must(C.gen_ops(C.int32_t(i%100), &ops), "ops")
+	must(C.gen_rec3_add_fn1_Int_Int_name_String_twice_Maybe_fn1_Int_Int_add(ops, &add), "ops's add")
+	must(C.gen_fn1_Int_Int_call(add, 1, &n), "fn1_Int_Int_call")
+	check(int(n) == 1+i%100, "add's answer")
+	must(C.makeCount(&counter), "fn1_String_Int_new")
+	must(C.gen_measure(counter, name, &n), "measure")
+	check(int(n) == 2*len(text)+1, "measure's answer")
+
+	for _, h := range []C.geng_handle{name, greeting, f, table, answer, item, label, point, ops, add, counter} {
 		must(C.gen_release(h), "release")
 	}
 }

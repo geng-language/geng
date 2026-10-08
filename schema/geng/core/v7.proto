@@ -407,6 +407,20 @@ message Module {
   // their size. A pure addition at an unused tag, as `externs` was, so the
   // version stays 7.
   repeated uint32 inline = 16;
+  // The type aliases the module declares whose body is a closed record with
+  // a field, sorted by name (D630, `m3-embed.md` §EM17.5): a native library's
+  // header names a record that crosses into C by its alias. Every type
+  // elsewhere has its aliases expanded, and no pass reads these. A pure
+  // addition at an unused tag, as `inline` was, so the version stays 7.
+  repeated Alias aliases = 17;
+}
+
+// `type alias Point = { x : Int, y : Float }`: its name, its parameters, and
+// its body lowered as every type is, a `TRecord` with no row.
+message Alias {
+  uint32 name = 1;             // index into `names`, a name of this module
+  repeated uint32 params = 2;  // indices into `strings`
+  uint32 type = 3;             // index into `types`
 }
 
 message RecGroup {

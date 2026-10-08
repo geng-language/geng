@@ -2430,21 +2430,22 @@ entry e =
 -- A LIBRARY
 
 
-{-| A library's exports, as `geng_embed.h` has them entered (`docs/m3-embed.md`
-§EM17, `ffi.md` F5's layer 1): each a struct of its arguments and answer, a job
-that runs on the library's stack, and the function a host calls, which hands the
-job to `geng_embed_enter` and answers its status. A handle is read inside the
-job, since the table is the runtime's; an enumeration's tag is checked before
-it, since no Geng code need run to refuse one.
+{-| A library's functions, as `geng_embed.h` has them entered
+(`docs/m3-embed.md` §EM17, §EM18, `ffi.md` F5's layer 1): each export, maker,
+reader and caller a struct of its arguments and answer, a job, and the function
+a host calls, which hands the job to `geng_embed_enter`, or to
+`geng_embed_read` for a reader (D633), and answers its status. A handle is read
+inside the job, since the table is the runtime's; an enumeration's tag is
+checked before it, since no Geng code need run to refuse one.
 -}
 libraryC : Low.Library -> String
 libraryC lib =
     String.join ""
-        [ "/* the library's boundary (docs/m3-embed.md §EM17): layer 1, and the host\n * functions its exports take */\n"
+        [ "/* the library's boundary (docs/m3-embed.md §EM17, §EM18): layer 1, the\n * host functions, and what looks inside a handle */\n"
         , "#ifndef GENG_LIBRARY\n#error \"a library is compiled with GENG_LIBRARY defined to its name\"\n#endif\n"
         , "#include <stdbool.h>\n#include \"geng_embed.h\"\n\n"
-        , String.join "" (Array.map hostFnC lib.hostFns)
-        , String.join "" (Array.map exportC lib.exports)
+        , String.join "" (Array.map hostFnC (Array.mapAndKeepJust .hostFn lib.types))
+        , String.join "" (Array.map gateC (lib.exports ++ Array.mapAndFlatten .gates lib.types))
         ]
 
 
@@ -2488,7 +2489,7 @@ hostC c =
             Just "geng_handle"
 
 
-{-| A v the host handed in, as Geng's, once a handle has been read into
+{-| A value the host handed in, as Geng's, once a handle has been read into
 `held`. -}
 toGeng : Low.Cross -> String -> String -> String
 toGeng c v held =
@@ -2509,7 +2510,7 @@ toGeng c v held =
             held
 
 
-{-| A Geng v as the host's: a handle is made for it. -}
+{-| A Geng value as the host's: a handle is made for it. -}
 toHost : Low.Cross -> String -> String
 toHost c v =
     when c is
@@ -2549,14 +2550,29 @@ argMembers cs =
         |> Array.mapAndKeepJust identity
 
 
-exportC : Low.Export -> String
-exportC e =
+gateC : Low.Gate -> String
+gateC e =
     let
         n =
             e.name
 
         args =
-            argMembers e.params
+            argMembers (Array.map .cross e.params)
+
+        guard =
+            when e.guard is
+                Just g ->
+                    "    if (" ++ g.tagOf ++ "(NULL, h0) != " ++ String.fromInt g.tag ++ ") {\n        a->status = GENG_TYPE_ERROR;\n        return;\n    }\n"
+
+                Nothing ->
+                    ""
+
+        enter =
+            if e.reads then
+                "geng_embed_read"
+
+            else
+                "geng_embed_enter"
 
         out =
             hostC e.result
@@ -2585,7 +2601,7 @@ exportC e =
                     )
 
         callArgs =
-            Array.indexedMap (\i c -> toGeng c ("a->a" ++ String.fromInt i) ("h" ++ String.fromInt i)) e.params
+            Array.indexedMap (\i p -> toGeng p.cross ("a->a" ++ String.fromInt i) ("h" ++ String.fromInt i)) e.params
 
         call =
             if e.caf then
@@ -2610,13 +2626,14 @@ exportC e =
                 |> Array.map (\cond -> "    if (" ++ cond ++ ") return GENG_TYPE_ERROR;\n")
     in
     String.join ""
-        [ "/* " ++ n ++ " : " ++ e.type_ ++ " */\n"
+        [ "/* " ++ e.doc ++ " */\n"
         , "typedef struct {\n"
         , String.join "" members
         , "    geng_status status;\n} geng_x_" ++ n ++ ";\n\n"
         , "static void geng_job_" ++ n ++ "(void *geng_arg) {\n"
         , "    geng_x_" ++ n ++ " *a = geng_arg;\n"
         , String.join "" reads
+        , guard
         , when out is
             Just _ ->
                 "    " ++ ctype (crossShape e.result) ++ " r = " ++ call ++ ";\n    a->out = " ++ toHost e.result "r" ++ ";\n"
@@ -2638,7 +2655,7 @@ exportC e =
         , "    geng_x_" ++ n ++ " a;\n"
         , String.join "" (Array.map (\m -> "    a.a" ++ String.fromInt m.i ++ " = a" ++ String.fromInt m.i ++ ";\n") args)
         , "    a.status = GENG_OK;\n"
-        , "    geng_status s = geng_embed_enter(geng_job_" ++ n ++ ", &a);\n"
+        , "    geng_status s = " ++ enter ++ "(geng_job_" ++ n ++ ", &a);\n"
         , "    if (s != GENG_OK) return s;\n"
         , when out is
             Just _ ->
@@ -2811,11 +2828,9 @@ libraryHeader name lib =
                 ++ "};\n\n"
 
         fn h =
-            "/* a host function for "
-                ++ h.type_
-                ++ ", made into a handle with "
+            "/* a function the host writes, made a handle by "
                 ++ prefixed (h.spelled ++ "_new")
-                ++ " */\ntypedef geng_status (*"
+                ++ ": a status but GENG_OK\n * crashes the call that called it */\ntypedef geng_status (*"
                 ++ prefixed h.spelled
                 ++ ")("
                 ++ params (Array.pushFirst "void *ctx" (hostSignature h.params h.result))
@@ -2825,16 +2840,78 @@ libraryHeader name lib =
                 ++ prefixed h.spelled
                 ++ " f, void *ctx, geng_handle *out);\n\n"
 
+        named params_ result =
+            let
+                args =
+                    params_
+                        |> Array.mapAndKeepJust (\p -> Maybe.map (\t -> t ++ " " ++ p.name) (host p.cross))
+            in
+            args
+                ++ (when host result is
+                        Just t ->
+                            [ t ++ " *out" ]
+
+                        Nothing ->
+                            []
+                   )
+
+        tagSet e =
+            "enum {\n"
+                ++ String.join "" (Array.map (\c -> "    " ++ prefixed (e.spelled ++ "_" ++ c.name) ++ " = " ++ String.fromInt c.tag ++ ",\n") e.ctors)
+                ++ "};\n\n"
+
+        shut ty =
+            Array.length ty.gates == 0
+                && (when ty.hostFn is
+                        Just _ ->
+                            False
+
+                        Nothing ->
+                            True
+                   )
+
+        inside ty =
+            if shut ty then
+                ""
+
+            else
+                String.join ""
+                    [ "/* ---- " ++ ty.shown ++ ", as " ++ prefixed ty.spelled ++ " ---- */\n\n"
+                    , if Array.length ty.tags == 0 then
+                        ""
+
+                      else
+                        tagSet { spelled = ty.spelled, ctors = ty.tags }
+                    , when ty.hostFn is
+                        Just h ->
+                            fn h
+
+                        Nothing ->
+                            ""
+                    , String.join "" (Array.map exported ty.gates)
+                    ]
+
+        opaque =
+            when Array.keepIf shut lib.types is
+                [] ->
+                    ""
+
+                closed ->
+                    "/* A host holds these as handles and cannot look inside them: "
+                        ++ String.join ", " (Array.map .shown closed)
+                        ++ ". */\n\n"
+
         exported e =
             let
                 ps =
-                    hostSignature e.params e.result
+                    named e.params e.result
             in
-            "/* "
-                ++ e.name
-                ++ " : "
-                ++ e.type_
-                ++ " */\ngeng_status "
+            (if e.reads then
+                "/* " ++ e.doc ++ "; may be called from inside a host function */\ngeng_status "
+
+             else
+                "/* " ++ e.doc ++ " */\ngeng_status "
+            )
                 ++ prefixed e.name
                 ++ "("
                 ++ (if Array.length ps == 0 then
@@ -2850,10 +2927,14 @@ libraryHeader name lib =
         , " *\n"
         , " * Call " ++ prefixed "init" ++ " first. Every call answers a status, and an answer through\n"
         , " * its last argument when the status is GENG_OK. One call runs at a time, and a\n"
-        , " * call made from a host function the library called answers GENG_REENTRANT.\n"
-        , " * A v that is not a number, a Bool or an enumeration is a handle, which\n"
+        , " * call made from a host function the library called answers GENG_REENTRANT,\n"
+        , " * but for a read: " ++ prefixed "release" ++ ", " ++ prefixed "string_to_utf8" ++ ", and a tag or a field's\n"
+        , " * reader, which allocate nothing and may be called from inside one.\n"
+        , " * A value that is not a number, a Bool or an enumeration is a handle, which\n"
         , " * the host releases with " ++ prefixed "release" ++ ", including one a host function\n"
-        , " * is handed. (geng-lang docs/ffi.md F5, docs/m3-embed.md §EM17.) */\n\n"
+        , " * is handed. A record or a custom type whose constructors are exposed has\n"
+        , " * a maker and readers; a function, a caller. (geng-lang docs/ffi.md F5,\n"
+        , " * docs/m3-embed.md §EM17, §EM18.) */\n\n"
         , "#ifndef " ++ guard ++ "\n#define " ++ guard ++ "\n\n"
         , "#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n"
         , "#ifndef GENG_STATUS_DEFINED\n#define GENG_STATUS_DEFINED\n"
@@ -2864,10 +2945,12 @@ libraryHeader name lib =
         , "geng_status " ++ prefixed "last_error" ++ "(const char **message, size_t *length);\n"
         , "geng_status " ++ prefixed "release" ++ "(geng_handle h);\n"
         , "geng_status " ++ prefixed "string_from_utf8" ++ "(const uint8_t *bytes, size_t length, geng_handle *out);\n"
-        , "/* Borrowed: valid until the next call into the library, or the handle's release. */\n"
+        , "/* Borrowed: valid until the next call into the library, or the handle's release;\n * inside a host function, until it returns. */\n"
         , "geng_status " ++ prefixed "string_to_utf8" ++ "(geng_handle s, const uint8_t **bytes, size_t *length);\n\n"
         , String.join "" (Array.map enum lib.enums)
-        , String.join "" (Array.map fn lib.hostFns)
+        , "/* THE EXPORTS */\n\n"
         , String.join "" (Array.map exported lib.exports)
+        , String.join "" (Array.map inside lib.types)
+        , opaque
         , "#ifdef __cplusplus\n}\n#endif\n\n#endif\n"
         ]

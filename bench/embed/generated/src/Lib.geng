@@ -1,5 +1,8 @@
 module Lib exposing
     ( Color(..)
+    , Item(..)
+    , Pair
+    , Point
     , Shape
     , add1
     , applyTwice
@@ -11,8 +14,12 @@ module Lib exposing
     , fib
     , greet
     , isEven
+    , item
+    , itemSize
     , lookup
+    , measure
     , next
+    , ops
     , origin
     , plus
     , point
@@ -20,14 +27,17 @@ module Lib exposing
     , retitle
     , scale
     , square
+    , swap
     , table
     , unitIn
     , unitOut
     , widen
     )
 
-{-| The library `embed.py generated` builds (`docs/m3-embed.md` §EM17): one
-export of each shape that crosses, as `host.c` and `gohost/` call them.
+{-| The library `embed.py generated` builds (`docs/m3-embed.md` §EM17, §EM18):
+one export of each shape that crosses, as `host.c` and `gohost/` call them.
+`Shape` is exposed without its constructors, so a host cannot look inside one;
+`Item` with them, so it can.
 -}
 
 import Dict exposing (Dict)
@@ -44,6 +54,20 @@ type Color
 type Shape
     = Circle Float
     | Square Float
+
+
+type Item
+    = Named { label : String, count : Int }
+    | Plain Int
+    | Empty
+
+
+type alias Point =
+    { x : Int, y : Float }
+
+
+type alias Pair a =
+    { first : a, second : a }
 
 
 add1 : Int -> Int
@@ -144,17 +168,17 @@ area shape =
             side * side
 
 
-point : Int -> Float -> { x : Int, y : Float }
+point : Int -> Float -> Point
 point x y =
     { x = x, y = y }
 
 
-pointX : { x : Int, y : Float } -> Int
+pointX : Point -> Int
 pointX p =
     p.x
 
 
-origin : { x : Int, y : Float }
+origin : Point
 origin =
     { x = 0, y = 0 }
 
@@ -179,3 +203,51 @@ countIf keep n =
 retitle : (String -> String) -> String -> String
 retitle f s =
     f (f s)
+
+
+item : Int -> Item
+item n =
+    if n == 0 then
+        Empty
+
+    else if modBy 2 n == 1 then
+        Plain n
+
+    else
+        Named { label = "item " ++ String.fromInt n, count = n }
+
+
+itemSize : Item -> Int
+itemSize i =
+    when i is
+        Named { label, count } ->
+            String.count label + count
+
+        Plain n ->
+            n
+
+        Empty ->
+            0
+
+
+swap : Pair String -> Pair String
+swap p =
+    { first = p.second, second = p.first }
+
+
+ops : Int -> { add : Int -> Int, name : String, twice : Maybe (Int -> Int) }
+ops n =
+    { add = \k -> k + n
+    , name = "ops " ++ String.fromInt n
+    , twice =
+        if n > 0 then
+            Just (\k -> k + 2 * n)
+
+        else
+            Nothing
+    }
+
+
+measure : (String -> Int) -> String -> Int
+measure f s =
+    f (s ++ "!") + f s

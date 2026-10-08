@@ -6881,6 +6881,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       hosts pass at the prototype's cost. Next: §EM17.4's four questions, on
       record names, custom types' accessors, calling a Geng closure from the
       host, and reads from inside a host function; then step 4, the gate.*
+      *§EM17.5 decided and step 3's second part built 2026-10-08 (§EM18,
+      D630–D633): records are named by their aliases, which Core now
+      carries (`Module.aliases`, wire field 17); a custom type whose module
+      exposes its constructors has a tag, makers and readers, which needed
+      `DataDecl.transparency` written truly at last; every function type
+      that crosses has a caller beside its `_new`; reads run from inside a
+      host function at 5.5 ns. All of it is Core bindings `Low` synthesizes,
+      not C. Next is step 4, the gate.*
 - [ ] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does

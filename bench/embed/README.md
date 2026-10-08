@@ -20,7 +20,8 @@ modes and flags.
 
     ./embed.py generated                         # generated/src/Lib.geng as the
                                                  # library `gen`, by `geng make`
-                                                 # alone (§EM17); also `system`
+                                                 # alone (§EM17, §EM18); also
+                                                 # `system`
     cd ../../.harness-work/embed/generated && ./host && ./gohost
 
     ./embed.py two switch asm privategc          # two libraries in one process
@@ -41,7 +42,7 @@ modes and flags.
 | `exports.c`, `probe.h` | what a generator would write for `Main`'s exports, by hand |
 | `geng_embed.h` | F5's layers 0 and 2, prefixed |
 | `host.c`, `host2.c`, `gohost/`, `pyhost.py` | the hosts |
-| `generated/` | a `host` module, and a C and a Go host against the header `geng make` writes for it (§EM17) |
+| `generated/` | a `host` module, and a C and a Go host against the header `geng make` writes for it, every export, maker, reader and caller (§EM17, §EM18) |
 
 `privategc` fetches Boehm 8.2.12's release once, checked by its SHA-256. The
 hosts are built by the library's compiler: devbox's links glibc 2.42, which a

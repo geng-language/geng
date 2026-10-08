@@ -1,5 +1,6 @@
 module Geng.Core exposing
-    ( Alt
+    ( Alias
+    , Alt
     , Bind
     , Binder
     , ClassDecl
@@ -81,7 +82,7 @@ test of D92–D94 rather than of a memcpy.
 
 @docs Module, ModuleName, QualName, FileEntry, Span
 @docs Type, FieldType, Constraint
-@docs DataDecl, Ctor, Transparency, ClassDecl, MethodSig, Openness
+@docs DataDecl, Ctor, Transparency, Alias, ClassDecl, MethodSig, Openness
 @docs InstanceDecl, MethodImpl, Origin, Main
 @docs Extern, ExternImpl, ExternLanguage
 @docs Expr, Node, FieldExpr, Crash, Binder, Bind, Alt
@@ -194,6 +195,18 @@ type alias Ctor =
     }
 
 
+{-| A type alias whose body is a closed record with a field (D630,
+`m3-embed.md` §EM17.5), its body lowered as every type is. Every type in Core
+has its aliases expanded; these are kept only so that a native library's header
+can name a record that crosses into C by its alias. No pass reads them.
+-}
+type alias Alias =
+    { name : QualName
+    , params : Array String
+    , type_ : Type
+    }
+
+
 type alias ClassDecl =
     { name : QualName
     , param : String
@@ -282,6 +295,7 @@ type alias Module =
     , main : Maybe Main
     , externs : Array Extern
     , inline : Array QualName
+    , aliases : Array Alias
     }
 
 

@@ -1,4 +1,6 @@
-/* A C host for the generated library (bench/embed/generated, docs/m3-embed.md §EM17): every export, every status. */
+/* A C host for the generated library (bench/embed/generated, docs/m3-embed.md
+ * §EM17, §EM18): every export, every status, and every maker, reader and
+ * caller the header has. */
 #include "gen.h"
 
 #include <stdio.h>
@@ -45,6 +47,45 @@ static geng_status same(void *ctx, geng_handle s, geng_handle *out) {
     seen[0]++;
     *out = s;
     return GENG_OK;
+}
+
+/* D633: handed a String, it reads it, and releases it, from inside the call;
+ * a maker from here is still GENG_REENTRANT. */
+static geng_status count_bytes(void *ctx, geng_handle s, int32_t *out) {
+    geng_handle point;
+    const uint8_t *bytes;
+    size_t length;
+    if (gen_string_to_utf8(s, &bytes, &length) != GENG_OK) return GENG_CRASH;
+    if (gen_Point_new(1, 2.0, &point) != GENG_REENTRANT) return GENG_CRASH;
+    if (gen_release(s) != GENG_OK) return GENG_CRASH;
+    *(int *) ctx += 1;
+    *out = (int32_t) length;
+    return GENG_OK;
+}
+
+/* A host function a Geng record carries, read and called from inside one:
+ * reading the record is a read, and calling what it holds is not. */
+static geng_status reads_inside(void *ctx, int32_t n, int32_t *out) {
+    geng_handle item = *(geng_handle *) ctx, label;
+    int32_t tag, count;
+    if (gen_Item_tag(item, &tag) != GENG_OK || tag != gen_Item_Named) return GENG_CRASH;
+    if (gen_Item_Named_count(item, &count) != GENG_OK) return GENG_CRASH;
+    if (gen_Item_Named_label(item, &label) != GENG_OK || gen_release(label) != GENG_OK) return GENG_CRASH;
+    if (gen_Item_Plain_0(item, &tag) != GENG_TYPE_ERROR) return GENG_CRASH;
+    *out = n + count;
+    return GENG_OK;
+}
+
+static int is_string(geng_handle s, const char *want) {
+    const uint8_t *bytes;
+    size_t length;
+    return gen_string_to_utf8(s, &bytes, &length) == GENG_OK && length == strlen(want) && memcmp(bytes, want, length) == 0;
+}
+
+static geng_handle string(const char *text) {
+    geng_handle s = 0;
+    if (gen_string_from_utf8((const uint8_t *) text, strlen(text), &s) != GENG_OK) printf("FAIL string_from_utf8\n");
+    return s;
 }
 
 static void show_error(void) {
@@ -128,6 +169,53 @@ int main(void) {
     CHECK(gen_retitle(retitle, name, &titled) == GENG_OK && seen[0] == 2, "retitle, a host function handed a String");
     CHECK(gen_string_to_utf8(titled, &bytes, &length) == GENG_OK && length == 1 && bytes[0] == 'C', "retitle's answer");
     CHECK(gen_release(seen[1]) == GENG_OK && gen_release(seen[2]) == GENG_OK, "a handle handed to a host function is the host's");
+
+    /* D630: a record by its alias, made and read by the host. */
+    double y;
+    CHECK(gen_point(3, 2.5, &p) == GENG_OK && gen_Point_x(p, &i) == GENG_OK && i == 3 && gen_Point_y(p, &y) == GENG_OK && y == 2.5, "Point's readers");
+    CHECK(gen_Point_new(7, 1.5, &p) == GENG_OK && gen_pointX(p, &i) == GENG_OK && i == 7, "Point_new");
+    CHECK(gen_Point_x(table, &i) == GENG_TYPE_ERROR, "a Dict where a Point is asked for");
+    geng_handle pair = 0, swapped = 0, first = 0;
+    CHECK(gen_Pair_String_new(string("one"), string("two"), &pair) == GENG_OK, "Pair_String_new, an alias with a parameter");
+    CHECK(gen_swap(pair, &swapped) == GENG_OK && gen_Pair_String_first(swapped, &first) == GENG_OK && is_string(first, "two"), "swap");
+
+    /* D631: a custom type whose constructors are exposed. */
+    geng_handle item = 0, label = 0, made = 0;
+    int32_t tag;
+    CHECK(gen_item(4, &item) == GENG_OK && gen_Item_tag(item, &tag) == GENG_OK && tag == gen_Item_Named, "item 4 is Named");
+    CHECK(gen_Item_Named_label(item, &label) == GENG_OK && is_string(label, "item 4"), "Named's label, a flat constructor's field by name");
+    CHECK(gen_Item_Named_count(item, &i) == GENG_OK && i == 4, "Named's count");
+    CHECK(gen_Item_Plain_0(item, &i) == GENG_TYPE_ERROR, "Plain's field of a Named");
+    CHECK(gen_item(3, &item) == GENG_OK && gen_Item_tag(item, &tag) == GENG_OK && tag == gen_Item_Plain && gen_Item_Plain_0(item, &i) == GENG_OK && i == 3, "item 3 is Plain 3");
+    CHECK(gen_item(0, &item) == GENG_OK && gen_Item_tag(item, &tag) == GENG_OK && tag == gen_Item_Empty, "item 0 is Empty");
+    CHECK(gen_Item_Named_new(10, string("abc"), &made) == GENG_OK && gen_itemSize(made, &i) == GENG_OK && i == 13, "Item_Named_new");
+    CHECK(gen_Item_Plain_new(5, &made) == GENG_OK && gen_itemSize(made, &i) == GENG_OK && i == 5, "Item_Plain_new");
+    CHECK(gen_Item_Empty_new(&made) == GENG_OK && gen_itemSize(made, &i) == GENG_OK && i == 0, "Item_Empty_new");
+    CHECK(gen_Item_Named_new(1, table, &made) == GENG_TYPE_ERROR, "a Dict where Named's label is asked for");
+    CHECK(gen_Item_tag(shape, &tag) == GENG_TYPE_ERROR, "a Shape where an Item is asked for");
+    geng_handle maybe = 0;
+    CHECK(gen_lookup(table, 5, &maybe) == GENG_OK && gen_Maybe_Int_tag(maybe, &tag) == GENG_OK && tag == gen_Maybe_Int_Just && gen_Maybe_Int_Just_0(maybe, &i) == GENG_OK && i == 25, "Maybe: Just 25");
+    CHECK(gen_lookup(table, 5000, &maybe) == GENG_OK && gen_Maybe_Int_tag(maybe, &tag) == GENG_OK && tag == gen_Maybe_Int_Nothing && gen_Maybe_Int_Just_0(maybe, &i) == GENG_TYPE_ERROR, "Maybe: Nothing");
+    CHECK(gen_Maybe_Int_Just_new(9, &maybe) == GENG_OK && gen_Maybe_Int_Just_0(maybe, &i) == GENG_OK && i == 9, "Maybe_Int_Just_new");
+
+    /* D632: a function the library answers, called by the host. */
+    geng_handle ops = 0, add = 0, twice = 0, fn = 0;
+    CHECK(gen_ops(5, &ops) == GENG_OK, "ops");
+    CHECK(gen_rec3_add_fn1_Int_Int_name_String_twice_Maybe_fn1_Int_Int_add(ops, &add) == GENG_OK && gen_fn1_Int_Int_call(add, 10, &i) == GENG_OK && i == 15, "a record's function, called");
+    CHECK(gen_rec3_add_fn1_Int_Int_name_String_twice_Maybe_fn1_Int_Int_twice(ops, &twice) == GENG_OK && gen_Maybe_fn1_Int_Int_Just_0(twice, &fn) == GENG_OK && gen_fn1_Int_Int_call(fn, 10, &i) == GENG_OK && i == 20, "a Maybe's function, called");
+    CHECK(gen_ops(0, &ops) == GENG_OK && gen_rec3_add_fn1_Int_Int_name_String_twice_Maybe_fn1_Int_Int_twice(ops, &twice) == GENG_OK && gen_Maybe_fn1_Int_Int_tag(twice, &tag) == GENG_OK && tag == gen_Maybe_fn1_Int_Int_Nothing, "ops 0's twice is Nothing");
+    calls = 0;
+    CHECK(gen_fn1_Int_Int_call(f, 4, &i) == GENG_OK && i == 12 && calls == 1, "a host function's handle, called through the caller");
+    CHECK(gen_fn1_Int_Int_call(bad, 4, &i) == GENG_CRASH, "a failing host function, called through the caller");
+    CHECK(gen_fn1_Int_Int_call(keep, 4, &i) == GENG_TYPE_ERROR, "an Int -> Bool where an Int -> Int is asked for");
+
+    /* D633: reads from inside a host function. */
+    int counted = 0;
+    geng_handle counter = 0, inside = 0;
+    CHECK(gen_fn1_String_Int_new(count_bytes, &counted, &counter) == GENG_OK, "fn1_String_Int_new");
+    CHECK(gen_measure(counter, string("four"), &i) == GENG_OK && i == 9 && counted == 2, "measure: a host function reads its String");
+    CHECK(gen_item(6, &item) == GENG_OK && gen_fn1_Int_Int_new(reads_inside, &item, &inside) == GENG_OK, "reads_inside");
+    CHECK(gen_applyTwice(inside, 1, &i) == GENG_OK && i == 13, "a host function reads a Named's tag and fields");
 
     printf(failed ? "%d failed\n" : "ok\n", failed);
     return failed != 0;
