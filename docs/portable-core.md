@@ -388,7 +388,7 @@ forbid).
 | `node` | `Task Never {}`. *Amended by D271:* no TEA; `defineProgram` was deleted in §SO19 | capability tokens acquired in the Task, replacing today's `Init.Task` (`node/src/Init.gren`) |
 | `beam` | `Task Never {}` run inside a `gen_server` under a supervisor in an OTP `application` | OTP shapes reachable through the FFI |
 | `os` | `Task Never {}`, interpreted synchronously (P7) | |
-| `host` | **no `main`** | D15: exported pure functions only; no scheduler, no `Task` executed |
+| `host` | **no `main`** | D15: exported pure functions only; no scheduler, no `Task` executed. *Built for `native` 2026-10-08 (`m3-embed.md` §EM15, D622): a `main` is refused as `MAIN IN A LIBRARY`, and the exports are the values the one module exposes* |
 
 Node's permission acquisition — today `Init.await` threading `Init.Task` — is
 subsumed: capability tokens are acquired by ordinary Tasks inside `main`, so

@@ -637,7 +637,10 @@ below is prefixed with the library's name, `mypkg_init` and the rest, not
 runtime's own code makes every later call answer `GENG_UNUSABLE` (D618).
 `string_from_utf8` answers `GENG_BAD_UTF8` for bytes that are not UTF-8
 (§EM5). The handle table is forwarded by every minor collection, not
-registered with `GC_add_roots` (§EM1).
+registered with `GC_add_roots` (§EM1). A library is declared by
+`runtime = "host"` and exports the values its one module exposes, each of one
+type with no `Task`, `Source` or `Process.Id` in it (D619, built as D621–D623,
+§EM15).
 
 ### Layer 0 — lifecycle, and D20's global lock
 

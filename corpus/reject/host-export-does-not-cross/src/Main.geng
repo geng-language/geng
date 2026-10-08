@@ -1,0 +1,42 @@
+module Main exposing (add1, firstField, identity, later, sumAll, sumInts)
+
+{-| D619: a `native` application with `runtime = "host"` is a library, and the
+values its module exposes are its exports, each one C function. A C function has
+one signature, so `identity`, `sumAll` and `firstField`'s open record are
+refused, each by the variable that makes it more than one; `sumAll` is named
+with its class, as the `beam` refusal names it (D400). D620: a library runs no
+scheduler, so `later`'s `Task` is refused too. `add1` and `sumInts`, the
+wrapper the report suggests, are exposed beside them and are not.
+-}
+
+import Task exposing (Task)
+
+
+add1 : Int -> Int
+add1 n =
+    n + 1
+
+
+identity : a -> a
+identity x =
+    x
+
+
+sumAll : Num a => Array a -> a
+sumAll xs =
+    Array.foldl (+) (fromInt 0) xs
+
+
+sumInts : Array Int -> Int
+sumInts xs =
+    sumAll xs
+
+
+firstField : { r | x : Int } -> Int
+firstField r =
+    r.x
+
+
+later : Int -> Task Never Int
+later n =
+    Task.succeed n

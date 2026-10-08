@@ -531,6 +531,9 @@ program options low =
             Low.EntryNone why ->
                 Just why
 
+            Low.EntryLibrary _ ->
+                Just "a library for runtime = \"host\", which has no main"
+
             _ ->
                 Nothing
     , polymorphicPrims = polymorphic found.prims
@@ -2408,3 +2411,6 @@ entry e =
 
         Low.EntryNone why ->
             "/* no entry: " ++ why ++ " */\n"
+
+        Low.EntryLibrary exports ->
+            "/* no entry: a library, whose exports are " ++ String.join ", " exports ++ " */\n"

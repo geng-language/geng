@@ -1,5 +1,6 @@
 module Geng.C.Build exposing
     ( File
+    , Linked
     , generate
     , isCore
     , link
@@ -16,7 +17,7 @@ when `Terminal.Native` exists (§NA16 step 5) — and a rule that held in one an
 not the other would be a rule the corpus does not state. It reads and writes
 nothing, which keeps the package's `runtime = "any"` honest.
 
-@docs File, programFile, isCore, link, linkFrom, generate
+@docs File, Linked, programFile, isCore, link, linkFrom, generate
 
 -}
 
@@ -47,9 +48,19 @@ isCore name =
     String.endsWith ".corepb" name
 
 
+{-| A link, and whether it is a library: an application whose runtime is
+`host` (`docs/m3-embed.md` D619), whose roots are the values its module
+exposes and which has no `main()`.
+-}
+type alias Linked =
+    { program : Link.Program
+    , library : Bool
+    }
+
+
 {-| The link from the roots the program file names, for the `c` extern
 language. -}
-link : Array File -> Result String Link.Program
+link : Array File -> Result String Linked
 link files =
     Result.andThen
         (\ms ->
@@ -57,7 +68,12 @@ link files =
                 Just found ->
                     Wire.readProgram found.value.data
                         |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
-                        |> Result.map (\p -> linked ms (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots))
+                        |> Result.map
+                            (\p ->
+                                { program = linked ms (Array.map (\r -> { home = { package = r.package, module_ = r.module_ }, name = r.name }) p.roots)
+                                , library = p.runtime == Core.RuntimeHost
+                                }
+                            )
 
                 Nothing ->
                     Err (programFile ++ ": a stage directory has one and this has none")
@@ -69,13 +85,13 @@ link files =
 programs are rooted at a value, since there is no runtime to run a `main`
 with until §NA16's sixth step. The package is whichever holds the module.
 -}
-linkFrom : { module_ : String, name : String } -> Array File -> Result String Link.Program
+linkFrom : { module_ : String, name : String } -> Array File -> Result String Linked
 linkFrom root files =
     Result.andThen
         (\ms ->
             when Array.findFirst (\m -> m.name.module_ == root.module_) ms is
                 Just found ->
-                    Ok (linked ms [ { home = found.value.name, name = root.name } ])
+                    Ok { program = linked ms [ { home = found.value.name, name = root.name } ], library = False }
 
                 Nothing ->
                     Err ("no module " ++ root.module_ ++ " in the stage")
@@ -111,11 +127,11 @@ A program it cannot lower in full is printed not at all, for the BEAM
 backend's reason: a half program that compiles is worse than one that does
 not.
 -}
-generate : Print.Options -> Link.Program -> Result String Print.Output
-generate options program =
+generate : Print.Options -> Linked -> Result String Print.Output
+generate options built =
     let
         low =
-            Low.lower program
+            Low.lower { library = built.library } built.program
 
         cannot =
             Low.cannots low

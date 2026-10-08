@@ -138,6 +138,9 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/negative-literal-pattern` | D86; `syntax.md` S5; `m1b-int.md` §I20 | rejected by both parsers, error text recorded |
 | `reject/binding-used-at-two-widths` | D157; `classes.md` §0.3; `m1b-classes.md` §G50 | skipped on stock — needs D2's types |
 | `reject/dependency-missing-import` | `m2-beam-toptier.md` §TT37; `docs/upstream/compiler-dependency-failure-says-nothing.md` | skipped on stock (`task-main`); stock rejects it as `example/lib 1.0.0` and an empty note, naming no module |
+| `reject/host-export-does-not-cross` | D619, D620, D623; `ffi.md` F2; `m3-embed.md` §EM15 | skipped on stock (`classes`, `toolchain-core`); a library's export with a type variable, a constraint, an open record or a `Task`, each named, and the wrapper beside them accepted |
+| `reject/host-main` | D619, D622; `portable-core.md` P8 | skipped on stock (`toolchain-core`); a library has no `main`, refused at the `main` |
+| `reject/host-nothing-to-export` | D619, D622 | skipped on stock (`toolchain-core`); a library whose module exposes no value |
 | `accept/bytes-decode-fail` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.fail` throws past `decode` and the program dies printing nothing, exit 0. Reported in `docs/upstream/core-bytes-decode-fail-crashes.md`, not yet filed |
 | `accept/bytes-decode-slice-bounds` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.bytes` on a slice reads on into the parent's bytes. Reported in `docs/upstream/core-bytes-decode-bytes-reads-past-its-input.md`, not yet filed |
 | `accept/bytes-flatten-slices` | D179, D177; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.flatten` copies a slice from the start of its buffer; [core#137](https://github.com/gren-lang/core/issues/137) |

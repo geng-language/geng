@@ -140,10 +140,12 @@ SUITES = [
     # 436 the same day: a direction control written as itself is refused in a
     # string, a multi-line string, a char and two kinds of comment, and its
     # escape, a right-to-left mark and Hebrew letters are not (D604).
+    # 437 since 2026-10-08: `host` is a platform, compatible with `common` and
+    # not with `node` (D621, m3-embed.md §EM15).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 436, "failed": 0})],
+        [Run("Main", {"passed": 437, "failed": 0})],
         beam=True,
     ),
     Suite(

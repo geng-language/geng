@@ -1,7 +1,9 @@
 # M3 · The embedding ABI: a survey
 
 Status: **survey, written 2026-10-08, before any code; §EM12's questions
-decided the same day (§EM12.1, D615–D620), and a Python host added (§EM14).**
+decided the same day (§EM12.1, D615–D620), and a Python host added (§EM14).
+§EM13's first step, the compiler's side, built the same day (§EM15,
+D621–D623).**
 This is `m3-native.md` §NA16's tenth step, the last: "the embedding ABI, a
 survey first, with D19 on a host's thread prototyped before anything is built
 on it". Every figure was measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16
@@ -531,4 +533,112 @@ answer, not a crash.
 The gcc build is the same C under another compiler. `churn 4000000` took
 0.223 s where clang's took 0.188, as `m3-native.md` §NA32 found gcc slower
 elsewhere. A call costs the same: 26 ns from C and 45 from Go.
+
+## EM15 · Step 1 built: the compiler's side (D621–D623)
+
+Built 2026-10-08: §EM13's first step. A `native` application can say
+`runtime = "host"`, and `geng make Lib --output=libx.so` then checks,
+lowers and links the library. It stops after the link with `A NATIVE LIBRARY
+IS NOT BUILT YET`, since writing the `.so` and its header is step 3.
+Nothing in the runtime moved.
+
+### D621 · `host` is a platform of its own, down to the wire
+
+`Compiler.Runtime.toPlatform` answers `Platform.Host` for `host`. It does not
+answer `Common`, the way `beam` and `os` are told `node`. That was the other
+way, and it would have touched less, but the backend answers a `host` build
+differently in three places: its roots, the gate on them, and Low's entry. A
+`common` build has no roots but a `main`, and that is what a `js` build of a
+library for JavaScript is. So the name runs the whole way:
+
+- `compiler-common`: `Compiler.Platform.Host`, and `Runtime.built` ends in
+  `host`. `builtNames` reads "any, browser, node, beam, os and host", which no
+  recording quoted.
+- The fork's `Gren.Platform.Host`, binary code 3, and `Core.Whole.Host`.
+- The wire's `RUNTIME_HOST = 3`. It is a value no earlier writer wrote, so
+  the schema stays version 7, as D544's tag 16 kept it. `Geng.Core.V7` is
+  regenerated, and `Geng.Core` and both readers carry it.
+- `geng run` of a `host` project answers `NOT AN APPLICATION`, as it does for
+  `any`.
+
+`runtimesFor "native"` already listed `host`, and `js`'s row does not, so a
+`js` application that says `host` is refused at its manifest by the table
+D405 wrote.
+
+### D622 · A library is one module, rooted at what it exposes
+
+`Generate.coreRoots` roots the exposed values of the module a `host` build
+names, as it roots every named module's on the `beam` (D399). `Make.hostBuild`
+refuses three things before anything is emitted:
+
+- **Two modules**: `A LIBRARY IS ONE MODULE`. Two would be two sets of names
+  in one header, with nothing to say which module a name came from. D619
+  says one module.
+- **A module that exposes no value**: `NOTHING TO EXPORT`, as
+  `beam-nothing-to-call` is refused on the `beam`.
+- **A `main`**, which `Nitpick.Main` refuses at the `main` itself, as `MAIN
+  IN A LIBRARY`. That comes from a new answer of `Core.Lower.Module.mainOf`,
+  `MainOnHost`. A `main` with a good `os` type is refused by what it is, not
+  as a type nothing runs, which is what `common`'s `BAD MAIN TYPE` would
+  have said, with an empty list of types it knows.
+
+**An export is kept whole by being a root.** §EM5's prototype made each
+export recursive on a value no caller passes, because the inliner put them
+into `main` and the link left no function behind. The inliner was never the
+problem. Rooted, the link keeps the binding, whatever the passes inlined
+into other callers. The survey's six exports, written plainly in a `host`
+module (`add1`, `fib`, `greet`, `applyTwice`, a `Dict` constant `table`, and
+`lookup` answering a `Maybe`), each came out of `packages/c-backend` as a C
+function or a static slot of its own, with the C signature its type gives:
+`int32_t g_app__Lib__add1(void *, int32_t)`,
+`void *g_app__Lib__lookup(void *, void *, void *)`, and
+`void *g_app__Lib__table(void)` for the constant.
+
+`Geng.C.Build.link` reads the program file's runtime and answers a `Linked`:
+the program, and whether it is a library. `Low.lower` takes that, and a
+library's entry is `EntryLibrary`, the C names of its exports. `Print` writes
+no `main()` for it, and its `noEntry` says why, which is what
+`Terminal.Native` refuses on. The spike's value roots (`--root=Main.answer`)
+are `library = False` and print as before.
+
+### D623 · What may cross: one type, and nothing that needs a scheduler
+
+`Generate.checkRoots` asks a `host` build's roots their declared types, from
+the front end's Core, as it asks a `beam` build's about constraints (D400).
+An export is refused, by name and with every reason it has, when its type
+holds:
+
+- **a type variable**, an open record's row among them. F2 gives each type
+  one C shape, and a variable has none. A constrained variable is named once,
+  with its classes.
+- **a `Task`, a `Source` or a `Process.Id`**, anywhere in the type: an
+  argument's, a field's, or the answer. A library runs no scheduler (D15,
+  D620), so none of the three is a value anything in it can use.
+
+Everything else crosses: a scalar by value, and the rest as a handle (F2's C
+column). That includes a function, a record, a `Dict`, a `Maybe` and a
+constant. The question is put to the type as written. A custom type whose
+constructor holds a `Task` passes, because what it holds is reached only
+through the accessors step 3's generator writes, and that generator decides
+what each one may hand out.
+
+The report is `EXPORT DOES NOT CROSS`:
+
+```
+    Main.firstField: the type variable r
+    Main.identity: the type variable a
+    Main.later: a Task
+    Main.sumAll: the type variable a, constrained by Num
+```
+
+### What holds it
+
+- `reject/host-export-does-not-cross`, `reject/host-main` and
+  `reject/host-nothing-to-export`, recorded on `geng-hs`. Every fork target
+  refuses them, and stock skips them on `toolchain-core`. `harness/run.py`'s
+  manifest gives a `host` project the tree's packages and no platform
+  package, since `host` reaches `any` alone.
+- `A LIBRARY IS ONE MODULE` has no case, because a case names one root
+  module. It was run by hand.
+- The fork's 419 tests, and the gates listed in the commit.
 

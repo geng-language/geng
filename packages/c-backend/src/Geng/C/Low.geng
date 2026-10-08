@@ -277,10 +277,13 @@ type alias Group =
 {-| What `main()` does. `EntryMain` is a program's `main`, which the runtime
 runs as a `Task` (§NA16 step 6). The other three print a root that is a value:
 the spike's programs are rooted at an `answer`, since they have to run before
-there is a runtime to run a `Task` with.
+there is a runtime to run a `Task` with. `EntryLibrary` is a library for
+`runtime = "host"` (`docs/m3-embed.md` D619), which has no `main()`: its roots
+are its exports, each a function or a static slot by its C name.
 -}
 type Entry
     = EntryMain String
+    | EntryLibrary (Array String)
     | EntryInt String
     | EntryFloat String
     | EntryString String
@@ -861,10 +864,11 @@ bindLocal name local ctx =
 {-| A linked program, lowered from its first root.
 
 A root that is a `main` is run by the runtime; a root that is a value is
-printed, which is what the spike's programs are.
+printed, which is what the spike's programs are. A library (`how.library`,
+`runtime = "host"`) has every root lowered as any binding is and no `main()`.
 -}
-lower : Link.Program -> Program
-lower program =
+lower : { library : Bool } -> Link.Program -> Program
+lower how program =
     let
         t =
             tables program
@@ -926,6 +930,13 @@ lower program =
             Array.first program.roots
 
         entry =
+            if how.library then
+                EntryLibrary (Array.map globalName program.roots)
+
+            else
+                programEntry
+
+        programEntry =
             when root is
                 Nothing ->
                     EntryNone "a program with no root"

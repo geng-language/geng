@@ -6857,6 +6857,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and a 3.14 through `ctypes`, and every check passes. A Python binding
       must turn a callback's exception into `GENG_CRASH`. Next is §EM13's
       step 1, the compiler's side.*
+      *Step 1 built 2026-10-08 (§EM15, D621–D623): `runtime = "host"`
+      reaches the wire as `RUNTIME_HOST`, a library's roots are the exposed
+      values of its one module, kept whole by being roots, and an export with
+      a type variable or a `Task`, `Source` or `Process.Id` is refused by
+      name. The build stops after the link. Next is step 2, the runtime's
+      side.*
 - [ ] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does

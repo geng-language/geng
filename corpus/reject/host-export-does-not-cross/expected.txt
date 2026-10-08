@@ -1,0 +1,19 @@
+-- EXPORT DOES NOT CROSS -------------------------------------------------------
+
+This application's runtime is host, so it is a library, and every value the
+module it is built from exposes is exported for C, Go or Python to call by its
+name. These have types that cannot cross:
+
+    Main.firstField: the type variable r
+    Main.identity: the type variable a
+    Main.later: a Task
+    Main.sumAll: the type variable a, constrained by Num
+
+An export is one C function, so its type is one type, with no type variable and
+no constraint: expose a wrapper at one type instead, such as `sumInts : Array
+Int -> Int` for `sumAll : Num a => Array a -> a`. And a library runs no
+scheduler, so no Task, Source or Process.Id crosses: the host acts, and Geng
+computes (m3-embed.md D619, D620).
+
+
+Success!

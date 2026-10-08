@@ -752,9 +752,14 @@ class GengHaskell(GrenJsTarget):
         # package instead, `node`'s counterpart (D406).
         # A `native` project runs on `os` (`docs/m3-native.md` §NA20), which
         # reaches neither `node` nor `beam`; `os`'s stopgap package stands
-        # where they do (§NA27).
+        # where they do (§NA27). A `native` project on `host` is a library
+        # (`docs/m3-embed.md` D619), and `host` reaches `any` alone, so its
+        # shell is the tree's packages and nothing for a platform.
         target = (application or {}).get("target")
-        if target == "beam":
+        if target == "native" and (application or {}).get("runtime") == "host":
+            shell = {**LOCAL_PACKAGES}
+            runtime = "host"
+        elif target == "beam":
             shell = {BEAM_PLATFORM_NAME: BEAM_PLATFORM, **LOCAL_PACKAGES}
             runtime = "beam"
         elif target == "native":

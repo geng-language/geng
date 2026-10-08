@@ -1,0 +1,22 @@
+module Main exposing (Shape(..))
+
+{-| D619: a library's exports are the values its module exposes. This one
+exposes a type and its constructors and no value, so the library would have
+nothing for C to call, and is refused as `reject/beam-nothing-to-call` is on
+the `beam` target.
+-}
+
+
+type Shape
+    = Circle Float
+    | Square
+
+
+area : Shape -> Float
+area shape =
+    when shape is
+        Circle r ->
+            3 * r * r
+
+        Square ->
+            1
