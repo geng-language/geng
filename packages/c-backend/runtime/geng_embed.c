@@ -18,7 +18,10 @@
  * leaves the heap half done, and the library answers GENG_UNUSABLE from then
  * on. The slow path is not begun with less than 256 KB of the stack left, so a
  * recursion that allocates on every frame finds that limit before it finds the
- * guard inside a collection, and is an ordinary crash (§EM6). */
+ * guard inside a collection, and is an ordinary crash (§EM6).
+ *
+ * D636: a fork waits for a call whose Geng code is running, so that a child
+ * is not handed D20's lock held by a thread it has not got (FORK, below). */
 
 #define _GNU_SOURCE
 
@@ -33,6 +36,7 @@
 #include <gc.h>
 #include <gc/gc_mark.h>
 #include <pthread.h>
+#include <sched.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdio.h>
@@ -74,6 +78,9 @@ static pthread_mutex_t entry_lock = PTHREAD_MUTEX_INITIALIZER;
 /* This thread is inside a call: a call from it, from a host's function the
  * call called back, is reentrant (D20). */
 static __thread int holding;
+/* The call holding the lock is suspended in a host's function, its Geng code
+ * stopped behind it (D636). */
+static int in_host;
 
 static void set_error(const char *before, const char *where, const char *message, int length) {
     int n = snprintf(last_error, sizeof last_error, "%s%s%s%.*s", before, where, *where ? ": " : "", length, message);
@@ -316,7 +323,9 @@ void geng_embed_on_host(geng_embed_job job, void *arg) {
     /* Below the host's red zone. A crash in the host's function is the
      * host's: Geng is not running while it runs. */
     inside = 0;
+    __atomic_store_n(&in_host, 1, __ATOMIC_RELEASE);
     geng_embed_switch(&hop_back, frame_at((char *) host_sp - 512, on_host_stack));
+    __atomic_store_n(&in_host, 0, __ATOMIC_RELAXED);
     inside = 1;
 }
 
@@ -349,6 +358,53 @@ geng_status geng_embed_read(geng_embed_job job, void *arg) {
     return geng_embed_enter(job, arg);
 }
 
+/* FORK (D636). A child has only the thread that forked, so a lock another
+ * thread held at the fork is never released in it. Before a fork this waits
+ * for the lock, which a call whose Geng code is running gives up when it ends:
+ * Geng code waits on nothing. It does not wait on a call suspended in a host's
+ * function, which may be waiting on the forking thread itself (Python's GIL,
+ * which os.fork holds, or another library's lock): that call is lost to the
+ * child, whose library is then GENG_UNUSABLE, since its heap may hold what
+ * the call left half built. A fork from inside a host's function is the
+ * holder's own, and its child goes on with the call. */
+
+enum { FORK_NONE, FORK_LOCKED, FORK_LOST };
+static __thread int fork_state;
+
+static void before_fork(void) {
+    fork_state = FORK_NONE;
+    if (holding) return;
+    for (;;) {
+        if (pthread_mutex_trylock(&entry_lock) == 0) {
+            fork_state = FORK_LOCKED;
+            return;
+        }
+        if (__atomic_load_n(&in_host, __ATOMIC_ACQUIRE)) {
+            fork_state = FORK_LOST;
+            return;
+        }
+        sched_yield();
+    }
+}
+
+static void after_fork_parent(void) {
+    if (fork_state == FORK_LOCKED) pthread_mutex_unlock(&entry_lock);
+}
+
+static void after_fork_child(void) {
+    if (fork_state == FORK_LOCKED) {
+        pthread_mutex_unlock(&entry_lock);
+    } else if (fork_state == FORK_LOST) {
+        pthread_mutex_init(&entry_lock, NULL);
+        in_host = 0;
+        if (initialized && !unusable) {
+            unusable = 1;
+            static const char why[] = "the process was forked while another thread's call was suspended in a host function, and the call did not come with it";
+            set_error("the library is unusable in this process: ", "", why, (int) sizeof why - 1);
+        }
+    }
+}
+
 /* LAYER 0 */
 
 /* Boehm's warnings would be the host's stderr, which is not the library's to
@@ -377,6 +433,9 @@ GENG_API geng_status GENG_EXPORT(init)(void) {
             stack_low = mapped + GUARD;
             stack_high = stack_low + size;
             install_fault_handler();
+            /* The library is linked -z nodelete, for the fault handler's sake,
+             * so the handlers are never left pointing at unmapped code. */
+            pthread_atfork(before_fork, after_fork_parent, after_fork_child);
             holding = 1;
             status = on_library_stack(start, NULL);
             holding = 0;

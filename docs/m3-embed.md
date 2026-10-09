@@ -9,7 +9,9 @@ make` writes a library and its header, with every export but a record's or a
 custom type's insides reachable; §EM17.4's questions decided (§EM17.5,
 D630–D633) and its second part built (§EM18). The fourth, the gate, built
 the same day (§EM19, D634), found that a borrowed String could move under a
-threaded host, which D635 fixes: `harness/embed.py`.**
+threaded host, which D635 fixes: `harness/embed.py`. A Python host against
+the generated library found a forked child waiting forever on D20's lock,
+which D636 fixes (§EM20).**
 This is `m3-native.md` §NA16's tenth step, the last: "the embedding ABI, a
 survey first, with D19 on a host's thread prototyped before anything is built
 on it". Every figure was measured on Linux 6.8.0 and an AMD Ryzen 7 8845HS (16
@@ -1262,7 +1264,7 @@ Each case is built twice and its output held to `expected.txt` five times:
 |---|---|---|
 | UBSan | `host once` | one call, written out |
 | UBSan | `host threads 4 25` | then 4 threads, 25 calls each |
-| UBSan | `host fork` | then a call in a forked child, and one in the parent after it |
+| UBSan | `host fork` | then a call in a forked child, and one in the parent after it; since D636, 8 children forked while 4 threads call (§EM20) |
 | UBSan | `gohost 8 10` | 8 goroutines, 10 calls each, `GOGC=1` and `runtime.GC()` every 8th |
 | `GENG_GC_STRESS=1000` | `host threads 4 10` | the nursery collected every 250 allocations |
 
@@ -1347,3 +1349,118 @@ system's compiler against the system's glibc, which would be a third build of
 every case, and the `ctypes` signatures it uses are written by hand. A crash
 inside a corpus case is not tested, since no pure case crashes; `generated`'s
 hosts test it.
+
+## EM20 · The Python host against the generated library (D636)
+
+§EM18 and §EM19 left the Python host (§EM14) where it was: written by hand
+against the prototype, and run against neither the generated library nor the
+gate. `bench/embed/generated/pyhost.py` is a second Python host, for `embed.py
+generated system`'s library. It types every function from `gen.h` with a few
+regular expressions, as a binding generator would, so nothing in it names a
+signature by hand. It was run under the system's Python 3.12.3 and the nix
+store's 3.14.7, and its modes are:
+
+| mode | what it does | result |
+|---|---|---|
+| `check` | most of `generated/host.c`'s checks, from Python: every kind of export, maker, reader and caller, statuses, a host function that reenters, calls `gc.collect()`, or reads and releases its String (D633) | ok on both |
+| `raises` | a host function that raises a Python exception, and the status the call answers | below |
+| `answers` | a host function answering a `Dict` where a `String` is asked for, a released handle, 0, a handle never made, or nothing | each `GENG_CRASH`, "answered a handle that is not one of its type"; the library answers after |
+| `borrow 8 2000` | 8 threads: borrow a String, call `build` three times with the GIL let go, then read what was lent (D635) | ok on both, 0.7 s |
+| `hoard N WAY` | N answers of `greet` released, kept, or kept and lent | below |
+| `finalizers 200` | 4 threads making handles whose `__del__` releases them, collected inside host functions on other threads | 16,000 releases, all `GENG_OK` |
+| `forkthreads N` | `os.fork` N times while 4 threads call, and once while a call waits in a host function | below |
+
+### What it found
+
+**A child forked while another thread was inside a call waited forever.**
+`forkthreads 20` lost 12 of its 20 children: each was blocked in `futex` on
+`libgen.so`+0x32be0, which is `entry_lock`. A child has only the thread that
+forked, so D20's lock, held at the fork by a thread the child has not got, is
+never released in it. The gate's `host fork` forked from a host with no other
+thread, so it never met this. A Python program meets it whenever it starts
+`multiprocessing` workers by fork, which was Linux's default until 3.14, while
+another thread calls. `harness/embed/host.c` does it too now (below), and
+before the fix every one of the 15 `string` cases failed on it.
+
+**A host function that raises answers no status in particular.** §EM14 saw
+`applyTwice` answer `GENG_OK` with the answer never written. Against the
+generated library both Pythons answered `GENG_CRASH`, 300 times out of 300,
+with `fn1_Int_Int_call` and `retitle` alike. CPython does not write a
+callback's result when it raises, so the status is whatever libffi's return
+slot held: the prototype's happened to be 0 and the generated library's is
+not. §EM14's rule stands, for this reason rather than its own: a binding
+catches every exception in a host function and answers `GENG_CRASH`.
+`KeyboardInterrupt` is one, since a signal's Python handler runs inside a
+host function, the only Python code that runs while a call does.
+
+**`ctypes` truncates an `int` to a parameter's type.** `add1(2**40 + 5)`
+answers 6, and `next(2**32 + 1)` is `next Green`, past the check that refuses
+a tag the type has not got. A binding checks the range itself.
+
+**A lent String costs every minor collection until its release.** D635 pins
+each one, and the chunk its bytes are in, at every minor collection, so a
+collection's work grows with the Strings lent, and a host that keeps many lent
+does quadratic work. `hoard 1000000` makes a million `greet` answers and
+releases them, keeps them, or keeps them and lends their bytes (times
+cumulative at each quarter, system Python):
+
+| the answers | 250,000 | 500,000 | 750,000 | 1,000,000 | peak RSS |
+|---|---|---|---|---|---|
+| released | 0.28 s | 0.57 | 0.85 | 1.14 | 18 MB |
+| kept | 0.25 | 0.51 | 0.76 | 1.01 | 122 MB |
+| kept and lent | 0.87 | 2.33 | 4.37 | 6.90 | 401 MB |
+
+`hoard 10000 lend` takes 0.02 s. A binding that hands out a
+String's bytes without copying them, as a `memoryview`, would meet it. This
+is recorded and not changed (`open-items.md`).
+
+### D636 · A fork waits for a call whose Geng code is running
+
+`geng_embed.c` registers `pthread_atfork` handlers at `init`; a library is
+linked `-z nodelete` (D629), so they never outlive its code. Before a fork,
+the forking thread waits for D20's lock, taking it if no call is running; a
+call whose Geng code runs gives it up when it ends, since Geng code waits on
+nothing. It does not wait on a call suspended in a host function, marked by a
+flag `geng_embed_on_host` sets and clears: that function may be waiting on the forking thread itself, for
+Python's GIL, which `os.fork` holds, or for another library's lock, whose
+handler ran first. So a fork ends in one of three ways:
+
+- **The lock taken:** no call was running, so the child's heap is whole, and
+  both the parent and the child release the lock.
+- **The forking thread's own call:** a fork from inside a host function. The
+  child goes on with the call, holding the lock as the parent does.
+- **Another thread's call, suspended in a host function:** that call is not
+  in the child, and its Geng code may have left an object half built, an
+  `Array.map`'s array half filled for one. The child's lock is made afresh and
+  its library is `GENG_UNUSABLE`, with `last_error` saying it was forked while
+  another thread's call was suspended in a host function. Nothing waits or
+  hangs.
+
+A fork waits for as long as the running call's Geng code runs. Neither a call
+nor a host function costs more: the flag is a store on each side of the switch
+to the host, and the prototype's `host time` against the runtime's own files,
+six runs each before and after, has `add1` at 24–28 and 25–27 ns and
+`applyTwice` with a host function at 60–62 and 59–63.
+
+### What holds it
+
+- `harness/embed/host.c`'s `fork`, every case: after the child forked
+  alone, 8 children forked 2 ms apart while 4 threads call, each held to the
+  first call's bytes, and one still waiting after 20 seconds a failure.
+  Without D636, 15 of the 15 `string` cases failed on it; with it, they pass.
+- `bench/embed/generated/host.c`: a child forked while another thread's
+  call waits in a host function answers `GENG_UNUSABLE` and the reason, and
+  the parent's call then answers; and a host function that forks has a child
+  that finishes the call and calls again. Built against the runtime without
+  D636, the first fails.
+- `pyhost.py forkthreads 200` on both Pythons: no child hung, and the child
+  forked while a call waits in a Python host function answers
+  `GENG_UNUSABLE`. A `multiprocessing` pool of four started by fork, twenty
+  times while 4 threads call, answered 160 of 160.
+
+### Not built
+
+`pyhost.py` is not in the gate, for §EM19's reason: the system's Python needs
+the library built by the system's compiler. A fork that `posix_spawn` or
+`vfork` makes runs no handlers, and needs none, since the child calls nothing
+before `exec`.

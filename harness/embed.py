@@ -27,7 +27,8 @@ Each case is built twice and its output held to `expected.txt` five times:
     -----------------  ------------------  ---------------------------------
     UBSan              host once           one call, written out
     UBSan              host threads 4 25   then 4 threads, 25 calls each
-    UBSan              host fork           then again in a forked child
+    UBSan              host fork           then again in a forked child, and
+                                           in 8 forked while 4 threads call
     UBSan              gohost 8 10         8 goroutines, 10 calls each, with
                                            GOGC=1 and a collection every 8
     GENG_GC_STRESS     host threads 4 10   the nursery collected every 250

@@ -7,7 +7,9 @@
  *     ./host threads N ROUNDS     the call first, written out, then N threads
  *                                 each making it ROUNDS times
  *     ./host fork                 the call first, written out, then again in
- *                                 a forked child and in the parent after it
+ *                                 a forked child and in the parent after it,
+ *                                 then in 8 children forked while 4 threads
+ *                                 call (D636)
  *
  * Every call after the first must answer the first's bytes, read after
  * another call made while they are lent. A status that is
@@ -17,10 +19,12 @@
 #include "corpus.h"
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static uint8_t *first;
@@ -103,6 +107,34 @@ static void *thread(void *arg) {
     return NULL;
 }
 
+static volatile int stop;
+
+static void *until_stopped(void *arg) {
+    (void) arg;
+    while (!stop)
+        if (again("a thread calling while the parent forks")) return (void *) 1;
+    return NULL;
+}
+
+/* A child's call, which must answer as the parent's: a child that is killed
+ * by its alarm has waited on a lock no thread of its own holds (D636). */
+static int forked(const char *where) {
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(20);
+        _exit(again(where));
+    }
+    int how;
+    if (waitpid(child, &how, 0) != child || !WIFEXITED(how) || WEXITSTATUS(how) != 0) {
+        if (WIFSIGNALED(how) && WTERMSIG(how) == SIGALRM)
+            fprintf(stderr, "%s: still waiting after 20 seconds\n", where);
+        else
+            fprintf(stderr, "%s did not exit 0\n", where);
+        return 1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const char *mode = argc > 1 ? argv[1] : "once";
     geng_status status = corpus_init();
@@ -130,14 +162,21 @@ int main(int argc, char **argv) {
         return failed;
     }
     if (strcmp(mode, "fork") == 0) {
-        pid_t child = fork();
-        if (child == 0) _exit(again("the forked child"));
-        int how;
-        if (waitpid(child, &how, 0) != child || !WIFEXITED(how) || WEXITSTATUS(how) != 0) {
-            fprintf(stderr, "the forked child did not exit 0\n");
-            return 1;
+        if (forked("the forked child") || again("the parent after the fork")) return 1;
+        pthread_t threads[4];
+        for (int i = 0; i < 4; i++) pthread_create(&threads[i], NULL, until_stopped, NULL);
+        int failed = 0;
+        for (int i = 0; i < 8 && !failed; i++) {
+            nanosleep(&(struct timespec){0, 2000000}, NULL);
+            failed = forked("a child forked while 4 threads call");
         }
-        return again("the parent after the fork");
+        stop = 1;
+        for (int i = 0; i < 4; i++) {
+            void *answer;
+            pthread_join(threads[i], &answer);
+            failed |= answer != NULL;
+        }
+        return failed;
     }
     fprintf(stderr, "usage: host once | threads N ROUNDS | fork\n");
     return 2;

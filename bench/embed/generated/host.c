@@ -1,10 +1,16 @@
 /* A C host for the generated library (bench/embed/generated, docs/m3-embed.md
  * §EM17, §EM18): every export, every status, and every maker, reader and
  * caller the header has. */
+#define _GNU_SOURCE
+
 #include "gen.h"
 
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 static int failed = 0;
 
@@ -73,6 +79,46 @@ static geng_status reads_inside(void *ctx, int32_t n, int32_t *out) {
     if (gen_Item_Named_label(item, &label) != GENG_OK || gen_release(label) != GENG_OK) return GENG_CRASH;
     if (gen_Item_Plain_0(item, &tag) != GENG_TYPE_ERROR) return GENG_CRASH;
     *out = n + count;
+    return GENG_OK;
+}
+
+/* D636: a host function that says it has been entered, and then waits to be
+ * let go, so that another thread forks while its call is suspended. */
+static int entered[2], let_go[2];
+
+static geng_status waits(void *ctx, int32_t n, int32_t *out) {
+    (void) ctx;
+    char c = 0;
+    if (write(entered[1], &c, 1) != 1 || read(let_go[0], &c, 1) != 1) return GENG_CRASH;
+    *out = n + 1;
+    return GENG_OK;
+}
+
+static void *calls_waits(void *arg) {
+    static int32_t answer;
+    geng_handle f;
+    if (gen_fn1_Int_Int_new(waits, NULL, &f) != GENG_OK) return (void *) 1;
+    /* applyTwice: the first application waits, the second is let go too. */
+    geng_status s = gen_applyTwice(f, 1, &answer);
+    *(geng_status *) arg = s;
+    return answer == 3 ? NULL : (void *) 1;
+}
+
+/* D636: a host function that forks from inside the call, the first time. The
+ * child goes on with the call; the parent waits for it here. */
+static pid_t parent;
+
+static geng_status forks(void *ctx, int32_t n, int32_t *out) {
+    int *count = ctx;
+    if ((*count)++ == 0) {
+        pid_t child = fork();
+        if (child < 0) return GENG_CRASH;
+        if (child > 0) {
+            int how;
+            if (waitpid(child, &how, 0) != child || !WIFEXITED(how) || WEXITSTATUS(how) != 0) return GENG_CRASH;
+        }
+    }
+    *out = n * 2;
     return GENG_OK;
 }
 
@@ -216,6 +262,39 @@ int main(void) {
     CHECK(gen_measure(counter, string("four"), &i) == GENG_OK && i == 9 && counted == 2, "measure: a host function reads its String");
     CHECK(gen_item(6, &item) == GENG_OK && gen_fn1_Int_Int_new(reads_inside, &item, &inside) == GENG_OK, "reads_inside");
     CHECK(gen_applyTwice(inside, 1, &i) == GENG_OK && i == 13, "a host function reads a Named's tag and fields");
+
+    /* D636: a fork while another thread's call is suspended in a host
+     * function: the call is lost to the child, which is GENG_UNUSABLE. */
+    geng_status waited = GENG_CRASH;
+    pthread_t waiter;
+    char byte = 0;
+    CHECK(pipe(entered) == 0 && pipe(let_go) == 0, "pipes");
+    CHECK(pthread_create(&waiter, NULL, calls_waits, &waited) == 0, "a thread calling a host function that waits");
+    CHECK(read(entered[0], &byte, 1) == 1, "the host function entered");
+    pid_t child = fork();
+    if (child == 0) {
+        alarm(20);
+        const char *m;
+        size_t n;
+        int ok = gen_add1(1, &i) == GENG_UNUSABLE;
+        gen_last_error(&m, &n);
+        _exit(ok && memmem(m, n, "forked", 6) != NULL ? 0 : 1);
+    }
+    int how;
+    CHECK(waitpid(child, &how, 0) == child && WIFEXITED(how) && WEXITSTATUS(how) == 0, "a child forked while another thread's call is in a host function is GENG_UNUSABLE");
+    CHECK(write(let_go[1], &byte, 1) == 1 && read(entered[0], &byte, 1) == 1 && write(let_go[1], &byte, 1) == 1, "the host function let go");
+    void *joined;
+    CHECK(pthread_join(waiter, &joined) == 0 && joined == NULL && waited == GENG_OK, "the parent's suspended call answers");
+    CHECK(gen_add1(1, &i) == GENG_OK && i == 2, "the parent after the fork");
+
+    /* D636: a fork from inside a host function: the child has the call. */
+    int forked = 0;
+    geng_handle forker = 0;
+    parent = getpid();
+    CHECK(gen_fn1_Int_Int_new(forks, &forked, &forker) == GENG_OK, "a host function that forks");
+    geng_status s = gen_applyTwice(forker, 5, &i);
+    if (getpid() != parent) _exit(s == GENG_OK && i == 20 && gen_add1(1, &i) == GENG_OK && i == 2 ? 0 : 1);
+    CHECK(s == GENG_OK && i == 20 && forked == 2, "a fork from inside a host function: the child went on with the call");
 
     printf(failed ? "%d failed\n" : "ok\n", failed);
     return failed != 0;

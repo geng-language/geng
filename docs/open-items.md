@@ -6902,6 +6902,31 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and a borrowed String moved by another thread's call, which D635 fixes
       by pinning a lent String until its release (`ffi.md` F5 amended). The
       Python host is not in it.*
+      *A Python host for the generated library, 2026-10-08 (§EM20, D636):
+      `bench/embed/generated/pyhost.py`, typed from `gen.h`, found a child
+      forked while another thread called waiting forever on D20's lock. A
+      fork now waits for a running call's Geng code, and a child forked while
+      another thread's call is suspended in a host function answers
+      `GENG_UNUSABLE`; the gate's `host fork` forks while 4 threads call. It
+      also measured the cost of lent Strings (item below), and two things a
+      Python binding must do.*
+- [ ] **A String lent to a host costs every minor collection until its
+      release** (`m3-embed.md` §EM20). D635 pins each lent String and its
+      bytes' chunk at every minor collection, so a host keeping many lent
+      does quadratic work: a million `greet` answers kept and lent take
+      6.90 s and 401 MB, kept unlent 1.01 s and 122 MB; 10,000 lent cost
+      0.02 s. Not changed: no host keeps that many lent yet, and a host that
+      copies and releases pays nothing. Revisit if a binding hands out bytes
+      without copying, as a `memoryview` would; a String old enough to be in
+      Boehm is not pinned at all, so promoting a String when it is lent is
+      one way.
+- [ ] **A Python binding** (`m3-embed.md` §EM14, §EM20), when the generator
+      writes one: every host function it hands in catches every exception,
+      `KeyboardInterrupt` among them, and answers `GENG_CRASH`, since a
+      `ctypes` callback that raises answers whatever libffi's return slot
+      held (`GENG_OK` against the prototype, `GENG_CRASH` against the
+      generated library); and every `int` is range-checked before it is
+      passed, since `ctypes` truncates (`add1(2**40 + 5)` is 6).
 - [ ] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does
@@ -7280,6 +7305,17 @@ platforms as they are by then.
         43.4 s to 20.1 s, and peak RSS from 1.0 to 1.3 GB. Below a gigabyte
         it gains nothing and costs memory, so built programs leave it off
         (D599, `m3-sweep.md` §SW12.4).
+      - *Native, a library:* a process forked while another thread's call
+        into the library is suspended in a host function has the library
+        `GENG_UNUSABLE` in the child, and a fork waits for a running call to
+        finish (D636, `m3-embed.md` §EM20). A child that will call the
+        library is forked when no other thread is inside a host function,
+        or started by `spawn`.
+      - *Native, a library:* bytes `string_to_utf8` lends are kept in place
+        until the handle's release, at a cost to every minor collection
+        meanwhile; a host that keeps many Strings lent, rather than copying
+        and releasing, makes the library slower the more it keeps (D635,
+        §EM20).
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

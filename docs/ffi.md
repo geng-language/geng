@@ -688,6 +688,13 @@ entry and releases it on return. A call made from inside a Geng callback returns
 threads it has registered and a Python or Go host will call in from whichever
 thread it likes, which is what makes this mandatory rather than a simplification.
 
+*Added by D636 (`m3-embed.md` §EM20), 2026-10-08: a fork waits for the lock
+while a call's Geng code runs, so a child is never handed it held by a thread
+it has not got. A call suspended in a host function is not waited for, since
+that function may be waiting on the forking thread; it is lost to the child,
+whose library answers `GENG_UNUSABLE`. A fork from inside a host function is
+the call's own, and its child goes on with it.*
+
 ### Layer 1 — generated natural signatures, status-returning
 
 **D21: no exported entry point may abort.** `DESIGN.md` §4.3d noted that
