@@ -1,0 +1,58 @@
+module Probe exposing (run)
+
+{-| A recursion `size` frames deep, by `KIND`: one that allocates nothing, one
+that keeps a young `String` on every frame (`bench/embed`'s `deepAlloc`), and
+one that keeps a young `Array` of one element on every frame.
+
+Each takes the remainder of what the call below answers, since clang turns
+`1 + deep (n - 1)` into a loop, which never runs out of stack.
+-}
+
+
+run : Array String -> Int -> String
+run given size =
+    when Array.get 0 given |> Maybe.withDefault "" is
+        "string" ->
+            String.fromInt (deepString size "")
+
+        "array" ->
+            String.fromInt (deepArray size [ 0 ])
+
+        _ ->
+            String.fromInt (deepNone size 0)
+
+
+deepNone : Int -> Int -> Int
+deepNone n k =
+    if n <= 0 then
+        k
+
+    else
+        modBy 7 (deepNone (n - 1) (k + 1)) + 1
+
+
+deepString : Int -> String -> Int
+deepString n s =
+    if n <= 0 then
+        String.count s
+
+    else
+        modBy 7 (deepString (n - 1) (s ++ "x")) + boolToInt (String.isEmpty s)
+
+
+deepArray : Int -> Array Int -> Int
+deepArray n a =
+    if n <= 0 then
+        Array.length a
+
+    else
+        modBy 7 (deepArray (n - 1) [ n ]) + Array.length a
+
+
+boolToInt : Bool -> Int
+boolToInt b =
+    if b then
+        1
+
+    else
+        0

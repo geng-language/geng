@@ -1957,3 +1957,112 @@ ported suites does.
 `parser-keyword-boundary` and moves `core.String.Parser.Advanced`,
 `core.Unicode.Lookup` and `core.Unicode.Tables` and nothing else, in every
 case that links them; fmt failed on the same goldens and passes with them.
+
+## SW26 · The allocating-recursion cliff, analysed, 2026-10-09
+
+The register's entry from `m3-embed.md` §EM6: natively, `deepAlloc` reached
+8,000,000 frames in 1.45 s and had not reached 16,000,000 after 588 s. The
+cause was inferred there and not verified. This section verifies it, measures
+a prototype fix, and finds a second problem behind the first. Nothing is
+built; the runtime is unchanged.
+
+### The probe
+
+`bench/sweep/probes/depth/alloc-recursion` is the sweep's first `depth`
+probe, native only, since node's stack ends near ten thousand frames. It
+recurses `size` frames deep, keeping on each frame nothing (`none`, the
+control), a young `String` (`string`, `deepAlloc`'s shape: `s ++ "x"`), or a
+young one-element `Array` (`array`). The first version of `string` added
+`String.count s` on every frame, which is linear, and took 89.8 s at 1,000,000
+for that reason alone; it reads `String.isEmpty` now.
+
+On a quiet machine, before any change:
+
+| frames | `none` | `string` | `array` |
+|---:|---:|---:|---:|
+| 1,000,000 | 0.050 s, 18 MB | 0.185 s, 85 MB | 0.187 s, 73 MB |
+| 4,000,000 | 0.088 s, 64 MB | 0.938 s, 365 MB | 0.461 s, 252 MB |
+| 8,000,000 | 0.144 s, 125 MB | 1.718 s, 683 MB | 1.019 s, 511 MB |
+| 16,000,000 | 0.257 s, 247 MB | timeout (60 s) | 2.326 s, 1,045 MB |
+| 32,000,000 | | | more than 120 s |
+
+Outside the sweep, `string` takes 4.24 s at 12,000,000 frames and more than
+120 s at 14,000,000, and a run deep enough to exhaust the 1 GiB stack, at
+100,000,000, had not crashed after 300 s.
+
+### The cause, verified
+
+The inference in §EM6 holds, and the code says why every allocation pays.
+Each frame's young object is pinned, since only the stack points at it, and a
+pinned object is never moved. At 12,000,000 `string` frames the nursery has used
+15,693 of its 16,384 chunks (`GENG_NURSERY_STATS`), and somewhere before
+14,000,000 the pinned objects fill the whole 512 MiB reservation. From then on,
+`alloc_slow` finds no chunk, runs `minor()`, still finds none, and allocates
+old. It leaves the bump pointer unset, so the next allocation takes the same
+path: a minor collection for every allocation, each scanning the whole stack
+and sorting every word in it that points into the nursery.
+
+`perf` over a run at 14,000,000 frames confirms it: all the time is in
+`minor_scan` (31%), the candidates' `qsort` (`msort_with_tmp` 27%,
+`by_address` 9%) and its `memmove` (14%), called from `geng_alloc_slow` under
+`geng_prim_str_append` while the recursion is still going down. `gdb` cannot
+attach here (Yama's `ptrace_scope`); `perf record` of a child can.
+
+### A prototype: once the reservation is full, collect by budget
+
+When pinned objects fill the reservation, the prototype marks the nursery
+full, and every allocation goes old through the path a large object takes. That
+path counts old bytes and runs a minor collection after a budget's worth, as
+D592 does. The flag is cleared by the first collection that frees a chunk.
+About ten lines of `geng.c`; `bench/sweep/probes/depth/alloc-recursion/full.patch`
+holds them, in the form `runtime_patch` takes.
+
+Nothing new is reachable. With the reservation full no young object is made,
+so every young object left is one the last collection pinned. That is the
+state the runtime's existing fallback already allocated old in. The prototype
+only stops it from collecting again at every allocation.
+
+| frames | `string` before | `string` prototype | `array` before | `array` prototype |
+|---:|---:|---:|---:|---:|
+| 8,000,000 | 1.718 s | 1.716 s | 1.019 s | 1.008 s |
+| 16,000,000 | timeout | 4.285 s, 1,390 MB | 2.326 s | 2.323 s |
+| 32,000,000 | | 8.86 s, 6,179 MB | more than 120 s | 4.72 s, 2,041 MB |
+| 100,000,000 | no crash in 300 s | crash in 8.86 s, 6,737 MB | | |
+
+Below the cliff nothing moves; `none` is unchanged at every size. At
+100,000,000 frames the stack-exhausted crash, D19's, arrives in 8.86 s with its
+message ("stack exhausted: the program recursed deeper than its 1 GiB stack")
+and exit 1. The prototype has not been through the gates.
+
+### What it uncovers: Boehm's mark stack overflows behind a deep `String` recursion
+
+Past the cliff, `string` grows a second problem. At 24,000,000 frames
+Boehm's full collections print "Mark stack overflow; current size: 4096
+entries" 5,643 times, and its heap reaches 20.7 GB of address space; at
+32,000,000, 5,707 times and 42.4 GB, with 6.2 GB resident. At 16,000,000 there
+is no overflow and the heap is 144 MB. `array` at 32,000,000 has no overflow
+and a 160 MB heap, and `none` has none at 64,000,000. So it is the deep
+`String` recursion's, behind the nursery: Boehm's mark stack stays at 4,096
+entries while it reports overflowing. Why is not known: neither what pushes
+that many entries, nor why the stack does not grow. Under the current runtime
+nothing reaches that depth in a time anyone waits for, which is why it was
+never seen.
+
+### What the fix would be
+
+1. **The prototype, built** as a decision: a full reservation collects by
+   D592's budget. A `native.py` program with a small reservation
+   (`-DGENG_RESERVE`) would hold it: quadratic before, linear after, in a
+   second rather than at 14,000,000 frames. With the gates, and `geng-c-gc`'s
+   stress, since the full state allocates old with young objects still
+   pinned.
+2. **The mark stack overflow**, surveyed before it is fixed: what Boehm is
+   marking, whether `GC_set_mark_stack_size`-style tuning or the roots this
+   runtime pushes (the nursery's chunks, `N.remembered`, which grows by one
+   entry for every object allocated old while full) are the cause.
+3. **Not now: a larger reservation.** Address space is cheap, and 8 GiB would
+   push the cliff past where a 1 GiB stack ends for these shapes. But a frame
+   can pin any number of bytes, so the full state is still reachable, and 1
+   is needed either way.
+
+The register entry stays open with this section's findings.

@@ -7000,6 +7000,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       Warning: Repeated allocation of very large block` to stderr on the way,
       which a library should send to `GC_set_warn_proc` instead (§EM7);
       *a library's runtime does, since §EM16, and sends them nowhere.*
+      *Analysed 2026-10-09 (`m3-sweep.md` §SW26): verified. Once pinned
+      objects fill the reservation, every allocation runs a minor collection
+      over the whole stack (`perf`: `minor_scan` and its sort). A prototype
+      that collects by D592's budget once the reservation is full takes
+      `string` at 16,000,000 frames from a timeout to 4.29 s, and reaches the
+      stack-exhausted crash in 8.86 s. It uncovers a second problem: past
+      about 20,000,000 frames Boehm's mark stack overflows thousands of times
+      behind a deep `String` recursion and its heap reaches 42 GB of address
+      space. Not built; the prototype and a survey of the overflow wait on
+      Gilbert.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

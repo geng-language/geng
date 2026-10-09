@@ -1,0 +1,12 @@
+# A recursion that keeps something young on every frame, natively (the
+# register's "a recursion that allocates on every frame falls off a cliff",
+# m3-embed.md §EM6): each frame's object is pinned by the stack, so the frames
+# fill the nursery's 512 MiB reservation, and then every allocation ran a minor
+# collection over the whole stack. `none` allocates nothing and is the control.
+# Native only: node's stack ends near ten thousand frames. full.patch is
+# m3-sweep.md §SW26's prototype in runtime_patch's form, taken back out of
+# geng.c; nothing names it, since it stops applying once the fix is built.
+expect = "1"
+sizes = [1000000, 2000000, 16000000]
+targets = ["native"]
+variants = { KIND = ["none", "string", "array"] }
