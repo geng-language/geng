@@ -18,54 +18,54 @@ corpus entry changes colour on its own.
 | `compiler-crashing-program-exits-zero.md` | `gren-lang/compiler` | `accept/int-mod-by-zero` | [compiler#385](https://github.com/gren-lang/compiler/issues/385) |
 | `core-remainder-by-zero-is-nan.md` | `gren-lang/core` | `accept/int-remainder-by-zero` | [core#141](https://github.com/gren-lang/core/issues/141) |
 | `core-pow-negative-exponent.md` | `gren-lang/core` | `accept/pow-negative-exponent` | [core#140](https://github.com/gren-lang/core/issues/140) |
-| `core-stream-write-swallows-exceptions.md` | `gren-lang/core` | — | [core#142](https://github.com/gren-lang/core/issues/142) |
+| `core-stream-write-swallows-exceptions.md` | `gren-lang/core` | — | [core#142](https://github.com/gren-lang/core/issues/142), closed 2026-10-03, fixed in 7.5.0 by `7c95136`, which brings a regression of its own (`core-stream-rejection-runs-both-callbacks.md`) |
 | `compiler-u-ffff-becomes-a-surrogate-pair.md` | `gren-lang/compiler` | `accept/string-literal-codepoints` | already open as [compiler#384](https://github.com/gren-lang/compiler/issues/384) |
 | `compiler-artifact-cache-is-write-only.md` | `gren-lang/compiler` | — | [compiler#386](https://github.com/gren-lang/compiler/issues/386), closed — known, returns next release |
 | `core-string-compare-is-utf16-order.md` | `gren-lang/core` | `accept/string-compare-codepoint-order` | [core#143](https://github.com/gren-lang/core/issues/143) |
 | `compiler-a-port-is-emitted-before-its-kernel.md` | `gren-lang/compiler` | — | [compiler#387](https://github.com/gren-lang/compiler/issues/387) |
-| `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | [core#144](https://github.com/gren-lang/core/issues/144) |
+| `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | [core#144](https://github.com/gren-lang/core/issues/144), closed 2026-10-03, fixed in 7.5.0 by `4250172`, which the fork has not taken (§SW22) |
 | `core-concurrent-stream-writes-are-lost.md` | `gren-lang/core` | — | already open as [core#114](https://github.com/gren-lang/core/issues/114) |
 | `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
 | `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | [core#146](https://github.com/gren-lang/core/issues/146) |
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
-| `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63), fixed on `main` 2026-09-27, not yet released |
-| `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
-| `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
-| `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | [core#150](https://github.com/gren-lang/core/issues/150) |
+| `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63), fixed on `main` 2026-09-27, released in node 6.2.0 (2026-09-30) |
+| `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148), closed 2026-10-05, fixed in 7.5.0 by `6636098` and `98c3594` |
+| `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149), closed 2026-10-01, fixed in 7.5.0 by `7be0d24` |
+| `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | [core#150](https://github.com/gren-lang/core/issues/150), closed 2026-10-05, fixed in 7.5.0 |
 | `core-words-of-nothing-is-one-empty-word.md` | `gren-lang/core` | `accept/string-trim-whitespace` | [core#151](https://github.com/gren-lang/core/issues/151) |
-| `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | [core#157](https://github.com/gren-lang/core/issues/157) |
-| `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | [core#158](https://github.com/gren-lang/core/issues/158) |
-| `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38) |
+| `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | [core#157](https://github.com/gren-lang/core/issues/157), closed 2026-10-03, fixed in 7.5.0 by `3004fc2` |
+| `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | [core#158](https://github.com/gren-lang/core/issues/158), closed 2026-10-05, fixed in 7.5.0 by `d90f90d` |
+| `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38), closed 2026-10-06 as "fixed on main", though no commit on `compiler-common`'s `main` or `next-major` since 09-20 shows it |
 | `compiler-common-type-head-column-one.md` | `gren-lang/compiler-common` | — | **not filing** — intended upstream |
-| `compiler-common-lambda-as-argument.md` | `gren-lang/compiler-common` | — | [compiler-common#39](https://github.com/gren-lang/compiler-common/issues/39) |
-| `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
-| `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
-| `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
-| `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153) |
+| `compiler-common-lambda-as-argument.md` | `gren-lang/compiler-common` | — | [compiler-common#39](https://github.com/gren-lang/compiler-common/issues/39), closed 2026-10-05 as intended; `gren make` parses with `compiler-common` from the next compiler release |
+| `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152), closed 2026-10-02, fixed in 7.5.0 by `14c08ab` |
+| `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154), closed 2026-10-02, fixed in 7.5.0 by `14c08ab` |
+| `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155), closed 2026-10-02, fixed in 7.5.0 by `ab7cda9` |
+| `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153), closed 2026-10-03, fixed in 7.5.0 by `eeec655` |
 | `core-json-field-matches-array-and-inherited-properties.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#159](https://github.com/gren-lang/core/issues/159) |
 | `core-json-decode-int-accepts-infinity.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#160](https://github.com/gren-lang/core/issues/160) |
-| `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#161](https://github.com/gren-lang/core/issues/161) |
+| `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#161](https://github.com/gren-lang/core/issues/161), closed 2026-10-02, fixed in 7.5.0 by `ff800df` |
 | `core-json-encode-object-drops-proto.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#162](https://github.com/gren-lang/core/issues/162) |
-| `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67), fixed on `main` 2026-09-30 (`ecd384b`), not yet released |
-| `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69), fixed on `main` 2026-09-29 (`ed5be11`), not yet released |
-| `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68), fixed on `main` 2026-09-29 (`ed5be11`), not yet released |
+| `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67), fixed on `main` 2026-09-30 (`ecd384b`), released in node 6.2.0 (2026-09-30) |
+| `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69), fixed on `main` 2026-09-29 (`ed5be11`), released in node 6.2.0 (2026-09-30) |
+| `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68), fixed on `main` 2026-09-29 (`ed5be11`), released in node 6.2.0 (2026-09-30) |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70), open — held back as a breaking change |
-| `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72), fixed on `main` 2026-09-27, not yet released |
-| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix; follow-up [comment](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409) posted 2026-09-28; fixed on `main` 2026-09-29 (`58e0688`), not yet released |
-| `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
-| `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
-| `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-empty-build` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
+| `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72), fixed on `main` 2026-09-27, released in node 6.2.0 (2026-09-30) |
+| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix; follow-up [comment](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409) posted 2026-09-28; fixed on `main` 2026-09-29 (`58e0688`), released in node 6.2.0 (2026-09-30) |
+| `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163), closed 2026-10-03, fixed in 7.5.0 by `969cde6` |
+| `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164), closed 2026-10-02, fixed in 7.5.0 by `b7ee79d` |
+| `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-empty-build` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167), closed 2026-10-01, fixed in 7.5.0 by `e9a7a0e` |
 | `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | [compiler-node#14](https://github.com/gren-lang/compiler-node/issues/14) |
 | `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15) |
-| `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | [core#165](https://github.com/gren-lang/core/issues/165) |
-| `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | [core#166](https://github.com/gren-lang/core/issues/166) |
+| `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | [core#165](https://github.com/gren-lang/core/issues/165), closed 2026-10-03, fixed in 7.5.0 |
+| `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | [core#166](https://github.com/gren-lang/core/issues/166), closed 2026-10-01, fixed in 7.5.0 by `b0e2a0b` |
 | `test-suite-does-not-build.md` | `gren-lang/test` | — | [test#3](https://github.com/gren-lang/test/issues/3) |
 | `test-int52-low-half-signed.md` | `gren-lang/test` | — | [test#2](https://github.com/gren-lang/test/issues/2) |
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | [test#4](https://github.com/gren-lang/test/issues/4) |
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 | `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
-| `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174) |
+| `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174), open; the maintainer thinks it related to core#173 and core#136 |
 | `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-05) |
 | `core-dict-keys-is-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
@@ -207,7 +207,7 @@ read against the reports and the fork's own:
   > have an equivalent. So the duplicated-header test might be asking for
   > something `fetch` can't give.
 
-  **Fixed on `main` on 2026-09-29 by `58e0688`**, not yet released. `send`
+  **Fixed on `main` on 2026-09-29 by `58e0688`**, released in node 6.2.0 (2026-09-30). `send`
   now collects `Headers`' entries by name, which is the report's fix and the
   fork's, and the duplicated-header test was rewritten to ask for what `fetch`
   gives: two `set-cookie` values apart and a repeated `dups` as the one value
@@ -555,3 +555,16 @@ one member was annotated. The fork's type checker is stock's, so it had the
 defect too. Its cause was found the same day (`pre-m3-tail.md` §MT6) and the
 report has a Cause section with the fix, which is D482 in the fork. The runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-26-mutual-let-generalization`.
+
+**Status on GitHub, read 2026-10-09.** Upstream's commit messages name no
+issue numbers, so the `Filed` column was brought up to date from the issues
+themselves. Of the forty-seven filed, twenty-six are closed: seventeen `core`
+issues fixed in 7.5.0 (2026-10-05), each fix already decided in
+`scripts/upstream-seen.tsv` (`m3-sweep.md` §SW14, §SW22); six `node` issues
+fixed in node 6.2.0 (2026-09-30), each decided in `upstream-seen.tsv`, where
+the fork had fixed four itself and carried two by hand; `compiler-common#38`, closed as fixed on `main` with no commit there
+to show it, which the fork fixed itself (§T23, D165); and `compiler-common#39`
+and `compiler#386`, closed as intended or known. Twenty-one are open, all
+without a fix: of those answered, `core#141` waits on parametric modules,
+`core#143`'s answer is to document the order, `node#70` is held as a breaking
+change, and `core#174` is thought related to core#173 and core#136.
