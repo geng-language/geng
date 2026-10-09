@@ -662,6 +662,10 @@ class GengHaskell(GrenJsTarget):
                 # `Char.replacementChar` (m3-sweep.md §SW22). Stock is held at
                 # 7.4.2, which has none of them.
                 "core-7-5-additions",
+                # D641: `String.Parser.keyword` ends a word at a letter or
+                # number in any script (m3-sweep.md §SW25). Stock 7.4.2 ends it
+                # at ASCII, so `let` matches the front of `letés`.
+                "keyword-unicode-boundary",
                 "extern",
                 # An extern implemented in JavaScript: a case that ships
                 # `src/Ext/*.js`, or is about the `js` row's own rules (D347).

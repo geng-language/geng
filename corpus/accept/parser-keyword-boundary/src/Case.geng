@@ -1,0 +1,73 @@
+module Case exposing (results)
+
+{-| Where `String.Parser.keyword` says a word goes on (D641, `m3-sweep.md`
+§SW25).
+
+`keyword "let"` must not match the front of a longer word. A letter or a number
+in any script carries the word on, as does `_`: general category `L*` or `N*`,
+from `core`'s pinned table. Stock 7.4.2 asked `Char.isAlphaNum`, which is
+ASCII, so `letés` split into `let` and `és` (core#144). Upstream's fix in 7.5.0
+asks `\p{L}` or `_`, which drops the digits, so `let1` splits instead
+(`docs/upstream/core-keyword-matches-before-a-digit.md`).
+
+Each row runs `keyword "let"` and then `end`, so a keyword that matches the
+front of a word fails at `end`, and the row says which of the two refused it.
+The characters are written as escapes, so the case says which codepoints it
+means without depending on a reader's font.
+-}
+
+import String.Parser as Parser exposing (Parser)
+
+
+keywordAlone : Parser {}
+keywordAlone =
+    Parser.keyword "let"
+
+
+keywordThenEnd : Parser {}
+keywordThenEnd =
+    Parser.keyword "let"
+        |> Parser.skip Parser.end
+
+
+verdict : String -> String
+verdict source =
+    when Parser.run keywordAlone source is
+        Err _ ->
+            "not the keyword"
+
+        Ok _ ->
+            when Parser.run keywordThenEnd source is
+                Ok _ ->
+                    "the keyword"
+
+                Err _ ->
+                    "the keyword, then more"
+
+
+rows : Array { name : String, source : String }
+rows =
+    [ { name = "let", source = "let" }
+    , { name = "letters", source = "letters" }
+    , { name = "let_", source = "let_" }
+    , { name = "let1", source = "let1" }
+    , { name = "let9x", source = "let9x" }
+    , { name = "let + U+00E9 (Latin letter)", source = "let\u{00E9}s" }
+    , { name = "let + U+FF5A (fullwidth letter)", source = "let\u{FF5A}" }
+    , { name = "let + U+1D41A (astral letter)", source = "let\u{1D41A}" }
+    , { name = "let + U+4E00 (CJK ideograph, Lo)", source = "let\u{4E00}" }
+    , { name = "let + U+02B0 (modifier letter, Lm)", source = "let\u{02B0}" }
+    , { name = "let + U+0661 (Arabic-Indic digit, Nd)", source = "let\u{0661}" }
+    , { name = "let + U+2160 (Roman numeral, Nl)", source = "let\u{2160}" }
+    , { name = "let + U+00B2 (superscript two, No)", source = "let\u{00B2}" }
+    , { name = "let + U+1F600 (emoji, So)", source = "let\u{1F600}" }
+    , { name = "let + U+00A0 (no-break space)", source = "let\u{00A0}" }
+    , { name = "let!", source = "let!" }
+    , { name = "let + U+007F (last ASCII)", source = "let\u{007F}" }
+    , { name = "let + U+0080 (first above ASCII)", source = "let\u{0080}" }
+    ]
+
+
+results : Array { name : String, value : String }
+results =
+    Array.map (\{ name, source } -> { name = name, value = verdict source }) rows

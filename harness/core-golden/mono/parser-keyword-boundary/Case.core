@@ -1,0 +1,224 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 String.Parser
+
+keywordAlone : String.Parser.Advanced.Parser {  } String.Parser.Problem {  }
+keywordAlone =
+  app
+    String.Parser.Advanced.keyword$kUP
+    "let"
+    String.Parser.ExpectingKeyword#3
+      "let"
+
+keywordThenEnd : String.Parser.Advanced.Parser {  } String.Parser.Problem {  }
+keywordThenEnd =
+  let
+    $n0 =
+      app
+        String.Parser.Advanced.keyword$kUP
+        "let"
+        String.Parser.ExpectingKeyword#3
+          "let"
+  in
+    app
+      String.Parser.skip$kUU
+      String.Parser.end
+      $n0
+
+rows : Array.Array { name : String.String, source : String.String }
+rows =
+  array
+    record
+      .name =
+        "let"
+      .source =
+        "let"
+    record
+      .name =
+        "letters"
+      .source =
+        "letters"
+    record
+      .name =
+        "let_"
+      .source =
+        "let_"
+    record
+      .name =
+        "let1"
+      .source =
+        "let1"
+    record
+      .name =
+        "let9x"
+      .source =
+        "let9x"
+    record
+      .name =
+        "let + U+00E9 (Latin letter)"
+      .source =
+        "letés"
+    record
+      .name =
+        "let + U+FF5A (fullwidth letter)"
+      .source =
+        "letｚ"
+    record
+      .name =
+        "let + U+1D41A (astral letter)"
+      .source =
+        "let𝐚"
+    record
+      .name =
+        "let + U+4E00 (CJK ideograph, Lo)"
+      .source =
+        "let一"
+    record
+      .name =
+        "let + U+02B0 (modifier letter, Lm)"
+      .source =
+        "letʰ"
+    record
+      .name =
+        "let + U+0661 (Arabic-Indic digit, Nd)"
+      .source =
+        "let١"
+    record
+      .name =
+        "let + U+2160 (Roman numeral, Nl)"
+      .source =
+        "letⅠ"
+    record
+      .name =
+        "let + U+00B2 (superscript two, No)"
+      .source =
+        "let²"
+    record
+      .name =
+        "let + U+1F600 (emoji, So)"
+      .source =
+        "let😀"
+    record
+      .name =
+        "let + U+00A0 (no-break space)"
+      .source =
+        "let "
+    record
+      .name =
+        "let!"
+      .source =
+        "let!"
+    record
+      .name =
+        "let + U+007F (last ASCII)"
+      .source =
+        "let"
+    record
+      .name =
+        "let + U+0080 (first above ASCII)"
+      .source =
+        "let"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    $n0 =
+      Case.rows
+  in
+    let
+      $n1 =
+        prim arr_length
+          $n0
+    in
+      let
+        $n2 =
+          app
+            Array.mapHelp$kPP
+            \$0 ->
+              case
+                $0
+              of
+                { name = name, source = source } ->
+                  record
+                    .name =
+                      name
+                    .value =
+                      let
+                        $m1 =
+                          app
+                            String.Parser.run$kU
+                            Case.keywordAlone
+                            source
+                      in
+                        case
+                          $m1
+                        of
+                          (Result.Err#1 _) ->
+                            "not the keyword"
+                          (Result.Ok#0 _) ->
+                            let
+                              $m0 =
+                                app
+                                  String.Parser.run$kU
+                                  Case.keywordThenEnd
+                                  source
+                            in
+                              case
+                                $m0
+                              of
+                                (Result.Ok#0 _) ->
+                                  "the keyword"
+                                (Result.Err#1 _) ->
+                                  "the keyword, then more"
+
+
+
+            $n0
+            0i32
+            $n1
+            prim tr_new
+              $n1
+      in
+        prim tr_to_array
+          $n2
+
+verdict : (String.String -> String.String)
+verdict =
+  \source ->
+    let
+      $m1 =
+        app
+          String.Parser.run$kU
+          Case.keywordAlone
+          source
+    in
+      case
+        $m1
+      of
+        (Result.Err#1 _) ->
+          "not the keyword"
+        (Result.Ok#0 _) ->
+          let
+            $m0 =
+              app
+                String.Parser.run$kU
+                Case.keywordThenEnd
+                source
+          in
+            case
+              $m0
+            of
+              (Result.Ok#0 _) ->
+                "the keyword"
+              (Result.Err#1 _) ->
+                "the keyword, then more"
+
+
+

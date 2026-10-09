@@ -6791,7 +6791,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Fixed 2026-10-07 (§SW14): `element/2` over the range. The parser's
       `loop` takes 0.44 s at 64,000, where it timed out, and 10.9 s at
       1,024,000; what slope is left there is item 5's page faults.*
-- [ ] **`core`'s `String.Parser.keyword` still ends a word at ASCII**
+- [x] **`core`'s `String.Parser.keyword` still ends a word at ASCII**
       (§SW14). The fork's `keyword` tests the next character with
       `Char.isAlphaNum c || c == '_'`, so `keyword "let"` matches the front of
       `letés`: core#144, which compiler-common works around with a `keyword`
@@ -6803,6 +6803,24 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `scripts/upstream-seen.tsv` until then.
       *2026-10-07: Gilbert files the digit report himself; the table is
       written later, as its own piece of work (§SW14.1).*
+      *Fixed 2026-10-09 by D641 (§SW25): `Unicode.Tables.wordRanges`, `L*`
+      and `N*` from the pinned UCD, which `scripts/unicode-tables.py`
+      already wrote the other tables from; `keyword` asks it or `_`.
+      `accept/parser-keyword-boundary` holds it on every target. Combining
+      marks are not word characters, which nothing pins.*
+- [ ] **`Time.here` is a fixed offset, not the zone** (core#124, open
+      upstream since 2026-03-30). `here` is `customZone offset []` from the
+      offset in force when it runs, on every backend: JavaScript's
+      `getTimezoneOffset` of now, the BEAM's difference between its two
+      clocks, and natively `localtime_r`'s `tm_gmtoff` of now. So a time on
+      the other side of a DST change is an hour off. Run natively on
+      2026-10-09 with `TZ=America/Chicago`, 18:00 UTC on 2026-01-15 answers
+      hour 13 (−05:00, today's CDT) where it is 12 (CST, −06:00); the July
+      time answers 13, which is right. To be fixed in Geng: `here` answers
+      the zone's eras, which natively and on the BEAM the host's zoneinfo
+      gives (`localtime_r` or the TZif file `getZoneName` already finds),
+      and on JavaScript core#124's scan of `getTimezoneOffset`. Not reported
+      again: core#124 is the same defect.
 - [ ] **BEAM: an `Array` holds at most 16,777,215 elements** (§SW14). An
       `Array` is a flat tuple (§BM17.3), and the BEAM makes no tuple larger
       than 2^24 − 1, so building a longer one raises `badarg`, and the
@@ -6814,6 +6832,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       held in chunks; below it, the flat tuple stays. Starts as a survey of
       the layout and the primitives it touches. Not scheduled; upstream's
       `Array.maxLength` (`d4b1995`) waits on it.*
+      *2026-10-09: `d4b1995` no longer waits on it, decided not taken as
+      D642 (§SW25), since no 32-bit `Int` reaches its limit.*
 - [x] **Native: an `Array.Builder` capacity hint is allocated whole**
       (§SW22). `Builder.empty n` makes a buffer of `n` with no element size,
       and the first `pushLast` gives it the element's size at the full

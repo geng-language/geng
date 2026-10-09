@@ -39,6 +39,11 @@ a table with a thousand of them charges a program for a thousand.
     to some other category. That is also why this table moves the most when the
     pin moves, and why U3 makes a Unicode bump a minor version.
 
+  * **`wordRanges`** — general categories `L*` and `N*` above ASCII, which is
+    where `String.Parser.keyword` says a word goes on (`docs/m3-sweep.md`
+    §SW25, D641). Below 128 the answer is `Char.isAlphaNum`, and the generator
+    refuses a database in which the ASCII letters and digits are anything else.
+
 And one table that is not `core`'s:
 
   * **`Compiler.Parse.Letters`**, in `compiler-common` — which letters an
@@ -699,7 +704,29 @@ def gren_chars(s: str) -> str:
     return "[ " + ", ".join(f"'\\u{{{ord(c):04X}}}'" for c in s) + " ]"
 
 
-def tables_module(version: str, ws, upper_runs, upper_multi, lower_runs, lower_multi, np, gr, hangul) -> str:
+def word_ranges(runs: list[tuple[int, int, str]]) -> list[tuple[int, int]]:
+    """Every codepoint of a general category `L*` or `N*`, as `(lo, hi)` above
+    ASCII, adjacent ranges merged.
+
+    `Unicode.Lookup.isLetterOrNumber` answers below 128 with `Char.isAlphaNum`,
+    so the ASCII part is checked rather than trusted, as `letter_ranges` does.
+    """
+    out: list[tuple[int, int]] = []
+    for lo, hi, cat in runs:
+        if cat[0] not in "LN":
+            continue
+        if out and out[-1][1] + 1 == lo:
+            out[-1] = (out[-1][0], hi)
+        else:
+            out.append((lo, hi))
+    ascii = [(lo, min(hi, 127)) for lo, hi in out if lo < 128]
+    if ascii != [(0x30, 0x39), (0x41, 0x5A), (0x61, 0x7A)]:
+        raise SystemExit(f"the ASCII letters and digits are not 0-9, A-Z and a-z: {ascii}")
+    above = [(max(lo, 128), hi) for lo, hi in out if hi >= 128]
+    return above
+
+
+def tables_module(version: str, ws, upper_runs, upper_multi, lower_runs, lower_multi, np, gr, hangul, word) -> str:
     def flat2(rs):
         return [str(x) for r in rs for x in r]
 
@@ -723,6 +750,7 @@ def tables_module(version: str, ws, upper_runs, upper_multi, lower_runs, lower_m
     , upperRuns
     , whitespaceAscii
     , whitespaceRanges
+    , wordRanges
     )
 
 {{-| The Unicode {version} property tables `core` answers from.
@@ -752,12 +780,16 @@ Every table is a sorted array of ranges, stored flat, and every lookup in
     packing means. `graphemeControlAscii` is the ASCII half of it, which is
     three classes and a default, and `graphemeHangul` is the syllable block,
     which is arithmetic rather than a table (D162).
+  - `wordRanges` is `[lo, hi, ...]` over the letters and numbers above ASCII,
+    general categories `L*` and `N*`, which is where `String.Parser.keyword`
+    says a word goes on.
 
 @docs whitespaceRanges, whitespaceAscii
 @docs upperRuns, upperAscii, upperMultiFrom, upperMultiTo
 @docs lowerRuns, lowerAscii, lowerMultiFrom, lowerMultiTo
 @docs nonPrintableRanges, nonPrintableAscii
 @docs graphemeRanges, graphemeClasses, graphemeControlAscii, graphemeHangul
+@docs wordRanges
 
 -}}
 
@@ -796,7 +828,10 @@ import Char exposing (Char)
 
 {words_literal("graphemeControlAscii", ascii_words(grapheme_ascii(gr)), "the grapheme class `Control`")}
 
-{hangul_literal(hangul)}"""
+{hangul_literal(hangul)}
+
+
+{literal("wordRanges", "Int", flat2(word), f"General categories `L*` and `N*` above ASCII: {len(word)} ranges, {sum(h - l + 1 for l, h in word)} codepoints.")}"""
 
 
 LETTER_CLASSES = {"Lu": 1, "Lt": 1, "Ll": 2, "Lm": 3, "Lo": 3}
@@ -977,7 +1012,8 @@ def modules() -> tuple[str, dict[Path, str]]:
     return version, {
         CORE / "Unicode.geng": version_module(version),
         CORE / "Unicode" / "Tables.geng": tables_module(
-            version, ws, upper_runs, upper_multi, lower_runs, lower_multi, np, gr, hangul
+            version, ws, upper_runs, upper_multi, lower_runs, lower_multi, np, gr, hangul,
+            word_ranges(cat_runs),
         ),
         COMMON / "Compiler" / "Parse" / "Letters.geng": letters_module(version, letters),
         HASKELL / "Parse" / "Letters.hs": haskell_letters_module(version, letters),

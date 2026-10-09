@@ -1879,3 +1879,81 @@ with them. beam's prim table holds at 175 names, since `debug_log` was in the
 compiler's table already and is unreached by the case on both sides; wire's
 reports grow by one pre-pass module and three post-pass ones. The case passes
 in `cache` and as a library in `embed`, where only its output is compared.
+
+## SW25 · The two held core commits, 2026-10-09
+
+§SW22 left two of `core` 7.5.0's commits undecided, each waiting on something
+§SW14 named: `4250172` on a letter table, `d4b1995` on D605. Read again, the
+table was most of the way built and `d4b1995` waits on nothing. Both are
+decided, and `scripts/upstream-drift.sh` lists no undecided commit in any
+checkout.
+
+### D641 · `keyword` ends a word at a letter or number in any script
+
+**`String.Parser.keyword` takes a character of general category `L*` or `N*`,
+or `_`, as carrying the word on, from `core`'s pinned Unicode table.** That is
+core#144's fix with the digits kept, which is what
+`docs/upstream/core-keyword-matches-before-a-digit.md` proposes to upstream.
+`keyword "let"` refuses `letés`, `let１`, `let١`, `letⅠ` and `let²`, as it
+refused `letters` and `let1`, and matches the front of `let!`, `let😀` and
+`let` followed by U+00A0.
+
+The table §SW14 said was missing is one more output of
+`scripts/unicode-tables.py`, which already wrote `Unicode.Tables` from the
+pinned UCD (`unicode.md` U2): `wordRanges`, the letters and numbers above ASCII,
+775 ranges and 147,534 codepoints of Unicode 17.0.0. `Unicode.Lookup` reads it
+as `isLetterOrNumber`, which answers below 128 with `Char.isAlphaNum`; the
+generator refuses a database in which the ASCII letters and digits are anything
+other than `0`–`9`, `A`–`Z` and `a`–`z`, as it does for `Compiler.Parse.Letters`.
+`String.Parser.Advanced.keyword` asks it, or `_`, through `isKeywordInner`,
+upstream's name.
+
+It is not upstream's code: `\p{L}` is a regex, and a regex asks the host's
+Unicode version, which U2 forbids. Upstream's four tests are carried into
+`core`'s suite, with four of the fork's: an ASCII digit, an Arabic-Indic digit,
+a Roman numeral and `_` after the keyword, and a no-break space that does not
+carry it on. Against the old `keyword`, five of the nine fail, the ASCII ones
+having passed before. The suite moves from 838 to 847.
+
+`accept/parser-keyword-boundary` holds the eighteen rows on every Geng target,
+under a new feature, `keyword-unicode-boundary`, since stock is held at 7.4.2.
+Each row runs `keyword "let"`, and then `keyword "let"` followed by `end`, and
+says which refused it.
+
+**Combining marks are not word characters.** `let` followed by U+0301 matches
+the keyword and leaves the accent, splitting a grapheme. Neither core#144, nor
+upstream's fix, nor the report asked for `M*`, and `Compiler.Parse.Letters`,
+which is the language's rule for a name, has none either. Nothing pins it: the
+fork's suite has no row for it, so a later decision to add `M*` moves no test.
+
+`compiler-common` keeps its own `keyword`. A Gren name continues with a
+letter (`Compiler.Parse.Letters`) and takes no digit above ASCII, so the
+language's boundary is still not `core`'s; its comment, which said `core`'s was
+ASCII, now says so.
+
+**The cost.** `wordRanges` is 1,550 `Int`s, absent from a program that never
+calls `keyword`. `gren-toml` calls it for `true` and `false`, so the front end
+carries it: `app` grows from 4,857,791 to 4,868,645 bytes, 10,854 bytes or
+0.22%.
+
+### D642 · `Array.maxLength` is not taken
+
+**Upstream's `d4b1995` is recorded as not taken.** It adds `Array.maxLength`,
+2^32 − 1, and clamps `initialize`, `repeat` and `Builder.empty` to it. In Geng
+an `Int` is 32-bit (D2), so no count reaches 2^32 − 1 and the clamp would
+never fire, and the constant as written, `(2^32) - 1`, is −1, which would clamp
+every count to empty (§SW22). `Builder.empty`'s hint is capped at 65,536 by
+D638, which is the case that ran out of memory. The BEAM's lower limit,
+16,777,215 elements, is D605's to remove and is unchanged by any clamp: a
+constant naming 2^31 − 1 would be false there until it is.
+
+§SW14.1 said the commit "follows from" D605. It does not: what it would add to
+Geng is a name for a limit no `Int` can pass on JavaScript and natively, and a
+wrong one on the BEAM. A program written against 7.5.0 that names
+`Array.maxLength` does not compile against the fork; none in the corpus or the
+ported suites does.
+
+**The gates.** All eleven other than fmt-fuzz pass. core-golden adds
+`parser-keyword-boundary` and moves `core.String.Parser.Advanced`,
+`core.Unicode.Lookup` and `core.Unicode.Tables` and nothing else, in every
+case that links them; fmt failed on the same goldens and passes with them.
