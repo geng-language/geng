@@ -6793,6 +6793,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       held in chunks; below it, the flat tuple stays. Starts as a survey of
       the layout and the primitives it touches. Not scheduled; upstream's
       `Array.maxLength` (`d4b1995`) waits on it.*
+- [ ] **Native: an `Array.Builder` capacity hint is allocated whole**
+      (§SW22). `Builder.empty n` makes a buffer of `n` with no element size,
+      and the first `pushLast` gives it the element's size at the full
+      length (`geng_transient_writable`), so a hint of 2^31 − 1 followed by
+      one push asks for about 16 GB and crashes with "out of memory". On node
+      `new Array(n)` is sparse and the same program runs. A hint is a guess
+      a caller may take from untrusted input. Fix: cap what the first write
+      allocates and let the doubling grow it; measure that `initialize` and
+      `repeat`, which pass an exact count, cost no more. Read from the code,
+      not run.
 - [x] **BEAM: large heaps fault every page again** (§SW12.2 item 5). Sort
       over 4,096,000 takes 45.1 s, half of it system time; with `+MMscs 3000`
       it takes 18.9 s, at 1.9 GB instead of 1.0. Whether the runner reserves

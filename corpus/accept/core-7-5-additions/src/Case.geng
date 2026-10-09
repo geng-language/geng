@@ -1,0 +1,74 @@
+module Case exposing (results)
+
+{-| The three functions `gren-lang/core` 7.5.0 added that the fork carries
+(D637, `m3-sweep.md` §SW22).
+
+`Result.sequence` answers the first `Err`, or every `Ok`. `String.firstIndexOfFrom`
+starts its search at a codepoint index and answers one, so the rows put a
+character outside the BMP and one outside ASCII before the match, where an
+index is no longer an offset on any backend. A start below 0 searches from 0,
+and one past the end finds nothing, which 7.5.0 does too; an empty needle is
+found at the end, as `firstIndexOf "" ""` is in the fork, where 7.5.0 answers
+`Nothing` (`docs/upstream/core-string-indices-ascii-answers-changed.md`).
+-}
+
+
+showMaybe : Maybe Int -> String
+showMaybe m =
+    when m is
+        Just i ->
+            "Just " ++ String.fromInt i
+
+        Nothing ->
+            "Nothing"
+
+
+showResult : Result String (Array Int) -> String
+showResult r =
+    when r is
+        Ok values ->
+            "Ok [" ++ String.join "," (Array.map String.fromInt values) ++ "]"
+
+        Err e ->
+            "Err " ++ e
+
+
+oks : Array (Result String Int)
+oks =
+    [ Ok 1, Ok 2, Ok 3 ]
+
+
+mixed : Array (Result String Int)
+mixed =
+    [ Ok 1, Err "first", Ok 3, Err "second" ]
+
+
+none : Array (Result String Int)
+none =
+    []
+
+
+astral : String
+astral =
+    "try\u{1F60E}and try and caf\u{00E9} and"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "sequence oks", value = showResult (Result.sequence oks) }
+    , { name = "sequence mixed", value = showResult (Result.sequence mixed) }
+    , { name = "sequence empty", value = showResult (Result.sequence none) }
+    , { name = "firstIndexOfFrom 0 ascii", value = showMaybe (String.firstIndexOfFrom 0 "and" "try and try and") }
+    , { name = "firstIndexOfFrom 5 ascii", value = showMaybe (String.firstIndexOfFrom 5 "and" "try and try and") }
+    , { name = "firstIndexOfFrom 0 astral", value = showMaybe (String.firstIndexOfFrom 0 "and" astral) }
+    , { name = "firstIndexOfFrom 5 astral", value = showMaybe (String.firstIndexOfFrom 5 "and" astral) }
+    , { name = "firstIndexOfFrom 13 astral", value = showMaybe (String.firstIndexOfFrom 13 "and" astral) }
+    , { name = "firstIndexOfFrom 13 astral sliced", value = String.firstIndexOfFrom 13 "and" astral |> Maybe.map (\i -> String.slice (i - 5) (i + 3) astral) |> Maybe.withDefault "" }
+    , { name = "firstIndexOfFrom 24 astral", value = showMaybe (String.firstIndexOfFrom 24 "and" astral) }
+    , { name = "firstIndexOfFrom -3", value = showMaybe (String.firstIndexOfFrom -3 "a" "aha") }
+    , { name = "firstIndexOfFrom 3 empty", value = showMaybe (String.firstIndexOfFrom 3 "" "aha") }
+    , { name = "firstIndexOfFrom 4 empty", value = showMaybe (String.firstIndexOfFrom 4 "" "aha") }
+    , { name = "firstIndexOfFrom 0 empty empty", value = showMaybe (String.firstIndexOfFrom 0 "" "") }
+    , { name = "replacementChar", value = String.fromInt (Char.toCode Char.replacementChar) }
+    , { name = "replacementChar default", value = String.fromChar (Maybe.withDefault Char.replacementChar (Char.fromCode 0xD800)) }
+    ]

@@ -1619,3 +1619,109 @@ All ten gates other than `fmt-fuzz` pass. `core-golden` and `fmt` were run
 again after the new case's goldens were recorded. `beam` was run again alone
 after `probe-app-stop`'s driver exited early under all ten, as the register
 has recorded before.
+
+## SW22 · core 7.5.0: the upstream drift, 2026-10-08
+
+`scripts/upstream-drift.sh` over every checkout lists nothing new in
+`compiler`, `compiler-common`, `compiler-node`, `node`, `test`,
+`test-runner-node` or `gren-effectful-tests`, and 27 `core` commits, 2026-07-31
+to 10-05: the 7.5.0 release and the fixes before it, most of them for reports
+filed from here. Every one touches a file the fork has rewritten, so each was
+read against the fork's code rather than merged.
+
+**Already in the fork (17).** The fix is the fork's own, made when the report
+was written or when the code was ported, and the corpus entry or core test
+named in `scripts/upstream-seen.tsv` holds it:
+
+| commit | fixes | the fork's |
+|---|---|---|
+| `3525e69` | `closeWritable` succeeding before the close | `packages/stream` waits on `writer.close()` |
+| `43c356b` | `String.toInt` rounding near 2^53 | `toInt` is Geng over a 32-bit `Int` (D2); past 2^31 it is `Nothing` |
+| `4c8503f` | `Crypto`'s missing `break`s | `packages/crypto` reads length and curve in Geng (§H17) |
+| `e9a7a0e` | `Array.initialize -1` crashing (core#167) | D242, `accept/array-empty-build` |
+| `7be0d24` | `Char.fromCode` throwing (core#149) | `fromCode : Int -> Maybe Char` (C8) |
+| `a1d8c5b` | `Bytes.flatten` ignoring a view's offset (core#137) | D179, `accept/bytes-flatten-slices` |
+| `ab7cda9` | `Bytes.toString` dropping a BOM (core#155) | §Q14, `accept/bytes-tostring-bom` |
+| `b7ee79d` | `getHostEndianness` always LE (core#164) | §BY13.2, the same fix |
+| `14c08ab` | `Decode.fail` crashing (core#152), `Decode.bytes` reading past a slice (core#154) | D179, `accept/bytes-decode-fail`, `accept/bytes-decode-slice-bounds` |
+| `eeec655` | port `Bytes` carrying the whole buffer (core#153) | `Platform.js` is gone with P3; `@extern`'s view keeps the window |
+| `ff800df` | `errorToString`'s path reversed (core#161) | §O12, `accept/json-kernel-edges` |
+| `969cde6` | `split ""` cutting a code point (core#163) | D484, `accept/string-split-astral` |
+| `7c95136` | stream exceptions caught by the kernel (core#142) | `packages/stream`'s `then(ok, err)`; upstream's fix is a new bug, below |
+| `0a30784`, `04e2eb1`, `98c3594` | the UTF-16 unit family, and code-point `lastIndexOf` and `indices` (core#148) | D164 deleted the unit family; the fork's are code points already (§T15) |
+| `6636098` | code-point `firstIndexOf` (core#148) | §T15; its `firstIndexOfFrom` is D637 |
+
+`14c08ab` also makes `Decode.bytes` copy. The fork's stays an O(1) view, which
+cannot reach past its window because every read goes through the view's own
+offset and length; its doc comment, which said "copy", now says so. The other
+seven are tooling: devbox and `gren.json` versions, the changelog, the release,
+stale `.pkg.gz` files, and `118f006`, which removes a test of `d4b1995`'s.
+
+**Held (2).** `d4b1995`, `Array.maxLength`, waits on D605 as §SW14 left it.
+Its constant cannot be ported as written: `(2^32) - 1` is −1 in a 32-bit `Int`,
+which would clamp every count to empty. `4250172`, `keyword`'s boundary, waits
+on a letter table as §SW14 left it; upstream has since opened core#171, a
+`keyword` that takes the boundary as an argument, which is the digit report's
+suggestion.
+
+**D637 (2026-10-08): the fork carries three of 7.5.0's additions.**
+`Result.sequence` (`585ddf8`), `String.firstIndexOfFrom` (`6636098`) and
+`Char.replacementChar` (`7be0d24`) are new API with no target work, and a Gren program that uses them compiles
+unchanged. `Result.sequence` is upstream's, over `Array.Builder`, which imports
+nothing that imports `Result`. `firstIndexOfFrom` walks to the start index
+with `offsetAfter`, or uses it as the offset when every code point is one
+offset wide, as `slice` does, and then `primFind`s. It keeps the fork's
+empty-needle answer: `firstIndexOfFrom n "" s` is `Just n` for `n` up to
+`count s`, where 7.5.0 answers `Nothing` at the end. `replacementChar` is
+U+FFFD. Upstream added it as `fromCode`'s fallback, which the fork's `Maybe`
+does not need, but `Maybe.withDefault Char.replacementChar` is its use here.
+`accept/core-7-5-additions` holds all three on every fork target, under a new
+`core-7-5-additions` feature that stock's 7.4.2 lacks.
+
+**Two upstream regressions, both run on stock.**
+
+- `7c95136` moves each stream operation's `.catch` in front of its `.then`.
+  A `.catch` that returns resolves the chain, so on a rejection the binding
+  calls back twice, and the second call replaces whatever the process waits
+  on next. After a failed `write`, a `Process.sleep 200` in `onError` is
+  skipped, and a line printed after it comes out before a line another
+  process prints at 100 ms. After a failed `read`, the `.then` destructures
+  `undefined`, and node exits 1 with a `TypeError`. 7.4.2 does neither.
+  `docs/upstream/core-stream-rejection-runs-both-callbacks.md`, with
+  `~/prj/gren-bug-reports/2026-10-08-stream-rejection-runs-both-callbacks`.
+  core#169 asks for the same change in `Crypto`, so the report says so.
+- `6636098` and `98c3594` make `indices` test every code point, so it counts
+  overlapping matches (`indices "aa" "aaaa"` is `[0,1,2]`, where 7.4.2 and
+  `unitIndices` give `[0,2]`), and never test the end, so
+  `firstIndexOf "" ""` and `lastIndexOf "" "abc"` are `Nothing` where 7.4.2
+  gives `Just 0` and `Just 3`. The fork keeps 7.4.2's answers, which
+  `accept/string-kernel-edges` holds.
+  `docs/upstream/core-string-indices-ascii-answers-changed.md`, with
+  `~/prj/gren-bug-reports/2026-10-08-string-indices-ascii-answers-changed`.
+
+Neither is filed; both wait for Gilbert's review.
+
+**Found on the way, and registered.** On native, `Array.Builder.empty n`
+followed by a single `pushLast` allocates all `n` elements at once: the first
+write sizes the buffer from the capacity hint (`geng_transient_writable`). A
+hint of 2^31 − 1 asks for about 16 GB. On node, `new Array(n)` is sparse and
+costs nothing, so the same program runs there. This was read from the code,
+not run.
+
+`core`'s suite moves from 810 to 838 with upstream's tests the fork passes:
+five for `Bytes` (flatten, the BOM and a round trip, `Decode.bytes` and
+`Decode.fail`), six for `initialize` and `repeat`, three for `Result`
+(`sequence`'s two and `firstOk` with the `Ok` last), the astral `split`,
+`startsWith`'s two, and four for the index functions. Seven are the fork's
+own: four more for `firstIndexOfFrom` (an astral start, a start below 0, an
+empty needle at the end and past it), a capacity below 0 in `Array.Builder`,
+since upstream's test compares two `Builder`s, which have no `Eq` here, and
+`fromCode -1` and `replacementChar` in `Char`.
+
+The gates other than `fmt-fuzz`, since no syntax changed: all eleven pass.
+`run` takes `accept/core-7-5-additions` on all ten Geng targets and skips it on
+stock, whose core is 7.4.2; `core-golden` gains the case's dumps and moves no
+other case's Core, only the deps hashes; `embed` has 126 pure cases, 120
+passing; `wire`'s reports grow by the one module, 265 against 264, and its
+encoded bytes by 0.2%; `suites` holds core at 838. `beam` passed after a rerun
+alone for `otp-state-machine`'s named timeout, timing under the parallel run.

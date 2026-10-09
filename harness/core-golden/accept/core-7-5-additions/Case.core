@@ -1,0 +1,274 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+astral : String.String
+astral =
+  "try😎and try and café and"
+
+mixed : Array.Array (Result.Result String.String Basics.Int)
+mixed =
+  array
+    Result.Ok#0
+      1i32
+    Result.Err#1
+      "first"
+    Result.Ok#0
+      3i32
+    Result.Err#1
+      "second"
+
+none : Array.Array (Result.Result String.String Basics.Int)
+none =
+  array
+
+oks : Array.Array (Result.Result String.String Basics.Int)
+oks =
+  array
+    Result.Ok#0
+      1i32
+    Result.Ok#0
+      2i32
+    Result.Ok#0
+      3i32
+
+showMaybe : (Maybe.Maybe Basics.Int -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 i) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          app
+            String.fromInt
+            i
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showResult : (Result.Result String.String (Array.Array Basics.Int) -> String.String)
+showResult =
+  \r ->
+    case
+      r
+    of
+      (Result.Ok#0 values) ->
+        app
+          String.$i$Appendable$String$append
+          "Ok ["
+          app
+            String.$i$Appendable$String$append
+            app
+              String.join
+              ","
+              app
+                Array.map
+                String.fromInt
+                values
+            "]"
+      (Result.Err#1 e) ->
+        app
+          String.$i$Appendable$String$append
+          "Err "
+          e
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "sequence oks"
+      .value =
+        app
+          Case.showResult
+          app
+            Result.sequence
+            Case.oks
+    record
+      .name =
+        "sequence mixed"
+      .value =
+        app
+          Case.showResult
+          app
+            Result.sequence
+            Case.mixed
+    record
+      .name =
+        "sequence empty"
+      .value =
+        app
+          Case.showResult
+          app
+            Result.sequence
+            Case.none
+    record
+      .name =
+        "firstIndexOfFrom 0 ascii"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            0i32
+            "and"
+            "try and try and"
+    record
+      .name =
+        "firstIndexOfFrom 5 ascii"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            5i32
+            "and"
+            "try and try and"
+    record
+      .name =
+        "firstIndexOfFrom 0 astral"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            0i32
+            "and"
+            Case.astral
+    record
+      .name =
+        "firstIndexOfFrom 5 astral"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            5i32
+            "and"
+            Case.astral
+    record
+      .name =
+        "firstIndexOfFrom 13 astral"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            13i32
+            "and"
+            Case.astral
+    record
+      .name =
+        "firstIndexOfFrom 13 astral sliced"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              String.firstIndexOfFrom
+              13i32
+              "and"
+              Case.astral
+            app
+              Maybe.map
+              \i ->
+                app
+                  String.slice
+                  app
+                    Basics.$i$Num$Int$sub
+                    i
+                    5i32
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    3i32
+                  Case.astral
+          app
+            Maybe.withDefault
+            ""
+    record
+      .name =
+        "firstIndexOfFrom 24 astral"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            24i32
+            "and"
+            Case.astral
+    record
+      .name =
+        "firstIndexOfFrom -3"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            -3i32
+            "a"
+            "aha"
+    record
+      .name =
+        "firstIndexOfFrom 3 empty"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            3i32
+            ""
+            "aha"
+    record
+      .name =
+        "firstIndexOfFrom 4 empty"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            4i32
+            ""
+            "aha"
+    record
+      .name =
+        "firstIndexOfFrom 0 empty empty"
+      .value =
+        app
+          Case.showMaybe
+          app
+            String.firstIndexOfFrom
+            0i32
+            ""
+            ""
+    record
+      .name =
+        "replacementChar"
+      .value =
+        app
+          String.fromInt
+          app
+            Char.toCode
+            Char.replacementChar
+    record
+      .name =
+        "replacementChar default"
+      .value =
+        app
+          String.fromChar
+          app
+            Maybe.withDefault
+            Char.replacementChar
+            app
+              Char.fromCode
+              55296i32
+

@@ -121,7 +121,7 @@ SUITES = [
     # 806 since 2026-09-24: `Dict.update` in one descent brought a test that
     # runs it over many keys against `get` with `set` and `remove`
     # (m2-beam-toptier.md §TT15.2).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 810, "failed": 0})], beam=True),
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 838, "failed": 0})], beam=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

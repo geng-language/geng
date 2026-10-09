@@ -52,3 +52,28 @@ core	d797fda	not taken: the fork's parser reads an Array Char of code points (St
 core	3004fc2	not taken: the fork's findSubString counts columns one Char at a time and gives row 2, column 3 at the end of "a\nbc" already; upstream's two tests are carried into core's suite (m3-sweep.md §SW14)
 core	d90f90d	not taken: the fork's parser positions are code points already (accept/parser-codepoint-offsets), which is what this changes upstream's code-unit scan to
 core	f2d09f9	not taken: a speed-up to upstream's code-unit token and keyword matching; the fork's isSubString over Array Char carries row and column along the match and stops at the first mismatch, so a failed match costs only the prefix it read
+core	3525e69	not taken: packages/stream's closeWritable already waits on writer.close() and fails with Cancelled on a rejection (m3-sweep.md §SW22)
+core	2143c96	not taken: upstream tooling (devbox's node, the test projects' gren-version); the fork's tests build from geng.toml
+core	43c356b	not taken: the fork's toInt is Geng over a 32-bit Int (D2), counting down and answering Nothing past 2^31, so 2^53 is out of range rather than rounded (tests' goodInt/badInt at ±2^31, accept/string-kernel-edges)
+core	4c8503f	not taken: packages/crypto reads a key's length and curve in Geng (aesLengthFromInt, ecNamedCurveFromString, m1b-extern.md §H17), which never had the fall-through
+core	e9a7a0e	not taken: core#167, which the fork fixed as D242 (accept/array-empty-build); upstream's six initialize/repeat tests carried into core's suite (§SW22)
+core	a99539a	not taken: CHANGELOG only
+core	7be0d24	taken in part: core#149's throw cannot happen in the fork, whose Char.fromCode answers Maybe (C8, accept/char-fromcode-invalid); replacementChar is carried (D637, §SW22)
+core	a1d8c5b	not taken: core#137, which the fork fixed by D179; flatten copies through bt_set_bytes, keeping each view's offset on every backend (accept/bytes-flatten-slices); upstream's flatten fuzz carried into core's suite
+core	ab7cda9	not taken: core#155, which the fork fixed at §Q14; str_from_utf8 and str_utf8_valid decode with ignoreBOM (accept/bytes-tostring-bom); upstream's two String-conversion tests carried
+core	b7ee79d	not taken: core#164, which the fork fixed at §BY13.2 with the same reading of the Uint32Array's buffer; the C row reads the byte in memory
+core	ff800df	not taken: core#161; the fork's errorToString writes the path from the root since §O12 (accept/json-kernel-edges)
+core	14c08ab	not taken: core#152 and core#154, which the fork fixed by D179 (accept/bytes-decode-fail, accept/bytes-decode-slice-bounds); Decode.bytes stays an O(1) view, not upstream's copy, and its doc comment now says so; upstream's two Decode tests carried (§SW22)
+core	eeec655	not taken: core#153's Platform.js was deleted with P3; Bytes cross only through @extern as D202's view, which keeps byteOffset and byteLength
+core	969cde6	not taken: core#163; the fork's split answers a code point each for an empty separator on every backend (D484, accept/string-split-astral); upstream's test carried
+core	7c95136	not taken: packages/stream passes both handlers to one then(ok, err), which was the fix for core#142 too; upstream's catch-then order calls back twice on a rejection, written up as docs/upstream/core-stream-rejection-runs-both-callbacks.md (§SW22)
+core	585ddf8	taken by hand: Result.sequence, pure Geng over Array.Builder (D637, §SW22); its two tests and firstOk "Ok last" carried
+core	0a30784	not taken: Char.unitLength counts UTF-16 units, which mean something only beside the code-unit String functions D164 deleted
+core	6636098	taken in part: firstIndexOf was code points in the fork already (§T15); firstIndexOfFrom is carried with the fork's empty-needle answers (D637); upstream's change of firstIndexOf "" "" to Nothing is written up as docs/upstream/core-string-indices-ascii-answers-changed.md
+core	98c3594	not taken: lastIndexOf and indices were code points in the fork already (§T15); the unit* functions are the family D164 deleted; the rewrite's overlapping indices and empty-needle Nothing are in docs/upstream/core-string-indices-ascii-answers-changed.md; code-point tests carried
+core	04e2eb1	not taken: unitStartsWithFrom takes a UTF-16 offset, the family D164 deleted; startsWith's two tests carried
+core	cf81bfc	not taken: the 7.5.0 version bump; every change it releases is decided in its own commit here
+core	57acec5	not taken: CHANGELOG only
+core	45685ce	not taken: CHANGELOG only
+core	118f006	not taken: removes a test of d4b1995's Array.maxLength, which the fork has not taken
+core	2bd7c75	not taken: removes stale .pkg.gz files from upstream's test projects; the fork's tests build from geng.lock

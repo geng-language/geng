@@ -657,6 +657,11 @@ class GengHaskell(GrenJsTarget):
                 "constrained-binding-monomorphic",
                 "protobuf-runtime",
                 "bytes-decode-reason",
+                # D637: what core 7.5.0 added that the fork carries,
+                # `Result.sequence`, `String.firstIndexOfFrom` and
+                # `Char.replacementChar` (m3-sweep.md §SW22). Stock is held at
+                # 7.4.2, which has none of them.
+                "core-7-5-additions",
                 "extern",
                 # An extern implemented in JavaScript: a case that ships
                 # `src/Ext/*.js`, or is about the `js` row's own rules (D347).

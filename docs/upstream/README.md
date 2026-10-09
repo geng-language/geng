@@ -54,7 +54,7 @@ corpus entry changes colour on its own.
 | `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71), closed 2026-09-27 by a partial fix; follow-up [comment](https://github.com/gren-lang/node/issues/71#issuecomment-5869025409) posted 2026-09-28; fixed on `main` 2026-09-29 (`58e0688`), not yet released |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | [core#163](https://github.com/gren-lang/core/issues/163) |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | [core#164](https://github.com/gren-lang/core/issues/164) |
-| `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
+| `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-empty-build` (`m1b-arr-prim.md` §AR9 step 2) | [core#167](https://github.com/gren-lang/core/issues/167) |
 | `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | [compiler-node#14](https://github.com/gren-lang/compiler-node/issues/14) |
 | `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | [compiler-node#15](https://github.com/gren-lang/compiler-node/issues/15) |
 | `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | [core#165](https://github.com/gren-lang/core/issues/165) |
@@ -71,8 +71,10 @@ corpus entry changes colour on its own.
 | `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-raw-line-break-in-string.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `core-keyword-matches-before-a-digit.md` | `gren-lang/core` | — | not yet filed — reviewed, Gilbert files it (2026-10-07) |
+| `core-stream-rejection-runs-both-callbacks.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08) |
+| `core-string-indices-ascii-answers-changed.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08) |
 
-Fifty-six of the fifty-seven were found against **stock `gren` 0.6.6**, with
+Fifty-eight of the fifty-nine were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
 the latest core 7.5.0's fix for #136, which stops a program the second time it
@@ -92,7 +94,15 @@ core#174; the end of a multi-line string (2026-10-06, `m1a-fmt.md` §F22):
 it, where `gren make` drops only the closing line, and refuses `\u{000A}`,
 which `gren make` compiles; and the other side of it (§F22, D602):
 `compiler-common` reads a line break written as itself inside `"..."` or a
-character, which `gren make` refuses. Of the ones filed on 2026-09-24:
+character, which `gren make` refuses. Two more came from reading core 7.5.0
+against the fork (2026-10-08, `m3-sweep.md` §SW22), both regressions from
+fixes to reports filed here: `7c95136`, the fix for core#142, puts `.catch`
+before `.then`, so a rejected stream operation calls back twice, which skips a
+step of the program after a failed `write` and ends it with a `TypeError` after
+a failed `read`; and the code-point index functions of core#148 count
+overlapping matches and never find an empty needle at the end, so on ASCII
+they disagree with 7.4.2 and with 7.5.0's own `unit…` functions. Both wait for
+review. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`

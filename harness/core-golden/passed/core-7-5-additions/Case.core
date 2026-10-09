@@ -1,0 +1,844 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Maybe
+  3 String
+
+astral : String.String
+astral =
+  "try😎and try and café and"
+
+mixed : Array.Array (Result.Result String.String Basics.Int)
+mixed =
+  array
+    Result.Ok#0
+      1i32
+    Result.Err#1
+      "first"
+    Result.Ok#0
+      3i32
+    Result.Err#1
+      "second"
+
+none : Array.Array (Result.Result String.String Basics.Int)
+none =
+  array
+
+oks : Array.Array (Result.Result String.String Basics.Int)
+oks =
+  array
+    Result.Ok#0
+      1i32
+    Result.Ok#0
+      2i32
+    Result.Ok#0
+      3i32
+
+showMaybe : (Maybe.Maybe Basics.Int -> String.String)
+showMaybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 i) ->
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      i
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            i
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          i
+
+            in
+              prim str_append
+                "Just "
+                $n1
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showResult : (Result.Result String.String (Array.Array Basics.Int) -> String.String)
+showResult =
+  \r ->
+    case
+      r
+    of
+      (Result.Ok#0 _) ->
+        case
+          r
+        of
+          (Result.Ok#0 values) ->
+            let
+              $n3 =
+                app
+                  String.join
+                  ","
+                  let
+                    $n0 =
+                      String.fromInt
+                  in
+                    let
+                      $n1 =
+                        prim arr_length
+                          values
+                    in
+                      let
+                        $n2 =
+                          app
+                            Array.mapHelp
+                            $n0
+                            values
+                            0i32
+                            $n1
+                            prim tr_new
+                              $n1
+                      in
+                        prim tr_to_array
+                          $n2
+              $n4 =
+                prim str_append
+                  $n3
+                  "]"
+            in
+              prim str_append
+                "Ok ["
+                $n4
+
+      (Result.Err#1 _) ->
+        case
+          r
+        of
+          (Result.Err#1 e) ->
+            prim str_append
+              "Err "
+              e
+
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "sequence oks"
+      .value =
+        app
+          Case.showResult
+          app
+            Result.sequence
+            Case.oks
+    record
+      .name =
+        "sequence mixed"
+      .value =
+        app
+          Case.showResult
+          app
+            Result.sequence
+            Case.mixed
+    record
+      .name =
+        "sequence empty"
+      .value =
+        app
+          Case.showResult
+          app
+            Result.sequence
+            Case.none
+    record
+      .name =
+        "firstIndexOfFrom 0 ascii"
+      .value =
+        let
+          $n0 =
+            app
+              String.firstIndexOfFrom
+              0i32
+              "and"
+              "try and try and"
+        in
+          case
+            $n0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n0
+              of
+                (Maybe.Just#0 $n1) ->
+                  let
+                    $n3 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n1
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n2 =
+                                app
+                                  String.intDigits
+                                  $n1
+                            in
+                              prim str_append
+                                "-"
+                                $n2
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n1
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n3
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 5 ascii"
+      .value =
+        let
+          $n4 =
+            app
+              String.firstIndexOfFrom
+              5i32
+              "and"
+              "try and try and"
+        in
+          case
+            $n4
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n4
+              of
+                (Maybe.Just#0 $n5) ->
+                  let
+                    $n7 =
+                      let
+                        $m1 =
+                          prim i32_lt
+                            $n5
+                            0i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n6 =
+                                app
+                                  String.intDigits
+                                  $n5
+                            in
+                              prim str_append
+                                "-"
+                                $n6
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n5
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n7
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 0 astral"
+      .value =
+        let
+          $n8 =
+            app
+              String.firstIndexOfFrom
+              0i32
+              "and"
+              "try😎and try and café and"
+        in
+          case
+            $n8
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n8
+              of
+                (Maybe.Just#0 $n9) ->
+                  let
+                    $n11 =
+                      let
+                        $m2 =
+                          prim i32_lt
+                            $n9
+                            0i32
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n10 =
+                                app
+                                  String.intDigits
+                                  $n9
+                            in
+                              prim str_append
+                                "-"
+                                $n10
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n9
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n11
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 5 astral"
+      .value =
+        let
+          $n12 =
+            app
+              String.firstIndexOfFrom
+              5i32
+              "and"
+              "try😎and try and café and"
+        in
+          case
+            $n12
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n12
+              of
+                (Maybe.Just#0 $n13) ->
+                  let
+                    $n15 =
+                      let
+                        $m3 =
+                          prim i32_lt
+                            $n13
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n14 =
+                                app
+                                  String.intDigits
+                                  $n13
+                            in
+                              prim str_append
+                                "-"
+                                $n14
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n13
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n15
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 13 astral"
+      .value =
+        let
+          $n16 =
+            app
+              String.firstIndexOfFrom
+              13i32
+              "and"
+              "try😎and try and café and"
+        in
+          case
+            $n16
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n16
+              of
+                (Maybe.Just#0 $n17) ->
+                  let
+                    $n19 =
+                      let
+                        $m4 =
+                          prim i32_lt
+                            $n17
+                            0i32
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n18 =
+                                app
+                                  String.intDigits
+                                  $n17
+                            in
+                              prim str_append
+                                "-"
+                                $n18
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n17
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n19
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 13 astral sliced"
+      .value =
+        let
+          $n20 =
+            app
+              String.firstIndexOfFrom
+              13i32
+              "and"
+              "try😎and try and café and"
+          $n22 =
+            case
+              $n20
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $n20
+                of
+                  (Maybe.Just#0 $n21) ->
+                    Maybe.Just#0
+                      app
+                        String.slice
+                        prim i32_sub
+                          $n21
+                          5i32
+                        prim i32_add
+                          $n21
+                          3i32
+                        "try😎and try and café and"
+
+              Maybe.Nothing#1 ->
+                Maybe.Nothing#1
+
+        in
+          case
+            $n22
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n22
+              of
+                (Maybe.Just#0 $n23) ->
+                  $n23
+
+            Maybe.Nothing#1 ->
+              ""
+
+    record
+      .name =
+        "firstIndexOfFrom 24 astral"
+      .value =
+        let
+          $n24 =
+            app
+              String.firstIndexOfFrom
+              24i32
+              "and"
+              "try😎and try and café and"
+        in
+          case
+            $n24
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n24
+              of
+                (Maybe.Just#0 $n25) ->
+                  let
+                    $n27 =
+                      let
+                        $m5 =
+                          prim i32_lt
+                            $n25
+                            0i32
+                      in
+                        case
+                          $m5
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n26 =
+                                app
+                                  String.intDigits
+                                  $n25
+                            in
+                              prim str_append
+                                "-"
+                                $n26
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n25
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n27
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom -3"
+      .value =
+        let
+          $n28 =
+            app
+              String.firstIndexOfFrom
+              -3i32
+              "a"
+              "aha"
+        in
+          case
+            $n28
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n28
+              of
+                (Maybe.Just#0 $n29) ->
+                  let
+                    $n31 =
+                      let
+                        $m6 =
+                          prim i32_lt
+                            $n29
+                            0i32
+                      in
+                        case
+                          $m6
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n30 =
+                                app
+                                  String.intDigits
+                                  $n29
+                            in
+                              prim str_append
+                                "-"
+                                $n30
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n29
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n31
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 3 empty"
+      .value =
+        let
+          $n32 =
+            app
+              String.firstIndexOfFrom
+              3i32
+              ""
+              "aha"
+        in
+          case
+            $n32
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n32
+              of
+                (Maybe.Just#0 $n33) ->
+                  let
+                    $n35 =
+                      let
+                        $m7 =
+                          prim i32_lt
+                            $n33
+                            0i32
+                      in
+                        case
+                          $m7
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n34 =
+                                app
+                                  String.intDigits
+                                  $n33
+                            in
+                              prim str_append
+                                "-"
+                                $n34
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n33
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n35
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 4 empty"
+      .value =
+        let
+          $n36 =
+            app
+              String.firstIndexOfFrom
+              4i32
+              ""
+              "aha"
+        in
+          case
+            $n36
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n36
+              of
+                (Maybe.Just#0 $n37) ->
+                  let
+                    $n39 =
+                      let
+                        $m8 =
+                          prim i32_lt
+                            $n37
+                            0i32
+                      in
+                        case
+                          $m8
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n38 =
+                                app
+                                  String.intDigits
+                                  $n37
+                            in
+                              prim str_append
+                                "-"
+                                $n38
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n37
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n39
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "firstIndexOfFrom 0 empty empty"
+      .value =
+        let
+          $n40 =
+            app
+              String.firstIndexOfFrom
+              0i32
+              ""
+              ""
+        in
+          case
+            $n40
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n40
+              of
+                (Maybe.Just#0 $n41) ->
+                  let
+                    $n43 =
+                      let
+                        $m9 =
+                          prim i32_lt
+                            $n41
+                            0i32
+                      in
+                        case
+                          $m9
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n42 =
+                                app
+                                  String.intDigits
+                                  $n41
+                            in
+                              prim str_append
+                                "-"
+                                $n42
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n41
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n43
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "replacementChar"
+      .value =
+        let
+          $n44 =
+            prim char_to_i32
+              char#65533
+        in
+          let
+            $m10 =
+              prim i32_lt
+                $n44
+                0i32
+          in
+            case
+              $m10
+            of
+              Basics.True#0 ->
+                let
+                  $n45 =
+                    app
+                      String.intDigits
+                      $n44
+                in
+                  prim str_append
+                    "-"
+                    $n45
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n44
+
+    record
+      .name =
+        "replacementChar default"
+      .value =
+        let
+          $n46 =
+            app
+              Char.fromCode
+              55296i32
+          $n48 =
+            case
+              $n46
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $n46
+                of
+                  (Maybe.Just#0 $n47) ->
+                    $n47
+
+              Maybe.Nothing#1 ->
+                char#65533
+
+        in
+          let
+            $n49 =
+              array
+                $n48
+            $n50 =
+              prim str_from_codepoints
+                $n49
+          in
+            prim str_append
+              $n50
+              ""
+
