@@ -3685,7 +3685,7 @@ The same probe puts each of the other four children in a state a stop meets:
 
 | the child | at the stop |
 |---|---|
-| `busy`, a server in a 300 ms call inside a `Task.bracket`, a second call waiting behind it | the callback cancelled, **its release ran**; both callers exit `shutdown` |
+| `busy`, a server in a call inside a `Task.bracket` that only the stop ends (a minute's sleep; 300 ms until 2026-10-09, `open-items.md`), a second call waiting behind it | the callback cancelled, **its release ran**; both callers exit `shutdown` |
 | `buffer`, a server that hands on ten writes at a time, sent 25 | handed on 20; **the 5 in its state went nowhere**, and no Geng code ran |
 | `tidy`, a worker waiting for ever inside `Task.finally` | **its `finally` ran** |
 | `slow`, the same, whose `finally` takes 1 s, under `withShutdown 200` | killed at 200 ms: its `finally` never finished, and the stop took at least those 200 ms |
@@ -3872,7 +3872,7 @@ module-based `Counter` the driver starts itself:
 | `Counter` handed a request its type cannot hold | the release, with the state before the call; the server exited with the boundary crash |
 | `gen_server:stop(Counter, shutdown)`, between callbacks | the release |
 | `declines`, whose `initOrStop` answers `Stop` | nothing: there is no state |
-| the application's stop, `busy` in the middle of a 300 ms call inside a `bracket` | the bracket's release, **then** the server's, with the state before the call; the caller exits `shutdown` |
+| the application's stop, `busy` in the middle of a call inside a `bracket` that only the stop ends (a minute's sleep; 300 ms until 2026-10-09, `open-items.md`) | the bracket's release, **then** the server's, with the state before the call; the caller exits `shutdown` |
 | the same, `buffer` holding 5 of 25 writes | its release handed on the 5: **"buffer flushed 25"**, where §TT38.2's lost them |
 | the same, `door`, a state machine, between events | its release, handed `open` and the data |
 | the same, `slow`, under `withShutdown 200`, a release that takes 1 s | the release began and was killed at 200 ms; the stop took the 200 ms and not the second |

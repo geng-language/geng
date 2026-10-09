@@ -26,9 +26,12 @@ main() ->
     [gen_server:cast(buffer, {write, integer_to_binary(N)}) || N <- lists:seq(1, 25)],
     io:format("buffer: 25 written, ~0p pending~n", [gen_server:call(buffer, pending)]),
     io:format("door: push ~0p, push ~0p~n", [gen_statem:call(door, push), gen_statem:call(door, push)]),
+    %% The slow call is inside its bracket before the stop: waited for, where
+    %% a fixed sleep lost the race under all the gates at once.
     Self = self(),
-    spawn(fun() -> Self ! {slow, catch gen_server:call(busy, slow, 5000)} end),
-    timer:sleep(50),
+    spawn(fun() -> Self ! {slow, catch gen_server:call(busy, slow, 120000)} end),
+    Acquired = receive {note, <<"busy acquired">>} = Note -> Note after 10000 -> error(busy_not_acquired) end,
+    self() ! Acquired,
     io:format("before the stop: ~0p~n", [notes()]),
 
     T0 = erlang:monotonic_time(millisecond),

@@ -6493,7 +6493,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       question 5): not now, since a nursery takes most marking away.*
       *D558 (`m3-memory.md` §MM10), 2026-10-01: not now; revisited over the
       nursery prototype, whose minor collections leave Boehm less to mark.*
-- [ ] **`interop/otp-state-machine`'s timer line fails under load.** "a
+- [x] **`interop/otp-state-machine`'s timer line fails under load.** "a
       named timeout beat while armed" read `false` in `beam` twice on
       2026-09-28, each time with all ten gates running at once (D520's run and
       D522's), and passed with `beam` alone both times. The case times a
@@ -6509,6 +6509,22 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       same rows, and passed with `beam` alone (695 s).*
       *2026-10-07, D607's run: `otp-state-machine` alone failed again under
       the ten gates, the same row, and passed with `beam` alone (715 s).*
+      *Fixed 2026-10-09: each case waits for an event where it waited a
+      time. `otp-state-machine`'s driver arms the beat and polls `stats`
+      until it has beaten three times, for up to 10 s, where it slept 150 ms
+      for three 20 ms timers re-armed one after another. `probe-app-stop`'s
+      `Slow` holds its bracket for a minute, which only the stop ends, where
+      300 ms could run out before a loaded machine reached the stop; its
+      driver waits for the "busy acquired" note before making the quick
+      call, and for that call to wait in `busy`'s mailbox before stopping,
+      where it slept 50 and 20 ms. The rows they print are unchanged. The
+      drivers' other sleeps, such as the 50 ms before `otp-state-machine`
+      reads that its stopped child is gone, have never failed and are left.
+      The fix's own gate run found the third case of the kind:
+      `server-release`'s `busy` holds the same 300 ms bracket (it failed
+      once before, in D634's run), and read `<<"slow done">>`. It takes the
+      same minute, and its driver waits for "busy acquired" where it slept
+      50 ms.*
 - [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
       family of optimisations natively and on JavaScript, never on the BEAM
       and never a complexity contract. The first case is a `Dict` threaded

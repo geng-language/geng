@@ -26,13 +26,16 @@ main() ->
     io:format("press 1, wait, press 2, 3: ~0p~n",
               [[gen_statem:call(lock, {press, 1}), timer:sleep(60), gen_statem:call(lock, {press, 2}), gen_statem:call(lock, {press, 3})]]),
 
+    %% Armed until it has beaten three times, however long a loaded machine
+    %% takes to fire a 20 ms timer three times over: a fixed 150 ms read
+    %% fewer under all the gates at once.
     ok = gen_statem:cast(lock, arm),
-    timer:sleep(150),
+    Beat = beats_reach(3, 500),
     ok = gen_statem:cast(lock, disarm),
     B1 = beats(),
     timer:sleep(60),
     B2 = beats(),
-    io:format("a named timeout beat while armed: ~0p, and stopped when cancelled: ~0p~n", [B1 >= 3, B1 =:= B2]),
+    io:format("a named timeout beat while armed: ~0p, and stopped when cancelled: ~0p~n", [Beat andalso B1 >= 3, B1 =:= B2]),
 
     lock ! poke,
     lock ! poke,
@@ -59,6 +62,14 @@ main() ->
 beats() ->
     {counts, Beats, _, _} = gen_statem:call(lock, stats),
     Beats.
+
+%% Whether the beats reach N within Tries polls 20 ms apart, 10 s in all.
+beats_reach(_, 0) -> false;
+beats_reach(N, Tries) ->
+    case beats() >= N of
+        true -> true;
+        false -> timer:sleep(20), beats_reach(N, Tries - 1)
+    end.
 
 crash({'EXIT', {{{geng_boundary, Where, _, _}, _}, _}}) -> ["a boundary crash at ", Where];
 crash(Other) -> io_lib:format("~0p", [Other]).

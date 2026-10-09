@@ -20,11 +20,15 @@ main() ->
     [gen_server:cast(buffer, {write, integer_to_binary(N)}) || N <- lists:seq(1, 25)],
     io:format("buffer: 25 written, ~0p pending in its state~n", [gen_server:call(buffer, pending)]),
 
+    %% The slow call is inside its bracket before the quick one is made, and
+    %% the quick one waits in busy's mailbox before the stop: each is waited
+    %% for, where fixed sleeps lost the race under all the gates at once.
     Self = self(),
-    spawn(fun() -> Self ! {slow, catch gen_server:call(busy, slow, 5000)} end),
-    timer:sleep(50),
-    spawn(fun() -> Self ! {quick, catch gen_server:call(busy, quick, 5000)} end),
-    timer:sleep(20),
+    spawn(fun() -> Self ! {slow, catch gen_server:call(busy, slow, 120000)} end),
+    Acquired = receive {note, <<"busy acquired">>} = A -> A after 10000 -> error(busy_not_acquired) end,
+    spawn(fun() -> Self ! {quick, catch gen_server:call(busy, quick, 120000)} end),
+    ok = queued(whereis(busy), 500),
+    self() ! Acquired,
     io:format("before the stop: ~0p~n", [notes()]),
     #{unlinked := Spawned} = R,
     {group_leader, Leader} = process_info(Spawned, group_leader),
@@ -53,6 +57,14 @@ main() ->
     exit(Unlinked, kill),
     _ = file:del_dir_r(Dir),
     erlang:halt(0).
+
+%% Polls until Pid has a message waiting, 10 s in all.
+queued(_, 0) -> error(quick_not_queued);
+queued(Pid, Tries) ->
+    case process_info(Pid, message_queue_len) of
+        {message_queue_len, N} when N > 0 -> ok;
+        _ -> timer:sleep(20), queued(Pid, Tries - 1)
+    end.
 
 caller(Tag) ->
     receive {Tag, Answer} -> shape(Answer) after 2000 -> no_answer end.

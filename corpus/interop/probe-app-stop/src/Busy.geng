@@ -3,8 +3,9 @@ module Busy exposing
     , spec
     )
 
-{-| A server whose `Slow` call holds a `bracket` for 300 ms, stopped while one
-is running and a `Quick` waits behind it.
+{-| A server whose `Slow` call holds a `bracket` for a minute, stopped while
+one is running and a `Quick` waits behind it. Only the stop ends it: at 300 ms,
+a loaded machine reached the stop after the call had finished.
 -}
 
 import Beam.Server as Server
@@ -31,7 +32,7 @@ handleCall request =
                 Slow ->
                     Task.bracket (note "busy acquired")
                         (\_ -> note "busy's bracket released")
-                        (\_ -> Sleep.sleep 300)
+                        (\_ -> Sleep.sleep 60000)
                         |> Task.map (\_ -> { reply = "slow done", state = state })
 
                 Quick ->
