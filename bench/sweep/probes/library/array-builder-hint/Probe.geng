@@ -1,0 +1,60 @@
+module Probe exposing (run)
+
+{-| An `Array` of `size` elements built under the series' `HINT`, of Ints or
+of Strings by `ELEM` (`docs/m3-sweep.md` §SW23).
+-}
+
+import Array.Builder as Builder
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        -- The variants come in their keys' sorted order: ELEM, then HINT.
+        hint =
+            Array.get 1 given |> Maybe.withDefault ""
+    in
+    when Array.get 0 given |> Maybe.withDefault "" is
+        "string" ->
+            summary String.count (build hint size String.fromInt "x")
+
+        _ ->
+            summary identity (build hint size (\i -> modBy 1000003 (i * 487)) 7)
+
+
+build : String -> Int -> (Int -> a) -> a -> Array a
+build hint size fn val =
+    when hint is
+        "exact" ->
+            pushes size fn (Builder.empty size)
+
+        "huge" ->
+            pushes size fn (Builder.empty 2147483647)
+
+        "initialize" ->
+            Array.initialize size 0 fn
+
+        "repeat" ->
+            Array.repeat size val
+
+        _ ->
+            pushes size fn (Builder.empty 0)
+
+
+pushes : Int -> (Int -> a) -> Builder.Builder a -> Array a
+pushes size fn builder =
+    pushesHelp 0 size fn builder
+
+
+pushesHelp : Int -> Int -> (Int -> a) -> Builder.Builder a -> Array a
+pushesHelp i size fn builder =
+    if i < size then
+        pushesHelp (i + 1) size fn (Builder.pushLast (fn i) builder)
+
+    else
+        Builder.toArray builder
+
+
+summary : (a -> Int) -> Array a -> String
+summary measure a =
+    String.fromInt (Array.length a) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s + measure x)) 0 a)

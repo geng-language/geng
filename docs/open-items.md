@@ -6809,7 +6809,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       held in chunks; below it, the flat tuple stays. Starts as a survey of
       the layout and the primitives it touches. Not scheduled; upstream's
       `Array.maxLength` (`d4b1995`) waits on it.*
-- [ ] **Native: an `Array.Builder` capacity hint is allocated whole**
+- [x] **Native: an `Array.Builder` capacity hint is allocated whole**
       (§SW22). `Builder.empty n` makes a buffer of `n` with no element size,
       and the first `pushLast` gives it the element's size at the full
       length (`geng_transient_writable`), so a hint of 2^31 − 1 followed by
@@ -6819,6 +6819,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       allocates and let the doubling grow it; measure that `initialize` and
       `repeat`, which pass an exact count, cost no more. Read from the code,
       not run.
+      *Built 2026-10-09 as D638 (§SW23): run, it was worse than read, the
+      `String` series out of memory at 1,000 elements, and node 12 times
+      slower under the hint. `Builder.empty` takes a hint above 65,536 as
+      65,536, on every target; `core`'s loops that know their count call
+      `T.new`. `initialize` and `repeat` cost what they did; an exact hint
+      above the cap now costs what no hint does.*
 - [x] **BEAM: large heaps fault every page again** (§SW12.2 item 5). Sort
       over 4,096,000 takes 45.1 s, half of it system time; with `+MMscs 3000`
       it takes 18.9 s, at 1.9 GB instead of 1.0. Whether the runner reserves

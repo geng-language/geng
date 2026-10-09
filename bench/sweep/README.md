@@ -39,7 +39,7 @@ scope with the probe's memory cap.
 `Probe.geng`: a module exposing `run : Array String -> Int -> String` (or
 `Task Never String` with `shape = "task"`), whose answer every target but
 stock must agree on. The first argument is the series' variant values, in the
-order of their keys, and the second the size. Both reach the program as its
+sorted order of their keys, and the second the size. Both reach the program as its
 arguments after `@sweep`, so one build serves every series and every size, and
 no pass can fold them. The driver writes a `Main` for each platform around it.
 Stock reads `Probe.gren` if there is one, and otherwise `Probe.geng` with

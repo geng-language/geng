@@ -1,0 +1,214 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+huge : Basics.Int
+huge =
+  2147483647i32
+
+pushes : (Basics.Int, (Basics.Int -> a), Array.Transient.Transient a -> Array.Transient.Transient a)
+pushes =
+  \n, fn, builder ->
+    app
+      Array.foldl
+      \i, b ->
+        app
+          Array.Builder.pushLast
+          app
+            fn
+            i
+          b
+      builder
+      app
+        Array.range
+        1i32
+        n
+
+shape : ((a -> String.String), Array.Array a -> String.String)
+shape =
+  \show, array ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.length
+          array
+      app
+        String.$i$Appendable$String$append
+        " ["
+        app
+          String.$i$Appendable$String$append
+          app
+            String.join
+            ","
+            app
+              Array.map
+              show
+              array
+          "]"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "String, 2^31 - 1, one push"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          app
+            Array.Builder.toArray
+            app
+              Array.Builder.pushLast
+              "only"
+              app
+                Array.Builder.empty
+                Case.huge
+    record
+      .name =
+        "String, 2^31 - 1, nine pushes"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          app
+            Array.Builder.toArray
+            app
+              Case.pushes
+              9i32
+              String.fromInt
+              app
+                Array.Builder.empty
+                Case.huge
+    record
+      .name =
+        "Int, 2^31 - 1, three pushes"
+      .value =
+        app
+          Case.shape
+          String.fromInt
+          app
+            Array.Builder.toArray
+            app
+              Case.pushes
+              3i32
+              \i ->
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  7i32
+              app
+                Array.Builder.empty
+                Case.huge
+    record
+      .name =
+        "record, 2^31 - 1, two pushes"
+      .value =
+        app
+          Case.shape
+          \r ->
+            app
+              String.$i$Appendable$String$append
+              access .name
+                r
+              app
+                String.$i$Appendable$String$append
+                "="
+                app
+                  String.fromInt
+                  access .n
+                    r
+          app
+            Array.Builder.toArray
+            app
+              Case.pushes
+              2i32
+              \i ->
+                record
+                  .n =
+                    i
+                  .name =
+                    app
+                      String.$i$Appendable$String$append
+                      "r"
+                      app
+                        String.fromInt
+                        i
+              app
+                Array.Builder.empty
+                Case.huge
+    record
+      .name =
+        "String, 2^31 - 1, append"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          app
+            Array.Builder.toArray
+            app
+              Array.Builder.append
+              array
+                "b"
+                "c"
+              app
+                Array.Builder.pushLast
+                "a"
+                app
+                  Array.Builder.empty
+                  Case.huge
+    record
+      .name =
+        "String, fromArray, then pushes"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          app
+            Array.Builder.toArray
+            app
+              Array.Builder.pushLast
+              "z"
+              app
+                Array.Builder.fromArray
+                array
+                  "x"
+                  "y"
+    record
+      .name =
+        "String, hint 65537, two pushes"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          app
+            Array.Builder.toArray
+            app
+              Case.pushes
+              2i32
+              String.fromInt
+              app
+                Array.Builder.empty
+                65537i32
+    record
+      .name =
+        "negative hint"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          app
+            Array.Builder.toArray
+            app
+              Array.Builder.pushLast
+              "n"
+              app
+                Array.Builder.empty
+                -4i32
+

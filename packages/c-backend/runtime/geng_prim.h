@@ -652,7 +652,12 @@ static inline geng_array *geng_transient_writable(geng_transient *t, int32_t ind
     if (!shared && old->size == size && old->length > index) return old;
     int32_t keep = shared ? t->live : old->length;
     int32_t capacity = old->length > t->live ? old->length : t->live;
-    if (capacity <= index) capacity = capacity * 2 > index ? capacity * 2 : index + 1;
+    /* Doubled in 64 bits: past 2^30 elements `capacity * 2` overflows. */
+    if (capacity <= index) {
+        int64_t doubled = (int64_t) capacity * 2;
+        if (doubled > INT32_MAX) doubled = INT32_MAX;
+        capacity = doubled > index ? (int32_t) doubled : index + 1;
+    }
     if (capacity < 4) capacity = 4;
     geng_array *fresh = geng_array_alloc_unset(capacity, size, !pointers);
     if (old->size != size) keep = 0;

@@ -202,8 +202,11 @@ def plt_path() -> Path:
 # (m2-beam-toptier.md §TT21): `Task.Context` builds a `Dict String String`, and
 # the catch-all clause specialized `Dict` code leaves after D443's flat node,
 # recorded already in `platform`'s and `server-collections`' cases, is reached
-# twice more, in `Task.Context.toDict` and in `Dict.set` at `String`.
-DEAD_CLAUSES = 11
+# twice more, in `Task.Context.toDict` and in `Dict.set` at `String`. 10 since
+# D638 (m3-sweep.md §SW23): `Json.Decode`'s array decoder hands its count to
+# `Array.Transient.new` and no longer to `Builder.empty`, whose `clamp` tested
+# an `Array.length` against 0, the clause `Decode.geng` was named for.
+DEAD_CLAUSES = 10
 
 
 def tool(name: str) -> str:

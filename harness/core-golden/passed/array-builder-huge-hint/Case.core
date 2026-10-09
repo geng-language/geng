@@ -1,0 +1,447 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 String
+
+foldlHelp$q61 : ((Basics.Int -> a), Array.Transient.Transient a, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Transient.Transient a)
+foldlHelp$q61 =
+  \$q62, acc, array, index, len ->
+    join
+      $t0 =
+        \$q62, acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q65 =
+                    prim arr_get
+                      array
+                      index
+                  $q66 =
+                    acc
+                  $n0 =
+                    app
+                      $q62
+                      $q65
+                  $q67 =
+                    prim tr_push
+                      $q66
+                      $n0
+                  $q68 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q62
+                    $q67
+                    array
+                    $q68
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q62
+        acc
+        array
+        index
+        len
+
+huge : Basics.Int
+huge =
+  2147483647i32
+
+pushes : (Basics.Int, (Basics.Int -> a), Array.Transient.Transient a -> Array.Transient.Transient a)
+pushes =
+  \n, fn, builder ->
+    let
+      $q59 =
+        app
+          Array.range
+          1i32
+          n
+    in
+      app
+        Case.foldlHelp$q61
+        fn
+        builder
+        $q59
+        0i32
+        prim arr_length
+          $q59
+
+shape : ((a -> String.String), Array.Array a -> String.String)
+shape =
+  \show, array ->
+    let
+      $n0 =
+        prim arr_length
+          array
+      $n6 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
+                    $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
+
+    in
+      let
+        $n4 =
+          app
+            String.join
+            ","
+            let
+              $n2 =
+                prim arr_length
+                  array
+            in
+              let
+                $n3 =
+                  app
+                    Array.mapHelp
+                    show
+                    array
+                    0i32
+                    $n2
+                    prim tr_new
+                      $n2
+              in
+                prim tr_to_array
+                  $n3
+        $n5 =
+          prim str_append
+            $n4
+            "]"
+        $n7 =
+          prim str_append
+            " ["
+            $n5
+      in
+        prim str_append
+          $n6
+          $n7
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "String, 2^31 - 1, one push"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          let
+            $n1 =
+              prim tr_new
+                65536i32
+            $n2 =
+              prim tr_push
+                $n1
+                "only"
+          in
+            prim tr_to_array
+              $n2
+    record
+      .name =
+        "String, 2^31 - 1, nine pushes"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          let
+            $n4 =
+              String.fromInt
+            $n5 =
+              prim tr_new
+                65536i32
+            $n6 =
+              app
+                Array.range
+                1i32
+                9i32
+            $n7 =
+              app
+                Case.foldlHelp$q61
+                $n4
+                $n5
+                $n6
+                0i32
+                prim arr_length
+                  $n6
+          in
+            prim tr_to_array
+              $n7
+    record
+      .name =
+        "Int, 2^31 - 1, three pushes"
+      .value =
+        app
+          Case.shape
+          String.fromInt
+          let
+            $n9 =
+              prim tr_new
+                65536i32
+            $n10 =
+              app
+                Array.range
+                1i32
+                3i32
+            $n11 =
+              app
+                Case.foldlHelp$q61
+                \i ->
+                  prim i32_mul
+                    i
+                    7i32
+                $n9
+                $n10
+                0i32
+                prim arr_length
+                  $n10
+          in
+            prim tr_to_array
+              $n11
+    record
+      .name =
+        "record, 2^31 - 1, two pushes"
+      .value =
+        app
+          Case.shape
+          \r ->
+            let
+              $n15 =
+                access .name
+                  r
+            in
+              let
+                $n12 =
+                  access .n
+                    r
+                $n14 =
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n12
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n13 =
+                            app
+                              String.intDigits
+                              $n12
+                        in
+                          prim str_append
+                            "-"
+                            $n13
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n12
+
+                $n16 =
+                  prim str_append
+                    "="
+                    $n14
+              in
+                prim str_append
+                  $n15
+                  $n16
+          let
+            $n20 =
+              prim tr_new
+                65536i32
+            $n21 =
+              app
+                Array.range
+                1i32
+                2i32
+            $n22 =
+              app
+                Case.foldlHelp$q61
+                \i ->
+                  record
+                    .n =
+                      i
+                    .name =
+                      let
+                        $n18 =
+                          let
+                            $m1 =
+                              prim i32_lt
+                                i
+                                0i32
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n17 =
+                                    app
+                                      String.intDigits
+                                      i
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n17
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    i
+
+                      in
+                        prim str_append
+                          "r"
+                          $n18
+                $n20
+                $n21
+                0i32
+                prim arr_length
+                  $n21
+          in
+            prim tr_to_array
+              $n22
+    record
+      .name =
+        "String, 2^31 - 1, append"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          let
+            $n25 =
+              array
+                "b"
+                "c"
+            $n24 =
+              prim tr_new
+                65536i32
+            $n26 =
+              prim tr_push
+                $n24
+                "a"
+            $n27 =
+              app
+                Array.Builder.appendHelp
+                $n25
+                0i32
+                prim arr_length
+                  $n25
+                $n26
+          in
+            prim tr_to_array
+              $n27
+    record
+      .name =
+        "String, fromArray, then pushes"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          let
+            $n28 =
+              array
+                "x"
+                "y"
+            $n29 =
+              prim tr_from_array
+                $n28
+            $n30 =
+              prim tr_push
+                $n29
+                "z"
+          in
+            prim tr_to_array
+              $n30
+    record
+      .name =
+        "String, hint 65537, two pushes"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          let
+            $n32 =
+              String.fromInt
+            $n33 =
+              prim tr_new
+                65536i32
+            $n34 =
+              app
+                Array.range
+                1i32
+                2i32
+            $n35 =
+              app
+                Case.foldlHelp$q61
+                $n32
+                $n33
+                $n34
+                0i32
+                prim arr_length
+                  $n34
+          in
+            prim tr_to_array
+              $n35
+    record
+      .name =
+        "negative hint"
+      .value =
+        app
+          Case.shape
+          Basics.identity
+          let
+            $n37 =
+              prim tr_new
+                0i32
+            $n38 =
+              prim tr_push
+                $n37
+                "n"
+          in
+            prim tr_to_array
+              $n38
+

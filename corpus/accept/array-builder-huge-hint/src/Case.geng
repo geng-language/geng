@@ -1,0 +1,66 @@
+module Case exposing (results)
+
+{-| `Array.Builder.empty`'s argument is a hint, and a program may take it
+from its input, so the largest `Int` must build a short array as cheaply as no
+hint does (D638, `m3-sweep.md` §SW23).
+
+Natively the first push sized the buffer from the hint, 2^31 − 1 elements of
+the element's width, and a pointer-sized element was cleared all the way, 16 GB
+written before the second element. An `Int` one was allocated and left
+untouched, which a collection then scanned. Each row is a hint far past what
+it is given, of a pointer-sized element, of a narrow one and of a record, and
+`append` and `fromArray` after one, so the buffer grown from a capped hint
+keeps what it held. The sizes are small, since a target without passes has no
+tail calls; `bench/sweep`'s `array-builder-hint` is where the sizes are.
+-}
+
+import Array.Builder as Builder
+
+
+huge : Int
+huge =
+    2147483647
+
+
+shape : (a -> String) -> Array a -> String
+shape show array =
+    String.fromInt (Array.length array)
+        ++ " ["
+        ++ String.join "," (Array.map show array)
+        ++ "]"
+
+
+pushes : Int -> (Int -> a) -> Builder.Builder a -> Builder.Builder a
+pushes n fn builder =
+    Array.foldl (\i b -> Builder.pushLast (fn i) b) builder (Array.range 1 n)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "String, 2^31 - 1, one push"
+      , value = shape identity (Builder.toArray (Builder.pushLast "only" (Builder.empty huge)))
+      }
+    , { name = "String, 2^31 - 1, nine pushes"
+      , value = shape identity (Builder.toArray (pushes 9 String.fromInt (Builder.empty huge)))
+      }
+    , { name = "Int, 2^31 - 1, three pushes"
+      , value = shape String.fromInt (Builder.toArray (pushes 3 (\i -> i * 7) (Builder.empty huge)))
+      }
+    , { name = "record, 2^31 - 1, two pushes"
+      , value =
+            shape (\r -> r.name ++ "=" ++ String.fromInt r.n)
+                (Builder.toArray (pushes 2 (\i -> { name = "r" ++ String.fromInt i, n = i }) (Builder.empty huge)))
+      }
+    , { name = "String, 2^31 - 1, append"
+      , value = shape identity (Builder.toArray (Builder.append [ "b", "c" ] (Builder.pushLast "a" (Builder.empty huge))))
+      }
+    , { name = "String, fromArray, then pushes"
+      , value = shape identity (Builder.toArray (Builder.pushLast "z" (Builder.fromArray [ "x", "y" ])))
+      }
+    , { name = "String, hint 65537, two pushes"
+      , value = shape identity (Builder.toArray (pushes 2 String.fromInt (Builder.empty 65537)))
+      }
+    , { name = "negative hint"
+      , value = shape identity (Builder.toArray (Builder.pushLast "n" (Builder.empty -4)))
+      }
+    ]

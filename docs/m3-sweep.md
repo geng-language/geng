@@ -1725,3 +1725,94 @@ other case's Core, only the deps hashes; `embed` has 126 pure cases, 120
 passing; `wire`'s reports grow by the one module, 265 against 264, and its
 encoded bytes by 0.2%; `suites` holds core at 838. `beam` passed after a rerun
 alone for `otp-state-machine`'s named timeout, timing under the parallel run.
+
+## SW23 · A Builder's capacity hint is capped, 2026-10-09
+
+§SW22 registered, from the code, that a native `Array.Builder.empty n`
+allocates all `n` elements at its first push. `bench/sweep`'s new
+`library/array-builder-hint` probe runs it: an array built by pushes under an
+exact hint, no hint and 2^31 − 1, and `initialize` and `repeat`, which pass an
+exact count, each of `Int`s and of `String`s, from 1,000 to 16,384,000.
+
+**What it found.** Natively, the `String` series under 2^31 − 1 failed at
+1,000 on its 4 GB cap: the first push allocated 2^31 − 1 pointer-sized slots
+and cleared every one, 16 GB of writes, and run alone under 8 GB it was killed
+after 3.6 s. The `Int` series passed, because its buffer is atomic and
+uncleared and Linux lends the pages without touching them; it still took
+20 MB at 1,000 against 8 MB. Node did not crash, but the hint cost it too:
+`new Array(2^31 − 1)` is a dictionary, and filling it took 7.42 s and
+1,402 MB for 16,384,000 `Int`s, against 0.60 s and 446 MB with no hint, and
+16.7 s for `String`s against 3.16. The BEAM ignores the hint
+(`tr_new(_Capacity)`).
+
+**D638 (2026-10-09): `Array.Builder.empty` takes a hint above 65,536 as
+65,536, and `core`'s own loops, which know their count, call `T.new`
+directly.** A hint is a guess, and may come from a program's input; a count
+`core` computes from an array or dictionary it holds is not. So the cap is in
+`Builder.empty`, the one door through which a guess comes in, on every target,
+and not in the runtime, which cannot tell a guess from a count: capping what
+a native first write allocates, as the register proposed, would also have
+capped `initialize`, `map` and every other loop over `T.new len`.
+`Result.sequence`, `Json.Decode`'s `array` and key-value pairs, and
+`Json.Value`'s three builders used `Builder.empty` with a count they held, and
+now use `Array.Transient.new`. `packages/os`'s `Os.Internal` passes a
+`Bytes` length to `Builder.empty`, from outside `core`, and is capped like any
+caller. 65,536 is 512 KB of pointers natively: what a lying hint can cost a
+single push.
+
+Also in `geng_transient_writable`: growth doubled `capacity` as an
+`int32_t`, which overflows past 2^30 elements; it doubles in 64 bits and stops
+at 2^31 − 1.
+
+**Measured** at 16,384,000 (`results/2026-10-09-a7b46f72-builder-hint-after.tsv`;
+the before numbers were taken from the same probe on `a7b46f72` and are written
+here, since the two runs shared a results file name):
+
+| series | native before | native after | node before | node after |
+|---|---|---|---|---|
+| `Int`, hint 2^31 − 1 | 0.193 s, 86 MB | 0.205 s, 134 MB | 7.42 s, 1,402 MB | 0.555 s, 396 MB |
+| `String`, hint 2^31 − 1 | out of memory at 1,000 | 1.84 s, 1,017 MB | 16.7 s, 1,553 MB | 3.11 s, 753 MB |
+| `Int`, exact hint | 0.172 s, 69 MB | 0.211 s, 133 MB | 0.299 s, 185 MB | 0.562 s, 395 MB |
+| `String`, exact hint | 1.74 s, 949 MB | 1.84 s, 1,017 MB | 2.69 s, 594 MB | 3.29 s, 839 MB |
+| `Int`, no hint | 0.206 s, 134 MB | 0.201 s, 134 MB | 0.601 s, 446 MB | 0.596 s, 446 MB |
+| `Int`, `initialize` | 0.167 s, 69 MB | 0.177 s, 69 MB | 0.298 s, 185 MB | 0.295 s, 185 MB |
+| `Int`, `repeat` | 0.156 s, 70 MB | 0.162 s, 70 MB | 0.262 s, 185 MB | 0.272 s, 184 MB |
+| `String`, `initialize` | 1.73 s, 949 MB | 1.74 s, 948 MB | 2.64 s, 594 MB | 2.70 s, 594 MB |
+
+`initialize` and `repeat` cost what they did. A huge hint now costs what no
+hint costs, on both targets. The price is the exact hint above the cap, which
+now also costs what no hint does: 0.17 to 0.21 s natively and 0.30 to 0.56 s
+on node for 16 million `Int`s. A program that builds an array that large
+from a count it trusts is the one that pays; `Array.initialize` is how it
+avoids paying.
+
+Upstream's `d4b1995`, still held on D605 (§SW22), clamps the same hint to
+`Array.maxLength`, 2^32 − 1. That is a bound on what an `Array` can hold, not
+on what a guess may reserve, and would not have helped here: 2^31 − 1 is
+under it. The two compose if D605 takes it.
+
+`accept/array-builder-huge-hint` holds the rows on every target: 2^31 − 1
+before one push, nine, `Int`s, a record and an `append`, `fromArray`, a hint
+of 65,537 and a negative one. Natively without the cap it fails with Boehm's
+"out of memory". Its sizes are small, since `geng-hs-nopasses` has no tail
+calls and `Array.range 1 70000` overflowed node's stack there; the sizes are
+the probe's.
+
+The probe also flags `native-larger` on the `String` series, 941 MB against
+node's 546 at 16,384,000 under `initialize`, before and after: the Strings
+themselves, which D612 and D613 narrowed and did not close. Not changed here.
+
+**The gates.** Core's own sizing calls (`Result.sequence`, two in
+`Json.Decode`, three in `Json.Value`), which knew their count exactly, now
+call `Array.Transient.new` as `initialize` does, so the cap never reaches
+them. `core-golden` moves for that: 60 cases' link reports gain one binding
+before the passes, `maxHint`; `core-7-5-additions`, whose `Result.sequence`
+no longer goes through `Array.Builder.empty`, loses two before the passes and
+one as emitted, and its mono and passed Core move with it; the deps hashes
+move. `beam`'s dialyzer finds 10 dead clauses where it found 11: the one it
+dropped was `clamp`'s in `Json.Decode`'s array decoder, which now calls
+`Array.Transient.new`, and `harness/beam.py` says so. `wire`'s reports count
+266 distinct pre-pass modules where they counted 265, the new case, and 848
+post-pass ones where they counted 828. The other eight gates pass unmoved. The run's `beam` also failed `interop/server-release`, the third
+case of the timing kind fixed beside this (`open-items.md`); it passed on
+the rerun with the fix.
