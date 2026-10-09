@@ -7240,6 +7240,33 @@ Not scheduled work, but constraints on scheduled work.
       `geng_alloc()`, and D6's ban on Cheney-on-the-MTA. These are now what keep
       D5's *successor* trigger — a multi-threaded native runtime — affordable.
 
+### M4 — refinement and dependent types, and the Haskell compiler's lifetime
+
+*Added 2026-10-09 (Gilbert).* After native (M3) is done and before WASM (M5)
+and the JVM (M6), two pieces of work, explored first and decided after, as
+every milestone piece starts (a survey that is meant to find things):
+
+- [ ] **What refinement types and dependent types would mean for Geng.**
+      Explore the possibilities before choosing any: what a refinement could
+      state (an `Int`'s range, a non-empty `Array`, an index within bounds)
+      and what a dependent type could (a type indexed by a value, such as an
+      `Array`'s length); what each costs Gren's type inference; whether
+      checking needs a solver and so a new dependency; whether the types are
+      erased before Core, leaving every backend as it is, or reach Core; what
+      syntax they need, which both parsers (D86) would have to accept while
+      there are two; and what of the existing language they would make
+      checkable rather than documented. Measure on Geng's own code where it
+      can be measured: how many of the crashes and clamps the corpus and the
+      registers record would a given design have caught.
+- [ ] **How long the Haskell compiler is kept, and when the self-hosted,
+      Geng-based compiler takes over.** The Haskell compiler is useful as a
+      point of comparison with Gren; M4 already gates the self-hosted
+      frontend on byte-identical Core against it, phase by phase. To decide:
+      whether it is kept after that as an oracle, for how long, and how far it
+      follows upstream Gren meanwhile; and whether new language features such
+      as the types above are built only in the Geng-based compiler, which
+      would make them the point at which the two stop being comparable.
+
 ### M7 — before the public release (D439)
 
 **D439 · A milestone after every platform is built and before Geng is released

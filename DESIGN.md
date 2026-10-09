@@ -1075,7 +1075,14 @@ gated on byte-identical Core.
   monomorphization by shape (D498, §NA19) and a native build to the passed
   stage on the devbox toolchain (D499, D500, §NA20), are built.*
 - **M4 · Self-host the frontend**, incrementally, gated on byte-identical Core
-  against the Haskell frontend per phase.
+  against the Haskell frontend per phase. *Widened 2026-10-09 (Gilbert): once
+  native is done and before WASM and the JVM, explore what refinement types
+  and dependent types would mean for Geng, and decide how long the Haskell
+  compiler is kept — it is useful as a point of comparison with Gren — and
+  when the self-hosted, Geng-based compiler takes over, which may be the
+  place for new language features such as these types (`open-items.md`,
+  "M4 — refinement and dependent types, and the Haskell compiler's
+  lifetime").*
 - **M5 · WASM**, and the runtime/effect layer per target.
 - **M6 · JVM** (D173, `docs/jvm.md`). *Added 2026-09-13.* Deferred, not
   optional: every milestone before it is held to `jvm.md` §V5.
