@@ -439,10 +439,6 @@ static inline void consider(uintptr_t word) {
     PUSH(N.candidates, word);
 }
 
-#ifdef GENG_LIBRARY
-static void consider_word(uintptr_t word) { consider(word); }
-#endif
-
 static void consider_range(const void *low, const void *high) {
     const uintptr_t *p = (const uintptr_t *) (((uintptr_t) low + 7) & ~(uintptr_t) 7);
     for (; (const void *) (p + 1) <= high; p++) consider(*p);
@@ -780,10 +776,6 @@ static __attribute__((noinline)) void minor_scan(void) {
                 consider(*p);
         N.scanned_roots += (uintptr_t) end - N.statics.items[r];
     }
-#ifdef GENG_LIBRARY
-    /* A String whose bytes the host borrowed, and their block (D635). */
-    geng_embed_minor_pins(consider_word);
-#endif
     N.any_free.count = 0;
     for (size_t i = 0; i < N.any_used; i++) {
         void *object = N.any[i / ANY_CHUNK][i % ANY_CHUNK];

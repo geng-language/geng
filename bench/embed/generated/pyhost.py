@@ -219,9 +219,12 @@ def run_check(g) -> None:
 
     def count_bytes(ctx, s, out):
         status, data, n = borrow(g, s)
-        if status != OK or call(g.Point_new, 1, 2.0)[0] != REENTRANT or g.release(s) != OK:
+        if status != OK or call(g.Point_new, 1, 2.0)[0] != REENTRANT:
             return CRASH
+        # Read before the release, which ends the loan (ffi.md F5).
         counted.append(ctypes.string_at(data, n))
+        if g.release(s) != OK:
+            return CRASH
         out[0] = n
         return OK
 
@@ -312,8 +315,9 @@ def run_borrow(g, threads: int, rounds: int) -> None:
 
 
 def run_hoard(g, count: int, way: str) -> None:
-    """`count` answers of greet, released, kept, or kept and lent: a lent
-    String is pinned at every minor collection until its release (D635)."""
+    """`count` answers of greet, released, kept, or kept and lent: D635
+    pinned a lent String at every minor collection until its release, and
+    D639 copies a young one's bytes once instead."""
     g.init()
     kept, marks = [], []
     name = string(g, "n")

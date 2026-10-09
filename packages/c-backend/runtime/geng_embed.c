@@ -166,14 +166,10 @@ static void ensure_altstack(void) {
 typedef struct {
     void *value;
     uint32_t generation;
-    /* The handle's type, and BORROWED once string_to_utf8 has lent out a
-     * String's bytes: from then until its release, the String and the block
-     * its bytes are in are pinned at every minor collection, so the pointer
-     * lent stays good whatever another thread calls meanwhile (D635). */
     uint32_t type;
+    /* A young String's bytes, copied when they were first lent (D639). */
+    uint8_t *lent;
 } entry;
-
-#define BORROWED 0x80000000u
 
 static entry *handles;
 static size_t handles_count, handles_capacity;
@@ -201,6 +197,7 @@ geng_handle geng_embed_handle_new(void *value, uint32_t type) {
     }
     handles[i].value = value;
     handles[i].type = type;
+    handles[i].lent = NULL;
     handles_live++;
     return ((geng_handle) handles[i].generation << 32) | (geng_handle) (i + 1);
 }
@@ -215,17 +212,9 @@ static entry *handle_entry(geng_handle h) {
 geng_status geng_embed_handle_get(geng_handle h, uint32_t type, void **out) {
     entry *e = handle_entry(h);
     if (e == NULL) return GENG_INVALID_HANDLE;
-    if ((e->type & ~BORROWED) != type) return GENG_TYPE_ERROR;
+    if (e->type != type) return GENG_TYPE_ERROR;
     *out = e->value;
     return GENG_OK;
-}
-
-void geng_embed_minor_pins(void (*consider)(uintptr_t)) {
-    for (size_t i = 0; i < handles_count; i++)
-        if (handles[i].value != NULL && (handles[i].type & BORROWED)) {
-            consider((uintptr_t) handles[i].value);
-            consider((uintptr_t) ((geng_bytes *) handles[i].value)->data);
-        }
 }
 
 void geng_embed_minor_roots(void *(*forward)(void *)) {
@@ -470,6 +459,7 @@ static void release_job(void *arg) {
         a->status = GENG_INVALID_HANDLE;
         return;
     }
+    free(e->lent);
     e->value = NULL;
     e->generation++;
     handles_free[handles_free_count++] = (uint32_t) (e - handles);
@@ -512,6 +502,16 @@ GENG_API geng_status GENG_EXPORT(string_from_utf8)(const uint8_t *bytes, size_t 
     return a.status;
 }
 
+/* The bytes lent stay good until the handle's release whatever another thread
+ * calls meanwhile (ffi.md F5). An old String's are lent in place, since no
+ * collection moves them. A String in the nursery, or over bytes there, would
+ * move at the next minor collection, so its bytes are copied once into memory
+ * of malloc's that the handle owns, and freed at its release (D639). That
+ * needs no collection's memory, so it works the same on the host's stack,
+ * from inside a host function. D635 pinned the young String at every minor
+ * collection instead, which a host keeping many lent paid for at each one
+ * (m3-embed.md §EM20). */
+
 typedef struct {
     geng_handle s;
     const uint8_t *bytes;
@@ -524,9 +524,18 @@ static void to_utf8_job(void *arg) {
     void *s;
     if ((a->status = geng_embed_handle_get(a->s, GENG_HANDLE_STRING, &s)) != GENG_OK) return;
     geng_bytes *b = s;
-    handle_entry(a->s)->type |= BORROWED;
-    a->bytes = b->data;
+    entry *e = handle_entry(a->s);
     a->length = (size_t) b->length;
+    if (e->lent != NULL) {
+        a->bytes = e->lent;
+    } else if (geng_young(b) || geng_young(b->data)) {
+        e->lent = malloc(a->length ? a->length : 1);
+        if (e->lent == NULL) geng_crash("out of memory: a String's bytes lent");
+        memcpy(e->lent, b->data, a->length);
+        a->bytes = e->lent;
+    } else {
+        a->bytes = b->data;
+    }
 }
 
 GENG_API geng_status GENG_EXPORT(string_to_utf8)(geng_handle s, const uint8_t **bytes, size_t *length) {

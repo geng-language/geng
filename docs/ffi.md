@@ -735,6 +735,13 @@ goroutines under `GOGC=1`, read bytes another goroutine's call had moved. A
 String whose bytes were lent is pinned, with the block they are in, at every
 minor collection until its release.*
 
+*Amended by D639 (`m3-embed.md` §EM21), 2026-10-09: the rule stands, kept
+another way. An old String's bytes are lent in place, since nothing moves
+them; a young String's, or one over young bytes, are copied once into memory
+of `malloc`'s that the handle owns, lent from there on, and freed at its
+release. Nothing is pinned. A host that reads after the release reads freed
+memory, as the rule always said it might.*
+
 ### A generated header — one record
 
 ```gren

@@ -6942,7 +6942,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `GENG_UNUSABLE`; the gate's `host fork` forks while 4 threads call. It
       also measured the cost of lent Strings (item below), and two things a
       Python binding must do.*
-- [ ] **A String lent to a host costs every minor collection until its
+- [x] **A String lent to a host costs every minor collection until its
       release** (`m3-embed.md` §EM20). D635 pins each lent String and its
       bytes' chunk at every minor collection, so a host keeping many lent
       does quadratic work: a million `greet` answers kept and lent take
@@ -6952,6 +6952,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       without copying, as a `memoryview` would; a String old enough to be in
       Boehm is not pinned at all, so promoting a String when it is lent is
       one way.
+      *Fixed 2026-10-09 by D639 (§EM21), not by promotion: a young String's
+      bytes are copied once into `malloc`'s memory, which the handle owns
+      and its release frees, since promoting allocates where a host
+      function's read may not. A million kept and lent take 2.51 s and
+      310 MiB, a quarter's time constant from first to last.*
 - [ ] **A Python binding** (`m3-embed.md` §EM14, §EM20), when the generator
       writes one: every host function it hands in catches every exception,
       `KeyboardInterrupt` among them, and answers `GENG_CRASH`, since a
@@ -7370,11 +7375,11 @@ platforms as they are by then.
         finish (D636, `m3-embed.md` §EM20). A child that will call the
         library is forked when no other thread is inside a host function,
         or started by `spawn`.
-      - *Native, a library:* bytes `string_to_utf8` lends are kept in place
-        until the handle's release, at a cost to every minor collection
-        meanwhile; a host that keeps many Strings lent, rather than copying
-        and releasing, makes the library slower the more it keeps (D635,
-        §EM20).
+      - *Native, a library:* bytes `string_to_utf8` lends are good until
+        the handle's release, and no longer: a young String's are a copy
+        the release frees (D639, `m3-embed.md` §EM21). A host keeping a
+        String lent pays its bytes once more, in `malloc`'s memory, until it
+        releases it.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

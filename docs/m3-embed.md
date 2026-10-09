@@ -1412,7 +1412,7 @@ cumulative at each quarter, system Python):
 
 `hoard 10000 lend` takes 0.02 s. A binding that hands out a
 String's bytes without copying them, as a `memoryview`, would meet it. This
-is recorded and not changed (`open-items.md`).
+is recorded and not changed (`open-items.md`); §EM21 changes it.
 
 ### D636 · A fork waits for a call whose Geng code is running
 
@@ -1464,3 +1464,64 @@ six runs each before and after, has `add1` at 24–28 and 25–27 ns and
 the library built by the system's compiler. A fork that `posix_spawn` or
 `vfork` makes runs no handlers, and needs none, since the child calls nothing
 before `exec`.
+
+## EM21 · A young String's lent bytes are a copy the handle owns (D639)
+
+§EM20's `hoard` found D635's price: each String lent is pinned, with the
+chunk its bytes are in, at every minor collection until its release, so a
+host keeping a million lent took 6.90 s and 401 MB where keeping them unlent
+took 1.01 s and 122 MB, and each quarter of the run cost more than the one
+before it.
+
+### D639 · Copied once, not pinned
+
+An old String's bytes are in Boehm, which moves nothing, so they are lent in
+place, as they were. A String in the nursery, or one over bytes there, is the
+case D635 pinned. `string_to_utf8` now copies its bytes, the first time they
+are lent, into memory of `malloc`'s that the handle's entry holds; a second
+borrow of the same handle lends the same copy, and `release` frees it. Nothing
+is pinned: `BORROWED`, `geng_embed_minor_pins` and the minor collection's call
+to it are gone, and a handle's entry is a pointer wider.
+
+The register's suggestion was to promote the String when it is lent, and the
+first build did, copying it into the old generation and handing the handle
+the copy. `bench/embed/generated/host.c` refuted it: since D633 a host
+function's read runs on the host's stack, with Geng suspended behind it, and
+there a collection may not start, so the promotion was entered as a call, and
+a call from inside a host function is `GENG_REENTRANT`. Its check that a host
+function reads its String failed. Allocating in the old generation can start
+a minor collection (`old_alloc`), so the read could not simply allocate there
+either. `malloc`'s memory is what the handle table is already in, which the
+host's stack may use.
+
+`ffi.md` F5 is amended: the rule, good until the handle's release, stands.
+`pyhost.py`'s `measure` check read a String's bytes after releasing its
+handle, which F5 never allowed and the young String, still alive in Geng, had
+let pass; it read freed memory under D639, and now reads before the release.
+`host.c`'s check never read them at all.
+
+### What it measured
+
+`pyhost.py hoard 1000000`, system Python, cumulative at each quarter:
+
+| the answers | 250,000 | 500,000 | 750,000 | 1,000,000 | peak RSS |
+|---|---|---|---|---|---|
+| released | 0.29 s | 0.59 | 0.89 | 1.18 | 18 MiB |
+| kept | 0.25 | 0.51 | 0.77 | 1.02 | 126 MiB |
+| kept and lent, D635 | 0.87 | 2.33 | 4.37 | 6.90 | 401 MB |
+| kept and lent, D639 | 0.58 | 1.23 | 1.89 | 2.51 | 310 MiB |
+
+Two runs of the last row agreed within 0.01 s. Each quarter now costs what the
+first did, 0.58 to 0.66 s. What lending adds over keeping, 1.5 s and 184 MiB,
+is the copies, a wider handle table and the binding's own `ctypes` objects for
+each borrow, which `hoard` keeps; the split was not measured. `hoard 10000
+lend` takes 0.02 s, as it did.
+
+### What holds it
+
+`generated/host.c` and `pyhost.py`'s `check`, `borrow 8 2000`, `finalizers
+200`, `answers`, `raises` and `forkthreads 20` pass against the generated
+library. The gate's hosts (§EM19) read each borrow after a call in between,
+under `GENG_GC_STRESS` too, which is the case D635 was built for. `native` and
+`embed` pass, the gates a library-only runtime change moves: `embed`'s 127
+pure cases, 121 passing and 6 skipped as before, in 1,074 s.
