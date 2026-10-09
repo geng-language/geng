@@ -461,7 +461,7 @@ double geng_now_monotonic(void);
 int64_t geng_now_wall(void);
 
 /* `Debug.log`: the tag and the value's text, on standard error. */
-void geng_debug_log(void *tag, void *text);
+void geng_debug_log(void *line);
 
 /* The program's `main`: Boehm started, and `entry` run on D489's thread,
  * whose status is the process's. */

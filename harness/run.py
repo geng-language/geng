@@ -1991,6 +1991,21 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
                 diff_text("\n".join(want_stderr) + "\n", "\n".join(got_stderr) + "\n", "case.json", "actual"),
             )
 
+    # D640 · a case may say what every target writes on standard error, line
+    # for line. `Debug.log`'s lines are `inspect`'s text and a tag, the same on
+    # each backend, where `Log`'s are not (`stderr-js` above).
+    want_every_stderr = case.meta.get("stderr")
+    if want_every_stderr is not None and run.returncode == 0 and got == want:
+        got_stderr = normalize(run.stderr).splitlines()
+        if got_stderr != list(want_every_stderr):
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "standard error does not match the case's stderr",
+                diff_text("\n".join(want_every_stderr) + "\n", "\n".join(got_stderr) + "\n", "case.json", "actual"),
+            )
+
     # A case with no crash may still give `exit`: the status a program that
     # completes ends with, as `accept/os-exit-status` sets one (§NA27).
     want_status = int(case.meta.get("exit", 0)) if want_crash is None else 0

@@ -1473,7 +1473,8 @@ except `debug_log`: nothing else a primitive does can be observed, and hoisting
 678,909 lines of C where there were 673,856 (+0.75%); `prim-coverage`
 compiles in 0.54 s at clang `-O0`. No case the native corpus builds calls
 `debug_log` — the cases that log need `node` — so the order is held by
-construction until step 6 runs one.
+construction until step 6 runs one. *`accept/debug-log-barrier` runs one since
+D640 (`m3-sweep.md` §SW24).*
 
 ## NA23 · Step 5, second group: strings, bytes, arrays and transients
 

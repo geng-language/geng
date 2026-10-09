@@ -1,0 +1,60 @@
+module Case exposing (results)
+
+{-| `Debug.log` is S8's barrier: no pass may eliminate, duplicate, hoist or
+reorder it (`core.md` C13's `debug_log`), so each one runs once each time it is
+evaluated, in evaluation order, and writes its line on standard error on every
+target (D640). The case's `stderr` is the lines, in order; `expected.txt` is
+what the logged values computed, so a log that changed its value would show
+there too.
+
+`loop`'s `same` does not depend on the loop, and is the one a hoisting pass
+would take out: it is written once per iteration. `twice` is two equal
+expressions side by side, which a pass sharing them would write once.
+`unused`'s binding is never read, and Core's `let` is strict, so it is written
+anyway. The rest are a value of each shape a native program can hand
+`debug_log` (`m3-native.md` D505), since the primitive is one C function per
+shape.
+
+`--optimize` refuses `Debug` on every target, so the case says `debug`.
+-}
+
+import Float32
+import Int16
+import Int64
+import Int8
+
+
+loop : Int -> Int -> Int
+loop n acc =
+    if n == 0 then
+        acc
+
+    else
+        loop (n - 1) (acc + Debug.log "same" 7 + Debug.log "tick" n)
+
+
+unused : Int -> Int
+unused x =
+    let
+        ignored =
+            Debug.log "unused" x
+    in
+    x + 1
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a loop of 3", value = String.fromInt (loop 3 0) }
+    , { name = "a fold", value = String.fromInt (Array.foldl (\i acc -> acc + Debug.log "fold" i) 0 [ 1, 2, 3 ]) }
+    , { name = "twice", value = String.fromInt (Debug.log "twice" 1 + Debug.log "twice" 1) }
+    , { name = "unused", value = String.fromInt (unused 4) }
+    , { name = "Int8", value = inspect (Debug.log "Int8" (-5 : Int8)) }
+    , { name = "Int16", value = inspect (Debug.log "Int16" (300 : Int16)) }
+    , { name = "Int64", value = inspect (Debug.log "Int64" (5000000000 : Int64)) }
+    , { name = "Float32", value = inspect (Debug.log "Float32" (1.5 : Float32)) }
+    , { name = "Float", value = String.fromFloat (Debug.log "Float" 2.5) }
+    , { name = "unit", value = inspect (Debug.log "unit" {}) }
+    , { name = "String", value = Debug.log "String" "text" }
+    , { name = "record", value = inspect (Debug.log "record" { a = 1, b = "two" }) }
+    , { name = "Array", value = inspect (Debug.log "Array" [ 1, 2, 3 ]) }
+    ]

@@ -1751,7 +1751,8 @@ next two commits.
 `bytes_to_array`, `bytes_from_array`, `task_finally` and `debug_log`. No `core`
 declares one, so no program can reach one, and `geng_prim` has no function for
 a primitive that cannot be called. 179 codes, 171 live, and the list is grown
-to 171 by the commits after this one.
+to 171 by the commits after this one. *Since D640 (`m3-sweep.md` §SW24)
+`debug_log` has a type and a function, and seven codes have none.*
 
 ### BM19.6 · `FloatOp`: A1's union, and the one group where the two runtimes disagree about what a number is
 

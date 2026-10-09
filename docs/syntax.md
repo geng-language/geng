@@ -452,6 +452,11 @@ be about a loop, and it cannot live in the accept corpus at all while
 `run.py --optimize` compiles every accept case with `--optimize`: `--optimize`
 refuses a `Debug` reference before it emits anything.
 
+*Built 2026-10-09 (D640, `m3-sweep.md` §SW24): the case is a loop, as this
+says, and says `"debug": true`, which `run.py --optimize` already skipped.
+`Debug.log` writes on standard error on every backend, where stock writes on
+standard output.*
+
 ## S9 · Still open
 
 Nothing here.

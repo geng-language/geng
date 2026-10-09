@@ -98,6 +98,7 @@
 
 %% DictOp, all 4 (D582, geng-lang m3-fold.md §FL10).
 -export([dict_owner/1, dict_node/6, dict_edit/5, dict_edit_value/3]).
+-export([debug_log/2]).
 
 %% TaskOp, the 13 that are live of 14: `task_finally` is retired by D282 and
 %% keeps its code with no type. The scheduler's, adapted where Geng's `Array`
@@ -1428,3 +1429,10 @@ dict_edit(_Owner, {rBNode_gren_builtin, _C, K, _L, _R, V}, C, L, R) ->
 
 dict_edit_value(_Owner, {rBNode_gren_builtin, C, K, L, R, _V}, V) ->
     {rBNode_gren_builtin, C, K, L, R, V}.
+
+%% S8's barrier (D640): the line `Debug.log` rendered with `inspect`, on
+%% standard error as on every backend, and the value. `io:put_chars` is
+%% synchronous, so a log is written before anything the program does after it.
+debug_log(Line, Value) ->
+    io:put_chars(standard_error, [str_flat(Line), $\n]),
+    Value.

@@ -510,7 +510,9 @@ def check_program(
 def prim_coverage(prims_file: Path, undeclared: list[str]) -> str:
     """D337: a case that names `prims-unreachable` must reach every live
     primitive but those, which are the ones no program outside `core` can reach:
-    declared nowhere in `core`, or declared where nothing exposed calls them.
+    declared nowhere in `core`, or declared where nothing exposed calls them --
+    and `debug_log`, which only a program `--optimize` refuses reaches, so
+    `accept/debug-log-barrier` reaches it instead (D640).
 
     `GENG_DUMP_PRIMS` is the backend's own table, read when it links the
     program, so a primitive appended to `Core.Prim` is unreached here until the

@@ -3034,7 +3034,7 @@ from a run.
       and the REPL prints an entry of any type (D69 says there is no REPL,
       which makes the second an inherited surface rather than a Geng one).
 
-- [ ] **S10's `accept/debug-log-barrier` has nowhere to live** (§G46.6,
+- [x] **S10's `accept/debug-log-barrier` has nowhere to live** (§G46.6,
       2026-09-12). `run.py --optimize` compiles every accept case with
       `--optimize`, and `--optimize` refuses a `Debug` reference before it emits
       anything — `DEBUG REMNANTS`. So an accept case containing `Debug.log`
@@ -3051,6 +3051,11 @@ from a run.
       `Debug.log` predicted in advance, and not S8's barrier — a __pass__ may not
       move a `debug_log`, and the lowering is not a pass. The case has to be
       about a loop, as S10 says, or it tests C6 and fails.*
+      *Built 2026-10-09 with D640 (`m3-sweep.md` §SW24). The key was there:
+      `"debug": true`, which `run.py --optimize` has skipped since D346 for
+      `accept/debug-todo`, and no other gate compiles with `--optimize`. The
+      case is about a loop, a pair, an unused binding and each native shape,
+      and a new `stderr` key holds its lines on every target.*
 
 - [x] **`NO INSTANCE` at a function says "compare" whatever the class is**
       (§G46.4, 2026-09-12). `corpus/reject/debug-log-at-a-function` records the
@@ -7216,9 +7221,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       message's text is settled with those cases.
       *The twin is built (`accept/os-stack-crash`, D532), with the text as it
       stands. The ten-million-deep floor is not.*
-- [ ] **`Debug.log` on native** reaches a kernel reference (`Gren.Kernel.Debug.log`)
+- [x] **`Debug.log` on native** reaches a kernel reference (`Gren.Kernel.Debug.log`)
       that `Low` refuses; no native case calls it yet (the logging cases need
       `node`). `geng_debug_log` is in the runtime for it.
+      *Built 2026-10-09 as D640 (`m3-sweep.md` §SW24): `Debug.log` reaches
+      C13's `debug_log`, a primitive on every backend, which writes the line
+      on standard error everywhere; the BEAM had refused it too.*
 - [x] **A stack crash on native loses what `Console.write` buffered**
       (§NA26). `core`'s `c` rows write through stdio where §NA6 said
       `write(2)`, and D489's fault handler ends with `_exit(1)`, which does not
@@ -7369,6 +7377,9 @@ platforms as they are by then.
         43.4 s to 20.1 s, and peak RSS from 1.0 to 1.3 GB. Below a gigabyte
         it gains nothing and costs memory, so built programs leave it off
         (D599, `m3-sweep.md` §SW12.4).
+      - *JavaScript:* `Debug.log` writes on standard error, where stock
+        Gren's `console.log` wrote on standard output, as the BEAM and
+        native do (D640, `m3-sweep.md` §SW24).
       - *Native, a library:* a process forked while another thread's call
         into the library is suspended in a host function has the library
         `GENG_UNUSABLE` in the child, and a fork waits for a running call to

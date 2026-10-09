@@ -1,0 +1,520 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Debug
+  4 Inspect
+  5 String
+
+foldlHelp$q61 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q61 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $q64 =
+                    prim arr_get
+                      array
+                      index
+                  $q65 =
+                    acc
+                  $n0 =
+                    app
+                      Debug.log$sdc244bc4
+                      "fold"
+                      $q64
+                  $q66 =
+                    prim i32_add
+                      $q65
+                      $n0
+                  $q67 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q66
+                    array
+                    $q67
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+loop : (Basics.Int, Basics.Int -> Basics.Int)
+loop =
+  \n, acc ->
+    join
+      $t0 =
+        \n, acc ->
+          let
+            $m0 =
+              prim i32_eq
+                n
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                acc
+              Basics.False#1 ->
+                jump $t0
+                  prim i32_sub
+                    n
+                    1i32
+                  let
+                    $n0 =
+                      app
+                        Debug.log$sdc244bc4
+                        "same"
+                        7i32
+                    $n1 =
+                      prim i32_add
+                        acc
+                        $n0
+                  in
+                    let
+                      $n2 =
+                        app
+                          Debug.log$sdc244bc4
+                          "tick"
+                          n
+                    in
+                      prim i32_add
+                        $n1
+                        $n2
+
+    in
+      jump $t0
+        n
+        acc
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a loop of 3"
+      .value =
+        let
+          $n0 =
+            app
+              Case.loop
+              3i32
+              0i32
+        in
+          let
+            $m0 =
+              prim i32_lt
+                $n0
+                0i32
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                let
+                  $n1 =
+                    app
+                      String.intDigits
+                      $n0
+                in
+                  prim str_append
+                    "-"
+                    $n1
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n0
+
+    record
+      .name =
+        "a fold"
+      .value =
+        let
+          $q59 =
+            array
+              1i32
+              2i32
+              3i32
+          $n2 =
+            app
+              Case.foldlHelp$q61
+              0i32
+              $q59
+              0i32
+              prim arr_length
+                $q59
+        in
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+    record
+      .name =
+        "twice"
+      .value =
+        let
+          $n4 =
+            app
+              Debug.log$sdc244bc4
+              "twice"
+              1i32
+          $n5 =
+            app
+              Debug.log$sdc244bc4
+              "twice"
+              1i32
+          $n6 =
+            prim i32_add
+              $n4
+              $n5
+        in
+          let
+            $m2 =
+              prim i32_lt
+                $n6
+                0i32
+          in
+            case
+              $m2
+            of
+              Basics.True#0 ->
+                let
+                  $n7 =
+                    app
+                      String.intDigits
+                      $n6
+                in
+                  prim str_append
+                    "-"
+                    $n7
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n6
+
+    record
+      .name =
+        "unused"
+      .value =
+        let
+          $n8 =
+            app
+              Debug.log$sdc244bc4
+              "unused"
+              4i32
+          $n9 =
+            5i32
+        in
+          app
+            String.intDigits
+            -5i32
+    record
+      .name =
+        "Int8"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          app
+            Debug.debugLog
+            let
+              $n11 =
+                app
+                  Inspect.$i$Inspect$Int8$inspect
+                  -5i32
+              $n12 =
+                prim str_append
+                  ": "
+                  $n11
+            in
+              prim str_append
+                "Int8"
+                $n12
+            -5i32
+    record
+      .name =
+        "Int16"
+      .value =
+        app
+          Inspect.$i$Inspect$Int16$inspect
+          app
+            Debug.debugLog
+            let
+              $n13 =
+                app
+                  Inspect.$i$Inspect$Int16$inspect
+                  300i32
+              $n14 =
+                prim str_append
+                  ": "
+                  $n13
+            in
+              prim str_append
+                "Int16"
+                $n14
+            300i32
+    record
+      .name =
+        "Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Debug.debugLog
+            let
+              $n15 =
+                app
+                  Inspect.$i$Inspect$Int64$inspect
+                  5000000000i64
+              $n16 =
+                prim str_append
+                  ": "
+                  $n15
+            in
+              prim str_append
+                "Int64"
+                $n16
+            5000000000i64
+    record
+      .name =
+        "Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            Debug.debugLog
+            let
+              $n17 =
+                app
+                  Inspect.$i$Inspect$Float32$inspect
+                  1.5f32
+              $n18 =
+                prim str_append
+                  ": "
+                  $n17
+            in
+              prim str_append
+                "Float32"
+                $n18
+            1.5f32
+    record
+      .name =
+        "Float"
+      .value =
+        app
+          String.fromFloat
+          app
+            Debug.debugLog
+            let
+              $n19 =
+                app
+                  Inspect.$i$Inspect$Float$inspect
+                  2.5f64
+              $n20 =
+                prim str_append
+                  ": "
+                  $n19
+            in
+              prim str_append
+                "Float"
+                $n20
+            2.5f64
+    record
+      .name =
+        "unit"
+      .value =
+        let
+          $n21 =
+            record
+          $n24 =
+            app
+              Debug.debugLog
+              let
+                $n22 =
+                  app
+                    Inspect.record
+                    array
+                $n23 =
+                  prim str_append
+                    ": "
+                    $n22
+              in
+                prim str_append
+                  "unit"
+                  $n23
+              $n21
+        in
+          app
+            Inspect.record
+            array
+    record
+      .name =
+        "String"
+      .value =
+        app
+          Debug.debugLog
+          let
+            $n25 =
+              app
+                Inspect.$i$Inspect$String$inspect
+                "text"
+            $n26 =
+              prim str_append
+                ": "
+                $n25
+          in
+            prim str_append
+              "String"
+              $n26
+          "text"
+    record
+      .name =
+        "record"
+      .value =
+        let
+          $n29 =
+            app
+              Debug.log$sb90f7904
+              "record"
+              record
+                .a =
+                  1i32
+                .b =
+                  "two"
+        in
+          app
+            Inspect.record
+            array
+              record
+                .name =
+                  "a"
+                .value =
+                  let
+                    $n30 =
+                      access .a
+                        $n29
+                  in
+                    let
+                      $m3 =
+                        prim i32_lt
+                          $n30
+                          0i32
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n31 =
+                              app
+                                String.intDigits
+                                $n30
+                          in
+                            prim str_append
+                              "-"
+                              $n31
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n30
+
+              record
+                .name =
+                  "b"
+                .value =
+                  app
+                    Inspect.$i$Inspect$String$inspect
+                    access .b
+                      $n29
+    record
+      .name =
+        "Array"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s481937b7
+          let
+            $n32 =
+              array
+                1i32
+                2i32
+                3i32
+          in
+            app
+              Debug.debugLog
+              let
+                $n33 =
+                  app
+                    Inspect.$i$Inspect$Array$inspect$s481937b7
+                    $n32
+                $n34 =
+                  prim str_append
+                    ": "
+                    $n33
+              in
+                prim str_append
+                  "Array"
+                  $n34
+              $n32
+
+unused : (Basics.Int -> Basics.Int)
+unused =
+  \x ->
+    let
+      ignored =
+        app
+          Debug.log$sdc244bc4
+          "unused"
+          x
+    in
+      prim i32_add
+        x
+        1i32
+

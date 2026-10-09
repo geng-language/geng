@@ -762,6 +762,27 @@ GENG_TASK_VALUE(F8, double)
 GENG_TASK_VALUE(U, geng_unit)
 GENG_TASK_VALUE(P, void *)
 
+/* ---- debug_log (S8, D640) ---------------------------------------------------
+ *
+ * The line `Debug.log` rendered, on standard error, and the value, in
+ * whichever shape it has. `Print` computes a call to one into a temporary
+ * first, so logs keep the order their arguments' calls have (D506). */
+
+#define GENG_DEBUG_LOG(S, T)                                                     \
+    static inline T geng_prim_debug_log_##S(void *line, T v) {                    \
+        geng_debug_log(line);                                                    \
+        return v;                                                                \
+    }
+
+GENG_DEBUG_LOG(I1, int8_t)
+GENG_DEBUG_LOG(I2, int16_t)
+GENG_DEBUG_LOG(I4, int32_t)
+GENG_DEBUG_LOG(I8, int64_t)
+GENG_DEBUG_LOG(F4, float)
+GENG_DEBUG_LOG(F8, double)
+GENG_DEBUG_LOG(U, geng_unit)
+GENG_DEBUG_LOG(P, void *)
+
 static inline void *geng_prim_task_and_then(void *k, void *t, void *adapter) { return geng_task_and_then(k, adapter, t); }
 static inline void *geng_prim_task_on_error(void *k, void *t, void *adapter) { return geng_task_on_error(k, adapter, t); }
 static inline void *geng_prim_task_map(void *f, void *t, void *adapter) { return geng_task_map(f, adapter, t); }

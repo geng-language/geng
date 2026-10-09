@@ -1096,9 +1096,9 @@ static geng_task *main_ended(void *env, geng_slot value) {
     return geng_task_succeed(value);
 }
 
-void geng_debug_log(void *tag, void *text) {
-    (void) tag;
-    geng_bytes *t = text;
+/* `Debug.log`'s line (S8, D640), after whatever the program wrote before it. */
+void geng_debug_log(void *line) {
+    geng_bytes *t = line;
     fflush(stdout);
     fwrite(t->data, 1, (size_t) t->length, stderr);
     fputc('\n', stderr);

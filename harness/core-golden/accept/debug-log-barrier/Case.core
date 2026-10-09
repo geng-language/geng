@@ -1,0 +1,315 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+loop : (Basics.Int, Basics.Int -> Basics.Int)
+loop =
+  \n, acc ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.loop
+          app
+            Basics.$i$Num$Int$sub
+            n
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$add
+              acc
+              app
+                witapp
+                  Debug.log
+                  Inspect.$i$Inspect$Int
+                "same"
+                7i32
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "tick"
+              n
+
+
+unused : (Basics.Int -> Basics.Int)
+unused =
+  \x ->
+    let
+      ignored =
+        app
+          witapp
+            Debug.log
+            Inspect.$i$Inspect$Int
+          "unused"
+          x
+    in
+      app
+        Basics.$i$Num$Int$add
+        x
+        1i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a loop of 3"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.loop
+            3i32
+            0i32
+    record
+      .name =
+        "a fold"
+      .value =
+        app
+          String.fromInt
+          app
+            Array.foldl
+            \i, acc ->
+              app
+                Basics.$i$Num$Int$add
+                acc
+                app
+                  witapp
+                    Debug.log
+                    Inspect.$i$Inspect$Int
+                  "fold"
+                  i
+            0i32
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "twice"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.$i$Num$Int$add
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "twice"
+              1i32
+            app
+              witapp
+                Debug.log
+                Inspect.$i$Inspect$Int
+              "twice"
+              1i32
+    record
+      .name =
+        "unused"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.unused
+            4i32
+    record
+      .name =
+        "Int8"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Int8
+            "Int8"
+            -5i32
+    record
+      .name =
+        "Int16"
+      .value =
+        app
+          Inspect.$i$Inspect$Int16$inspect
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Int16
+            "Int16"
+            300i32
+    record
+      .name =
+        "Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Int64
+            "Int64"
+            5000000000i64
+    record
+      .name =
+        "Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Float32
+            "Float32"
+            1.5f32
+    record
+      .name =
+        "Float"
+      .value =
+        app
+          String.fromFloat
+          app
+            witapp
+              Debug.log
+              Inspect.$i$Inspect$Float
+            "Float"
+            2.5f64
+    record
+      .name =
+        "unit"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
+          app
+            witapp
+              Debug.log
+              record
+                .inspect =
+                  \$el ->
+                    app
+                      Inspect.record
+                      array
+                .inspectAnnotation =
+                  \$el ->
+                    Inspect.none
+            "unit"
+            record
+    record
+      .name =
+        "String"
+      .value =
+        app
+          witapp
+            Debug.log
+            Inspect.$i$Inspect$String
+          "String"
+          "text"
+    record
+      .name =
+        "record"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "a"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .a
+                              $el
+                      record
+                        .name =
+                          "b"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$String
+                            access .b
+                              $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
+          app
+            witapp
+              Debug.log
+              record
+                .inspect =
+                  \$el ->
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "a"
+                          .value =
+                            app
+                              access .inspect
+                                Inspect.$i$Inspect$Int
+                              access .a
+                                $el
+                        record
+                          .name =
+                            "b"
+                          .value =
+                            app
+                              access .inspect
+                                Inspect.$i$Inspect$String
+                              access .b
+                                $el
+                .inspectAnnotation =
+                  \$el ->
+                    Inspect.none
+            "record"
+            record
+              .a =
+                1i32
+              .b =
+                "two"
+    record
+      .name =
+        "Array"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int
+          app
+            witapp
+              Debug.log
+              witapp
+                Inspect.$i$Inspect$Array
+                Inspect.$i$Inspect$Int
+            "Array"
+            array
+              1i32
+              2i32
+              3i32
+

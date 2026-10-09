@@ -1816,3 +1816,66 @@ dropped was `clamp`'s in `Json.Decode`'s array decoder, which now calls
 post-pass ones where they counted 828. The other eight gates pass unmoved. The run's `beam` also failed `interop/server-release`, the third
 case of the timing kind fixed beside this (`open-items.md`); it passed on
 the rerun with the fix.
+
+## SW24 · `Debug.log` on every target, 2026-10-09
+
+`Debug.log` reached `core`'s kernel binding, `Gren.Kernel.Debug.log`, which only
+JavaScript has. Natively `Low` refused it ("kernel:Debug.log is referred to and
+not defined") and the BEAM refuses every kernel module, so a dev build that
+logged ran on node alone. `core.md` C13 had the primitive for it since M1a,
+`debug_log`, and S8's barrier is written against it, but nothing produced it:
+`Core.Pass.Inline` already refused to copy a body holding one, and that was all.
+
+### D640 · `Debug.log` is `debug_log`, on standard error everywhere
+
+`core`'s `Debug.log` renders its line with `inspect` as before (D158) and hands
+it to `@prim("debug_log") debugLog : String -> a -> a`, a binding of its own,
+whose type `Canonicalize.Prim` now carries. Each backend writes the line and a
+newline on **standard error** and answers the value:
+
+| backend | `debug_log` |
+|---|---|
+| JavaScript | `_Debug_log`, beside `_Crash_todo` in the helpers every program carries: `console.error` |
+| BEAM | `geng_prim:debug_log/2`: `io:put_chars(standard_error, …)`, which is synchronous |
+| native | `geng_prim_debug_log_<shape>`, one per shape (D505), over the runtime's `geng_debug_log`, which flushes standard output first; `Print` already computed a `debug_log` into a temporary, so logs keep their arguments' order (D506) |
+
+Standard error was Gilbert's choice, made for every target at once. Stock
+Gren's `console.log` writes on standard output, so on JavaScript this departs
+from stock, and the release notes say so (`open-items.md`). A log on standard
+output is mixed into the program's own: a program whose output is read by
+another loses that output's shape the moment it logs. `Gren/Kernel/Debug.js`,
+which held only the old binding, is deleted from the fork's `core`.
+
+`--optimize` still refuses `Debug` before anything is emitted, by its module
+(`Nitpick.Debug`), so a release build never reaches the primitive; nothing
+there changed.
+
+### S10's case
+
+`accept/debug-log-barrier` is S10's obligation. It had nowhere to live while
+`run.py --optimize` compiled every accept case (§G46.6), but the key it needed
+was already there: `"debug": true`, which `run.py --optimize` has honoured
+since D346, and no other gate compiles with `--optimize`. A new `stderr` key in
+`case.json` holds what every target writes on standard error, line for line,
+beside D441's `stderr-js`, which holds `Log`'s lines on JavaScript and natively
+only.
+
+The case logs a constant inside a loop, which a hoisting pass would write once;
+two equal logs added together, which a pass sharing them would write once; a
+log in a `let` binding that is never read; and a value of each native shape.
+It passes on the ten Geng targets the first time, `geng-c-gc` among them;
+stock skips it for `classes` and `inspect`. With one of its lines changed the
+`stderr` check fails, so the check can fail.
+
+**The gates.** All eleven other than fmt-fuzz pass. core-golden adds the case
+and moves `core.Debug`'s hash, before the passes and specialized, and nothing
+else: no other case's link or Core moves, `debug-todo`'s included, since its
+`Debug.todo` is untouched. `accept/prim-coverage` (D337) failed at first,
+`debug_log` being live and unreached, and lists it in `prims-unreachable` now:
+a program that reaches it is one `--optimize` refuses, and the case would lose
+its `--optimize` runs to reach it. `debug-log-barrier` reaches it instead, and
+`core-golden.py`'s check says so. fmt failed for the same goldens and passes
+with them. beam's prim table holds at 175 names, since `debug_log` was in the
+compiler's table already and is unreached by the case on both sides; wire's
+reports grow by one pre-pass module and three post-pass ones. The case passes
+in `cache` and as a library in `embed`, where only its output is compared.
