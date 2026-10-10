@@ -201,7 +201,10 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  * starved: the budget is of free chunks, and more of the reservation is
  * taken. A collection scans the whole stack, so the budget is at least as
  * large as the stack it scanned last, which keeps a deep recursion from
- * making every collection the depth of the stack. */
+ * making every collection the depth of the stack. One that frees none
+ * because pinned objects fill the whole reservation leaves the nursery full:
+ * everything is allocated old, and a collection runs after a budget's worth
+ * of it, as D592's does, until one frees a chunk (D643). */
 
 #include <gc/gc_mark.h>
 #include <link.h>
@@ -211,7 +214,13 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
 #define GENG_CHUNK (32 << 10)
 #endif
 #define CHUNK ((size_t) (GENG_CHUNK))
-#define RESERVE ((size_t) 512 << 20)
+/* The reservation, 512 MiB. A test may make it small, so that a deep
+ * recursion's pinned objects fill it quickly (harness/native's
+ * full-reservation, D643). */
+#ifndef GENG_RESERVE
+#define GENG_RESERVE ((size_t) 512 << 20)
+#endif
+#define RESERVE ((size_t) (GENG_RESERVE))
 #define CHUNKS (RESERVE / CHUNK)
 #define BUDGET ((size_t) 4 << 20)
 /* The longest string promoted with its bytes in itself (D612). 64 measured
@@ -283,6 +292,9 @@ static struct {
     VECTOR(size_t) any_free;
     /* Bytes allocated old since the last minor collection (D592). */
     size_t old_since_minor;
+    /* Pinned objects fill the whole reservation: allocate old, and collect
+     * after a budget's worth of it, as D592 does, until a chunk is free. */
+    int full;
     /* For GENG_NURSERY_STATS. */
     unsigned long long minors, old_minors, promoted, pinned_total, scanned_roots, large, any_bytes;
 } N;
@@ -378,7 +390,7 @@ static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
     }
 #endif
     size_t take = GENG_BODY(bytes) + 8;
-    if (GENG_HEADER_KIND(header) == GENG_KIND_ANY || take > CHUNK || geng_nursery_span == 0) {
+    if (GENG_HEADER_KIND(header) == GENG_KIND_ANY || take > CHUNK || geng_nursery_span == 0 || N.full) {
         /* What is allocated old counts toward the budget too (D592,
          * m3-array.md §AR13). The chunks in use are Boehm's roots until a minor
          * collection, so an old object a dead young one points at lives until
@@ -402,7 +414,11 @@ static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
         close_chunk();
         if (take_chunk()) continue;
         /* Pinned objects fill the whole reservation. */
-        if (collected) return old_object_alloc(bytes, header, atomic);
+        if (collected) {
+            N.full = 1;
+            N.old_since_minor += bytes;
+            return old_object_alloc(bytes, header, atomic);
+        }
         minor();
         collected = 1;
     }
@@ -755,6 +771,7 @@ static void take_stock(void) {
     for (size_t k = N.active; k-- > 0;)
         if (N.state[k] == CHUNK_FREE) N.free[N.free_count++] = (uint32_t) k;
     N.taken = 0;
+    N.full = N.free_count == 0;
 }
 
 static __attribute__((noinline)) void minor_scan(void) {

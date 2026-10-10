@@ -6989,7 +6989,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       held (`GENG_OK` against the prototype, `GENG_CRASH` against the
       generated library); and every `int` is range-checked before it is
       passed, since `ctypes` truncates (`add1(2**40 + 5)` is 6).
-- [ ] **Natively, a recursion that allocates on every frame falls off a
+- [x] **Natively, a recursion that allocates on every frame falls off a
       cliff** (`m3-embed.md` §EM6). `deepAlloc` reaches 8,000,000 frames in
       1.45 s and had not reached 16,000,000 after 588 s; `deep`, which does
       not allocate, fills the 1 GiB stack in 0.41 s. Inferred, not verified:
@@ -7010,6 +7010,21 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       behind a deep `String` recursion and its heap reaches 42 GB of address
       space. Not built; the prototype and a survey of the overflow wait on
       Gilbert.*
+      *Fixed 2026-10-09 by D643 (§SW27): the prototype, built, with
+      `harness/native/full-reservation` holding it under a 4 MiB
+      reservation (0.13 s; more than 600 s without). The heap's growth is
+      the next item.*
+- [ ] **Natively, a full collection behind a GiB of stack black-lists every
+      new page** (`m3-sweep.md` §SW28). Boehm's black list is 2^18 bits
+      indexed by page number modulo 2^18, as nixpkgs builds `libgc`; the
+      false references from a deep stack and the pinned nursery form one
+      contiguous run of about 1 GiB, which sets 98.5% of it, and Boehm then
+      grows its heap 8 MiB at a time rather than use a black-listed page:
+      18.3 GB at 24,000,000 `String` frames, where a 2^24 table gives 435 MB
+      and 4.44 s instead of 6.26. The mark stack overflows seen with it cost
+      about 4% and are not the cause. A fix is a Boehm built here, with a
+      larger table, for programs (with the thread files a library's lacks)
+      and for libraries; which waits on Gilbert.
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt

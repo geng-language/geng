@@ -12,6 +12,8 @@ one trampoline" -- laid out as the spike laid them out:
     native/<name>/src/<Module>.geng     a module exposing `answer`
     native/<name>/expected              the value a human wrote
     native/<name>/divergence            why geng-hs cannot agree, if it cannot
+    native/<name>/cflags                more compile flags, if it needs them
+    native/<name>/timeout               seconds each run may take, if not 600
 
 §NA16's fourth step retired the spike -- `Core.Low` and `Generate.LowC` in the
 fork, and its hand-written kernel -- once the Geng backend passed these, so
@@ -123,6 +125,12 @@ class Program:
             for line in self.divergence.splitlines():
                 if line.startswith("# geng-hs:"):
                     self.js_answer = line.split(":", 1)[1].strip()
+        # `full-reservation`'s small nursery (D643), and how long a run may
+        # take, which is what it holds.
+        flags = self.dir / "cflags"
+        self.cflags = flags.read_text().split() if flags.exists() else []
+        timeout = self.dir / "timeout"
+        self.timeout = int(timeout.read_text()) if timeout.exists() else 600
 
     def render(self) -> str:
         text = (self.dir / "src" / f"{self.module}.geng").read_text()
@@ -155,8 +163,8 @@ def stage(target: run.Target, program: Program, directory: Path) -> None:
     (directory / "src" / "Main.geng").write_text(MAIN.format(module=program.module, render=program.render()))
 
 
-def sh(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
-    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
+def sh(cmd: list[str], cwd: Path, env: dict[str, str], timeout: int = 600) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, timeout=timeout)
 
 
 def check(c_app: Path, program: Program) -> str | None:
@@ -183,14 +191,17 @@ def check(c_app: Path, program: Program) -> str | None:
     for label, compiler, flags in CONFIGS:
         binary = out / ("program-" + label.replace(" ", "-"))
         cc = sh(
-            [str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, f"-I{run.C_RUNTIME}",
+            [str(run.devbox_bin() / compiler), *run.C_FLAGS, "-Werror", *flags, *program.cflags, f"-I{run.C_RUNTIME}",
              "-o", str(binary), str(c_file), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"],
             out,
             {**os.environ, **run.c_env(), "PATH": f"{run.devbox_bin()}:{os.environ.get('PATH', '')}"},
         )
         if cc.returncode != 0 or cc.stderr.strip():
             return f"{label} did not compile the C cleanly:\n" + indent(cc.stdout + cc.stderr)
-        ran = sh([str(binary)], out, dict(os.environ))
+        try:
+            ran = sh(capped([str(binary)]), out, dict(os.environ), program.timeout)
+        except subprocess.TimeoutExpired:
+            return f"{label}: the binary took more than {program.timeout} s"
         if ran.returncode != 0:
             return f"{label}: the binary exited {ran.returncode}:\n" + indent(ran.stderr)
         if ran.stdout.strip() != program.expected:

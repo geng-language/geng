@@ -2066,3 +2066,156 @@ never seen.
    is needed either way.
 
 The register entry stays open with this section's findings.
+
+## SW27 · D643 built: a full reservation collects by budget, 2026-10-09
+
+### D643 · A nursery full of pinned objects allocates old and collects by D592's budget
+
+**When pinned objects fill the whole reservation, the nursery is full: every
+allocation is old, through the path a large object takes, and a minor
+collection runs after a budget's worth of old bytes, as D592's does. The
+first collection that frees a chunk ends it.** It is §SW26's prototype
+unchanged, ten lines of `geng.c`: a flag `N.full`, set where `alloc_slow` found
+no chunk after collecting, cleared or set again by `take_stock` after every
+collection. The nursery's comment in `geng.c` says so. Before it, the full
+state collected again at every allocation, each time over the whole stack.
+
+The reservation is `GENG_RESERVE`, 512 MiB unless a compile says otherwise, so
+that a test can fill it in a second. Nothing ships with another value.
+
+**`harness/native/full-reservation`** holds it in `native.py`: a recursion a
+million frames deep that keeps a young `String` on every frame, compiled with
+`-DGENG_RESERVE=(4<<20)`, so its pinned objects fill the reservation about
+a hundred thousand frames down. A program's directory may now give `cflags`,
+compile flags of its own, and `timeout`, how long one run may take; this one
+gives 30 seconds. Every program's run is now in `capped`'s 4 GB scope. With
+D643 each of the three compiles answers in 0.13 to 0.16 s and 117 to 135 MB,
+using all 128 chunks, with three minor collections, two of them by the old
+budget. With `full.patch` taken back out the `clang -O2` binary had not
+finished after 600 s, and the gate says it took more than 30. It cannot run on
+`geng-hs`, whose stack ends near ten thousand frames, and its `divergence`
+says so.
+
+Under `-DGENG_GC_STRESS=1000` and UBSan, with a 1 MiB reservation, the same
+program gives the right answer in 50.1 s after 4,000 minor collections and
+1,001 full ones: the full state allocates old with young objects still
+pinned, and nothing it left behind was freed or moved under a reader.
+
+**The sweep.** `alloc-recursion` after D643, with the front end rebuilt so
+that `geng make` carries the new runtime
+(`results/2026-10-09-2ce1ef4a89-alloc-recursion-d643.tsv`):
+
+| frames | `none` | `string` | `array` |
+|---:|---:|---:|---:|
+| 1,000,000 | 0.052 s, 18 MB | 0.194 s, 85 MB | 0.197 s, 73 MB |
+| 4,000,000 | 0.094 s, 64 MB | 0.993 s, 365 MB | 0.489 s, 252 MB |
+| 8,000,000 | 0.162 s, 125 MB | 1.791 s, 683 MB | 1.068 s, 511 MB |
+| 16,000,000 | 0.283 s, 247 MB | 4.548 s, 1,390 MB | 2.441 s, 1,045 MB |
+
+`string` at 16,000,000, a timeout before, takes 4.55 s; below the cliff nothing
+moved. The sweep still flags `string`'s time from 2,000,000 to 4,000,000,
+slope 1.63, which §SW26's run before any change flagged too (0.336 s to
+0.938 s); it is below the reservation and not D643's.
+
+`full.patch` is now D643 in the form `runtime_patch` takes, so naming it puts
+the cliff back. `canaries/d592.patch` is written again against the new
+`geng.c`, with D643 left in, since both touch `alloc_slow`.
+
+**The gates.** All eleven other than fmt-fuzz pass, `native` with eleven
+programs. `sweep.py canaries` catches every canary with the new
+`d592.patch`, `partition` staying the open question it was.
+
+## SW28 · Survey: why the heap reaches 42 GB behind a deep `String` recursion, 2026-10-09
+
+§SW26 found that past about 20,000,000 frames `string` printed "Mark stack
+overflow" thousands of times and Boehm's heap reached tens of GB of address
+space. Nothing is built here; the runtime and the build are unchanged.
+
+**The overflow is not the cause.** The heap grows because every page of new
+memory looks black-listed to Boehm, and that is because the stack's false
+references fill Boehm's black list, a table of 2^18 bits indexed by page
+number modulo 2^18. A stack and nursery that together span a GiB of address
+space set nearly every bit.
+
+### What happens, at 24,000,000 frames
+
+Built from the sweep's own C, with `GC_PRINT_STATS`: 6.50 s, 3.7 GB resident,
+and Boehm's heap at 19.7 GB after three collections in the whole run. All
+5,643 overflows are inside the third, which then grows the mark stack to 8,192
+entries; it grows only by doubling at the end of a collection, which is why it
+is near 4,096 whenever it is seen. After that collection Boehm grows its heap
+2,472 times, 8 MiB at a time, from 165 MB to 20 GB, while about 280 MB is
+allocated.
+
+What is allocated is ordinary. A count in `old_alloc`: 10,583,763 objects of
+32 to 63 bytes, 339 MB, the `String`s each frame keeps once the reservation
+is full, and the shared buffer `s ++ "x"` writes into, reallocated seven times
+from 1.3 MB to 38 MB. At exit Boehm counts 21.7 GB of heap and 28 MB of it
+free: the heap is not full of objects, it is full of blocks it will not use.
+`GC_dump` says why: every heap section from the third on is entirely
+black-listed (`2048/2048 blacklisted`).
+
+### Where the black list comes from
+
+Boehm black-lists a page that a word it scans points into without pointing
+at an object, so that it will not later put an object there for the false
+pointer to keep alive. For a pointer-holding object it refuses a black-listed
+page, and grows the heap instead. The table is `PHT_HASH`, the page number's
+low `LOG_PHT_ENTRIES` bits. nixpkgs builds `libgc` without
+`--enable-large-config`, so `LOG_PHT_ENTRIES` is 18, and the table covers
+exactly 1 GiB of address space before it wraps.
+
+A Boehm built from the same 8.2.12 source with a recorder in
+`GC_add_to_black_list_stack` and `_normal`: the third collection records
+63,408,944 false references to 258,207 distinct pages, all but 89 of them from
+the stack. 258,187 of them are one contiguous run, the program stack's used
+part, about 496 MiB of saved frame pointers and pointers into it, and the
+whole nursery reservation, 131,056 of its 131,072 pages, each pinned `String`'s
+address on its frame. Neither is ever Boehm's heap, and black-listing them
+would cost nothing in a large table. In this one a contiguous run of 1,008 MiB
+sets 258,187 of 262,144 bits, so the next page asked for anywhere is
+black-listed with a probability of 98.5%.
+
+The collection comes at depth because the shared buffer's growth to 38 MB
+starts it. `array` keeps its objects the same way, but no full collection
+starts while its stack is deep: at 32,000,000 frames the recorder sees 22
+pages, and its heap is 160 MB. So any program that has a full collection while
+its stack and the nursery span about a GiB is exposed. D19's stack is 1 GiB,
+which alone is the table's span.
+
+### The table's size, measured
+
+The same source, built threaded as the program needs it, linked in place of
+`-lgc`, `string`:
+
+| frames | `LOG_PHT_ENTRIES` 18 | 24 |
+|---:|---:|---:|
+| 16,000,000 | 4.52 s, 1,424 MB, heap 176 MB | 3.49 s, 1,430 MB, heap 137 MB |
+| 24,000,000 | 6.26 s, 3,560 MB, heap 18.3 GB | 4.44 s, 2,102 MB, heap 435 MB |
+| 32,000,000 | 8.67 s, 5,690 MB, heap 36.5 GB | 6.14 s, 2,756 MB, heap 687 MB |
+
+The overflows are the same in both (5,543 to 5,781). With the mark stack
+started 1,024 times larger, there are none, the third collection's marking
+takes 239 ms instead of 414, and the run 4.24 s instead of 4.39. The overflow
+costs about 4% here and is not worth a change of its own.
+
+### What the fix would be
+
+1. **Programs link a Boehm built here, with a larger table.** `packages/c-backend/boehm`
+   already carries 8.2.12's source for libraries (D616, D627), single-threaded
+   and without the nine thread files; a program needs `GC_THREADS`, so it
+   would need those files too, and its build would compile Boehm, or cache
+   it. `LOG_PHT_ENTRIES` 22 covers 16 GiB, which a 1 GiB stack and the 512 MiB
+   reservation fill to about 9%; its four tables are 512 KiB each. It would also stop a program's memory behaviour depending on how the
+   machine's `libgc` was configured, which today it does: another
+   distribution's `libgc`, built `LARGE_CONFIG` (2^21, 8 GiB), would show
+   much less of it.
+2. **A library's Boehm** is the carried one and takes the same flag at no
+   other cost. Its host's stack is not D19's, but the nursery is the same
+   512 MiB, half the table.
+3. **Not a fix: keeping the stack and the nursery out of Boehm's plausible
+   range.** Boehm black-lists only between its lowest and highest heap
+   section, and its sections are mapped around the nursery and the stack;
+   this runtime does not choose where they go.
+
+The register entry is §SW28's; which of these to build waits on Gilbert.

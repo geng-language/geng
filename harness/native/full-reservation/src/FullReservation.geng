@@ -1,0 +1,40 @@
+module FullReservation exposing (answer)
+
+{-| That a nursery full of pinned objects does not run a minor collection at
+every allocation (D643, `m3-sweep.md` §SW27).
+
+Every frame of `deep` keeps a young `String` that only the stack points at, so
+each is pinned, and the pinned objects fill the reservation. `cflags` makes
+the reservation 4 MiB, so they fill it a hundred thousand frames down rather
+than at fourteen million. From there on every allocation is old. Before D643
+each one ran a minor collection, which scans the whole stack, and this took
+longer than the harness waits; now one runs after a budget's worth of old
+bytes, and it takes a fraction of a second.
+
+`deep` takes the remainder of what the call below answers, since clang turns
+`1 + deep (n - 1)` into a loop, which never deepens the stack. Only the
+outermost frame's `s` is empty, so the answer is `1000000` modulo 7, plus 1.
+-}
+
+
+deep : Int -> String -> Int
+deep n s =
+    if n <= 0 then
+        String.count s
+
+    else
+        modBy 7 (deep (n - 1) (s ++ "x")) + boolToInt (String.isEmpty s)
+
+
+boolToInt : Bool -> Int
+boolToInt b =
+    if b then
+        1
+
+    else
+        0
+
+
+answer : Int
+answer =
+    deep 1000000 ""
