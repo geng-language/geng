@@ -675,6 +675,21 @@ diff` has to be taught to compare is the instance map it already reads.
 whose constructors are not exposed — derives nothing implicitly. Its module
 either writes instances or publishes none.
 
+*What abstract is, exactly (`m1b-classes.md` §G25.2, written here by D653).* A
+custom type is in one of three cases, by its module's `exposing` list:
+
+| case | example | is it abstract? |
+|---|---|---|
+| exposed with its constructors | `exposing (UserId(..))` | no: transparent |
+| exposed without them | `exposing (UserId)` | **yes** |
+| not exposed at all | not in the list | no: transparent |
+
+The third is transparent because the only code that can name a private type is
+its own module, where its constructors are in view: its structure is public to
+everyone who can see it. So it derives implicitly, as the first does, and
+`@derive` on it is the same redundancy error (§8.1), whose message names which
+of the two cases the type is in.
+
 #### The evidence: Gren already needs this, and already does it by hand
 
 Two kernel workarounds are load-bearing in Gren today, both for `Dict` and `Set`:

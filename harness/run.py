@@ -714,6 +714,13 @@ class GengHaskell(GrenJsTarget):
                 # lists it is refused for that (m1b-manifest.md §MF7). Stock's
                 # `core` is a published package every manifest lists.
                 "toolchain-core",
+                # D649: a nested type's derived `Eq` calls itself at a larger
+                # type, which no specializer can enumerate (m3-sweep.md §SW31).
+                # It runs where a dictionary is left at run time, so not on
+                # `geng-hs-spec`, which refuses a give-up, nor natively, where
+                # there are no dictionaries. Stock compiles the `Array` shape and
+                # has no classes.
+                "polymorphic-recursion",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
@@ -839,6 +846,7 @@ class GengSpecialize(GengHaskell):
         super().__init__()
         self.name = "geng-hs-spec"
         self.description = "the geng fork, witnesses specialized away -> node"
+        self.features = self.features - {"polymorphic-recursion"}
 
     def env(self) -> dict[str, str]:
         e = super().env()
@@ -990,7 +998,7 @@ class GengStaged(GengHaskell):
         passed = f"{STAGE_DIR}/passed"
         return [
             Step("front end", cmd, {"GENG_STAGE_WRITE": f"front:{front}"}),
-            Step("geng pass", [str(devbox_bin() / "node"), str(self.pass_app), front, rewritten]),
+            Step("geng pass", [str(devbox_bin() / "node"), str(CORE_PASS / "worker.js"), str(self.pass_app), front, rewritten]),
             Step(
                 "passes",
                 cmd,
@@ -1311,6 +1319,7 @@ class GengC(GengHaskell):
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",
+            "polymorphic-recursion",
         } | {"os"}
 
     def manifest(

@@ -1,0 +1,39 @@
+module Case exposing (results)
+
+{-| `==` on a type twenty deep, `Maybe` inside `Maybe`. The specializer copies
+`Eq (Maybe a)`'s instance once for each depth, each smaller than the one it was
+asked from. It gave up at a witness more than sixteen deep, a cap kept for
+polymorphic recursion, and natively, where nothing is left to run a dictionary,
+the program was refused (`m3-sweep.md` §SW30 item 4). D649 gives up only where
+a binding is asked for again at a larger witness, which a type twenty deep never
+is.
+
+-}
+
+
+deep : Int -> Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe Int)))))))))))))))))))
+deep n =
+    Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just n)))))))))))))))))))
+
+
+shallow : Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe (Maybe Int)))))))))))))))))))
+shallow =
+    Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just (Just Nothing))))))))))))))))))
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "same", value = show (deep 1 == deep 1) }
+    , { name = "differing at the bottom", value = show (deep 1 == deep 2) }
+    , { name = "Nothing inside", value = show (deep 1 == shallow) }
+    , { name = "ordered", value = show (deep 1 < deep 2) }
+    ]
+
+
+show : Bool -> String
+show b =
+    if b then
+        "True"
+
+    else
+        "False"

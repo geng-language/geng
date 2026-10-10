@@ -4,8 +4,8 @@ Status: **plan, written 2026-10-06, before anything is built or measured;
 §SW9's questions decided the same day (§SW9.1, D595–D598); step 0, the driver
 and its canaries, built the same day (§SW10); step 1, Family A over `core`,
 run the same day (§SW12) and its findings worked through §SW13–§SW29; step 2,
-Family B, run 2026-10-10 (§SW30), its fourteen findings registered and none
-fixed.**
+Family B, run 2026-10-10 (§SW30), its fourteen findings registered, and nine
+of them fixed the same day (§SW31, D645–D653).**
 Nothing in it has run yet, so it has no figures except the ones it quotes from
 earlier sections. It proposes a driver, `bench/sweep/`, and six families of
 probes for it to run, in the order given in §SW8. Each family ends with a
@@ -2757,3 +2757,227 @@ The register now carries a survey:
   analysis. It is natively only, and is measured as a second question.
 - **The promise.** Whether C7's "no complexity contract from reuse" still
   holds for this case is Gilbert's to decide.
+
+## SW31 · §SW30's findings, nine of them fixed, 2026-10-10
+
+Gilbert asked for §SW30.4's work in the order I chose. It is §SW30.4's
+order with the cheap items brought forward: item 1, then 10, 8, 7, 4, 3, the
+fork's half of 2, and 14. Nine decisions, D645–D653. Items 11 and 12 need a
+design each and 5, 6 and 13 a profiled compiler, and are left (§SW31.10).
+Two findings came out of the work: polymorphic recursion through a nested
+type, which is legal and which the specializer could not finish, and clang's
+limit of 2,048 brackets, which item 1's fix reached next.
+
+### D645 · The backends run on a worker thread with a 1 GiB stack
+
+**A native or BEAM build hands the backend's part, the stage read, linked and
+written as C or Erlang, to a worker thread on the front end's own bundle,
+started with `resourceLimits.stackSizeMb` of 1,024.** Item 1: the decoder
+recursed once for each level of a nested message on node's default stack,
+about 1 MB, and refused any Core term about 1,000 deep, a function of 1,000
+local definitions among them.
+
+Raising the decoder's limit alone would have moved the refusal to the next
+recursion. With node run as `--stack-size=7000` on the 8 MiB main-thread
+stack, `if-chain` at 1,000 built and ran natively, so nothing after the
+reader (the conversion to Core, `Low`, `Print`, clang) refused that depth; at
+4,000, in a worker with 1 GiB, every phase passed until clang (D652).
+
+Why a worker and not the process: node takes a larger main-thread stack only
+with a flag and an operating-system stack to match, and a whole CLI in a
+worker loses its terminal (`isTTY`, raw mode, colour) and its signals. So only
+the pure part moves:
+
+- `src/Ext/BackendWorker.js`, an extern of the front end: `run` starts a
+  `Worker` on `module.filename` with the request as `workerData`, and succeeds
+  with the worker's one message or fails with why it ended without one;
+  `request` and `answer` are the worker's side.
+- `Main.main` asks `request` first; a worker serves it
+  (`Terminal.Native.serve`, `Terminal.Beam.serve`) and answers.
+- The request is the output's path in JSON, from which the worker makes the
+  same `Plan`; the BEAM's also carries the direct rows. The answer is small
+  JSON: the backend's refusal, a file it could not read or write, or what is
+  left to do (native: an executable, a library's header, or no `main`; the
+  BEAM: how many `main`s and the Erlang calls to check). The program itself is
+  written by the worker, to `program.c` or `src/`, and never crosses.
+- `harness/core-pass`, the Geng pass of `geng-hs-staged`, reads Core with the
+  same decoder and is run the same way, through `harness/core-pass/worker.js`;
+  so are `harness/beam.py`'s Geng linker, `harness/wire.py`'s generated codec
+  and its Geng model, and `wire.py`'s own
+  Python decoder runs on a thread with a 1 GiB stack, since all three met
+  `accept/deep-else-if-chain` as the backends did.
+- Reports stay on the main thread, so `--report=json` and colour are as they
+  were. A worker that ends without an answer, from a crash or a stack
+  overflow at 1 GiB, is `THE BACKEND STOPPED`, after what it wrote on standard
+  error, and the scratch directory is removed: measured with a bundle edited to
+  recurse forever in the worker.
+
+**What it costs**, on a two-line program, two runs each: `geng make` 9.54 and
+9.67 s before, 9.81 and 9.87 s after, peak 240 MB before and 288 MB after; the
+worker loads the 5 MB bundle a second time.
+
+**What it reaches.** §SW30's refused points, re-run from the sweep's own
+sources:
+
+| probe | native | BEAM |
+|---|---|---|
+| `let` `wide` 1,000 | 9.2 s, answers | 8.5 s, answers |
+| `let` `wide` 4,000 / 16,000 | 10.3 s / 48.8 s, answer | |
+| `let` `sequence` 1,000 / 4,000 | 9.2 s / 10.3 s | 8.4 s (1,000) |
+| `operators` `plus` 1,000 / 4,000 | 9.7 s / 12.5 s | 9.0 s (1,000) |
+| `operators` `pipe`, `mixed` 1,000 | 9.8 s, 9.4 s | 8.6 s, 7.8 s |
+| `long-lines` `sum` 1,000 | 9.7 s | 9.0 s |
+| `nesting` `lambda` 1,024 | 17.0 s | 15.8 s |
+| `modules` `star` 1,024 / 4,096 | 15.3 s / 34.4 s | 12.9 s (1,024) |
+
+Every answer is the one the program gives on JavaScript. The time at 16,000 is
+the front end's (item 5).
+
+### D646 · One `-ffile-prefix-map` for the project's source directory
+
+**The project's modules are mapped by the directory most of them are in, with
+one `-ffile-prefix-map=app/=<dir>/`, and only a module elsewhere has a map of
+its own, after it.** Item 10: D513 gave every module its own map, and at 1,024
+modules gcc's `COLLECT_GCC_OPTIONS` passed Linux's 128 KB. Both compilers take
+the last map that matches (measured on clang 21.1.8 and gcc 15.3.0 with two
+overlapping maps in each order), which is what puts a module outside the
+directory after the directory's map. `modules` `chain` at 1,024 now builds
+with gcc in 13.4 s and 297 MB and answers 1023. `native.py`'s line-table check
+holds D513's names.
+
+### D647 · The Core reader reads a repeated field by runs
+
+**`Protobuf.Decode` reads a run of one repeated field's elements, each after
+the same minimal tag, into one `Array.Builder`, and adds the run to the
+message once; `Geng.Core.Wire.each` builds into a `Builder`.** Item 8: both
+pushed each element onto an array, which copied it. A `Field`'s `read` is
+given its `Occurrence`: wire type, tag, where the tag starts and where the
+message ends. A run stops at the message's end and at any other tag, which the
+message's loop reads as before, so an interleaved field is read run by run, a
+non-minimal tag is still reported by the loop, and an element that runs past
+the message's end is `FieldsOverrunLength` at its own tag's start, as it was.
+`proto.py` and `wire.py`, whose second codec judges 14,716 inputs alike,
+pass. `Wire.typeTable` has the same shape and stays: each entry is read
+against the entries before it, as an `Array`.
+
+### D648 · The backends build a string literal's bytes in a builder
+
+**`Print.utf8` folds a string's UTF-8 bytes into an `Array.Builder`, and
+`Erl.binary` its segments.** Item 7: `acc ++ encode c` natively and
+`Array.pushLast` per character outside printable ASCII on the BEAM.
+
+### D649 · The specializer gives up where a binding grows, not past a depth
+
+**A key is given up when a binding on the chain of copies that reached it was
+asked for at a smaller witness row; `depthCap` is gone.** Item 4: the cap of
+16 gave up on `==` at a type 17 deep, and natively, which has no
+dictionaries, the program was refused.
+
+The register leaned to dropping the cap, on §TT43.5's ground that the type
+checker refuses polymorphic recursion. It does in a function, annotated or
+not, and it does not in an instance: a nested type's derived `Eq`,
+
+```elm
+type Nest a
+    = Leaf a
+    | Deeper (Nest (Array a))
+```
+
+compares `Deeper`'s payload with `Nest (Array a)`'s `eq`, at a larger witness
+every level down. Without a rule the demand never ends. The rule is exact: a
+copy's body asks for the same keys under its substitution, so a binding that
+reaches itself at a larger row does so forever, and a demand with no such chain
+is finite. Sizes count a record's witness by its type, which has no instance to
+name: `Inside (Record { x : a })` grows only its type, and **counted as one it
+never grew, so this compiler, before and after the cap, ran out of memory on
+it on every target** (4 GB in 26 s). Now JavaScript and the BEAM build both
+shapes and answer with a dictionary, and natively the program is refused with
+the backend's "a witness abstraction, which specialization should have erased",
+as the `Array` shape was before. That refusal is registered (§SW31.10).
+
+The local fixed point in `localize` takes the same rule, though the type
+checker refuses a local that calls itself at a larger type. `accept/deep-type-eq`
+is `==` and `<` on a `Maybe` twenty deep, on every target;
+`accept/nested-type-eq` is both nested shapes, which require a corpus feature,
+`polymorphic-recursion`, that neither `geng-c` nor `geng-hs-spec` has.
+
+### D650 · Derived `compare` past sixteen constructors compares indices
+
+**A derived `compare` on a type of more than sixteen constructors is a `let`
+of `$index : T a -> Int`, one branch per constructor, around the same outer
+`case`; each inner `case` has the matching constructor and one wildcard,
+`compare ($index $0) ($index $1)`.** Item 3: for the i-th constructor the
+listing named every constructor declared before it, n²/2 branches, and every
+private type derives `Ord` (§G25.2), so 1,000 variants took the front end past
+4 GB. Up to sixteen constructors the listing stays, at most 152 branches, and
+decides a mismatch without a call, so no type `core` or the corpus had below
+seventeen changes. `$index` is annotated because an `Int` literal alone is any
+number. `accept/derive-ord-many-ctors` is a type of twenty, two with payloads,
+beside one of three, sorted.
+
+### D651 · The fork's JavaScript writes an alternative that ends without nesting the next
+
+**`Generate.CoreJS`'s case chain writes `if (test) { … }` followed by the next
+alternative when the branch ends (a `return`, a `throw`, a labelled jump, or an
+`if` whose arms both end), and nests it in `else` only otherwise.** Item 2's
+case that is the fork's own: a `when` over `Int` or `String` literals was one
+`if` inside the last one's `else` per branch, and V8's parser refused it at
+4,000. An `else if` chain is the same chain of `Bool` cases, so it is flat too,
+which stock's nested ternaries are not. `conditional` reads the flat form as
+the same `?:` it read the nested one as, so a `case` in expression position
+emits what it did. The `+` and `|>` chains are expressions, nested in stock as
+here, and stay with the upstream report.
+
+### D652 · The C printer writes a returning switch's last arm after it
+
+**Where the destination is `return`, a `switch` is written as the scrutinee
+bound once, `if (v != last) { switch (v) { the other arms; default } }`, and
+then the last arm's body at the same depth.** Every arm and the default return
+there (`geng_crash` is `_Noreturn`, and a jump is a `goto`), so control reaches
+the last arm's body only when the scrutinee is its label. Found behind D645:
+`if-chain` at 4,000 got through the backend and clang refused the C, "bracket
+nesting level exceeded maximum of 2048", since an `else if` is a `Bool` switch
+whose `False` arm, the last, held the next one. The nesting also indented each
+level four columns more, so the file grew with the square of the chain. A
+switch whose arms assign to a variable is written as it was. The first try
+wrote the *default* after the switch, which this shape never reaches; the
+corpus case caught it. `accept/deep-else-if-chain` is 1,200 branches, past the
+reader's old limit and clang's; stock fails it at run time, its nested
+conditionals overflowing node's stack, recorded as a divergence on the
+upstream report.
+
+### D653 · `REDUNDANT DERIVE` names which transparent case a type is in
+
+Item 14. The message said "This type exposes its constructors" of a type the
+module does not expose at all, which §G25.2 makes transparent too. It now
+names the case it is in, and `classes.md` §2.5 has §G25.2's three cases as a
+table. `reject/derive-private` is the second case.
+
+### SW31.10 · What is left
+
+- **Item 11**, remembered slots at pinned objects (§SW13's open case), and
+  **item 12**, the formatter's cubic and its recursion on node: each needs a
+  design.
+- **Items 5, 6 and 13**, the front end, the passes and a rebuild: a profiled
+  build of the compiler first.
+- **Item 9**, clang on a large array of record literals: not investigated.
+- **Item 2's expression chains**, `+` and `|>`, which nest in stock as here.
+- **Gilbert's survey** of the `pushLast` pass (§SW30.4).
+- **New: native has no dictionary for polymorphic recursion.** A nested type's
+  derived `Eq` or `Ord` is refused natively with a message about the
+  specializer, though the program is legal and runs on the other two targets.
+
+### SW31.11 · The gates
+
+All eleven gates other than `fmt-fuzz` pass; no syntax changed. `run` takes
+6,203 s where it took 6,254, over 2,937 case-runs with the four new accept
+cases and `reject/derive-private`. What moved, and why:
+
+- `core-golden` and `fmt`: the four new cases are recorded;
+  `accept/erlang-reserved-words`'s `Word`, of more than sixteen constructors,
+  derives `compare` through `$index` (D650); `Protobuf.Decode`'s hash moves
+  with D647, and the dependency lists gain the new cases. Nothing else.
+- `beam`: `protobuf-edges` and `protobuf-messages` link one more binding and
+  three more fields, D647's run reader and its occurrence record.
+- `wire`, `beam`: their readers met `accept/deep-else-if-chain` on node's
+  stack, and Python's, and run on 1 GiB now (D645).

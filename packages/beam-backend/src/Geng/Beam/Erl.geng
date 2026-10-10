@@ -33,6 +33,7 @@ with one name.
 
 -}
 
+import Array.Builder as Builder exposing (Builder)
 import Bitwise
 
 
@@ -295,9 +296,10 @@ binary : String -> String
 binary text =
     let
         segments =
-            String.foldl binaryChar { out = [], run = "" } text
+            String.foldl binaryChar { out = Builder.empty 0, run = "" } text
                 |> flushRun
                 |> .out
+                |> Builder.toArray
     in
     if Array.length segments == 0 then
         "<<>>"
@@ -308,9 +310,11 @@ binary text =
 
 {-| The run being gathered is printable ASCII and nothing else, so a character
 outside it closes the run and writes itself. `"` and `\` stay inside a run,
-escaped, because they are the only two an Erlang string has rules about.
+escaped, because they are the only two an Erlang string has rules about. The
+segments go into a builder: pushed onto an array, each copied the ones before
+it, so a literal of n escapes cost n² (geng-lang `m3-sweep.md` D648).
 -}
-binaryChar : Char -> { out : Array String, run : String } -> { out : Array String, run : String }
+binaryChar : Char -> { out : Builder String, run : String } -> { out : Builder String, run : String }
 binaryChar c acc =
     let
         code =
@@ -330,16 +334,16 @@ binaryChar c acc =
             flushed =
                 flushRun acc
         in
-        { flushed | out = Array.pushLast (hexInt code ++ "/utf8") flushed.out }
+        { flushed | out = Builder.pushLast (hexInt code ++ "/utf8") flushed.out }
 
 
-flushRun : { out : Array String, run : String } -> { out : Array String, run : String }
+flushRun : { out : Builder String, run : String } -> { out : Builder String, run : String }
 flushRun acc =
     if acc.run == "" then
         acc
 
     else
-        { out = Array.pushLast ("\"" ++ acc.run ++ "\"") acc.out, run = "" }
+        { out = Builder.pushLast ("\"" ++ acc.run ++ "\"") acc.out, run = "" }
 
 
 {-| A codepoint as an Erlang integer, in hexadecimal, which is how a reader of

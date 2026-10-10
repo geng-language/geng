@@ -7316,8 +7316,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 
 ### M3 — the compile sweep, Family B (`m3-sweep.md` §SW30)
 
-- [ ] **Native and the BEAM refuse a Core term about 1,000 deep** (§SW30.2
-      item 1): an `else if` chain, a sum, a `|>` chain or a `let` of 1,000
+- [x] **Native and the BEAM refuse a Core term about 1,000 deep** (§SW30.2
+      item 1): *done, D645 (§SW31): the backend runs on a worker thread with a
+      1 GiB stack, and a crash there is a report.* an `else if` chain, a sum, a `|>` chain or a `let` of 1,000
       definitions (each using the one before, or independent and all used)
       gives `app.Probe.corepb: byte 10: StackExhausted`, since `protobuf`'s
       decoder recurses on node's default stack. `Geng.Core.Wire`'s conversion
@@ -7326,18 +7327,23 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `resourceLimits.stackSizeMb`, the conversion inside the same guard;
       a reader with its own stack later. To decide.
 - [ ] **The fork's JS writes a `when` over `Int` or `String` literals as
-      nested `if` blocks** (§SW30.2 item 2): node refuses the program at
+      nested `if` blocks** (§SW30.2 item 2): *the fork's half done, D651
+      (§SW31): an alternative that ends is followed by the next, not nested,
+      which flattens `else if` chains too. Left: the `+` and `|>` chains.* node refuses the program at
       4,000 branches, where stock emits a `switch` and runs it. Fix: a
       `switch`. The `else if` chain, `+` and `|>` chains nest in stock too
       (`docs/upstream/compiler-long-chains-overflow-node.md`, not filed); a
       fix here would emit them flat, as that report says.
-- [ ] **Derived `Ord` is quadratic in a type's constructors, and a private
-      type derives it unasked** (§SW30.2 item 3): a private type of 1,000
+- [x] **Derived `Ord` is quadratic in a type's constructors, and a private
+      type derives it unasked** (§SW30.2 item 3): *done, D650 (§SW31): past
+      sixteen constructors, a derived index.* a private type of 1,000
       variants takes the front end past 4 GB; made abstract, 3.4 s and
       146 MB. Fix: a derived `index` of one branch per constructor, compared
       where two values' constructors differ.
-- [ ] **Natively, `==` on a type nested more than 16 deep is refused**
-      (§SW30.2 item 4): `Specialize.hs`'s `depthCap`, kept for polymorphic
+- [x] **Natively, `==` on a type nested more than 16 deep is refused**
+      (§SW30.2 item 4): *done, D649 (§SW31): the cap is a growth rule, since a
+      nested type's derived `Eq` is polymorphic recursion the type checker
+      allows.* `Specialize.hs`'s `depthCap`, kept for polymorphic
       recursion, which the type checker refuses (`m2-beam-toptier.md`
       §TT43.5). Leaning: drop the cap.
 - [ ] **The front end is super-linear where stock is flat** (§SW30.2 item
@@ -7349,13 +7355,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **The Core passes are super-linear on branches and chains** (§SW30.2
       item 6): a `when` of 4,000 `Int` branches 13.1 s and 16,000 past
       120 s; 1,000 nested-pattern branches 11.8 s. Same next step.
-- [ ] **Both Geng backends are quadratic in a string literal's length**
-      (§SW30.2 item 7): `Print.utf8`'s `acc ++ encode …` natively (a
+- [x] **Both Geng backends are quadratic in a string literal's length**
+      (§SW30.2 item 7): *done, D648 (§SW31).* `Print.utf8`'s `acc ++ encode …` natively (a
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per
       character outside printable ASCII on the BEAM (256,000 escapes 77.7 s).
       Fix: a `Builder`, or `String`'s UTF-8 bytes directly.
-- [ ] **The Core reader is quadratic in a repeated field's length**
-      (§SW30.2 item 8): `Protobuf.Decode`'s repeated delimited fields and
+- [x] **The Core reader is quadratic in a repeated field's length**
+      (§SW30.2 item 8): *done, D647 (§SW31): runs into a builder;
+      `Wire.typeTable` keeps its shape.* `Protobuf.Decode`'s repeated delimited fields and
       `Wire.each` push one element at a time; 14.3 s of 38 s at a
       64,000-item literal. `m3-array.md` §AR8 named the decoder's and left it
       untried. Fix: `Wire.each` with a `Builder`; the decoder with a builder
@@ -7363,8 +7370,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **clang is super-linear on a large array of record literals**
       (§SW30.2 item 9): 52.2 s at 16,000 records, 6.4 s at 4,000. Leaning:
       a literal of constants emitted as static data. Not investigated.
-- [ ] **gcc cannot compile a program of about 1,000 modules** (§SW30.2 item
-      10): one `-ffile-prefix-map` per module, 135 KB of options, past
+- [x] **gcc cannot compile a program of about 1,000 modules** (§SW30.2 item
+      10): *done, D646 (§SW31).* one `-ffile-prefix-map` per module, 135 KB of options, past
       Linux's 128 KB limit on `COLLECT_GCC_OPTIONS`. Fix: one map per source
       directory.
 - [ ] **Natively, remembered slots at pinned objects pile up** (§SW30.2 item
@@ -7383,10 +7390,20 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **Rebuilding a module that imports 1,024 modules takes the binary
       1.1 GB** (§SW30.2 item 13), against 231 MB from scratch and stock's
       356 MB at 4,096; at 4,096 it reaches the 4 GB cap. Cause not located.
-- [ ] **`REDUNDANT DERIVE` on a private type says it "exposes its
-      constructors"** (§SW30.2 item 14), and `classes.md` §2.5 defines
+- [x] **`REDUNDANT DERIVE` on a private type says it "exposes its
+      constructors"** (§SW30.2 item 14), *done, D653 (§SW31)*, and `classes.md` §2.5 defines
       abstract more loosely than `m1b-classes.md` §G25.2 rules. Fix the
       message per case, and move §G25.2's three cases into §2.5.
+- [ ] **Natively, polymorphic recursion is refused** (§SW31, D649): a nested
+      type, `type Nest a = Leaf a | Deeper (Nest (Array a))`, derives an `Eq`
+      that calls itself at a larger type, which the type checker allows in an
+      instance. No specializer can copy every instance it asks for, so the site
+      keeps its dictionary, which runs on JavaScript and the BEAM; the C backend
+      has none and refuses the program with "a witness abstraction, which
+      specialization should have erased", which names the compiler's problem
+      and not the program's. `accept/nested-type-eq` holds the other targets.
+      To decide: a dictionary path natively for these sites alone, or a
+      refusal that says what the program did.
 - [ ] **Building an array by `pushLast` in a loop is easy to write and
       quadratic** (Gilbert, 2026-10-10, on §SW30): D585 left the array
       pass out on a 2% ceiling over two programs, and documented `Builder`

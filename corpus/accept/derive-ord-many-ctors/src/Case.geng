@@ -1,0 +1,108 @@
+module Case exposing (results)
+
+{-| §2.2 orders a custom type by constructor declaration first, then by payload.
+A derived `compare` listed, for each constructor, the ones declared before it,
+which is n²/2 branches: a private type of 1,000 constructors, which derives
+`Ord` without asking, took the front end past 4 GB (`m3-sweep.md` §SW30 item
+3). Past sixteen constructors it compares a derived index of each where the two
+differ (D650). `Many` has twenty, two with payloads, so its `compare` is the
+index's; `Few` has three and keeps the listing, and the two have to agree on
+§2.2's order.
+
+-}
+
+
+type Many
+    = C00
+    | C01
+    | C02
+    | C03
+    | C04
+    | C05
+    | C06
+    | C07 Int
+    | C08
+    | C09
+    | C10
+    | C11
+    | C12
+    | C13
+    | C14
+    | C15
+    | C16
+    | C17
+    | C18
+    | C19 { s : String, n : Int }
+
+
+type Few
+    = A
+    | B Int
+    | C
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "first against last", value = order (compare C00 (C19 { s = "a", n = 1 })) }
+    , { name = "last against first", value = order (compare (C19 { s = "a", n = 1 }) C00) }
+    , { name = "same nullary", value = order (compare C11 C11) }
+    , { name = "payload decides", value = order (compare (C07 1) (C07 2)) }
+    , { name = "constructor before payload", value = order (compare (C07 9) C08) }
+    , { name = "record payload, n before s", value = order (compare (C19 { s = "a", n = 2 }) (C19 { s = "b", n = 1 })) }
+    , { name = "neighbours", value = order (compare C12 C13) }
+    , { name = "sorted", value = String.join " " (Array.map name (Array.sort [ C13, C19 { s = "b", n = 0 }, C00, C07 3, C19 { s = "a", n = 5 }, C07 1, C18, C02 ])) }
+    , { name = "few, B against C", value = order (compare (B 1) C) }
+    , { name = "few, sorted", value = String.join " " (Array.map few (Array.sort [ C, B 2, A, B 1 ])) }
+    , { name = "equal", value = if C05 == C05 && C05 /= C06 then "True" else "False" }
+    ]
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"
+
+
+name : Many -> String
+name m =
+    when m is
+        C00 ->
+            "C00"
+
+        C02 ->
+            "C02"
+
+        C07 n ->
+            "C07:" ++ String.fromInt n
+
+        C13 ->
+            "C13"
+
+        C18 ->
+            "C18"
+
+        C19 r ->
+            "C19:" ++ r.s ++ String.fromInt r.n
+
+        _ ->
+            "?"
+
+
+few : Few -> String
+few f =
+    when f is
+        A ->
+            "A"
+
+        B n ->
+            "B" ++ String.fromInt n
+
+        C ->
+            "C"

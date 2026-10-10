@@ -1554,7 +1554,9 @@ def codec_says(harness, app: Path, paths: list[Path], command: str = "check", ar
     """What the generated codec prints for each file, keyed by path."""
     target = harness.TARGETS["geng-hs"]
     proc = subprocess.run(
-        target.run_cmd(str(app)) + [command, *args, *map(str, paths)],
+        # On a 1 GiB stack, as `geng make` runs its backends: the reader
+        # recurses once for each level of a message (m3-sweep.md D645).
+        ["node", str(REPO / "harness" / "core-pass" / "worker.js"), str(app), command, *args, *map(str, paths)],
         env=target.env(),
         capture_output=True,
         text=True,
@@ -2021,5 +2023,20 @@ def gren_reads_bytes(path: Path, data: bytes) -> tuple[int, str]:
     return gren_reads(path)
 
 
+def on_a_deep_stack() -> int:
+    """main on a thread with a stack of 1 GiB: the decoder recurses once for
+    each level of a message, and accept/deep-else-if-chain is 1,200 deep
+    (m3-sweep.md D645)."""
+    import threading
+
+    sys.setrecursionlimit(1_000_000)
+    threading.stack_size(1 << 30)
+    result = []
+    thread = threading.Thread(target=lambda: result.append(main()))
+    thread.start()
+    thread.join()
+    return result[0] if result else 1
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(on_a_deep_stack())

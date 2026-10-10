@@ -43,6 +43,7 @@ not been given yet.
 
 -}
 
+import Array.Builder as Builder
 import Dict exposing (Dict)
 import Float32
 import Geng.C.Low as Low
@@ -1696,36 +1697,65 @@ stmt ctx ind dest expr =
             let
                 on =
                     value ctx ind s.on
+
+                arm inner a =
+                    inner
+                        ++ "case "
+                        ++ literal ctx s.onShape a.label
+                        ++ ": {\n"
+                        ++ stmt ctx (inner ++ "    ") dest a.body
+                        ++ inner
+                        ++ "    break;\n"
+                        ++ inner
+                        ++ "}\n"
+
+                switch inner scrutinee arms =
+                    inner
+                        ++ "switch ("
+                        ++ scrutinee
+                        ++ ") {\n"
+                        ++ String.join "" (Array.map (arm inner) arms)
+                        ++ inner
+                        ++ "default: {\n"
+                        ++ stmt ctx (inner ++ "    ") dest s.default
+                        ++ inner
+                        ++ "    break;\n"
+                        ++ inner
+                        ++ "}\n"
+                        ++ inner
+                        ++ "}\n"
             in
-            on.pre
-                ++ ind
-                ++ "switch ("
-                ++ on.v
-                ++ ") {\n"
-                ++ String.join ""
-                    (Array.map
-                        (\arm ->
-                            ind
-                                ++ "case "
-                                ++ literal ctx s.onShape arm.label
-                                ++ ": {\n"
-                                ++ stmt ctx (ind ++ "    ") dest arm.body
-                                ++ ind
-                                ++ "    break;\n"
-                                ++ ind
-                                ++ "}\n"
-                        )
-                        s.arms
-                    )
-                ++ ind
-                ++ "default: {\n"
-                ++ stmt ctx (ind ++ "    ") dest s.default
-                ++ ind
-                ++ "    break;\n"
-                ++ ind
-                ++ "}\n"
-                ++ ind
-                ++ "}\n"
+            when { dest = dest, last = Array.last s.arms } is
+                { dest = Return, last = Just final } ->
+                    -- Every arm and the default return, so the last arm needs
+                    -- no case of its own: the others are guarded off it and it
+                    -- is written after them at the same depth. An `else if`
+                    -- chain of n is then not n nested switches, which clang
+                    -- refused past 2,048 brackets and which indented each level
+                    -- four columns further (geng-lang `m3-sweep.md` D652).
+                    let
+                        scrutinee =
+                            "geng_w_" ++ s.id
+                    in
+                    on.pre
+                        ++ ind
+                        ++ decl s.onShape scrutinee
+                        ++ " = "
+                        ++ on.v
+                        ++ ";\n"
+                        ++ ind
+                        ++ "if ("
+                        ++ scrutinee
+                        ++ " != "
+                        ++ literal ctx s.onShape final.label
+                        ++ ") {\n"
+                        ++ switch (ind ++ "    ") scrutinee (Array.dropLast 1 s.arms)
+                        ++ ind
+                        ++ "}\n"
+                        ++ stmt ctx ind dest final.body
+
+                _ ->
+                    on.pre ++ switch ind on.v s.arms
 
         Low.XStrCases s ->
             let
@@ -2352,8 +2382,11 @@ is escaped, since `-std=c11` reads trigraphs.
 utf8 : String -> { text : String, length : Int }
 utf8 s =
     let
+        -- A builder: `acc ++` copied the bytes so far for every character, so
+        -- a literal of n cost n² (geng-lang `m3-sweep.md` D648).
         bytes =
-            String.foldl (\c acc -> acc ++ encode (Char.toCode c)) [] s
+            String.foldl (\c acc -> Builder.append (encode (Char.toCode c)) acc) (Builder.empty (String.count s)) s
+                |> Builder.toArray
     in
     { text = "\"" ++ String.join "" (Array.map byte bytes) ++ "\"", length = Array.length bytes }
 

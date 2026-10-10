@@ -209,6 +209,14 @@ def plt_path() -> Path:
 DEAD_CLAUSES = 10
 
 
+def on_a_deep_stack(app: Path) -> list[str]:
+    """The Geng linker `app` run for node on a worker with a 1 GiB stack, as
+    `geng make` runs its backends: its reader recurses once for each level of
+    the Core, and `accept/deep-else-if-chain` is 1,200 deep (m3-sweep.md
+    D645)."""
+    return [tool("node"), str(HERE / "core-pass" / "worker.js"), str(app)]
+
+
 def tool(name: str) -> str:
     """`name` from the devbox profile, or from the path if this is not a
     devbox shell."""
@@ -577,7 +585,7 @@ def link_one(ws, app: Path, case, timeout: int) -> tuple[str, str | None]:
         )
 
     got = subprocess.run(
-        ws.target.run_cmd(str(app)) + [str(stage_dir), "--language=js"],
+        on_a_deep_stack(app) + [str(stage_dir), "--language=js"],
         env=ws.target.env(),
         capture_output=True,
         text=True,
@@ -660,7 +668,7 @@ def run_prim_table(app: Path, verbose: bool) -> int:
         return 1
 
     got = subprocess.run(
-        target.run_cmd(str(app)) + [str(ws.dir / STAGE / "passed"), "--language=js"],
+        on_a_deep_stack(app) + [str(ws.dir / STAGE / "passed"), "--language=js"],
         env=target.env(),
         capture_output=True,
         text=True,
@@ -727,7 +735,7 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     got = subprocess.run(
-        harness.TARGETS["geng-hs"].run_cmd(str(app)) + [str(stage), f"--emit={out}"],
+        on_a_deep_stack(app) + [str(stage), f"--emit={out}"],
         env=harness.TARGETS["geng-hs"].env(),
         capture_output=True,
         text=True,

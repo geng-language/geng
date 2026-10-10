@@ -513,15 +513,27 @@ enum known unrecognized =
 -- MESSAGES
 
 
-{-| How one field folds into the message being read: its wire type, the bytes,
-the offset after its tag, and the message so far.
+{-| How one field folds into the message being read: the occurrence, the
+bytes, the offset after its tag, and the message so far.
 -}
 type Field a
     = Field
         { accepts : Int -> Bool
         , kind : Kind
-        , read : Mode -> Int -> Bytes -> Int -> a -> Res a
+        , read : Mode -> Occurrence -> Bytes -> Int -> a -> Res a
         }
+
+
+{-| Where a field is: its wire type, its tag and where the tag starts, and where
+the message it is in ends, which a repeated field reads a run of its elements up
+to (`repeatedRun`).
+-}
+type alias Occurrence =
+    { wire : Int
+    , tag : Int
+    , start : Int
+    , end : Int
+    }
 
 
 {-| A message: its default, the field each number names, and where to keep a
@@ -616,7 +628,7 @@ fields config data at end fieldStart value =
                             when config.field number is
                                 Just (Field f) ->
                                     if f.accepts wire then
-                                        f.read Conforming wire data tagEnd value
+                                        f.read Conforming { wire = wire, tag = tag, start = at, end = end } data tagEnd value
 
                                     else
                                         unknown config number wire at data tagEnd value
@@ -726,7 +738,7 @@ diagnoseFields config data at end fieldStart value last members =
                                         notCanonical at rule
 
                                     Nothing ->
-                                        when f.read (Diagnose { number = number, tagStart = at, kind = f.kind }) wire data tagEnd value is
+                                        when f.read (Diagnose { number = number, tagStart = at, kind = f.kind }) { wire = wire, tag = tag, start = at, end = end } data tagEnd value is
                                             Good r ->
                                                 diagnoseFields config
                                                     data
@@ -924,8 +936,8 @@ repeated decoder get set =
                 { accepts = \wire -> wire == s.wire || wire == 2
                 , kind = RepeatedScalar
                 , read =
-                    \mode wire data at acc ->
-                        if wire == 2 then
+                    \mode occurrence data at acc ->
+                        if occurrence.wire == 2 then
                             let
                                 lengthEnd =
                                     Wire.varintEnd data at
@@ -966,15 +978,67 @@ repeated decoder get set =
                                     notCanonical ctx.tagStart (NotPacked ctx.number)
 
                                 Conforming ->
-                                    into (\v -> set (Array.pushLast v (get acc)) acc) (s.read mode data at)
+                                    into (\more -> set (get acc ++ more) acc)
+                                        (repeatedRun (\m p -> s.read m data p) mode data occurrence at (Array.Builder.empty 0))
                 }
 
         Delimited _ ->
             Field
                 { accepts = \wire -> wire == 2
                 , kind = RepeatedDelimited
-                , read = \mode _ data at acc -> into (\v -> set (Array.pushLast v (get acc)) acc) (readValue decoder mode Nothing data at)
+                , read =
+                    \mode occurrence data at acc ->
+                        into (\more -> set (get acc ++ more) acc)
+                            (repeatedRun (\m p -> readValue decoder m Nothing data p) mode data occurrence at (Array.Builder.empty 0))
                 }
+
+
+{-| A run of a repeated field's elements, each after a tag the same as the
+first's and as short as it can be, read into one builder and added to the
+message at once. One element at a time, each copied the array before it, so a
+field of n elements cost n² (geng-lang `m3-sweep.md` D647). The run stops at the
+message's end and at any other tag, which the message's loop then reads as it
+would have, so an interleaved field is read run by run and every refusal is the
+one it was, at the offset it was.
+-}
+repeatedRun : (Mode -> Int -> Res v) -> Mode -> Bytes -> Occurrence -> Int -> Array.Builder.Builder v -> Res (Array v)
+repeatedRun read mode data occurrence at built =
+    when read mode at is
+        Good r ->
+            let
+                more =
+                    Array.Builder.pushLast r.value built
+
+                tagEnd =
+                    Wire.varintEnd data r.at
+            in
+            if r.at > occurrence.end then
+                Wire.bad occurrence.start FieldsOverrunLength
+
+            else if
+                (r.at < occurrence.end)
+                    && (tagEnd - r.at == Wire.minimalSize occurrence.tag 0)
+                    && (Wire.varintLo data r.at tagEnd == occurrence.tag)
+                    && (Wire.varintHi data r.at tagEnd == 0)
+            then
+                repeatedRun read
+                    (when mode is
+                        Diagnose ctx ->
+                            Diagnose { ctx | tagStart = r.at }
+
+                        Conforming ->
+                            Conforming
+                    )
+                    data
+                    { occurrence | start = r.at }
+                    tagEnd
+                    more
+
+            else
+                Good { value = Array.Builder.toArray more, at = r.at }
+
+        Bad e ->
+            Bad e
 
 
 {-| The numbers of a packed field between `at` and `end`. `start` is where the

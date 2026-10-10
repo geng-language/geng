@@ -1,0 +1,46 @@
+module Case exposing (results)
+
+{-| A nested type: `Deeper` holds a `Nest` of a larger type than its own. Its
+derived `eq` compares that payload with `Nest (Array a)`'s `eq`, which compares
+its own with `Nest (Array (Array a))`'s, and so on: polymorphic recursion, which
+the type checker refuses in a function and allows here (`m3-sweep.md` D649). No
+specializer can copy every instance it asks for, so the site keeps its
+dictionary, which runs on JavaScript and the BEAM. Native has no dictionaries
+and refuses the program, so the case requires a feature `geng-c` does not have,
+nor `geng-hs-spec`, which refuses any program the specializer gives up on.
+
+`Record` is the same through a record, whose witness has no instance to name.
+The specializer counted it as one whatever its type, so the demand never grew,
+never stopped, and the compiler ran out of memory on every target.
+
+-}
+
+
+type Nest a
+    = Leaf a
+    | Deeper (Nest (Array a))
+
+
+type Record a
+    = Here a
+    | Inside (Record { x : a })
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Leaf vs Leaf", value = show (Leaf 1 == Leaf 1) }
+    , { name = "two deep, same", value = show (Deeper (Deeper (Leaf [ [ 1 ] ])) == Deeper (Deeper (Leaf [ [ 1 ] ]))) }
+    , { name = "two deep, differing", value = show (Deeper (Deeper (Leaf [ [ 1 ] ])) == Deeper (Deeper (Leaf [ [ 2 ] ]))) }
+    , { name = "one deep against two", value = show (Deeper (Leaf [ 1 ]) == Deeper (Deeper (Leaf [ [ 1 ] ]))) }
+    , { name = "record, same", value = show (Inside (Inside (Here { x = { x = 1 } })) == Inside (Inside (Here { x = { x = 1 } }))) }
+    , { name = "record, differing", value = show (Inside (Inside (Here { x = { x = 1 } })) == Inside (Inside (Here { x = { x = 2 } }))) }
+    ]
+
+
+show : Bool -> String
+show b =
+    if b then
+        "True"
+
+    else
+        "False"

@@ -67,6 +67,7 @@ fault both readers stop at the same thing.
 
 -}
 
+import Array.Builder as Builder exposing (Builder)
 import Bitwise
 import Bytes exposing (Bytes)
 import Bytes.Encode as E
@@ -446,21 +447,27 @@ at segment ctx =
 
 
 {-| A repeated field, each element at `name[i]`, stopping at the first that is
-not Core. -}
+not Core. The elements go into a builder, since pushing each onto an array
+copied it, and a field of n elements cost n² (geng-lang `m3-sweep.md` D647).
+-}
 each : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Array a -> Result Failure (Array b)
 each name check ctx items =
-    Array.foldl
-        (\item acc ->
-            when acc is
-                Ok built ->
-                    check (at (name ++ "[" ++ String.fromInt (Array.length built) ++ "]") ctx) item
-                        |> Result.map (\value -> Array.pushLast value built)
+    eachFrom name check ctx items 0 (Builder.empty (Array.length items))
+
+
+eachFrom : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Array a -> Int -> Builder b -> Result Failure (Array b)
+eachFrom name check ctx items i built =
+    when Array.get i items is
+        Just item ->
+            when check (at (name ++ "[" ++ String.fromInt i ++ "]") ctx) item is
+                Ok value ->
+                    eachFrom name check ctx items (i + 1) (Builder.pushLast value built)
 
                 Err e ->
                     Err e
-        )
-        (Ok [])
-        items
+
+        Nothing ->
+            Ok (Builder.toArray built)
 
 
 required : String -> (Ctx -> a -> Result Failure b) -> Ctx -> Maybe a -> Result Failure b

@@ -1,0 +1,11 @@
+# targets: stock-gren
+# why: stock writes the 1,200 alternatives of `pick` as nested conditional
+# expressions, which V8 recurses on when it runs the module, and node's stack
+# overflows before `results` is built. The output's `try` catches the
+# RangeError and the program exits 0 having printed nothing (compiler#385).
+#
+# Reported upstream: docs/upstream/compiler-long-chains-overflow-node.md, not
+# yet filed (m3-sweep.md §SW30.3).
+# resolved-by: the report
+# exit: 0
+# stderr-first-line: RangeError: Maximum call stack size exceeded
