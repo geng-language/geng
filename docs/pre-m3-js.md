@@ -394,6 +394,8 @@ fields the program never writes: four cases (`core-crypto`, `json-test-suite`,
 `CoreJS.fieldNames` adds the flat records' fields. The corpus under
 `--optimize` is 211 passing and 2 skipped. **No gate runs `--optimize`**; that
 is registered.
+*Decided 2026-10-10 as D659 (`m3-sweep.md` §SW32.2): `--optimize` is a gate.
+Not built.*
 
 Measured: `map_sum` 65.4–66.5 → 58.6–59.5 ms a round (stock 78.3–78.7), and
 `word_count` with the rest of §JS7–§JS8 149–150 → 126–128 (stock 105).

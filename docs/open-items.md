@@ -4846,6 +4846,9 @@ sweep itself is not a gate.
       (`(when …) 2` from a token left of the branches) is a different matter
       and stays refused either way. Registered 2026-09-19. Filed as
       `compiler-common#39` on 2026-09-24, which is where upstream will say.
+      *Upstream answered 2026-10-05: intended, and the next `gren make`
+      parses with `compiler-common`. Decided 2026-10-10 as D657
+      (`m3-sweep.md` §SW32.2): both parsers accept it. Not built.*
 - [ ] **D362 is the wrong direction for a declaration's head.** Reviewed
       2026-09-24: `compiler-common` accepting a type or alias variable, `=`,
       class variable or `where` in column 1 is an intended improvement over
@@ -4855,6 +4858,8 @@ sweep itself is not a gate.
       the first; the decision to make is relaxing both parsers together (D86),
       with the formatter's column-1 head then a layout choice rather than a
       reparse that only passed by the bug. Not built. Registered 2026-09-24.
+      *Decided 2026-10-10 as D658 (`m3-sweep.md` §SW32.2): both parsers
+      accept those heads. Not built.*
 
 ### The formatter's literals — 2026-10-06
 
@@ -6199,6 +6204,8 @@ backend's work begins rather than inside it.
       a hand run found it; `run.py --optimize` is 211 passing and 2 skipped
       with the fix. A gate, or a target in `run.py`, would hold it.
       Registered 2026-09-26.
+      *Decided 2026-10-10 as D659 (`m3-sweep.md` §SW32.2): it is a gate. Not
+      built.*
 
 ### M3 — the native survey
 
@@ -7222,6 +7229,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       is left is `&&` emitted as a function called in place, `pre-m3-js.md`
       §JS7's second way, not built.
       *To be revisited with Gilbert (§BA8), not left here.*
+      *Put to him 2026-10-10 (`m3-sweep.md` §SW32.2) with three ways: an
+      inliner on JavaScript narrowed to a function answering a constructor
+      its caller matches, with §JS7's second way for the guard; an unexposed
+      unchecked read for callers that have checked; or nothing. Leaning: the
+      first, as a survey re-measured first, against the formatter's 12%.
+      Waits.*
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker
@@ -7360,6 +7373,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per
       character outside printable ASCII on the BEAM (256,000 escapes 77.7 s).
       Fix: a `Builder`, or `String`'s UTF-8 bytes directly.
+      *Measured 2026-10-10 (§SW32.1): every `strings` series' backend phase
+      is flat to its ceiling, 4,096,000 escapes 2.63 s natively.*
 - [x] **The Core reader is quadratic in a repeated field's length**
       (§SW30.2 item 8): *done, D647 (§SW31): runs into a builder;
       `Wire.typeTable` keeps its shape.* `Protobuf.Decode`'s repeated delimited fields and
@@ -7367,9 +7382,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       64,000-item literal. `m3-array.md` §AR8 named the decoder's and left it
       untried. Fix: `Wire.each` with a `Builder`; the decoder with a builder
       in its per-field state.
+      *Measured 2026-10-10 (§SW32.1): `int` at 64,000 is 0.65 s natively
+      where it was 16.7. Two remainders are entries of their own, below.*
+- [ ] **The BEAM backend is super-linear on a 64,000-element literal**
+      (§SW32.1): `beam.backend` 0.16–0.47 s net at 16,000 and 8.1–9.5 s at
+      64,000, for `int`, `string` and `record` alike, with D647's reader. In
+      the BEAM backend's own part. Not profiled.
+- [ ] **The native backend is super-linear on a literal of 64,000 strings**
+      (§SW32.1): `native.backend` 0.40 s at 16,000 and 8.97 s at 64,000,
+      where 64,000 `Int`s take 0.65 s. Not profiled.
+- [ ] **erlc takes about 7 KB for each character outside printable ASCII in
+      a string literal** (§SW32.1): `Erl.binary` writes each as a segment of
+      its own (`16#A/utf8`), so 256,000 lines take erlc 1.73 GB and the BEAM
+      reaches the 4 GB cap at 1,024,000 lines and 4,096,000 escapes. Fix: the
+      characters inside the quoted segment, as `\n` and octal escapes of
+      their UTF-8 bytes.
 - [ ] **clang is super-linear on a large array of record literals**
       (§SW30.2 item 9): 52.2 s at 16,000 records, 6.4 s at 4,000. Leaning:
       a literal of constants emitted as static data. Not investigated.
+      *2026-10-10 (§SW32.1): strings as well, clang 22.2 s and 2.27 GB at
+      64,000.*
 - [x] **gcc cannot compile a program of about 1,000 modules** (§SW30.2 item
       10): *done, D646 (§SW31).* one `-ffile-prefix-map` per module, 135 KB of options, past
       Linux's 128 KB limit on `COLLECT_GCC_OPTIONS`. Fix: one map per source
@@ -7404,6 +7436,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and not the program's. `accept/nested-type-eq` holds the other targets.
       To decide: a dictionary path natively for these sites alone, or a
       refusal that says what the program did.
+      *Decided 2026-10-10 as D654 (§SW32.2): a dictionary path natively.*
 - [ ] **Building an array by `pushLast` in a loop is easy to write and
       quadratic** (Gilbert, 2026-10-10, on §SW30): D585 left the array
       pass out on a 2% ceiling over two programs, and documented `Builder`
@@ -7414,6 +7447,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       native spare capacity, as D607 gives `String`, as a second question;
       and decide whether C7's "no complexity contract from reuse" holds for
       it.
+      *Decided 2026-10-10 (§SW32.2): D655, native spare capacity; D656, C7
+      stands, the pass a speedup held by sweep probes, not a promise. The
+      survey is next.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

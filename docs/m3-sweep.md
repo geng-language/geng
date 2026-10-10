@@ -2983,3 +2983,93 @@ cases and `reject/derive-private`. What moved, and why:
   three more fields, D647's run reader and its occurrence record.
 - `wire`, `beam`: their readers met `accept/deep-else-if-chain` on node's
   stack, and Python's, and run on 1 GiB now (D645).
+
+## SW32 · D647's and D648's points again, and Gilbert's decisions, 2026-10-10
+
+### SW32.1 · The run
+
+`strings` and `literal-items` again, against compiler 60285498 and this
+repository at 5067357c, for `front`, `passes`, `js`, `native` and `beam`
+(`results/2026-10-10-5067357c-d647-d648.tsv`, 24 min). No mismatch. Every
+`regression` flag is a point below 0.25 s. Net times, each phase against its
+row in §SW30's run:
+
+| point | §SW30 | now |
+|---|---|---|
+| `strings` `long` 64,000, `native.backend` | 7.49 s | 0.00 s |
+| `strings` `long` 4,096,000, `native.backend` | (256,000 timed out) | 0.61 s |
+| `strings` `multiline` 16,000, `native.backend` | 48.2 s | 0.00 s |
+| `strings` `multiline` 1,024,000, `native.backend` | (64,000 timed out) | 2.16 s |
+| `strings` `escapes` 256,000, `beam.backend` | 76.1 s | 0.16 s |
+| `strings` `escapes` 4,096,000, `native.backend` | (256,000 timed out) | 2.63 s |
+| `literal-items` `int` 64,000, `native.backend` | 16.7 s | 0.65 s |
+| `literal-items` `int` 64,000, `beam.backend` | 24.7 s | 8.11 s |
+| `literal-items` `string` 64,000, `beam.backend` | 40.2 s | 8.10 s |
+| `literal-items` `record` 64,000, `beam.backend` | 42.1 s | 9.47 s |
+
+**D648 is done: both backends are linear in a string literal.** Every
+`strings` series' backend phase is flat to its ceiling, where §SW30 timed out
+at 256,000 natively and took 77.7 s on the BEAM.
+
+**D647 took the Core reader's quadratic out, and something else is left.**
+`literal-items` `int` is linear natively. The other three rows are not:
+
+- **`beam.backend` at 64,000 elements**, of any kind: 0.16–0.47 s net at
+  16,000, 8.1–9.5 s at 64,000. The reader is the same one native uses, so it
+  is in the BEAM backend's own part. Not profiled.
+- **`native.backend` on `literal-items` `string`**: 0.40 s at 16,000 and
+  8.97 s at 64,000, where `int` is 0.65 s. A difference in strings alone,
+  natively. Not profiled.
+- **`native.cc` on `string`**: clang takes 22.2 s and 2.27 GB at 64,000,
+  §SW30's item 9 for strings as well as records.
+
+**The BEAM's limit is now erlc.** With its backend linear, `strings` reaches
+sizes it never did, and the BEAM stops at the 4 GB cap on `multiline` at
+1,024,000 and `escapes` at 4,096,000. `beam.erlc` takes 1.73 GB at 256,000
+lines and 2.26 GB at 1,024,000 escapes: `Erl.binary` writes every character
+outside printable ASCII as a segment of its own (`16#A/utf8`), one for each of
+256,000 newlines, and erlc spends about 7 KB on each of them (1.73 GB over
+256,000). Writing them inside
+the quoted segment, as `\n` and octal escapes of the UTF-8 bytes, would make a
+literal one segment.
+
+The other flags are §SW30's: `front` at 4,096,000 lines past the cap and its
+memory slope on `multiline` (items 5 and 6, as in §SW30's run, 2.15 GB at
+1,024,000 then and now), `passes` memory on records, and clang on records
+(item 9).
+
+### SW32.2 · Gilbert's decisions on what §SW31 left
+
+Asked in the session that ran this, all 2026-10-10:
+
+- **D654 · Natively, a call site that polymorphic recursion keeps
+  unspecialized gets a dictionary path.** §SW31's new item: a nested type's
+  derived `Eq` or `Ord` is legal and runs on JavaScript and the BEAM, and native
+  must run it too, not refuse it with a better message.
+- **D655 · Native gets spare capacity for `Array`, as D607 gave `String`.**
+  §SW30.4's second question, measured as part of the `pushLast` survey.
+- **D656 · C7 stands: the `pushLast` pass is a speedup, not a promise.**
+  `Array.pushLast` stays O(n) in the published contract and `Array.Builder` the
+  way to a cost that can be relied on. The pass, built for every target,
+  rewrites an accumulator a loop only appends to into a `Builder`; the shapes it
+  must catch are held by sweep probes, so it cannot stop firing unseen. D655's
+  spare capacity makes the loop linear natively where the pass does not fire,
+  the asymmetry C7 warned of, and the probes are what keep JavaScript and the
+  BEAM in view.
+- **D657 · D366 is reversed for the lambda: a lambda as a call's argument
+  needs no parentheses, in both parsers.** Upstream answered
+  `compiler-common#39` on 2026-10-05: it is intended, for a lambda as the last
+  argument, and the next `gren make` will parse with `compiler-common`. Gilbert
+  agrees. The applied block stays refused (`m1a-fmt.md` §F19).
+- **D658 · D362 is reversed: a declaration's head may put a type or alias
+  variable, `=`, a class variable or `where` in column 1, in both parsers.**
+  Reviewed as an intended improvement on 2026-09-24; it becomes Gren's grammar
+  with the same `gren make`. The formatter's head is then a layout choice.
+- **D659 · `--optimize` is a gate.** D485 broke four cases under it and only a
+  hand run found it (`pre-m3-js.md` §JS9). The corpus runs under
+  `--optimize` as part of the gates.
+
+Item 3's investigations, which Gilbert asked for in full: items 5, 6 and 13
+on a profiled compiler, 9, 11 and 12, and §SW32.1's three remainders and
+erlc's segments. `m3-bytes-access.md` §BA4, a `Maybe` a byte on node, was put
+to him with a narrow inliner on JavaScript as the leaning, and waits.

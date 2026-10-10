@@ -965,6 +965,9 @@ the formatter's own reparse pass it. `compiler-common/tests`'
 is `docs/upstream/compiler-common-type-head-column-one.md`, not filed: it was
 reviewed 2026-09-24 and the column-1 head is an intended improvement upstream,
 which leaves D362 refusing what Gren means to accept (`open-items.md`).
+*Reversed 2026-10-10 as D658 (`m3-sweep.md` §SW32.2): both parsers are to
+accept those heads, as `compiler-common` and the next `gren make` do. Not
+built.*
 
 **What changed, and where** (the fork's `gren-format-lib` unless marked):
 
@@ -1308,6 +1311,9 @@ upstream's newer parser, and accepting a lambda as an argument may be a
 deliberate relaxation that Gren's grammar will adopt. D366 follows `geng make`
 as it is today and is expected to be revisited. `open-items.md` registers it,
 and the report asks rather than asserts.
+*Revisited 2026-10-10 as D657 (`m3-sweep.md` §SW32.2): upstream said on
+`compiler-common#39` that it is intended, and both parsers are to accept a
+lambda as an argument. The applied block stays refused. Not built.*
 
 **A sweep must not share the CLI with the gate.** The whole-corpus
 `fuzz-idempotency.py` run, started beside `gates.py`, reported four fixtures
