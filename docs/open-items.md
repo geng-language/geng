@@ -7566,6 +7566,46 @@ every milestone piece starts (a survey that is meant to find things):
       the caller checked `at + n <= Bytes.length data`. On node it is also
       §BA4's whole cost, the `Just`, gone with the check kept. `varintEndFrom`
       beside it keeps its `Maybe`: there the input really can end.*
+      *What the survey must settle, from the same discussion (2026-10-10).*
+      Gilbert: done well, this is a feature worth having in Geng, since no
+      program can write a read that crashes today and a precondition in the
+      type gives one that cannot crash and needs no `Maybe`. The pattern is
+      not `core`'s alone: `core` holds the trusted primitive (`getAt`'s body
+      is `primGetU8`, proved from its own refinement), and any package can
+      export a function built on it whose refinement its own body proves,
+      such as a `Protobuf` `fixed32 : (b : Bytes) -> (at : Int where 0 <= at
+      && at + 4 <= Bytes.length b) -> Int`. A caller meets the precondition
+      with the test it writes anyway: the checker is path-sensitive, so
+      inside `if at >= 0 && at + 3 < Bytes.length b` four `getAt`s are
+      proved, and without the test the call is refused at that call.
+      - **`Int` is 32 bits, and the obvious test is unsound.** `at + 4 <=
+        Bytes.length b` holds for `at` near 2^31 − 1, where the sum wraps
+        negative. Liquid Haskell models `Int` as an unbounded integer and
+        would prove that read safe. Geng's checker must model the wrap (bit
+        vectors, or linear arithmetic with each `+` and `-` given its own
+        overflow obligation), or the survey says which tests it accepts,
+        such as `at <= Bytes.length b - 4`, whose subtraction cannot wrap
+        when the length is at least 0.
+      - **Loops carry their invariant in a refinement.** A recursive reader
+        that walks `at` up to a checked end needs the end's fact on its own
+        argument. Measure how many of Geng's own loops liquid inference
+        (inferred predicates from a set of qualifiers) reaches, and how many
+        need the author to write one.
+      - **A refinement is part of a module's interface.** Callers in other
+        packages are checked against it, so it is carried in the interface
+        a package publishes; tightening it breaks callers, and a semver check
+        must see that.
+      - **No unchecked form for programs.** An "unsafe, trust me" call would
+        bring back a crash, or natively a corrupted heap; the trusted
+        primitives stay in `core`.
+      - **Errors name the call and the fact.** "cannot show `at <
+        Bytes.length b`" at the call, with the facts the checker had there,
+        is the bar; an error from a solver that names neither is not
+        usable.
+      - The same pattern turns other `Maybe`s a programmer knows are `Just`
+        into plain values: `Array.getAt`, the first element of an array
+        known not to be empty, a `Dict` lookup of a key known to be present
+        (a membership fact, which needs sets in the solver).
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
