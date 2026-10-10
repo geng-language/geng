@@ -3069,7 +3069,25 @@ Asked in the session that ran this, all 2026-10-10:
   hand run found it (`pre-m3-js.md` §JS9). The corpus runs under
   `--optimize` as part of the gates.
 
+- **D660 · §BA4's `Maybe` a byte on node is taken by a narrow inliner on
+  JavaScript, surveyed first; an unchecked read in `core` is not taken.**
+  `m3-bytes-access.md` §BA4: with D487's inliner off, `Bytes.get` answers a
+  `Just` a byte on node, 99.6 ms against 7.1 for the read over 16 MiB, and the
+  Geng backends read their stage through it on node. The survey re-measures,
+  then tries an inliner narrowed to a function answering a constructor its
+  caller matches, with §JS7's second way for the guard it leaves, held to
+  `geng fmt` on node not slowing (D487's 12%), the stage read and
+  `bench/js-languages`. A read without the `Maybe` for `core` alone was set
+  aside as a special case no other package could use. Gilbert asked whether
+  refinement types would give it generally: they would, and that is M4's.
+  `Bytes.getAt : (b : Bytes) -> (i : Int where 0 <= i && i < Bytes.length b)
+  -> UInt8` answers no `Maybe` even while its check is kept, which is all of
+  §BA4's cost on node; `Protobuf.Wire.byte`, which answers 0 for "the offset
+  the caller has checked", is the case it makes checked, and is added to
+  M4's census. A `Bytes.getOr` default and a `getAt` that crashes are the
+  general ways before M4, and neither is taken: one turns a broken
+  precondition into a wrong byte, the other is a partial function.
+
 Item 3's investigations, which Gilbert asked for in full: items 5, 6 and 13
 on a profiled compiler, 9, 11 and 12, and §SW32.1's three remainders and
-erlc's segments. `m3-bytes-access.md` §BA4, a `Maybe` a byte on node, was put
-to him with a narrow inliner on JavaScript as the leaning, and waits.
+erlc's segments.

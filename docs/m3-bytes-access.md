@@ -130,6 +130,10 @@ remove such blocks, not built.
 Natively neither happens: the inliner opens `get` and the constructor never
 exists.
 
+*Decided 2026-10-10 as D660 (`m3-sweep.md` §SW32.2): a narrow inliner on
+JavaScript, surveyed first; the general answer is a refinement-typed `getAt`
+at M4.*
+
 ## BA5 · The self-compile is half decoding
 
 `perf` over `bench/native-self`'s clang build, compiling its own 85-file

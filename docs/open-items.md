@@ -7233,8 +7233,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       inliner on JavaScript narrowed to a function answering a constructor
       its caller matches, with §JS7's second way for the guard; an unexposed
       unchecked read for callers that have checked; or nothing. Leaning: the
-      first, as a survey re-measured first, against the formatter's 12%.
-      Waits.*
+      first, as a survey re-measured first, against the formatter's 12%.*
+      *Decided 2026-10-10 as D660 (`m3-sweep.md` §SW32.2): the narrow
+      inliner, surveyed; no unchecked read in `core`; the general answer is
+      M4's refinement-typed `getAt`. The survey is not started.*
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker
@@ -7556,6 +7558,14 @@ every milestone piece starts (a survey that is meant to find things):
       lines of `delete`. Any bidirectional index has this fact, so the
       census should count it as its own class: it marks where plain
       refinements stop.
+      *An API to start from, 2026-10-10 (D660, `m3-sweep.md` §SW32.2):
+      `Bytes.getAt : (b : Bytes) -> (i : Int where 0 <= i && i < Bytes.length b) -> UInt8`.
+      `Protobuf.Wire.byte` (`packages/protobuf/src/Protobuf/Wire.geng:80`)
+      is a size fact for the census: "an offset the caller has checked is
+      inside the input", answering 0 for the `Nothing` it cannot meet, where
+      the caller checked `at + n <= Bytes.length data`. On node it is also
+      §BA4's whole cost, the `Just`, gone with the check kept. `varintEndFrom`
+      beside it keeps its `Maybe`: there the input really can end.*
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted
