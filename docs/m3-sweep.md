@@ -2,8 +2,10 @@
 
 Status: **plan, written 2026-10-06, before anything is built or measured;
 §SW9's questions decided the same day (§SW9.1, D595–D598); step 0, the driver
-and its canaries, built the same day (§SW10); step 1's probes written, and
-not yet run at full size (§SW11).**
+and its canaries, built the same day (§SW10); step 1, Family A over `core`,
+run the same day (§SW12) and its findings worked through §SW13–§SW29; step 2,
+Family B, run 2026-10-10 (§SW30), its fourteen findings registered and none
+fixed.**
 Nothing in it has run yet, so it has no figures except the ones it quotes from
 earlier sections. It proposes a driver, `bench/sweep/`, and six families of
 probes for it to run, in the order given in §SW8. Each family ends with a
@@ -2313,3 +2315,445 @@ where it took 5,975 before: its 300-odd native builds each compile Boehm, at
 2.2 s under its UBSan flags. `native` holds its eleven programs, the
 primitives and the loop to the carried Boehm, and no program it builds loads
 `libgc`.
+
+## SW30 · Step 2's run: Family B, the compiler and the formatter on unusual source, 2026-10-10
+
+§SW8's step 2. `./sweep.py run --family source` built 20 generated programs
+in 42 series, from size 2 up to each probe's ceiling, for every target §SW5
+names: 1,990 points in 5 h 36 min, in
+`bench/sweep/results/2026-10-10-5bd9238cc9.tsv`. Of those, 1,837 finished,
+58 timed out at 120 s, 19 hit the 4 GB cap, 50 builds and 25 runs exited
+non-zero, and node's formatter aborted once at V8's heap limit. Toolchain:
+the fork at `82eff65d`, this repository at `5bd9238c` with the sweep's own
+changes, `core` at `d375786`.
+
+291 flags: 153 `failure`, 98 `growth-time`, 27 `growth-rss`, 7
+`native-larger` and 6 `native-slower`, all of the last 13 the formatter's.
+**No mismatch and no regression.** Wherever two of JS, native and the BEAM
+ran a program, they gave the same answer, and the formatter's two drivers
+wrote the same output.
+
+Every target has a fixed cost that a point's own time is measured above.
+These are the times for `nesting` `parens`, which stays flat at every size:
+
+| target | time |
+|---|---|
+| `front` | 2.8 s |
+| `passes` | 4.2 s |
+| `js` | 2.0 s |
+| `native` | 8.5 s (`native.bin` 4.6 s, clang 2.6 s, the Geng backend 1.3 s) |
+| `beam` | 6.3 s (`beam.bin` 4.0 s, `erlc` 0.8 s, the Geng backend 1.6 s) |
+| `stock` | 0.3 s |
+
+The times quoted below are whole, not net.
+
+### SW30.1 · The probes and the driver
+
+**The generators** are in `bench/sweep/source.py`, one function per
+dimension of §SW5's table. Each takes the size and the series and writes a
+`Probe` exposing `run`, as Family A's do, so that the built program is run
+and answered.
+
+| probe | series | sizes |
+|---|---|---|
+| `declarations` | `independent`, `chain` | 1,000–64,000 |
+| `literal-items` | `int`, `string`, `record` | 1,000–64,000 |
+| `long-lines` | `array`, `record`, `sum`, `call` | 1,000–64,000 |
+| `records` | `literal`, `update`, `pattern` | 250–16,000 |
+| `custom-type` | N variants, a `when` over them | 1,000–64,000 |
+| `derive` | the same type, sorted (derives `Ord`) | 1,000–64,000 |
+| `derive-types` | N types, each compared | 250–16,000 |
+| `constraint-chain` | an `Ord a =>` function calling the next, N long | 250–16,000 |
+| `when` | `int`, `string`, `nested` | 1,000–64,000 |
+| `if-chain` | N `else if`s | 1,000–64,000 |
+| `let` | `wide` (one `let` of N definitions, each the last plus one), `sequence` (N `let`s, one after another) | 1,000–64,000 |
+| `nesting` | `parens`, `lambda`, `record`, `array` | 16–4,096 |
+| `operators` | `plus`, `pipe`, `mixed` | 1,000–64,000 |
+| `strings` | `long`, `multiline`, `escapes` | 1,000–4,096,000 |
+| `comments` | `line`, `doc`, `nested` | 1,000–64,000 |
+| `arity` | `annotated`, `unannotated` | 16–4,096 |
+| `type-depth` | a `Maybe` N deep, compared | 16–4,096 |
+| `modules` | `chain`, `star` | 16–4,096 |
+| `module-mesh` | each importing every one before it (`expect = "2"`) | 16–1,024 |
+| `exposing` | one module exposing N names | 1,000–64,000 |
+
+Every program is written in the subset stock also reads, except `derive`,
+`derive-types` and `constraint-chain`, which stock cannot express.
+
+**The driver** gains `kind = "compile"` (`bench/sweep/README.md`). A point
+builds the program for every target and times each build:
+
+- the JS build in its three stages (`front`, `passes`, `js`), by
+  `GENG_STAGE_WRITE` and `GENG_STAGE_READ`;
+- native and the BEAM, each split into the compiler binary, `clang` or
+  `erlc`, and what is left, which is the Geng backend on node. Wrappers on
+  `GENG_BIN`, `GENG_CC` and `GENG_ERLC` log each phase;
+- gcc on the same C, as clang's wrapper reruns it;
+- stock;
+- the two formatter drivers;
+- for four probes, a JS `geng make` with nothing changed and one after
+  `Probe` changes.
+
+Floors for a slope are 0.25 s, and 1 s for a steady step, because a build's
+time varies more than a run's.
+
+Two driver bugs came out of the run and are fixed. The results file is left
+as measured, with two rows explained here:
+
+- **A stage that stopped did not stop the stage that reads it.** At
+  `when` `nested` 16,000, `passes` had stopped at 4,000, so `js` ran against
+  a passed stage that did not exist. `front` already stopped `passes` and
+  `js`; now `passes` stops `js` too.
+- **gcc's failure was counted as native's.** The wrapper exited non-zero
+  when gcc refused C that clang had compiled, which failed the native build
+  (`modules` `chain` 1,024). Now gcc's exit status is a row of its own, with
+  what gcc printed, and `native` keeps its result. Rerun that way,
+  `native` is ok and `gcc` fails (item 10).
+
+**What §SW5 asked for that this does not do:**
+
+- Time each front-end phase separately. The compiler cannot report its
+  phases inside `front`, and that is the main gap behind items 5 and 6.
+- Classes with N instances or N members.
+- `let` and `when` nested N deep.
+- The self-compile, scaled.
+- A cache rebuild on more than four probes.
+
+### SW30.2 · What the run found
+
+*Verified* means measured, with a profile, a patched copy or a changed
+program. *Read* means found in the code, with the measurements agreeing.
+Nothing is fixed in the tree; each item is a register entry.
+
+**1. Native and the BEAM refuse any Core term about 1,000 deep (verified).**
+`geng make` stops after the compiler has succeeded, with
+`app.Probe.corepb: byte 10: StackExhausted`:
+
+| probe | refused at |
+|---|---|
+| `if-chain` | 1,000 |
+| `operators` `plus`, `pipe`, `mixed` | 1,000 |
+| `let` `wide` and `sequence` | 1,000 |
+| `long-lines` `sum` | 1,000 |
+| `nesting` `lambda` | 1,024 |
+| `modules` `star` (a 1,024-term sum) | 1,024 |
+
+The backends read the passed Core through `protobuf`'s decoder, which runs on
+node's default stack and recurses once for each level of a nested message.
+`Protobuf.Decode.run` turns the stack overflow into `StackExhausted`
+(`m1b-protobuf.md` §Q14.2). `let` `wide` is a single `let` of 1,000
+definitions, so a function with 1,000 local definitions cannot be built
+natively.
+
+Once, at `modules` `star` 1,024 on the BEAM, the build ended with node's
+uncaught stack trace, inside `Geng.Core.Wire.oneof`. That is the conversion
+from the decoded message to Core, which runs outside the decoder's guard.
+Four reruns, three of them under the sweep's own wrappers, each gave
+`StackExhausted`. JS and stock build every one of these programs, and run
+them up to V8's own limit (item 2).
+
+**2. Long chains reach V8's parser limit (verified).** Node refuses to load
+the program, with `RangeError: Maximum call stack size exceeded` from
+`compileFunctionForCJSLoader`:
+
+- `if-chain`, `operators` and `long-lines` `sum` at 4,000;
+- `nesting` `lambda` and `arity` at 1,024;
+- `long-lines` `call` at 1,000.
+
+The same programs fail on stock (§SW30.3), which emits:
+
+- an `else if` chain as nested ternaries;
+- a `+` chain with every left operand in its own parentheses;
+- a `|>` chain as nested calls.
+
+V8 also recurses on `else if` statements. A flat `+`, a `switch`, sequential
+assignments and `if (c) { return x; }` statements all load at 20,000.
+
+One case is the fork's alone. Its JS writes a `when` over `Int` literals as
+an `if` nested inside the last one's `else` block, one level per branch, so
+`when` `int` and `string` fail at 4,000. Stock emits a `switch` and runs the
+same program.
+
+**3. Derived `Ord` is quadratic in a type's constructors, and every private
+type derives it (verified).** `Canonicalize/Derive.hs`'s `branch` lists, for
+the i-th constructor, every constructor declared before it, so `compare`
+has n²/2 branches; the comment there says "Gren custom types are small". A
+type the module does not expose is transparent (`m1b-classes.md` §G25.2) and
+derives `Eq` and `Ord` whether or not anything compares it. So `custom-type`
+and `derive` reach the 4 GB cap in the front end at 1,000 variants, on every
+target. The same 1,000-variant type, exposed without its constructors (so
+abstract, deriving nothing), builds in 3.4 s and 146 MB. A linear `compare`
+needs no primitive: a derived `index : T -> Int` of one branch per
+constructor, with the outer `when` comparing the payloads where the
+constructors agree and the indices where they differ.
+
+**4. Natively, `==` on a type nested more than 16 deep is refused
+(verified).** `type-depth` at 64, and by bisection from 17 up:
+`the C backend cannot lower … a witness abstraction, which specialization
+should have erased`. It is `Specialize.hs`'s `depthCap = 16`, whose comment
+gives polymorphic recursion as the reason. The type checker refuses
+polymorphic recursion (`m2-beam-toptier.md` §TT43.5), so the demand set is
+finite without the cap. JS and the BEAM build the program, since a
+dictionary left at run time works there.
+
+**5. The fork's front end is super-linear in depth and width where stock is
+flat (measured; cause not located).**
+
+| probe | front | stock |
+|---|---|---|
+| `records` `update`, 1,000 fields | 14.9 s, 1,971 MB; 4,000: cap | 0.3 s; 4,000: 0.4 s |
+| `type-depth` 256 | 20.9 s; 1,024: timeout | 0.3 s at every size |
+| `nesting` `array` and `record` 256 | 6.5 s, 7.7 s; 1,024: timeout | 0.3 s |
+| `if-chain` 4,000 | 21.2 s | builds in 0.3 s |
+| `operators` `plus` 16,000 | 82.9 s | builds at 4,000 in 0.3 s |
+| `long-lines` `sum` 16,000 | 82.6 s | builds at 4,000 in 0.3 s |
+| `module-mesh` 256 | 12.1 s; 1,024: timeout | 0.6 s; 1,024: 5.2 s |
+| `derive-types` 4,000 | 46.6 s | (not stock's) |
+| `constraint-chain` 16,000 | 26.2 s | (not stock's) |
+
+The Core the front end writes is small: `records` `update`'s `Probe` is
+88 KB at 1,000 fields, and `nesting` `array`'s is 6.4 KB at 256. So the time
+is spent before Core is written, in canonicalisation, type checking, class
+resolution or lowering. The binary takes `+RTS -s` and nothing more, so a
+profiled build of the compiler is the next step.
+
+Some of the front end's growth is stock's too, and is reported (§SW30.3):
+
+| probe | front | stock |
+|---|---|---|
+| `declarations` 64,000 | 95.7 s | 70.5 s |
+| `exposing` 64,000 | 102.9 s | 63.9 s |
+| `let` 64,000 | timeout | 52–81 s |
+
+**6. The Core passes are super-linear on branches and chains (measured;
+cause not located).**
+
+| probe | passes |
+|---|---|
+| `when` `int` | 4,000: 13.1 s; 16,000: timeout |
+| `when` `nested` | 1,000: 11.8 s; 4,000: timeout |
+| `if-chain` 4,000 | 16.2 s |
+| `operators` `plus` 16,000 | 44.0 s |
+| `long-lines` `sum` 16,000 | 43.8 s |
+| `derive-types` 4,000 | 36.8 s |
+| `constraint-chain` | 4,000: 13.8 s; 16,000: timeout |
+
+The same rows show in `native.bin` and `beam.bin`, which run the passes too.
+
+**7. Both Geng backends are quadratic in a string literal's length (read;
+the phase split agrees).**
+
+- Natively, `Print.utf8` builds the literal's bytes as
+  `String.foldl (\c acc -> acc ++ encode …)`, which copies the array once
+  for every character. `native.backend` takes 8.8 s for a 64,000-character
+  ASCII string (1.4 s at 16,000) and 49.5 s for a 16,000-line one, and
+  times out at 256,000. clang takes 2.6 s throughout.
+- On the BEAM, `Erl.binaryChar` does `Array.pushLast` for every character
+  outside printable ASCII. `beam.backend` is flat on `long`, and takes
+  77.7 s on 256,000 escapes and 32.6 s on 64,000 lines.
+
+**8. The Core reader is quadratic in a repeated field's length
+(verified).** A CPU profile of the native backend at `literal-items` `int`
+64,000 puts 14.3 s of its 38 s in `Array.pushLast`, about half from each of
+two places:
+
+- `Protobuf.Decode`, which appends each element of a repeated delimited
+  field to the message under construction (`Decode.geng:969`, `976`);
+- `Geng.Core.Wire.each` (`Wire.geng:457`, and `794` has the same shape).
+
+`native.backend` takes 1.6 s at 16,000 and 18.1 s at 64,000;
+`beam.backend` 2.0 s and 26.3 s (41.8 s for strings, 43.8 s for records).
+`Wire.each` can use an `Array.Builder` as it is. The decoder needs a
+builder in its per-field state, because a repeated field's elements can be
+interleaved with other fields.
+
+**9. clang is super-linear on a large array of record literals (measured).**
+At `literal-items` `record`:
+
+| | 1,000 | 4,000 | 16,000 |
+|---|---|---|---|
+| `native.cc` | 3.1 s | 6.4 s | 52.2 s |
+| gcc | | | slope 1.52 on its last step, memory slope 1.69 |
+
+The program's C initialises every record in one function. Emitting a
+literal of constants as static data would avoid the C compiler's cost. Not
+investigated further.
+
+**10. gcc cannot compile a program of about 1,000 modules (verified).** The
+native build passes one `-ffile-prefix-map=app/M.geng=<path>` for every
+module. At 1,024 modules that is 135 KB of options. gcc hands all of its
+options to `cc1` in one environment string, `COLLECT_GCC_OPTIONS`, and Linux
+refuses any single string over 128 KB: `cannot execute 'cc1': posix_spawn:
+Argument list too long`. clang compiles the same command. One map per
+source directory, not per file, would fix it.
+
+**11. Natively, remembered slots at pinned objects pile up, and the
+formatter is 30 times slower than on node (verified).** `fmt-native` against
+`fmt-node`:
+
+| probe at 4,000 | native | node |
+|---|---|---|
+| `custom-type` | 37.7 s, 1,146 MB | 1.2 s, 161 MB |
+| `derive` | 37.4 s, 1,143 MB | 1.2 s, 160 MB |
+| `let` `wide` | 52.5 s, 1,187 MB | 3.9 s, 128 MB |
+| `when` `int` | 8.0 s, 573 MB | 0.5 s, 106 MB |
+
+perf puts 76% of the time in `forward` and 21% in `minor_scan`. A copy of
+the runtime that counts slots (scratch, not kept) gives, for `custom-type`:
+
+| | 1,000 | 4,000 |
+|---|---|---|
+| minor collections | 142 | 944 |
+| slots visited, all collections | 31,744 | 6,680,406,367 |
+| most slots at once | 2,903 | 23,627,218 |
+| large objects allocated | 3.3 MB | 400 MB |
+| heap | 20 MB | 448 MB |
+
+`let` `wide` visits 9.4 billion slots and `when` `int` 1.2 billion.
+
+The formatter rebuilds large arrays by copying them, which costs it a slope
+of 1.4 to 1.9 on node as well. Each copy is a large object, which D600
+remembers by its young slots. A slot stays on the list for as long as its
+target is still young after `forward`, which for a target that does not move
+means a pinned one. §SW13 left exactly this case open: "An object a Geng
+frame holds while the program allocates past several collections still has
+every promoted object that points at it remembered and rescanned. None of
+the probes measured that case." This is the first measurement of it. The
+slot list also holds its arrays, and Boehm treats the list as roots, so every
+dead copy whose slot points at a pinned object stays alive, which accounts
+for the 448 MB heap.
+
+**12. The formatter has a cubic, several quadratics, and a recursion node's
+stack cannot hold (measured; one profiled).**
+
+- **The cubic.** `comments` `line`, consecutive line comments in one
+  function body:
+
+  | comments | node | native |
+  |---|---|---|
+  | 125 | 0.12 s | 0.012 s |
+  | 250 | 0.57 s | 0.065 s |
+  | 500 | 3.99 s | 0.48 s |
+  | 1,000 | 28.9 s | 3.75 s |
+
+  The profile is all `Formatter.Logical.Comments`: `insertCommentIntoSubtree`
+  and a fold of record updates under `applyCommentToOrigRow`. Each comment's
+  insertion costs more the more comments are already there.
+- **The quadratics.** On node:
+
+  | probe | time |
+  |---|---|
+  | `when` `int` 64,000 | 85.6 s |
+  | `long-lines` `call` 16,000 | 25.2 s |
+  | `module-mesh` 1,024 | 64.0 s |
+  | `let` `wide` 16,000 | 63.2 s |
+  | `if-chain` 4,000 | 7.9 s |
+
+- **The stack.** On node, the formatter overflows the stack at:
+  - `let` `sequence` and `comments` `nested` at 1,000;
+  - every `nesting` series and `type-depth` at 1,024;
+  - `operators` and `long-lines` `sum` at 4,000;
+  - `modules` `star`, and `arity` `annotated`, at 4,096.
+
+  `fmt-native` formats all of them, on its 1 GiB stack.
+- **The heap.** `fmt-node` aborts at V8's heap limit on a 4,096,000-line
+  string.
+
+This is `gilramir/gren-format-lib`, which `geng fmt` is built from.
+
+**13. Rebuilding a module that imports many modules takes the fork's binary
+1.1 GB (measured).** In `modules` `star`, `Probe` imports N modules. With
+nothing changed, `geng make` takes 207 MB at N = 1,024. After `Probe`
+changes, it takes 984 MB, and the binary alone 1.1 GB; at N = 4,096 it
+reaches the 4 GB cap. The same build from scratch, staged, peaks at 231 MB
+at 1,024 and 395 MB at 4,096. Stock rebuilds 4,096 in 0.8 s and 356 MB.
+Cause not located.
+
+**14. A message says something false.** `@derive` on a type the module does
+not expose is refused as `REDUNDANT DERIVE`, which is §G25.2's rule. But
+the message says "This type exposes its constructors", and `classes.md`
+§2.5 defines abstract as "one whose constructors are not exposed", which a
+private type also meets. §G25.2's three cases belong in §2.5, and the message
+should name the case it is in.
+
+**Not findings:**
+
+- A line longer than 65,535 columns does not parse, on the fork or on stock;
+  the error points back near the line's start. Stock's column is a `Word16`:
+  `compiler#147`, "parsing long single-line array literals fails", open. The
+  generator crossed it in `long-lines` `array` at 64,000, `record` and
+  `call` at 16,000, `records` `pattern` at 16,000 and `nesting` `lambda` at
+  4,096 (96,096 columns).
+- Other growth is in `erlc` on `records` `update` (15.0 s at 1,000 fields)
+  and in clang on `derive-types` (8.5 s at 1,000 types). Both are external
+  compilers given one large function, as in item 9, and the register does
+  not take them up separately.
+
+### SW30.3 · Stock Gren
+
+Two reports, both written and not filed:
+
+- **`docs/upstream/compiler-long-chains-overflow-node.md`** (item 2). A
+  2,000-branch `else if` chain, a 2,000-step `|>` chain or a 4,000-term `+`
+  chain compiles to JavaScript that node cannot load. The reproduction,
+  `gren-bug-reports/2026-10-10-deep-expression-js`, prints the table by
+  shape and depth.
+- **`docs/upstream/compiler-compile-time-quadratic.md`** (item 5's
+  shared rows, and stock's `custom-type` and `when` growth). Its
+  reproduction, `gren-bug-reports/2026-10-10-compile-time-quadratic`, times
+  each shape alone. `gren make` takes:
+  - 122 s for a `when` of 16,000 `Int` branches;
+  - 183 s for a `when` over a 16,000-variant type, where the type alone
+    takes 0.3 s at every size;
+  - 74 s for 64,000 declarations;
+  - 61 s for a `let` of 64,000.
+
+  `gren make` on the module alone, which has no `main` and is only checked,
+  takes the same time, so code generation is not where the time goes. The
+  sweep's stock rows agree: `custom-type`, a type and a `when` over it, took
+  11.5 s at 4,000 and more than 120 s at 16,000.
+
+`compiler#147` is the long-line limit, and is noted rather than reported.
+
+### SW30.4 · For Gilbert
+
+The register has an entry for each item above. Measured by what a user
+meets first, the order I would take them in:
+
+1. **Item 1, the Core reader's depth.** It refuses ordinary programs
+   natively and on the BEAM: a function with 1,000 local definitions, a
+   1,000-term sum. Running the backend in a `Worker` with
+   `resourceLimits.stackSizeMb` raises the limit without risking the
+   process. A reader that keeps its own stack removes the limit. Either
+   change also has to cover `Geng.Core.Wire`'s conversion, which runs
+   outside the decoder's guard.
+2. **Items 3 and 4.** Each is a short change in the compiler, and each is a
+   legal program refused.
+3. **Items 7, 8 and 10.** Each is a few lines in the backends.
+4. **Item 2's `when` on `Int`.** It is the fork's own, and a `switch`
+   fixes it.
+5. **Item 11,** which is §SW13's open case and needs a design. Then
+   **item 12**, in `gren-format-lib`.
+6. **Items 5, 6 and 13,** after a profiled build of the compiler says where
+   the time goes.
+
+**Gilbert, on reading this: "It's too easy for a user of Geng to write a
+program that turns out to be too slow. Can the compiler search for
+optimizations and use the faster approach automatically?"** Items 7, 8 and
+11 are the same mistake, made in five places in the toolchain's own code:
+a loop that builds an array with `Array.pushLast` or `++`. Their authors
+knew about `Array.Builder`. D585 left an array pass out because over the
+self-compile and `geng fmt` it could save about 2%, and it documented
+`Builder` instead. This run shows that the documentation does not prevent
+the mistake.
+
+The register now carries a survey:
+
+- **The pass.** Extend D583's transient pass to an `Array` that a loop only
+  appends to, and rewrite the accumulator to an `Array.Builder`, which is
+  linear on every target, the BEAM included. For appending, a wrong guess
+  costs a copy and never a wrong answer (`m3-array.md` §AR7).
+- **Native spare capacity,** as D607 gives `String`, which needs no
+  analysis. It is natively only, and is measured as a second question.
+- **The promise.** Whether C7's "no complexity contract from reuse" still
+  holds for this case is Gilbert's to decide.

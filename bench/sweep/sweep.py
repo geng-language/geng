@@ -40,6 +40,9 @@ REPO = HERE.parent.parent
 sys.path.insert(0, str(REPO / "harness"))
 import run  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from source import SOURCE_GENERATORS  # noqa: E402
+
 PROBES = HERE / "probes"
 RESULTS = HERE / "results"
 WORK = REPO / ".harness-work" / "sweep"
@@ -60,6 +63,24 @@ REGRESSION = 1.5
 
 TARGETS = {"native": "geng-c", "node": "geng-hs", "beam": "geng-beam", "stock": "stock-gren"}
 DEFAULT_TARGETS = ["native", "node", "beam"]
+# `kind = "compile"` (§SW5): what a build is timed as. `front`, `passes` and
+# `js` are the three stages of a JavaScript build, cut at the driver seam;
+# `native` and `beam` are `geng make` as a person runs it, each split into
+# the compiler binary, the C compiler or `erlc`, and the rest (the backend,
+# in Geng); `gcc` is the C compiler's work again under gcc; `stock` is stock
+# Gren's build; `fmt-native` and `fmt-node` are `bench/native-fmt`'s drivers
+# over the generated modules.
+COMPILE_TARGETS = ["front", "passes", "js", "native", "gcc", "beam", "stock", "fmt-native", "fmt-node"]
+# Targets whose answers are held to one another, by group; a target in none
+# answers nothing comparable (a stage, a phase, or stock).
+ANSWER_GROUPS = {"native": "run", "node": "run", "beam": "run", "js": "run", "fmt-native": "fmt", "fmt-node": "fmt"}
+# D596's pairs: the first slower or larger than the second is a flag.
+NATIVE_PAIRS = [("native", "node"), ("fmt-native", "fmt-node")]
+# A compile is timed once, and a node or BEAM build's start is seconds, so a
+# compile's slope is taken only from points this far above the smallest
+# input's, and one step is enough only this far above it.
+COMPILE_MIN_TIME = 0.25
+COMPILE_STEADY_TIME = 1.0
 # D597: stock Gren runs beside the fork in Families A and B, by default.
 STOCK_FAMILIES = {"library", "source"}
 
@@ -219,6 +240,8 @@ class Probe:
     packages: dict[str, str] = field(default_factory=dict)
     generator: str = ""
     shape: str = "pure"
+    # `kind = "compile"`: time a rebuild after `Probe` changes (§SW5's cache).
+    rebuild: bool = False
 
     @property
     def id(self) -> str:
@@ -243,6 +266,12 @@ def series_name(series: dict[str, str]) -> str:
     return ",".join(f"{k}={v}" for k, v in sorted(series.items())) or "-"
 
 
+def default_targets(family: str, kind: str) -> list[str]:
+    if kind == "compile":
+        return COMPILE_TARGETS
+    return DEFAULT_TARGETS + (["stock"] if family in STOCK_FAMILIES else [])
+
+
 def load_probes() -> list[Probe]:
     found = []
     for toml in sorted(PROBES.glob("*/*/probe.toml")):
@@ -254,7 +283,7 @@ def load_probes() -> list[Probe]:
                 path=toml.parent,
                 expect=str(meta.get("expect", "1")),
                 sizes=meta["sizes"],
-                targets=meta.get("targets", DEFAULT_TARGETS + (["stock"] if toml.parent.parent.name in STOCK_FAMILIES else [])),
+                targets=meta.get("targets", default_targets(toml.parent.parent.name, meta.get("kind", "program"))),
                 kind=meta.get("kind", "program"),
                 cap=meta.get("cap", "4G"),
                 variants=meta.get("variants", {}),
@@ -265,6 +294,7 @@ def load_probes() -> list[Probe]:
                 packages=meta.get("packages", {}),
                 generator=meta.get("generator", ""),
                 shape=meta.get("shape", "pure"),
+                rebuild=meta.get("rebuild", False),
             )
         )
     return found
@@ -468,7 +498,7 @@ def build_fmt(probe: Probe, target: str) -> list[str]:
     driver = "native" if target == "native" else "node"
     sources = sorted((FMT / "src").rglob("*.geng")) + [FMT / driver / "Main.geng"]
     key = hashlib.sha256("\0".join([TOOLCHAIN, target, *(str(p) for p in packages.values()), *(p.read_text() for p in sources), probe.runtime_patch]).encode()).hexdigest()[:16]
-    where = WORK / probe.family / probe.name / "_driver" / target
+    where = WORK / "_fmt" / f"{target}-{key}"
     stamp = where / "built"
     if not (stamp.exists() and stamp.read_text() == key):
         shutil.rmtree(where, ignore_errors=True)
@@ -496,6 +526,221 @@ def fmt_input(probe: Probe, series: dict[str, str], size: int) -> Path:
         where.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
     return where
+
+
+# --------------------------------------------------------------------------
+# `kind = "compile"`: Family B (§SW5), a generated program's build timed by
+# stage and by phase.
+
+# A wrapper for a tool a build spawns: it runs the real one and appends its
+# name, wall seconds and peak RSS (KB) to `$GENG_PHASE_LOG`. The C compiler's
+# runs the same command under gcc after clang, with its own `-o`, when
+# `$GENG_PHASE_GCC` is set, so that both compile the same files while the
+# build's work directory exists.
+WRAPPER = """#!{python} -I
+import os, resource, subprocess, sys, time
+NAME, REAL = {name!r}, {real!r}
+
+def timed(name, cmd, capture=False):
+    start = time.perf_counter()
+    pid = os.fork()
+    if pid == 0:
+        if capture:
+            out = os.open(os.environ["GENG_PHASE_LOG"] + ".gcc", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o644)
+            os.dup2(out, 1)
+            os.dup2(out, 2)
+        os.execv(cmd[0], cmd)
+    _, status, usage = os.wait4(pid, 0)
+    with open(os.environ["GENG_PHASE_LOG"], "a") as log:
+        log.write(f"{{name}}\\t{{time.perf_counter() - start:.4f}}\\t{{usage.ru_maxrss}}\\n")
+    return os.waitstatus_to_exitcode(status)
+
+code = timed(NAME, [REAL, *sys.argv[1:]])
+if code == 0 and NAME == "cc" and os.environ.get("GENG_PHASE_GCC"):
+    args = list(sys.argv[1:])
+    if "-o" in args:
+        args[args.index("-o") + 1] += ".gcc"
+    gcc = timed("gcc", [{gcc!r}, *args], capture=True)
+    if gcc != 0:
+        with open(os.environ["GENG_PHASE_LOG"], "a") as log:
+            log.write(f"gcc-exit\\t{{gcc}}\\t0\\n")
+if code < 0:
+    os.kill(os.getpid(), -code)
+sys.exit(code)
+"""
+
+
+def phase_wrapper(name: str, real: str) -> str:
+    where = WORK / "wrap" / name
+    text = WRAPPER.format(python=sys.executable, name=name, real=real, gcc=str(run.devbox_bin() / "gcc"))
+    if not (where.exists() and where.read_text() == text):
+        where.parent.mkdir(parents=True, exist_ok=True)
+        where.write_text(text)
+        where.chmod(0o755)
+    return str(where)
+
+
+def read_phases(log: Path) -> dict[str, tuple[float, int]]:
+    """Each phase's total seconds and largest RSS over its runs."""
+    out: dict[str, tuple[float, int]] = {}
+    if log.exists():
+        for line in log.read_text().splitlines():
+            name, seconds, rss = line.split("\t")
+            t, r = out.get(name, (0.0, 0))
+            out[name] = (t + float(seconds), max(r, int(rss)))
+    return out
+
+
+def stock_text(text: str) -> str:
+    """A generated module as stock reads it: `probe_source`'s rewrite."""
+    text = re.sub(r"(?<![.\w])(modBy|remainderBy)\b", r"Math.\1", text)
+    if "Math." in text and not re.search(r"^import Math\b", text, re.M):
+        text = re.sub(r"^(module .*\n)", r"\1\nimport Math\n", text, count=1)
+    return text
+
+
+def write_project(where: Path, target: str, files: dict[str, str]) -> None:
+    """A project of the generated modules and a `Main` for `target` (one of
+    `TARGETS`' keys), from scratch."""
+    shutil.rmtree(where, ignore_errors=True)
+    (where / "src").mkdir(parents=True)
+    stock = target == "stock"
+    ext = "gren" if stock else "geng"
+    for name, text in files.items():
+        (where / "src" / f"{name}.{ext}").write_text(stock_text(text) if stock else text)
+    main = STOCK_MAIN if stock else FORK_MAIN.replace("PLATFORM", PLATFORMS[target])
+    (where / "src" / f"Main.{ext}").write_text(main)
+    run.TARGETS[TARGETS[target]].write_manifest(where, {})
+
+
+def run_built(cmd: list[str], cwd: Path, cap: str) -> tuple[str, str]:
+    """A built program run once, for its answer: ("ok", digest) or the
+    failure."""
+    state, _, _, out = measure(cmd + ["@sweep", "0"], cap, POINT_LIMIT, cwd)
+    if state != "ok":
+        return f"run {state}", out
+    return "ok", digest(out)
+
+
+def compile_point(probe: "Probe", series: dict[str, str], size: int, targets: list[str], quiet: bool = False) -> list["Point"]:
+    """Every target's build of one generated program, as points before the
+    smallest input's are taken away: (target, status, seconds, RSS, answer)
+    rows, the phases' among them."""
+    files = SOURCE_GENERATORS[probe.generator](size, series)
+    where = WORK / probe.family / probe.name / series_name(series) / str(size)
+    rows: list[tuple[str, str, float, int, str]] = []
+
+    def add(target, state, seconds, rss, out=""):
+        """A row; what a build prints is kept only when it failed, the head
+        and the tail, and an answer only from a target in `ANSWER_GROUPS`."""
+        if state != "ok":
+            flat = " ".join(out.split())
+            out = flat if len(flat) <= 300 else flat[:150] + " … " + flat[-150:]
+        elif target not in ANSWER_GROUPS:
+            out = ""
+        rows.append((target, state, seconds, rss, out))
+
+    def make(project: Path, t: run.Target, env: dict[str, str], output: str | None = "program") -> tuple[str, float, int, str]:
+        cmd = t.gren() + ["make", "Main"] + ([f"--output={output}"] if output else [])
+        return measure(cmd, probe.cap, POINT_LIMIT * 2, project, env)
+
+    js_targets = [t for t in ("front", "passes", "js") if t in targets]
+    if js_targets or probe.rebuild:
+        project = where / "js"
+        write_project(project, "node", files)
+        t = run.TARGETS["geng-hs"]
+        stages = {
+            "front": {"GENG_STAGE_WRITE": f"front:{project / 'stage-front'}"},
+            "passes": {"GENG_STAGE_READ": f"front:{project / 'stage-front'}", "GENG_STAGE_WRITE": f"passed:{project / 'stage-passed'}"},
+            "js": {"GENG_STAGE_READ": f"passed:{project / 'stage-passed'}"},
+        }
+        for stage in ("front", "passes", "js"):
+            if stage not in targets:
+                continue
+            state, seconds, rss, out = make(project, t, {**t.env(), **stages[stage]}, "program" if stage == "js" else None)
+            if state == "ok" and stage == "js":
+                state, out = run_built([str(run.devbox_bin() / "node"), "program"], project, probe.cap)
+            add(stage, state, seconds, rss, out)
+            if state != "ok":
+                break
+        if probe.rebuild:
+            shutil.rmtree(project / "program", ignore_errors=True)
+            state, seconds, rss, out = make(project, t, t.env())
+            add("js-make", state, seconds, rss, out)
+            if state == "ok":
+                main = project / "src" / "Probe.geng"
+                main.write_text(main.read_text() + "\n\n-- changed\n")
+                state, seconds, rss, out = make(project, t, t.env())
+                add("js-rebuild", state, seconds, rss, out)
+
+    for target, phases in (("native", {"bin": "GENG_BIN", "cc": "GENG_CC"}), ("beam", {"bin": "GENG_BIN", "erlc": "GENG_ERLC"})):
+        if target not in targets and not (target == "native" and "gcc" in targets):
+            continue
+        project = where / target
+        write_project(project, target, files)
+        t = run.TARGETS[TARGETS[target]]
+        log = project / "phases.log"
+        env = native_env(project / "cc.log") if target == "native" else t.env()
+        real = {"GENG_BIN": env["GENG_BIN"], "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_ERLC": str(run.devbox_bin() / "erlc")}
+        env.update({var: phase_wrapper(name, real[var]) for name, var in phases.items()})
+        env["GENG_PHASE_LOG"] = str(log)
+        if target == "native" and "gcc" in targets:
+            env["GENG_PHASE_GCC"] = "1"
+        state, seconds, rss, out = make(project, t, env)
+        took = read_phases(log)
+        gcc = took.pop("gcc", None)
+        gcc_exit = took.pop("gcc-exit", None)
+        if gcc is not None:
+            seconds -= gcc[0]
+            if "gcc" in targets:
+                said = Path(str(log) + ".gcc")
+                failed = gcc_exit is not None
+                add("gcc", f"exit {int(gcc_exit[0])}" if failed else "ok", gcc[0], gcc[1], said.read_text() if failed and said.exists() else "")
+        if state == "ok":
+            state, out = run_built(["./program"], project, probe.cap)
+        if target in targets:
+            add(target, state, seconds, rss, out)
+            if state == "ok" or state.startswith("run "):
+                rest = seconds - sum(v[0] for v in took.values())
+                for name, (phase_seconds, phase_rss) in took.items():
+                    add(f"{target}.{name}", "ok", phase_seconds, phase_rss)
+                add(f"{target}.backend", "ok", max(rest, 0.0), 0)
+
+    if "stock" in targets:
+        project = where / "stock"
+        write_project(project, "stock", files)
+        t = run.TARGETS["stock-gren"]
+        state, seconds, rss, out = make(project, t, t.env())
+        if state == "ok":
+            state, out = run_built([str(run.devbox_bin() / "node"), "program"], project, probe.cap)
+        add("stock", state, seconds, rss, out)
+
+    for target in ("fmt-native", "fmt-node"):
+        if target not in targets:
+            continue
+        cmd = build_fmt(probe, "native" if target == "fmt-native" else "node")
+        state, seconds, rss, out = measure(cmd + [str(fmt_tree(where, files))], probe.cap, POINT_LIMIT * 2)
+        if state == "ok":
+            inner, rest = fmt_answer(out)
+            seconds, out = inner, digest(rest)
+        add(target, state, seconds, rss, out)
+
+    return rows
+
+
+def fmt_tree(where: Path, files: dict[str, str]) -> Path:
+    tree = where / "fmt-input"
+    shutil.rmtree(tree, ignore_errors=True)
+    tree.mkdir(parents=True)
+    for name, text in files.items():
+        (tree / f"{name}.geng").write_text(text)
+    return tree
+
+
+def compile_base_size(probe: "Probe") -> int:
+    """The smallest input every generator writes legally: what a compile's
+    points are measured above."""
+    return 2
 
 
 # --------------------------------------------------------------------------
@@ -532,15 +777,15 @@ class Point:
 PEAK = REPO / "harness" / "peak-resident.py"
 
 
-def measure(cmd: list[str], cap: str, limit: float) -> tuple[str, float, int, str]:
+def measure(cmd: list[str], cap: str, limit: float, cwd: Path | None = None, env: dict[str, str] | None = None) -> tuple[str, float, int, str]:
     """One run: status, wall seconds, peak RSS in KB, what it printed. The
     peak is `harness/peak-resident.py`'s, inside the scope: a rusage taken
     out here would count `systemd-run`'s own 20-45 MB."""
     start = time.perf_counter()
-    env = {**os.environ, "PATH": f"{run.devbox_bin()}{os.pathsep}{os.environ.get('PATH', '')}"}
+    env = {**(env or os.environ), "PATH": f"{run.devbox_bin()}{os.pathsep}{(env or os.environ).get('PATH', '')}"}
     peak_file = WORK / f"peak.{os.getpid()}"
     peak_file.unlink(missing_ok=True)
-    proc = subprocess.Popen(capped([sys.executable, str(PEAK), str(peak_file), *cmd], cap), stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=env)
+    proc = subprocess.Popen(capped([sys.executable, str(PEAK), str(peak_file), *cmd], cap), stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env=env, cwd=cwd)
     timed_out = threading.Event()
 
     def kill():
@@ -577,7 +822,9 @@ def measure(cmd: list[str], cap: str, limit: float) -> tuple[str, float, int, st
     else:
         state = "ok"
     if state != "ok":
-        out = (out + err.decode(errors="replace"))[-300:]
+        # The head says what went wrong on node, the tail on most others.
+        text = out + err.decode(errors="replace")
+        out = text if len(text) <= 600 else text[:300] + " … " + text[-300:]
     try:
         peak = int(peak_file.read_text())
     except (OSError, ValueError):
@@ -627,7 +874,43 @@ def baseline(target: str, cap: str) -> tuple[float, int]:
     return min(r[1] for r in results), min(r[2] for r in results)
 
 
+def sweep_compile(probe: Probe, targets: list[str], quick: bool, write) -> None:
+    """Each series' sizes in turn, every target's build at each, above the
+    smallest input's; a target stops at its first failure or slow point, and
+    a stage takes the ones that read it with it: `front` stops `passes` and
+    `js`, and `passes` stops `js`."""
+    chosen = [t for t in probe.targets if t in targets] + (["js-make", "js-rebuild"] if probe.rebuild else [])
+    for series in probe.series():
+        sname = series_name(series)
+        base = {r[0]: r for r in compile_point(probe, series, compile_base_size(probe), chosen)}
+        for target, row in base.items():
+            if row[1] != "ok":
+                print(f"!! {probe.id} {sname} {target}: the smallest input fails: {row[1]} {row[4][:200]}", file=sys.stderr)
+        live = [t for t in chosen if base.get(t, ("", "ok"))[1] == "ok"]
+        for size in probe.size_steps(quick):
+            if not live:
+                break
+            rows = compile_point(probe, series, size, live)
+            stop = set()
+            for target, state, seconds, rss, out in rows:
+                b = base.get(target)
+                point = Point(probe.id, sname, target, size, state, seconds, max(seconds - (b[2] if b else 0.0), 0.0), rss, max(rss - (b[3] if b else 0), 0), out, 1)
+                write(point)
+                shown = f"{seconds:8.3f} s {rss / 1024:8.1f} MB" if state == "ok" else f"{state} {out[:100]}"
+                print(f"   {probe.id:<28} {sname:<24} {target:<16} {size:>8}  {shown}", flush=True)
+                if state != "ok" or seconds > POINT_LIMIT:
+                    stop.add(target.split(".")[0])
+            if "front" in stop:
+                stop |= {"passes", "js"}
+            if "passes" in stop:
+                stop.add("js")
+            live = [t for t in live if t not in stop]
+
+
 def sweep_probe(probe: Probe, targets: list[str], quick: bool, bases: dict, write) -> None:
+    if probe.kind == "compile":
+        sweep_compile(probe, targets, quick, write)
+        return
     for target in [t for t in probe.targets if t in targets]:
         try:
             cmd = build_fmt(probe, target) if probe.kind == "fmt" else build_program(probe, target)
@@ -706,9 +989,11 @@ def judge(points: list[Point], probes: dict[str, Probe], previous: list[Point] |
     for (pid, sname), targets in by_series.items():
         probe = probes.get(pid)
         expect = EXPECT[probe.expect] if probe else 1.0
+        compiled = probe is not None and probe.kind == "compile"
+        min_time, steady_time = (COMPILE_MIN_TIME, COMPILE_STEADY_TIME) if compiled else (MIN_TIME, STEADY_TIME)
         for target, pts in targets.items():
             pts.sort(key=lambda p: p.size)
-            for label, value, floor, steady in (("time", lambda p: p.net_time, MIN_TIME, STEADY_TIME), ("rss", lambda p: p.net_rss, MIN_RSS, STEADY_RSS)):
+            for label, value, floor, steady in (("time", lambda p: p.net_time, min_time, steady_time), ("rss", lambda p: p.net_rss, MIN_RSS, STEADY_RSS)):
                 s = slopes(pts, value, floor)
                 too = expect + SLACK
                 for (_, s1, _), (n2, s2, _) in zip(s, s[1:]):
@@ -739,20 +1024,23 @@ def judge(points: list[Point], probes: dict[str, Probe], previous: list[Point] |
         for n in sizes:
             # Stock is left out: its `String` counts UTF-16 units and its
             # `Int` is not 32 bits, which D8 and D2 changed on purpose.
-            answers = {t: p.out for t, ps in targets.items() if t != "stock" for p in ps if p.size == n and p.status == "ok"}
-            if len(set(answers.values())) > 1:
-                flags.append(Flag("mismatch", pid, sname, ",".join(sorted(answers)), f"at {n:,}: " + ", ".join(f"{t} {a}" for t, a in sorted(answers.items()))))
-        # D596: native slower or larger than node is always a flag.
-        native = {p.size: p for p in targets.get("native", []) if p.status == "ok"}
-        node = {p.size: p for p in targets.get("node", []) if p.status == "ok"}
-        slower = [(n, native[n], node[n]) for n in sorted(native) if n in node and max(native[n].net_time, node[n].net_time) >= MIN_COMPARE and native[n].net_time > node[n].net_time]
-        if slower:
-            n, a, b = slower[-1]
-            flags.append(Flag("native-slower", pid, sname, "native", f"at {len(slower)} sizes, largest {n:,}: {a.net_time:.3f} s against node's {b.net_time:.3f}"))
-        larger = [(n, native[n], node[n]) for n in sorted(native) if n in node and native[n].net_rss >= MIN_LARGER and native[n].net_rss > node[n].net_rss]
-        if larger:
-            n, a, b = larger[-1]
-            flags.append(Flag("native-larger", pid, sname, "native", f"at {len(larger)} sizes, largest {n:,}: {a.net_rss / 1024:.0f} MB against node's {b.net_rss / 1024:.0f} MB, above each one's empty run"))
+            for group in sorted(set(ANSWER_GROUPS.values())):
+                answers = {t: p.out for t, ps in targets.items() if ANSWER_GROUPS.get(t) == group for p in ps if p.size == n and p.status == "ok"}
+                if len(set(answers.values())) > 1:
+                    flags.append(Flag("mismatch", pid, sname, ",".join(sorted(answers)), f"at {n:,}: " + ", ".join(f"{t} {a}" for t, a in sorted(answers.items()))))
+        # D596: native slower or larger than node is always a flag; so is
+        # the formatter's native driver against its node one.
+        for fast, slow in NATIVE_PAIRS:
+            native = {p.size: p for p in targets.get(fast, []) if p.status == "ok"}
+            node = {p.size: p for p in targets.get(slow, []) if p.status == "ok"}
+            slower = [(n, native[n], node[n]) for n in sorted(native) if n in node and max(native[n].net_time, node[n].net_time) >= MIN_COMPARE and native[n].net_time > node[n].net_time]
+            if slower:
+                n, a, b = slower[-1]
+                flags.append(Flag("native-slower", pid, sname, fast, f"at {len(slower)} sizes, largest {n:,}: {a.net_time:.3f} s against {slow}'s {b.net_time:.3f}"))
+            larger = [(n, native[n], node[n]) for n in sorted(native) if n in node and native[n].net_rss >= MIN_LARGER and native[n].net_rss > node[n].net_rss]
+            if larger:
+                n, a, b = larger[-1]
+                flags.append(Flag("native-larger", pid, sname, fast, f"at {len(larger)} sizes, largest {n:,}: {a.net_rss / 1024:.0f} MB against {slow}'s {b.net_rss / 1024:.0f} MB, above each one's smallest run"))
     if previous:
         before = {(p.probe, p.series, p.target, p.size): p for p in previous if p.status == "ok"}
         for p in points:
@@ -864,7 +1152,7 @@ def main() -> int:
             chosen = [p for p in chosen if p.family in args.family.split(",")]
         if args.probe:
             chosen = [p for p in chosen if p.name in args.probe.split(",") or p.id in args.probe.split(",")]
-        targets = args.targets.split(",") if args.targets else DEFAULT_TARGETS + (["stock"] if any("stock" in p.targets for p in chosen) else [])
+        targets = args.targets.split(",") if args.targets else sorted({t for p in chosen for t in p.targets})
         quick = args.quick
         commit = git_head(REPO)
         out = args.out.resolve() if args.out else (WORK / "quick.tsv" if quick else RESULTS / f"{datetime.date.today().isoformat()}-{commit}.tsv")

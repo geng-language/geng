@@ -73,8 +73,10 @@ corpus entry changes colour on its own.
 | `core-keyword-matches-before-a-digit.md` | `gren-lang/core` | — | not yet filed — reviewed, Gilbert files it (2026-10-07) |
 | `core-stream-rejection-runs-both-callbacks.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08) |
 | `core-string-indices-ascii-answers-changed.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08) |
+| `compiler-long-chains-overflow-node.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
+| `compiler-compile-time-quadratic.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
 
-Fifty-eight of the fifty-nine were found against **stock `gren` 0.6.6**, with
+Sixty of the sixty-one were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
 the latest core 7.5.0's fix for #136, which stops a program the second time it
@@ -102,7 +104,12 @@ step of the program after a failed `write` and ends it with a `TypeError` after
 a failed `read`; and the code-point index functions of core#148 count
 overlapping matches and never find an empty needle at the end, so on ASCII
 they disagree with 7.4.2 and with 7.5.0's own `unit…` functions. Both wait for
-review. Of the ones filed on 2026-09-24:
+review. Two more came from the scaling sweep's compile run (2026-10-10,
+`m3-sweep.md` §SW30): a long `else if`, `|>` or `+` chain compiles to
+JavaScript nested one level per step, which node will not load past about
+2,000; and `gren make`'s time grows quadratically with a `when`'s branches (two
+to three minutes at 16,000), a module's declarations and a `let`'s
+definitions, all of it before code generation. Both wait for review. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`

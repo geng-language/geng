@@ -7314,6 +7314,90 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `exitWithCode`, which takes an `Int` too (§OS18, D534). The width is
       still open.*
 
+### M3 — the compile sweep, Family B (`m3-sweep.md` §SW30)
+
+- [ ] **Native and the BEAM refuse a Core term about 1,000 deep** (§SW30.2
+      item 1): an `else if` chain, a sum, a `|>` chain or a `let` of 1,000
+      definitions (each using the one before, or independent and all used)
+      gives `app.Probe.corepb: byte 10: StackExhausted`, since `protobuf`'s
+      decoder recurses on node's default stack. `Geng.Core.Wire`'s conversion
+      runs outside `Decode.run`'s guard and once ended a build with node's
+      uncaught trace instead. Leaning: the backend in a `Worker` with
+      `resourceLimits.stackSizeMb`, the conversion inside the same guard;
+      a reader with its own stack later. To decide.
+- [ ] **The fork's JS writes a `when` over `Int` or `String` literals as
+      nested `if` blocks** (§SW30.2 item 2): node refuses the program at
+      4,000 branches, where stock emits a `switch` and runs it. Fix: a
+      `switch`. The `else if` chain, `+` and `|>` chains nest in stock too
+      (`docs/upstream/compiler-long-chains-overflow-node.md`, not filed); a
+      fix here would emit them flat, as that report says.
+- [ ] **Derived `Ord` is quadratic in a type's constructors, and a private
+      type derives it unasked** (§SW30.2 item 3): a private type of 1,000
+      variants takes the front end past 4 GB; made abstract, 3.4 s and
+      146 MB. Fix: a derived `index` of one branch per constructor, compared
+      where two values' constructors differ.
+- [ ] **Natively, `==` on a type nested more than 16 deep is refused**
+      (§SW30.2 item 4): `Specialize.hs`'s `depthCap`, kept for polymorphic
+      recursion, which the type checker refuses (`m2-beam-toptier.md`
+      §TT43.5). Leaning: drop the cap.
+- [ ] **The front end is super-linear where stock is flat** (§SW30.2 item
+      5): a 1,000-field record update 14.9 s and 2 GB (stock 0.3 s), a type
+      256 deep 20.9 s, arrays and records nested 256 deep 6.5–7.7 s, a
+      4,000-branch `if` chain 21.2 s, a 16,000-term sum 83 s, a 256-module
+      mesh 12.1 s. The Core written is small, so the time is before it. Next
+      step: a profiled build of the compiler.
+- [ ] **The Core passes are super-linear on branches and chains** (§SW30.2
+      item 6): a `when` of 4,000 `Int` branches 13.1 s and 16,000 past
+      120 s; 1,000 nested-pattern branches 11.8 s. Same next step.
+- [ ] **Both Geng backends are quadratic in a string literal's length**
+      (§SW30.2 item 7): `Print.utf8`'s `acc ++ encode …` natively (a
+      16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per
+      character outside printable ASCII on the BEAM (256,000 escapes 77.7 s).
+      Fix: a `Builder`, or `String`'s UTF-8 bytes directly.
+- [ ] **The Core reader is quadratic in a repeated field's length**
+      (§SW30.2 item 8): `Protobuf.Decode`'s repeated delimited fields and
+      `Wire.each` push one element at a time; 14.3 s of 38 s at a
+      64,000-item literal. `m3-array.md` §AR8 named the decoder's and left it
+      untried. Fix: `Wire.each` with a `Builder`; the decoder with a builder
+      in its per-field state.
+- [ ] **clang is super-linear on a large array of record literals**
+      (§SW30.2 item 9): 52.2 s at 16,000 records, 6.4 s at 4,000. Leaning:
+      a literal of constants emitted as static data. Not investigated.
+- [ ] **gcc cannot compile a program of about 1,000 modules** (§SW30.2 item
+      10): one `-ffile-prefix-map` per module, 135 KB of options, past
+      Linux's 128 KB limit on `COLLECT_GCC_OPTIONS`. Fix: one map per source
+      directory.
+- [ ] **Natively, remembered slots at pinned objects pile up** (§SW30.2 item
+      11, §SW13's open case): the formatter 30 times slower than node and
+      1.1 GB against 160 MB at 4,000 variants; 6.68 billion slot visits in
+      944 minor collections, 23.6 million slots at once, and every dead array
+      copy behind a slot kept alive. Needs a design: promoting a pinned
+      object in place, which D600 set aside for its leak, or dropping a
+      slot whose array a full collection found dead.
+- [ ] **The formatter has a cubic and a recursion node's stack cannot hold**
+      (§SW30.2 item 12, `gilramir/gren-format-lib`): 1,000 consecutive line
+      comments 28.9 s on node, 3.75 s natively, in
+      `Formatter.Logical.Comments`; and on node a stack overflow from about
+      1,000 deep (`let` chains, nesting, comments) or 4,000 long (operator
+      chains).
+- [ ] **Rebuilding a module that imports 1,024 modules takes the binary
+      1.1 GB** (§SW30.2 item 13), against 231 MB from scratch and stock's
+      356 MB at 4,096; at 4,096 it reaches the 4 GB cap. Cause not located.
+- [ ] **`REDUNDANT DERIVE` on a private type says it "exposes its
+      constructors"** (§SW30.2 item 14), and `classes.md` §2.5 defines
+      abstract more loosely than `m1b-classes.md` §G25.2 rules. Fix the
+      message per case, and move §G25.2's three cases into §2.5.
+- [ ] **Building an array by `pushLast` in a loop is easy to write and
+      quadratic** (Gilbert, 2026-10-10, on §SW30): D585 left the array
+      pass out on a 2% ceiling over two programs, and documented `Builder`
+      instead; §SW30 found the shape in five places in the toolchain's own
+      code (items 7, 8 and 11). Leaning: survey extending D583's transient
+      pass to an `Array` a loop only appends to, rewritten to an
+      `Array.Builder` (linear on every target, the BEAM included); measure
+      native spare capacity, as D607 gives `String`, as a second question;
+      and decide whether C7's "no complexity contract from reuse" holds for
+      it.
+
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
 Not scheduled work, but constraints on scheduled work.
