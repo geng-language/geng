@@ -447,7 +447,8 @@ Gilbert took all six leanings.
 - **D616: each library carries its own Boehm**, built from the release
   devbox's is built from, single-threaded and hidden, with the library's
   stack as its only stack. The executable keeps the shared, threaded Boehm
-  and D489's thread.
+  and D489's thread. *Since D644 (`m3-sweep.md` §SW29) the executable carries its own
+  too, threaded, from the same source.*
 - **D617: F5's layer 0 is prefixed with the library's name**
   (`mypkg_init`, `mypkg_release`, `mypkg_last_error`), and every symbol of the
   runtime is hidden.

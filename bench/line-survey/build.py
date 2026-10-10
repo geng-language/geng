@@ -6,7 +6,7 @@
 
 The project is written into `.harness-work/line-survey/<name>/` with a native
 `geng.toml` from `harness/run.py`'s `geng-c` target, and built with `geng make`.
-The flags go through `GENG_CFLAGS`, with Boehm's paths and a
+The flags go through `GENG_CFLAGS`, with a
 `-ffile-prefix-map` for the project's `app/` and `core`'s `core/`, so the debug
 information names the real files. `cc-keep.sh` is the C compiler, so the build
 directory `geng make` deletes is kept as `app.kept/`. With the prototype
@@ -49,7 +49,6 @@ def main() -> int:
     env["GENG_CFLAGS"] = " ".join(
         flags
         + [f"-ffile-prefix-map=app/={project / 'src'}/", f"-ffile-prefix-map=core/={core}/"]
-        + run.c_boehm()
     )
     made = subprocess.run(target.gren() + ["make", "Main", "--output=app"], cwd=project, env=env)
     if made.returncode == 0:

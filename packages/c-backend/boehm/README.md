@@ -1,31 +1,38 @@
-# Boehm 8.2.12, for a library's private collector
+# Boehm 8.2.12, the collector every native build carries
 
-A Geng library carries its own Boehm, single-threaded and hidden, with the
-library's stack as its only stack (`docs/m3-embed.md` D616). This is the
-source it is built from: the release devbox's Boehm is built from,
+Every native build compiles its own Boehm from this source and links it: an
+executable's threaded, as the release's configure builds it on Linux, and a
+library's single-threaded, with the library's stack as its only stack
+(`docs/m3-embed.md` D616). Both are hidden, and both have a black list of 2^22
+pages where the release's default is 2^18 (`docs/m3-sweep.md` D644, §SW28).
+Until D644 an executable linked the machine's shared Boehm (D488). This is the
+source the release devbox's Boehm is built from,
 
     https://github.com/ivmai/bdwgc/releases/download/v8.2.12/gc-8.2.12.tar.gz
     sha256 42e5194ad06ab6ffb806c83eb99c03462b495d979cda782f3c72c08af833cd4e
 
-less what a single-threaded build for Linux does not compile. An executable
-does not use it: it links the machine's shared, threaded Boehm (D488).
+less what a build for Linux does not compile.
 
 | here | in the release |
 |---|---|
-| `*.c` | the 22 files `extra/gc.c` includes that compile to something, unmodified |
-| `include/gc/*.h`, `include/gc/private/*.h` | the 18 headers those include, unmodified, under `gc/` so that the runtime's `<gc/gc_mark.h>` finds them |
+| `*.c` | the 28 files `extra/gc.c` includes that compile to something on Linux, unmodified |
+| `include/gc/*.h`, `include/gc/private/*.h` | the 22 headers those include, unmodified, under `gc/` so that the runtime's `<gc/gc_mark.h>` finds them |
 | `README.QUICK` | the release's, for its copyright and permission notice |
-| `geng_gc.c` | **not the release's**: `extra/gc.c` less the nine files that compile to nothing, which are not carried |
+| `geng_gc.c` | **not the release's**: `extra/gc.c` less the three files that compile to nothing on Linux, which are not carried; with `GC_THREADS`, the release's configure's defines and, for both, `LOG_PHT_ENTRIES` |
 
-The nine are `darwin_stop_world.c`, `win32_threads.c`, `pthread_support.c`,
-`pthread_stop_world.c`, `pthread_start.c`, `specific.c`,
-`thread_local_alloc.c`, `gc_dlopen.c` and `checksums.c`. Compiled at `-O2
--fPIC -fvisibility=hidden` by gcc 13, `geng_gc.c` and the release's
-`extra/gc.c` give objects with the same 799 symbols and the same text, data
-and bss sizes (§EM16).
+The three are `darwin_stop_world.c`, `win32_threads.c` and `checksums.c`.
+Without `GC_THREADS` six more compile to nothing and `geng_gc.c` leaves them
+out: `pthread_support.c`, `pthread_stop_world.c`, `pthread_start.c`,
+`specific.c`, `thread_local_alloc.c` and `gc_dlopen.c`. Compiled at `-O2
+-fPIC -fvisibility=hidden` by gcc 13, the single-threaded `geng_gc.c` and the
+release's `extra/gc.c` gave objects with the same 799 symbols and the same
+text, data and bss sizes (§EM16), before D644's table.
+
+An executable's defines are the `config.h` the release's `./configure
+--enable-cplusplus --with-libatomic-ops=none --enable-mmap` writes, nixpkgs'
+flags, less the package's names, `GC_DLL` and what only a header test needs.
 
 Build it as
 
-    cc -c -O2 -fPIC -fvisibility=hidden -I include/gc -o gc.o geng_gc.c
-
-without `GC_THREADS`, which `geng_gc.c` refuses.
+    cc -c -O2 -fPIC -fvisibility=hidden -I include/gc -o gc.o geng_gc.c                # a library's
+    cc -c -O2 -fPIC -fvisibility=hidden -DGC_THREADS -I include/gc -o gc.o geng_gc.c   # an executable's

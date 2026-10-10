@@ -63,7 +63,7 @@ def build(columns: list[str]) -> dict[str, callable]:
         if column not in columns:
             continue
         where = project(column, native)
-        env = {**native.env(), "GENG_CC": str(run.devbox_bin() / cc), "GENG_CFLAGS": " ".join(run.c_boehm())}
+        env = {**native.env(), "GENG_CC": str(run.devbox_bin() / cc), "GENG_CFLAGS": ""}
         env.pop("GENG_MONO_STRICT")
         for w in WORKLOADS:
             sh(native.gren() + ["make", w, f"--output={w}"], where, env)

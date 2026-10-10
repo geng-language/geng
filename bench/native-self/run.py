@@ -59,7 +59,7 @@ def project(name: str, driver: str, target: run.Target) -> Path:
 
 def native_env(cc: str) -> dict[str, str]:
     native = run.TARGETS["geng-c"]
-    env = {**native.env(), "GENG_CC": str(run.devbox_bin() / cc), "GENG_CFLAGS": " ".join(run.c_boehm())}
+    env = {**native.env(), "GENG_CC": str(run.devbox_bin() / cc), "GENG_CFLAGS": ""}
     env.pop("GENG_MONO_STRICT")
     return env
 

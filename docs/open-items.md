@@ -7014,7 +7014,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `harness/native/full-reservation` holding it under a 4 MiB
       reservation (0.13 s; more than 600 s without). The heap's growth is
       the next item.*
-- [ ] **Natively, a full collection behind a GiB of stack black-lists every
+- [x] **Natively, a full collection behind a GiB of stack black-lists every
       new page** (`m3-sweep.md` §SW28). Boehm's black list is 2^18 bits
       indexed by page number modulo 2^18, as nixpkgs builds `libgc`; the
       false references from a deep stack and the pinned nursery form one
@@ -7025,6 +7025,29 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       about 4% and are not the cause. A fix is a Boehm built here, with a
       larger table, for programs (with the thread files a library's lacks)
       and for libraries; which waits on Gilbert.
+      *Fixed 2026-10-09 by D644 (§SW29): every native build compiles the
+      carried Boehm with a 2^22 table, an executable's threaded as the
+      release's configure builds it. 24,000,000 frames: heap 434 MB, 4.32 s.*
+- [ ] **Every native build compiles Boehm** (`m3-sweep.md` §SW29, D644):
+      1.40 s of a small program's 9.1 s `geng make` with clang at `-O2`,
+      0.22 s at `geng run`'s `-O0`, 2.47 s with gcc, 2.22 s under the
+      harness's UBSan flags; a library paid it already. A cache of the
+      object under `~/.cache/geng`, keyed by the compiler, its flags and the
+      carried source's digest, would take it away; not built, since nothing
+      yet measures a build's time as a person waits for it.
+- [x] **Natively, `Dict` and `Set` at 4,096,000 got 1.5 to 2.5 times slower
+      and twice as large since 2026-10-06** (`m3-sweep.md` §SW29): twelve
+      points of `library/dict-ops` and `library/set-ops`, `set-ops`
+      `remove` from 1.03 s and 118 MB to 2.59 s and 289 MB. Not D644 (the
+      machine's `libgc` gives the same). Every other probe is unchanged.
+      Between are D600 and D606–D643, natively D611's layouts and D612's
+      short strings among them. To bisect.
+      *Not a regression (§SW29): §SW13 changed these probes' keys so that
+      none repeats, and at 4,096,000 the old keys made a `Set` of about a
+      million, the new ones of four million. Built today with the old keys
+      they take what 2026-10-06 recorded, `set-ops` `remove` 1.07 s and 117
+      MB. No bisect was needed. `sweep.py compare` cannot see that a probe's
+      source changed under its name; whether it should say so is open.*
 - [x] **`gren-format` natively** (§NA14's last macro item) waits for step
       9's files and directory walk.
       *Built 2026-09-30 as `bench/native-fmt` (`m3-os.md` §OS21): `geng fmt
@@ -7338,6 +7361,64 @@ every milestone piece starts (a survey that is meant to find things):
       checkable rather than documented. Measure on Geng's own code where it
       can be measured: how many of the crashes and clamps the corpus and the
       registers record would a given design have caught.
+      *Notes from a first discussion, 2026-10-09, to start the survey from,
+      not decisions.* Refinement types in the Liquid Haskell manner look
+      workable: a base type and a predicate, checked by a pass after
+      Hindley-Milner inference, which is unchanged, and erased before Core,
+      so no backend changes. Full dependent types look unworkable for Geng:
+      inference stops being decidable and annotations become mandatory. Most
+      of what they would give is reached by refinements with *measures*
+      (`Array.length` named in a predicate), where a later argument's type
+      names an earlier argument's value, as in
+      `getAt : (arr : Array a) -> (i : Int where 0 <= i && i < Array.length arr) -> a`.
+      `where` is already a keyword (classes), and free in a type. Open:
+      the solver (Z3, or a decision procedure for linear integer arithmetic
+      written in Geng), and whether `Int`'s 32 bits are modelled, since
+      `i + 1 > i` is false at 2^31 − 1.
+      **The payoff is as much new APIs as caught bugs**: `Array.getAt`, with
+      no `Maybe`, is a refinement type's API, not a dependent type's. Its
+      bounds check can be dropped only if every caller was checked. A
+      compiler that parses refinements and erases them unchecked, as the
+      Haskell one would, must not drop it: an unproven call that slips
+      through would corrupt memory natively, where a kept check crashes
+      cleanly. So the first version keeps the check, and the refinement
+      removes only the `Maybe`; dropping the check is a later, measured
+      optimization, behind a mark in Core that the program's refinements
+      were verified. *Gilbert, 2026-10-09: the Haskell compiler will be
+      dropped at some point, so this constraint is temporary, not a reason
+      to shape the design around it.*
+      **A census of "impossible" branches, beside the crashes and clamps.**
+      Count the `when` branches in Geng's own code (`core`, the packages,
+      the compiler's Geng half) that their authors marked impossible, or
+      that answer a placeholder to appease exhaustiveness, and classify
+      each: a *size* fact (linear arithmetic over a measure such as
+      `Dict.count`), a *membership* fact (a key known to be in a `Dict`,
+      which needs set reasoning in the solver), or a *structural* fact
+      (back-pointers, as in a doubly-linked list held in a `Dict`, which
+      needs far more than refinements). For each, say whether the design
+      would remove it, and whether restructuring the type so the state
+      cannot be built is the cheaper answer. Look hardest for branches that
+      are reachable after all: Gilbert's `gren-lrucache` had one, `put`'s
+      "impossible" `Nothing`, reached by `newLRUCache 0 |> put "a" 1`, and a
+      refinement checker would have refused it until the size was
+      constrained.
+      *A fourth class, from the same package rewritten (its 1.0.1): a
+      **pairing** fact between two collections.* The cache is now two Dicts,
+      each key's value and last-used tick, and the keys by tick. Their
+      agreement splits four ways. Equal counts, the same keys
+      (`Dict.keySet entries == Dict.valueSet recency`) and fresh ticks
+      (`Dict.maxKey recency < nextTick`) are measures, arithmetic and sets,
+      which a first design reaches: it would prove the kept `size` field,
+      `insert`'s "not already there", and `put`'s room after an eviction,
+      and a `Dict.first` refined to a non-empty `Dict` drops
+      `evictOldest`'s `Nothing`. That each tick names its own key,
+      `recency[entries[k].tick] == k`, is not: it is a property of every
+      key–value pair, mentioning the sibling Dict, and stating it takes a
+      refinement on the Dict's value type over its key, Liquid Haskell's
+      *abstract refinements*. Without them it stays trusted, in the two
+      lines of `delete`. Any bidirectional index has this fact, so the
+      census should count it as its own class: it marks where plain
+      refinements stop.
 - [ ] **How long the Haskell compiler is kept, and when the self-hosted,
       Geng-based compiler takes over.** The Haskell compiler is useful as a
       point of comparison with Gren; M4 already gates the self-hosted

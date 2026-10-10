@@ -48,7 +48,7 @@ def main() -> int:
     columns = {}
     native = run.TARGETS["geng-c"]
     where = project("c", native)
-    env = {**native.env(), "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_CFLAGS": " ".join(run.c_boehm())}
+    env = {**native.env(), "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_CFLAGS": ""}
     env.pop("GENG_MONO_STRICT")
     sh(native.gren() + ["make", "Get", "--output=get"], where, env)
     columns["native"] = ([str(where / "get")], dict(os.environ))

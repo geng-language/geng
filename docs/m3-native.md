@@ -715,6 +715,10 @@ seven after them (D491–D497, below).
   2.5× slower. Revisited for a program with a large live heap.
 - **Heap growth is Boehm's own policy**; its knobs stay environment
   variables, and nothing is tuned before a real program says what to tune.
+- *Amended 2026-10-09 by D644 (`m3-sweep.md` §SW29): the executable's Boehm
+  is no longer the machine's. It is compiled from the source the compiler
+  carries, as the release's configure builds it, with a black list of 2^22
+  pages, which a 1 GiB stack filled at the default 2^18 (§SW28).*
 
 ### D489 · D19 is a thread with a guarded stack
 

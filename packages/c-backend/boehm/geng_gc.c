@@ -1,23 +1,55 @@
-/* Boehm 8.2.12 as one unit for a Geng library's private collector
- * (geng-lang docs/m3-embed.md D616, §EM16). Not part of the release: it is the
- * release's extra/gc.c, in the same order, less the nine files a
- * single-threaded build for Linux compiles to nothing (darwin_stop_world.c,
- * win32_threads.c, pthread_support.c, pthread_stop_world.c, pthread_start.c,
- * specific.c, thread_local_alloc.c, gc_dlopen.c and checksums.c), which are
- * not carried. Every other file here is the release's, unmodified.
+/* Boehm 8.2.12 as one unit, for every Geng build's collector: a library's
+ * private, single-threaded one (geng-lang docs/m3-embed.md D616, §EM16), and
+ * an executable's, threaded (docs/m3-sweep.md D644). Not part of the
+ * release: it is the release's extra/gc.c, in the same order, less the three
+ * files a build for Linux compiles to nothing (darwin_stop_world.c,
+ * win32_threads.c and checksums.c), which are not carried. Without GC_THREADS
+ * six more compile to nothing, and are left out here: pthread_support.c,
+ * pthread_stop_world.c, pthread_start.c, specific.c, thread_local_alloc.c and
+ * gc_dlopen.c. Every other file here is the release's, unmodified.
  *
- * Compiled with `-I include/gc`, without GC_THREADS, and with every symbol
- * hidden. */
+ * Compiled with `-I include/gc` and with every symbol hidden: for a library
+ * without GC_THREADS, for an executable with the defines the release's
+ * configure gives it on Linux (D644). */
+
+/* An executable's collector is built as the release's configure builds it
+ * on Linux, by the machine's devbox among others: these are its config.h,
+ * less the package's names, GC_DLL and what only a header test needs. */
+#if defined(GC_THREADS)
+# define _REENTRANT 1
+# define ALL_INTERIOR_POINTERS 1
+# define ENABLE_DISCLAIM 1
+# define GC_ATOMIC_UNCOLLECTABLE 1
+# define GC_BUILTIN_ATOMIC 1
+# define GC_ENABLE_SUSPEND_THREAD 1
+# define GC_GCJ_SUPPORT 1
+# define HANDLE_FORK 1
+# define HAVE_DLADDR 1
+# define HAVE_DL_ITERATE_PHDR 1
+# define HAVE_PTHREAD_SETNAME_NP_WITH_TID 1
+# define JAVA_FINALIZATION 1
+# define MUNMAP_THRESHOLD 6
+# define NO_EXECUTE_PERMISSION 1
+# define PARALLEL_MARK 1
+# define THREAD_LOCAL_ALLOC 1
+# define USE_MMAP 1
+# define USE_MUNMAP 1
+#endif
+
+/* The black list's table, 2^22 pages, 16 GiB of address space, where the
+ * release's default is 2^18, 1 GiB. A deep stack and the nursery are false
+ * references to one run of up to 1.5 GiB, which at 2^18 set nearly every
+ * entry, so that Boehm refused every new page and grew its heap to tens of
+ * GB (D644, docs/m3-sweep.md §SW28). Four tables of 512 KiB each. */
+#ifndef LOG_PHT_ENTRIES
+# define LOG_PHT_ENTRIES 22
+#endif
 
 #define GC_SINGLE_OBJ_BUILD
 
 #ifndef __cplusplus
 # define GC_INNER STATIC
 # define GC_EXTERN GC_INNER
-#endif
-
-#if defined(GC_THREADS)
-# error "a library's Boehm is single-threaded (D616), and the thread files are not carried"
 #endif
 
 #include "backgraph.c"
@@ -43,8 +75,28 @@
 
 #include "misc.c"
 #include "os_dep.c"
+#if defined(GC_THREADS)
+# include "thread_local_alloc.c"
+#endif
 
 #include "dyn_load.c"
+#if defined(GC_THREADS)
+# include "gc_dlopen.c"
+#endif
 #if !defined(PLATFORM_MACH_DEP)
 # include "mach_dep.c"
+#endif
+#if defined(GC_THREADS)
+# if !defined(PLATFORM_STOP_WORLD)
+#   include "pthread_stop_world.c"
+# endif
+# include "pthread_support.c"
+# include "specific.c"
+# ifndef GC_PTHREAD_START_STANDALONE
+#   include "pthread_start.c"
+# endif
+# ifndef GC_NO_THREAD_REDIRECTS
+#   define GC_PTHREAD_REDIRECTS_ONLY
+#   include "gc_pthread_redirects.h"
+# endif
 #endif

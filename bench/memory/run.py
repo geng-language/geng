@@ -153,7 +153,7 @@ def native_env(log: Path) -> dict[str, str]:
     wrapper = WORK / "cc-log"
     wrapper.write_text(f'#!/bin/sh\nprintf "%s\\0" "$@" > "$GENG_CC_LOG"\nexec {run.devbox_bin() / "clang"} "$@"\n')
     wrapper.chmod(0o755)
-    env = {**native.env(), "GENG_CC": str(wrapper), "GENG_CFLAGS": " ".join(run.c_boehm()), "GENG_CC_LOG": str(log)}
+    env = {**native.env(), "GENG_CC": str(wrapper), "GENG_CFLAGS": "", "GENG_CC_LOG": str(log)}
     env.pop("GENG_MONO_STRICT")
     return env
 

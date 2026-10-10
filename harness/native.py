@@ -446,7 +446,7 @@ def check_lines() -> str | None:
     shutil.copytree(LINES / "src", project / "src")
     target.write_manifest(project)
     # -O0, since at -O2 the C compiler folds `depth 5` away.
-    env = {**target.env(), "GENG_CFLAGS": " ".join(["-O0", *run.c_boehm()])}
+    env = {**target.env(), "GENG_CFLAGS": "-O0"}
     plain = sh(target.gren() + ["make", "Main", "--output=plain"], project, env)
     if plain.returncode != 0:
         return "geng make refused it:\n" + indent(plain.stdout + plain.stderr)

@@ -2219,3 +2219,97 @@ costs about 4% here and is not worth a change of its own.
    this runtime does not choose where they go.
 
 The register entry is §SW28's; which of these to build waits on Gilbert.
+
+## SW29 · D644 built: every native build carries its Boehm, 2026-10-09
+
+### D644 · An executable compiles the carried Boehm, with a black list of 2^22 pages
+
+**Every native build compiles Boehm from the source the compiler carries and
+links the object: an executable's threaded, built as the release's configure
+builds it on Linux, a library's single-threaded as before (D616). Both have
+`LOG_PHT_ENTRIES` 22, a black list of 2^22 pages, 16 GiB of address space,
+where the release's default is 2^18, 1 GiB.** Gilbert chose §SW28's first
+fix, and with it its second. An executable linked the machine's shared Boehm
+until now (D488), so how it behaved depended on how that Boehm was configured.
+
+- `packages/c-backend/boehm` carries the six thread files the library left
+  out, `pthread_support.c`, `pthread_stop_world.c`, `pthread_start.c`,
+  `specific.c`, `thread_local_alloc.c` and `gc_dlopen.c`, and four more
+  headers, all unmodified from the release; they match nixpkgs' source byte
+  for byte. 28 source files and 22 headers in all. `geng_gc.c` includes the
+  thread files under `GC_THREADS`, in `extra/gc.c`'s order, where it
+  refused `GC_THREADS` before, and under it defines what the release's
+  `./configure --enable-cplusplus --with-libatomic-ops=none --enable-mmap`,
+  nixpkgs' command, writes into `config.h`: `PARALLEL_MARK`,
+  `THREAD_LOCAL_ALLOC`, `HANDLE_FORK`, `USE_MUNMAP` and the rest. Without
+  `GC_THREADS` it exports the same 234 functions it did.
+- `Terminal.Native` writes Boehm's source beside every native build, not only
+  a library's, compiles it with `-DGC_THREADS` for an executable, puts its
+  headers ahead of `GENG_CFLAGS`'s and links `gc.o` where it linked `-lgc`.
+  A program built by `geng make` loads no `libgc` (`ldd`). The C compiler's
+  error no longer tells a person to point `GENG_CFLAGS` at a Boehm.
+- The harness's own C compiles (`native.py`'s programs, the primitives, the
+  loop) link the same object through `run.c_boehm()`, which builds it once for
+  each state of the source into `.harness-work/boehm/`. The benches stop
+  passing Boehm's paths in `GENG_CFLAGS`, and give it empty, so that
+  `geng-c`'s UBSan flags do not reach a build that was not asked for them;
+  `geng-c`'s own builds do pass them, and they reach Boehm's compile, which is
+  clean under `-Wall -Wextra -Werror` and UBSan.
+
+**What it measures.** `alloc-recursion` with the compiler's own build
+(`results/2026-10-09-58afc21efe-alloc-recursion-d644.tsv`), and the depths
+§SW28 measured, outside the sweep:
+
+| frames | `string` D643 | `string` D644 | `array` D644 |
+|---:|---:|---:|---:|
+| 8,000,000 | 1.791 s, 683 MB | 1.235 s, 650 MB | 1.132 s, 530 MB |
+| 16,000,000 | 4.548 s, 1,390 MB | 3.465 s, 1,390 MB | 2.611 s, 1,087 MB |
+| 24,000,000 | 6.50 s, heap 19.7 GB | 4.32 s, 2,096 MB, heap 434 MB | 4.67 s, 1,694 MB |
+| 32,000,000 | heap 42.4 GB | 5.90 s, 2,750 MB, heap 687 MB | 4.98 s, 2,043 MB |
+
+The heap at 24,000,000 and 32,000,000 frames is what §SW28's 2^24 build
+gave. `string` is faster below the depth where the list filled, too, from
+1.79 to 1.24 s at 8,000,000. Why is not measured: a call into Boehm no longer
+goes through the PLT, and the black list fills less at any depth.
+
+**The cost.** Boehm's compile is 1.40 s with clang at `-O2`, of a small
+program's 9.1 s `geng make`; 0.22 s at `geng run`'s `-O0`; 2.47 s with gcc;
+2.22 s under the harness's UBSan flags. A library paid it already. Not
+cached; the register has the cache's design.
+
+**The sweep.** All 27 probes natively
+(`results/2026-10-09-58afc21efe-native-d644.tsv`), against the last full run,
+2026-10-06's: over the 185 points above 0.2 s the median time is the same and
+the median memory 2% more. Twelve points are flagged as regressions, every
+one `library/dict-ops` or `library/set-ops` at 4,096,000, 1.5 to 2.5 times
+slower and with more than twice the memory (`set-ops` `remove`: 1.03 s and
+118 MB, now 2.59 s and 289 MB). They are not D644's: the same program linked
+against the machine's `libgc` takes 2.56 s and 287 MB, and built with
+`LOG_PHT_ENTRIES` 18, 2.55 s.
+
+**Nor a regression at all.** §SW13 changed these probes' random keys from
+`modBy 1000003 (i * 487)` to `modBy 16777213 (i * 127)`, so that no key
+repeats: at 4,096,000 the old keys made a `Set` of at most about a million,
+the new ones one of four million. The two runs measured different programs.
+Built today with the old keys, on a quiet machine, they take what 2026-10-06
+recorded:
+
+| probe | 2026-10-06 | today, old keys | today, new keys |
+|---|---:|---:|---:|
+| `set-ops` `remove` | 1.06 s, 115 MB | 1.07 s, 117 MB | 2.67 s, 282 MB |
+| `set-ops` `toArray` | 0.98 s, 113 MB | 0.98 s, 114 MB | 2.27 s, 331 MB |
+| `set-ops` `map` | 0.90 s, 109 MB | 0.91 s, 111 MB | 1.90 s, 317 MB |
+| `dict-ops` `remove-random` | 1.09 s, 100 MB | 1.03 s, 102 MB | 2.44 s, 310 MB |
+| `dict-ops` `build` | 0.71 s, 60 MB | 0.65 s, 62 MB | 0.85 s, 166 MB |
+| `dict-ops` `partition` | 0.96 s, 97 MB | 0.90 s, 99 MB | 1.85 s, 308 MB |
+
+`sweep.py compare` matches points by probe, variant and size, and a probe's
+source changing under the same name is invisible to it. The new keys' first
+full run is this one, `results/2026-10-09-58afc21efe-native-d644.tsv`, which
+later runs compare against.
+
+**The gates.** All eleven other than fmt-fuzz pass. `run` takes 6,254 s,
+where it took 5,975 before: its 300-odd native builds each compile Boehm, at
+2.2 s under its UBSan flags. `native` holds its eleven programs, the
+primitives and the loop to the carried Boehm, and no program it builds loads
+`libgc`.

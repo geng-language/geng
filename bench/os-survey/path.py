@@ -33,7 +33,7 @@ def project(name, source, target):
 def build():
     native = run.TARGETS["geng-c"]
     where = project("c", "os", native)
-    env = {**native.env(), "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_CFLAGS": " ".join(run.c_boehm())}
+    env = {**native.env(), "GENG_CC": str(run.devbox_bin() / "clang"), "GENG_CFLAGS": ""}
     env.pop("GENG_MONO_STRICT")
     subprocess.run(capped(native.gren() + ["make", "Paths", "--output=Paths"]), cwd=where, env=env, check=True, capture_output=True)
     js = run.TARGETS["geng-hs"]

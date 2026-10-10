@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -1112,19 +1113,31 @@ C_RUNTIME_SOURCES = [C_RUNTIME / "geng.c", C_RUNTIME / "geng_rt.c"]
 C_CORE_ROWS = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
 
 
+C_BOEHM = C_PKG / "boehm"
+
+
 def c_boehm() -> list[str]:
-    """Boehm's header and library, from the devbox profile's `bdw-gc.pc`: the
-    harness has only the profile's `bin` on `PATH`, and the compiler wrapper
-    finds them for itself only under `devbox run` (§NA20). The `rpath` lets the
-    binary run outside devbox, as §NA20 measured it does."""
-    pc = REPO / ".devbox" / "nix" / "profile" / "default" / "lib" / "pkgconfig" / "bdw-gc.pc"
-    fields = {}
-    for line in pc.read_text().splitlines():
-        if "=" in line and ":" not in line.split("=", 1)[0]:
-            key, value = line.split("=", 1)
-            fields[key.strip()] = value.strip()
-    lib, include = fields["libdir"], fields["includedir"]
-    return [f"-I{include}", f"-L{lib}", f"-Wl,-rpath,{lib}", "-lgc", "-lpthread"]
+    """Boehm for a C compile the harness runs itself: the carried source's
+    headers and an executable's threaded object, built as `geng make` builds
+    it (D644, `m3-sweep.md` §SW29), once for each state of the source, into
+    `.harness-work/boehm/`. A `geng make` brings its own Boehm, so this is
+    never given to one through `GENG_CFLAGS`, where it would be linked twice."""
+    sources = sorted(p for p in C_BOEHM.rglob("*") if p.is_file())
+    digest = hashlib.sha256()
+    for path in sources:
+        digest.update(str(path.relative_to(C_BOEHM)).encode() + b"\0" + path.read_bytes())
+    obj = REPO / ".harness-work" / "boehm" / digest.hexdigest()[:16] / "gc.o"
+    if not obj.exists():
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        part = obj.with_name(f"gc.o.{os.getpid()}")
+        subprocess.run(
+            [str(devbox_bin() / "clang"), "-c", "-O2", "-fPIC", "-fvisibility=hidden", "-DGC_THREADS",
+             "-I", str(C_BOEHM / "include" / "gc"), "-o", str(part), str(C_BOEHM / "geng_gc.c")],
+            check=True,
+            env={**os.environ, **c_env()},
+        )
+        os.replace(part, obj)
+    return [f"-I{C_BOEHM / 'include' / 'gc'}", f"-I{C_BOEHM / 'include'}", str(obj), "-lpthread"]
 
 
 def c_env() -> dict[str, str]:
@@ -1272,8 +1285,8 @@ class GengC(GengHaskell):
     The C is compiled as D490's UBSan gate asks, through `GENG_CFLAGS`:
     `-O1 -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all`,
     and `-Wall -Wextra -Werror`, since a warning in emitted C is a finding
-    about `Geng.C.Print`; with Boehm's paths, which the harness reads from the
-    devbox profile (`c_boehm`). `GENG_MONO_STRICT=1` holds `Mono` to leaving no
+    about `Geng.C.Print`. They reach the compile of the Boehm `geng make`
+    carries too (D644). `GENG_MONO_STRICT=1` holds `Mono` to leaving no
     type variable.
 
     The features are `geng-beam`'s: the 25 cases about JavaScript are the
@@ -1315,7 +1328,7 @@ class GengC(GengHaskell):
         e["GENG_MONO_STRICT"] = "1"
         e["GENG_CC"] = str(devbox_bin() / "clang")
         e["GENG_CFLAGS"] = " ".join(
-            [*C_UBSAN, "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument", *c_boehm()]
+            [*C_UBSAN, "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument"]
         )
         e.update(c_env())
         return e
