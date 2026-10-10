@@ -2939,7 +2939,9 @@ the last arm's body only when the scrutinee is its label. Found behind D645:
 nesting level exceeded maximum of 2048", since an `else if` is a `Bool` switch
 whose `False` arm, the last, held the next one. The nesting also indented each
 level four columns more, so the file grew with the square of the chain. A
-switch whose arms assign to a variable is written as it was. The first try
+switch whose arms assign to a variable is written as it was. Measured
+against compiler 60285498 from the sweep's source, `if-chain` at 4,000 builds
+natively in 57.3 s and answers 8,010,000, as on JavaScript. The first try
 wrote the *default* after the switch, which this shape never reaches; the
 corpus case caught it. `accept/deep-else-if-chain` is 1,200 branches, past the
 reader's old limit and clang's; stock fails it at run time, its nested
