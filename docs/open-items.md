@@ -7430,7 +7430,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       they took 21.75. Its two remainders are entries of their own, below.
       §SW30's `let` `wide` quadratic is done, D669 (§SW35): 16,000
       definitions 3.80 s where they took 7.53.
-      Left: node's stack, for which the leaning is `geng fmt` on D645's worker
+      Operator chains, one-row sums and pipelines no longer reach node's
+      stack, D672–D674 (§SW36). Left: node's stack for the other shapes, for
+      which the leaning is `geng fmt` on D645's worker
       with its file I/O and exit status.* 1,000 consecutive line
       comments 28.9 s on node, 3.75 s natively, in
       `Formatter.Logical.Comments`; and on node a stack overflow from about
@@ -7444,11 +7446,27 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       array that holds every item and every comment placed so far, 69% of
       `lst` at 16,000. Placing a container's comments in one pass would remove
       it, and needs a design.
-- [ ] **The formatter's operator chain nests one `OpAndRhs` in the next**
-      (§SW34.3): the kth comment of a chain descends k levels, 4,000 in
+- [x] **The formatter's operator chain nests one `OpAndRhs` in the next**
+      (§SW34.3): *done, D672–D674 (§SW36): the chain is flat, what read the
+      nesting is given its value, the parser's left spines are walked in loops,
+      and five folds that grew an array are linear; 4,000 commented terms 0.88 s
+      on node's default stack, where they took 13.7 s on a raised one, and
+      16,000 5.17 s. Left: a chain on one row with inline comments
+      (`binopChainFlow`) still composes a box per level, and overflows at 1,000
+      terms as before.* The kth comment of a chain descends k levels, 4,000 in
       11.6 s, and node runs out of heap at 16,000. The same nesting overflows
       node's stack at 4,000 operators (§SW30.2 item 12). A flat chain in the
       logical tree, which the renderer would have to read.
+- [ ] **A binop chain on one row with inline comments nests when rendered**
+      (§SW36.4): `binopChainFlow` composes a box per level from
+      `rnNestBinopChain`, and overflows node's stack at 1,000 terms, as before
+      D672. Needs that composition said flat.
+- [ ] **A long call or record on one row is quadratic in the formatter**
+      (§SW36.4): `long-lines` `call` 69.3 s and `record` 22.4 s on node at
+      64,000. In `call`, the flow's current row in
+      `MakeRenderBox.assembleFlowImpl` and `compiler-common`'s
+      `Expression.pushStateArg` each push one element at a time; the second is
+      the fork's front end too.
 - [ ] **The stock `gren-format` CLI does not work on core 7.5.0 or 7.6.0**
       (§SW35.2): it pins 7.4.2, whose `findSubString` makes line comments
       quadratic (§SW34.1). On 7.5.0 it exits 0 and prints nothing; on 7.6.0

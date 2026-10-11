@@ -323,8 +323,15 @@ def git_head(where: Path) -> str:
     return subprocess.run(["git", "-C", str(where), "rev-parse", "--short=10", "HEAD"], capture_output=True, text=True).stdout.strip()
 
 
-def git_dirty(where: Path) -> bool:
-    return bool(subprocess.run(["git", "-C", str(where), "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip())
+def git_dirty(where: Path) -> str:
+    """`""` for a clean checkout, else `+` and a hash of its uncommitted changes
+    to tracked files. A bare `+` named every dirty state alike, so a build
+    cached under it outlived the next edit: §SW36's third sweep reused the
+    formatter driver of its second."""
+    if not subprocess.run(["git", "-C", str(where), "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip():
+        return ""
+    diff = subprocess.run(["git", "-C", str(where), "diff", "HEAD"], capture_output=True).stdout
+    return "+" + hashlib.sha256(diff).hexdigest()[:8]
 
 
 def toolchain() -> str:
@@ -340,7 +347,7 @@ def toolchain() -> str:
         REPO / "vendor" / "gren-lang" / "compiler-common",
         REPO / "vendor" / "gilramir" / "gren-format-lib",
     ):
-        parts.append(git_head(where) + ("+" if git_dirty(where) else ""))
+        parts.append(git_head(where) + git_dirty(where))
     return " ".join(parts)
 
 

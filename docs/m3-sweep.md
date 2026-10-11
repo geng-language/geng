@@ -3499,3 +3499,166 @@ on has not been looked for. Registered.
 - **An operator chain nests**, as §SW34.3 had it. Unchanged, and still
   registered.
 - **The stock CLI on core 7.6.0**, above.
+
+## SW36 · The operator chain, 2026-10-11
+
+§SW34.3 and §SW35.3 left an operator chain nested: each `OpAndRhs` held the
+next as its last child, so a chain of n operators was a tree n deep. The kth
+comment of a chain went down k levels and rebuilt each, and every walk over
+the tree — comments, `RenderTree.lower`, rendering — recursed once per
+operator. On node's default stack `geng fmt --show` failed at 2,000 operators,
+with comments or without. §SW30's `operators` and `long-lines` `sum` probes
+overflowed at 4,000.
+
+`InsertExpressions` had rebuilt the nesting on purpose, from a flattened chain,
+"so comment insertion and the comment-bearing fill renderer stay
+byte-identical". So the question was what reads it:
+
+- **Comment placement.** A comment past operator k landed inside the kth
+  `OpAndRhs`, among `[op, operand…, the next OpAndRhs]`. Classification in a
+  chain is `row > chainedRefRow before`, which reads only the siblings before the
+  comment, and those are the same in a flat link. Ownership is the walk down:
+  `childOwnsComment` cannot refuse an `OpAndRhs` that starts at or before the
+  comment except by its rows, and every nested link's rows reached the end of the
+  chain. Insertion redirects a comment only into an `IndentedBlock`,
+  `PipelineStep` or `BodyBlock`, never into an `OpAndRhs`. One fact did depend
+  on the nesting: a non-final link's last child always had a following sibling,
+  the next link, and `blockTailKeepsCommentOutside` reads that.
+- **`RenderTree.lower`'s `sharesRowWithPrevItem`.** For link k+1 it compared
+  with the previous non-comment sibling, which was link k's last operand.
+- **The renderer.** The comment-free layouts and the vertical layout already
+  flattened the chain (`flattenBinopNodes`). Only `binopChainFlow`, a chain with
+  comments that do not break it, composes each level's box around the next.
+  The flags it reads are cached (`subtreeHasComment` is `rnHasComment`).
+
+### SW36.1 · The fixes
+
+All are in `gilramir/gren-format-lib` (`geng` 12aa52e). The same change is on
+its `main` for stock Gren (4a4301b, with a CHANGELOG entry), where 4,000
+commented terms take the CLI 2.2 s where they took 16.5 s on a raised stack.
+
+- **D672 · A `Binop` holds its chain flat:** the first operand's nodes, then one
+  `OpAndRhs [op, operand…]` per operator (`InsertExpressions.buildOpAndRhsChain`).
+  What read the nesting is given its value:
+  - `Comments.insertCommentIntoSubtree`, at a `Binop`, hands a comment past an
+    operator to the link whose operator precedes it when the comment's row is at
+    or before the chain's last row, which is the old walk's answer: each link's
+    rows end before the next link's operator, so every nested link reached the
+    last link's last row. A comment past that stays at the `Binop`, as it did.
+    `insertCommentIntoLevel` carries whether a later link follows, for
+    `hasNoFollowingSibling`.
+  - `RenderTree.lowerChildren` compares a link's row with the previous link's
+    last non-comment child.
+  - `RenderTree.rnNestBinopChain` rebuilds the nested children, from the right
+    with `rnReplaceChildren`, for `binopChainFlow` alone. Each link keeps its
+    flags, and `hasComment` comes out as the nested node's.
+  - `BinopLayout.flattenBinopNodes` reads a flat chain as it stands, and
+    anything else through the nesting as before.
+- **D673 · The parser's left-nested chains are walked in loops.**
+  `InsertExpressions.flattenBinop` and `flattenPipeline` collect the left spine
+  into builders, where they recursed down it and appended each operand to the
+  ones below, and `Compiler.Ast.Compare.compareBinops` compares two chains level
+  by level in a loop. Its first version recursed inside `Result.andThen` and
+  still overflowed; the loop matches the `Result` and calls itself in a branch.
+  The recursion had built its context string at every level, `binop.left`
+  repeated once per level; a context names its depth now, `binop.left*k`.
+  `geng fmt` runs this comparison (`Terminal/Format.geng`).
+- **D674 · Seven folds that grew an array are linear:**
+  - `binopChainIndentedLines`, the lines of a broken chain;
+  - `FlowAssembly.groupBinopByPrecedence` and `binopForceVertical`, the
+    precedence groups;
+  - `BinopLayout.assembleBinopBox`'s segments, and `inlineBinopBox`, which only
+    checked that each group is one line;
+  - `Comments.peelOwnLineTrailingRun`, which split off a node's trailing comments
+    by an `Array.foldr` of `pushFirst`, and takes a search and two slices;
+  - `insertBinops`' operands and a pipeline's steps, by `traverseResult`;
+  - `Comments.movePipelineStepTrailers`' output, into a `Builder`.
+
+  Each showed up once the stack no longer stopped the chain: a 64,000-operator
+  chain spent three quarters of its time in the first three, and a 32,000-step
+  pipeline 55% in the last two.
+
+What is left of the nesting is `binopChainFlow`: a chain on one row with inline
+comments composes a box per level, and overflows at 1,000 terms as it did
+(`Box.renderLineState`, `binopChainFlowItems`).
+
+### SW36.2 · Measured
+
+Through the CLI on node. "Before" is §SW35's library (ee0edf4), and where it
+needed more stack, `--stack-size=30000`; every output is byte-identical to it.
+`plain` is `x` and N terms, `+ k` a line; `binop` puts a `-- ck` above each;
+`sum` is N terms on one row; `pipe` is N `|> add k` steps.
+
+| shape | size | before | now |
+|---|---|---|---|
+| `plain`, `--show` | 2,000 | stack overflow (0.45 s raised) | 0.35 s |
+| `plain`, `--show` | 16,000 | aborts, raised | 1.67 s |
+| `binop`, `--show` | 4,000 | 13.7 s, raised | 0.88 s |
+| `binop`, `--show` | 16,000 | aborts, raised | 5.17 s |
+| `plain`, one pass | 64,000 | | 2.40 s |
+| `sum`, one pass | 32,000 | | 1.29 s |
+| `pipe`, one pass | 16,000 | stack overflow | 0.96 s |
+| `pipe`, one pass | 64,000 | | 3.30 s |
+
+On the way, before D674, `plain` at 64,000 took 28.0 s for one pass, `sum` at
+32,000 4.91 s and `pipe` at 32,000 5.41 s. `lst` and `body` at 16,000 are as §SW35 had them.
+
+`geng fmt --check`, built by the fork, takes 2.5 s on `binop` at 4,000 and 13.2 s
+at 16,000, and says `NOT FORMATTED` of a 4,000-term chain written badly.
+
+The sweep's `operators` and `long-lines` probes for `fmt-node` and `fmt-native`
+against this repository at 4194eb84 with the library at ee0edf4 and this
+section's changes (`results/2026-10-11-4194eb84-sw36-chains.tsv`), at 64,000.
+"Flat" is the first run of this section, with the chain flat and the walks in
+loops but before D674; §SW30 overflowed node's stack at 4,000 on `plus`, `mixed`
+and `sum`, and at 16,000 on `pipe` before D673:
+
+| probe | flat, node | now, node | flat, native | now, native |
+|---|---|---|---|---|
+| `operators` `plus` | 53.1 s | 4.50 s | 49.3 s | 1.47 s |
+| `operators` `mixed` | 34.8 s | 4.32 s | 31.9 s | 1.46 s |
+| `operators` `pipe` | stack overflow at 16,000 | 6.20 s | 69.6 s | 2.07 s |
+| `long-lines` `sum` | 70.7 s | 4.35 s | 66.2 s | 1.43 s |
+
+All four are linear now, and native is faster than node on each. `long-lines`
+`record` (22.4 s on node at 64,000) and `call` (69.3 s) are as they were; they
+are not chains, and are registered below.
+
+One sweep was wrong on the way, and the reason is fixed. The fmt drivers are
+cached under the toolchain's fingerprint, which marked a dirty checkout with a
+bare `+`, so a run after a further edit to the library found the driver of the
+run before and measured that: `pipe` at 64,000 came out at 39.9 s after D674's
+pipeline folds. `sweep.py`'s `git_dirty` now adds a hash of the checkout's
+diff (`ee0edf4486+4bf44939`), and the numbers above are from a driver built
+from the library as this section leaves it.
+
+### SW36.3 · The gates
+
+The library's 392 tests pass. `gen-random.py --diff-against` ee0edf4's CLI finds
+no difference in 20,000 modules; its 18 `break-ignored` findings are §SW34's.
+Since few random modules have long commented chains, a generator of its own
+(chains of 2 to 9 operators of every precedence, operands of every shape, nested
+chains in parentheses, and a `{- -}`, `--` or multi-line comment in any gap, in
+a body, a list, a call argument or a `let`) compared the two CLIs' first pass on
+60,000 modules, 20,000 on each of three builds of this section, the last the
+final one: no difference. `fmt` passes with the fork rebuilt on the library:
+formatting changed no Core.
+
+### SW36.4 · What is left
+
+- **A chain on one row with inline comments still nests when rendered**
+  (`binopChainFlow`): it overflows node's stack at 1,000 terms, as it did.
+  Rendering it flat needs the nested composition of boxes said another way.
+  Registered.
+- **A long call or record on one row is quadratic**: `long-lines` `call` 69.3 s
+  and `record` 22.4 s on node at 64,000. In `call` the profile at 32,000 puts
+  the time in two pushes: the flow's current row in
+  `MakeRenderBox.assembleFlowImpl`, and `compiler-common`'s
+  `Expression.pushStateArg`, which the fork's front end shares. Registered.
+- **Placing a comment copies its container's children**, as §SW35.3 had it. A
+  chain is now one container, so its comments pay it too: 16,000 commented terms
+  spend about half of their time in the collector, on what the copies leave.
+
+`docs/user/performance.md` is a first draft of documentation for people writing
+Geng, drawn from §SW33–§SW36: what made `geng fmt` super-linear, what it cost,
+and what to write instead.
