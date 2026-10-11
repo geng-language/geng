@@ -7423,14 +7423,28 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       slot whose array a full collection found dead.
 - [ ] **The formatter has a cubic and a recursion node's stack cannot hold**
       (§SW30.2 item 12, `gilramir/gren-format-lib`): *the cubic done, D665
-      (§SW33): 1,000 comments 0.53 s in the CLI; what is left is quadratic,
-      8,000 in 23.1 s, and needs the insertion to find its place by position.
+      (§SW33): 1,000 comments 0.53 s in the CLI. The quadratic it left is
+      done too, D666–D668 (§SW34), with a second cubic found on the way, a
+      list whose items each carry a crossing `{- c -}`: 4,000 comments in a
+      body 0.50 s where they took 4.65, and 500 such list items 0.22 s where
+      they took 21.75. Its two remainders are entries of their own, below.
       Left: node's stack, for which the leaning is `geng fmt` on D645's worker
       with its file I/O and exit status.* 1,000 consecutive line
       comments 28.9 s on node, 3.75 s natively, in
       `Formatter.Logical.Comments`; and on node a stack overflow from about
       1,000 deep (`let` chains, nesting, comments) or 4,000 long (operator
       chains).
+- [ ] **Placing a comment rebuilds its parent's cached bounds over all its
+      children** (§SW34.3): tight loops since D667, but still quadratic in
+      one node's comments, at a slope of about 1.9: 4,000 commented list
+      items 1.89 s and 16,000 50.8 s through the CLI. Needs the bounds
+      updated by the insertion, reproducing `lpnReplaceChildren`'s
+      adjustments exactly: a design, not a fix.
+- [ ] **The formatter's operator chain nests one `OpAndRhs` in the next**
+      (§SW34.3): the kth comment of a chain descends k levels, 4,000 in
+      11.6 s, and node runs out of heap at 16,000. The same nesting overflows
+      node's stack at 4,000 operators (§SW30.2 item 12). A flat chain in the
+      logical tree, which the renderer would have to read.
 - [ ] **Rebuilding a module that imports 1,024 modules takes the binary
       1.1 GB** (§SW30.2 item 13), against 231 MB from scratch and stock's
       356 MB at 4,096; at 4,096 it reaches the 4 GB cap. Cause not located.

@@ -3234,3 +3234,138 @@ at 16,000; natively 20.5 s at 16,000 and a timeout at 64,000. `nested`
 still overflows node's stack at 1,000, the remainder §SW33.2 names. The
 rest of the flags are §SW32.1's: `front` past the cap at 4,096,000 lines,
 the memory slopes on `multiline` and on records in `passes` (items 5 and 6).
+
+## SW34 · What D665 left: the formatter's comments, 2026-10-11
+
+D665 left `comments` `line` quadratic, and this section finishes it. Seven
+shapes were timed through the CLI (`gren-format --show`, which formats twice)
+on node: line comments in one body (`body`, the sweep's `comments` `line`); a
+`--` on every item of a list (`lst`) or record (`rec`); a single-line `{- c -}`
+on every item of a list (`lstb`); a `--` before every `let` binding (`let`);
+before every term of an operator chain (`binop`); and a `--` above and beside
+every declaration of a module (`decls`). Each was profiled with
+`node --cpu-prof` and fixed where the profile pointed.
+
+`lstb` turned up a second cubic, worse than D665's: 500 items took 21.8 s and
+1,000 did not finish in 120 s. A single-line `{- c -}` after an item crosses
+the `,` (rule C2), so it holds `LeadsNext`, and `repairTornGapRun` re-classified
+every `LeadsNext` comment of the container on each insertion. Each
+re-classification sliced and folded over all its siblings.
+
+The rest was one cause in several places. Gren computes every `let` binding,
+so `insertCommentIntoSubtree` computed about a dozen tests for every sibling it
+passed, and `classifyCommentKind` folded over every sibling before the comment
+(`refRow`, `chainedRefRow`, `inOpenerRun`) and walked the next item's whole
+subtree (`nextItemBlocksFrontGlue`). That happened whichever branch read them.
+In an operator chain the next item is the rest of the chain.
+
+### SW34.1 · The fixes
+
+All are in `gilramir/gren-format-lib` (`geng` 46fb8f0). The same change, with
+D665's, is on its `main` for stock Gren (a46674a, with a CHANGELOG entry).
+
+- **D666 · A comment is placed by looking only at the siblings near it.** In
+  `Formatter.Logical.Comments`:
+  - The owner search starts at the last sibling that starts at or before the
+    comment; no earlier one can own it. It stops at the owner, and first
+    refuses three kinds of sibling: one with no body, one a later sibling
+    claims, and one that starts after the comment. That last one cannot own
+    the comment either: `commentAfterBracketOpen` needs a recorded opening
+    bracket at or before the comment, and `lpnWithBracketStart`, the only
+    thing that records one, pulls the node's first position back to it.
+  - The insertion point is searched from the end.
+  - `repairTornGapRun` asks only a bracket container, since
+    `classifyCommentKind` answers `LeadsNext` only for one. It asks only the
+    comment run ending at the insertion, the run after it, the item after that
+    and that item's run. A `LeadsNext` comment's role is read from its gap run,
+    the items bounding it and whether anything but comments comes before it,
+    and an item between it and the insertion keeps all of those.
+  - The folds above are functions, read by the branch that needs them, and
+    `gapRunCrossesTogether` searches from each end of the run.
+  - At the top level, `findOrCreateOrigRow`, `tryLeadingGluedAttach` and
+    `coveredByOtherDecl` stop at the first declaration past the comment. The
+    root's children are in source order (`sortOriginalRows`, and a fresh
+    comment row is inserted in order). `findOrCreateOrigRow` slices where it
+    built `after` through the rest of the module, and `findIndexed` stops where
+    it finds.
+- **D667 · `lpnNode` computes a node's cached bounds without a record per
+  child.** The first and last positions and the last bracket are early-exit
+  searches, and the rows are two numeric folds. Each insertion rebuilds its
+  parent, so this cost was paid once for every sibling of every comment.
+- **D668 · `FlowAssembly.pairLeadingComments` finds each comment run once.**
+  Each index's run end and run leader come from one pass in each direction.
+  An item's leading run is walked back over that run alone, where it was a
+  slice and a fold over every item before the item. This was half of `body`'s
+  time at 4,000.
+
+Through the CLI, on a quiet machine (load 1.3):
+
+| shape | size | D665's library | now |
+|---|---|---|---|
+| `body` | 1,000 | 0.47 s | 0.20 s |
+| `body` | 4,000 | 4.65 s | 0.50 s |
+| `body` | 16,000 | | 3.92 s |
+| `lstb` | 500 | 21.75 s | 0.22 s |
+| `lstb` | 16,000 | | 50.3 s |
+| `lst` | 4,000 | 12.22 s | 1.89 s |
+| `lst` | 16,000 | | 50.8 s |
+| `rec` | 4,000 | 14.11 s | 2.11 s |
+| `let` | 4,000 | 13.36 s | 2.25 s |
+| `decls` | 4,000 | 7.50 s | 1.51 s |
+| `decls` | 16,000 | | 8.83 s |
+| `binop` | 4,000 | 25.2 s | 11.6 s |
+
+The library's 392 tests pass on `geng` and 415 on `main`. `gen-random.py
+--diff-against` the D665 CLI found no module formatted differently in 20,000.
+Its 18 `break-ignored` findings are as many as D665's run had, and are the old
+CLI's too, since none came out differently.
+
+On stock Gren (`main` built with `gren` 0.6.6 against core 7.4.2, D665 not on
+it before), 1,000 comments in a body take 0.27 s where they took 29.3, and
+`lstb` at 500 0.37 s where it took 49.7. `decls` at 4,000 is 6.4 s there, 2.4 s
+without its comments, and 22.9 s at 8,000. That part is core 7.4.2's
+`String.Parser.Advanced.findSubString`: it slices off the rest of the file and
+lists every newline in it for each line comment. Upstream fixed it in d90f90d,
+released in core 7.5.0, so no report is needed.
+
+### SW34.2 · The sweep and the gates
+
+`comments` for `fmt-node` and `fmt-native` against this repository at
+57adc90c with the library at 46fb8f0
+(`results/2026-10-11-57adc90c-sw34-comments.tsv`). `bench/native-fmt`'s
+driver formats once:
+
+| `line` | §SW33.4 node | now node | §SW33.4 native | now native |
+|---|---|---|---|---|
+| 1,000 | 0.37 s | 0.108 s | 0.055 s | 0.013 s |
+| 4,000 | 4.63 s | 0.395 s | 0.838 s | 0.122 s |
+| 16,000 | 81.1 s | 3.27 s | 20.5 s | 5.84 s |
+| 64,000 | | timeout | timeout | 4 GB cap at 6.3 s |
+
+On node `line` grows by 8.3 times from 4,000 to 16,000. Natively it grows by
+48 times, and at 16,000 native is slower than node (5.84 s against 3.27) and
+larger (138 MB against 98). At 64,000 it reaches the memory cap in 6.3 s. The
+copies each insertion makes of a long children array are what native pays
+for; that looks like §SW30.2 item 11's remembered slots, which are registered,
+and is not pursued here. `doc` and `nested` are as §SW33.4 had them, `nested`
+still past node's stack at 1,000.
+
+`fmt` (1,362 s, formatting changed no Core) and `fmt-fuzz` (949 s, 4 of 4
+fuzzers) pass with the fork rebuilt on the library. These are the gates a
+formatter change moves, as for D665; nothing else reads the library.
+
+### SW34.3 · What is left
+
+- **Each insertion still rebuilds its parent's bounds over all its children,
+  and copies the array.** Both are tight loops now, so the slope is about 1.9:
+  `lst` 1.89 s at 4,000 and 50.8 s at 16,000. Going lower needs bounds updated
+  by the insertion instead of recomputed. `lpnReplaceChildren`'s adjustments
+  (`lpnBracketNode`, `lpnWithBracketStart`, the elastic close) would have to
+  be reproduced exactly, so that is a design change, not a fix. Registered.
+- **An operator chain nests**: `OpAndRhs` holds the next `OpAndRhs`, so the
+  kth comment descends k levels and each level is rebuilt. That is 11.6 s at
+  4,000, and node runs out of its 2 GB heap at 16,000. It is the same nesting
+  behind §SW30's stack overflow on `operators`. A flat chain in the logical
+  tree is the fix, and it touches the renderer. Registered.
+- `let` without comments is still quadratic (3.84 s at 4,000), §SW30's `let`
+  `wide`, registered there.
