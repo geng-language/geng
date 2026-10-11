@@ -278,79 +278,83 @@ safeChar c acc =
 
 
 {-| A Geng `String` is a UTF-8 binary (§Z2), and this is one written as Erlang
-source, as a run of segments: printable ASCII goes through as a quoted run,
-and every other character is its codepoint with `/utf8` on it, which is the
-binary syntax's own encoder. So `"café"` is `<<"caf", 233/utf8>>`, the emitted
-file is ASCII whatever the string holds, and a combining mark, an astral-plane
-character and a NUL all survive it.
+source: one quoted segment of its UTF-8 bytes. Printable ASCII goes through as
+itself, `"` and `\` escaped, and every other byte is a three-digit octal
+escape, which cannot run into the character after it. A segment with no type
+is bytes, so `"café"` is `<<"caf\303\251">>`, the emitted file is ASCII
+whatever the string holds, and a combining mark, an astral-plane character and
+a NUL all survive it.
 
 **It was `\x{…}` escapes inside one quoted string, and that does not
 compile.** Erlang's *scanner* refuses a `\x{…}` naming a noncharacter --
 `\x{FFFE}` is `illegal character` -- and a `\x{0}` runs the string on past its
 closing quote, both of which `accept/string-literal-codepoints` found the day
-the backend first reached it. An integer segment is not scanned as a character
-at all, so none of those rules apply to it, and `16#10FFFF/utf8` is as ordinary
-as `65/utf8`.
+the backend first reached it. An octal escape names a byte, never a
+codepoint, so none of those rules apply to it: `\357\277\276` is U+FFFE's
+three bytes and `\000` a NUL, as erlc 28 reads them.
+
+**Then it was a segment for each character outside printable ASCII**,
+`16#A/utf8`, which erlc holds as a node of its own: 256,000 newlines, each
+between two `"x"`s, took it 1.37 GB and 2.36 s, where one quoted segment
+takes 295 MB and 0.56 s (geng-lang `m3-sweep.md` §SW33).
 -}
 binary : String -> String
 binary text =
-    let
-        segments =
-            String.foldl binaryChar { out = Builder.empty 0, run = "" } text
-                |> flushRun
-                |> .out
-                |> Builder.toArray
-    in
-    if Array.length segments == 0 then
+    if text == "" then
         "<<>>"
 
     else
-        "<<" ++ String.join ", " segments ++ ">>"
+        "<<\""
+            ++ (String.foldl binaryChar (Builder.empty (String.count text)) text
+                    |> Builder.toArray
+                    |> String.join ""
+               )
+            ++ "\">>"
 
 
-{-| The run being gathered is printable ASCII and nothing else, so a character
-outside it closes the run and writes itself. `"` and `\` stay inside a run,
-escaped, because they are the only two an Erlang string has rules about. The
-segments go into a builder: pushed onto an array, each copied the ones before
-it, so a literal of n escapes cost n² (geng-lang `m3-sweep.md` D648).
+{-| One character's bytes, as `binary` writes them. The pieces go into a
+builder: pushed onto an array, each copied the ones before it, so a literal of
+n characters cost n² (geng-lang `m3-sweep.md` D648).
 -}
-binaryChar : Char -> { out : Builder String, run : String } -> { out : Builder String, run : String }
-binaryChar c acc =
+binaryChar : Char -> Builder String -> Builder String
+binaryChar c out =
     let
         code =
             Char.toCode c
     in
     if c == '\\' then
-        { acc | run = acc.run ++ "\\\\" }
+        Builder.pushLast "\\\\" out
 
     else if c == '"' then
-        { acc | run = acc.run ++ "\\\"" }
+        Builder.pushLast "\\\"" out
 
     else if code >= 0x20 && code < 0x7F then
-        { acc | run = acc.run ++ String.fromChar c }
+        Builder.pushLast (String.fromChar c) out
 
     else
-        let
-            flushed =
-                flushRun acc
-        in
-        { flushed | out = Builder.pushLast (hexInt code ++ "/utf8") flushed.out }
+        Builder.pushLast (String.join "" (Array.map octalByte (utf8Bytes code))) out
 
 
-flushRun : { out : Builder String, run : String } -> { out : Builder String, run : String }
-flushRun acc =
-    if acc.run == "" then
-        acc
+{-| A codepoint's UTF-8 encoding. -}
+utf8Bytes : Int -> Array Int
+utf8Bytes code =
+    if code < 0x80 then
+        [ code ]
+
+    else if code < 0x800 then
+        [ 0xC0 + code // 64, 0x80 + modBy 64 code ]
+
+    else if code < 0x10000 then
+        [ 0xE0 + code // 4096, 0x80 + modBy 64 (code // 64), 0x80 + modBy 64 code ]
 
     else
-        { out = Builder.pushLast ("\"" ++ acc.run ++ "\"") acc.out, run = "" }
+        [ 0xF0 + code // 262144, 0x80 + modBy 64 (code // 4096), 0x80 + modBy 64 (code // 64), 0x80 + modBy 64 code ]
 
 
-{-| A codepoint as an Erlang integer, in hexadecimal, which is how a reader of
-the emitted file will want to check it against a table. -}
-hexInt : Int -> String
-hexInt code =
-    "16#" ++ hex code
+{-| A byte as an Erlang string's octal escape, always three digits. -}
+octalByte : Int -> String
+octalByte b =
+    "\\" ++ String.fromInt (b // 64) ++ String.fromInt (modBy 8 (b // 8)) ++ String.fromInt (modBy 8 b)
 
 
 {-| A `Char` is its codepoint (C8), so a character literal is an integer and

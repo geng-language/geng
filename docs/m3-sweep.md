@@ -3091,3 +3091,103 @@ Asked in the session that ran this, all 2026-10-10:
 Item 3's investigations, which Gilbert asked for in full: items 5, 6 and 13
 on a profiled compiler, 9, 11 and 12, and §SW32.1's three remainders and
 erlc's segments.
+
+## SW33 · Item 3's investigations: §SW32.1's remainders, item 9 and item 12, 2026-10-10
+
+Each remainder §SW32.1 registered was located by a CPU profile of the backend's
+worker (`node --cpu-prof`, which profiles a `Worker` into a file of its own)
+and fixed where the profile pointed. Items 9 and 12 were measured the same way.
+Every fix keeps its output: the `.erl` and the C are byte for byte the old
+compiler's where the form did not change, and the formatter's output is the
+old library's on every module tried.
+
+### SW33.1 · The fixes
+
+- **D661 · The BEAM backend's `collect` builds into a `Builder`.**
+  `Geng.Beam.Emit.collect` and `Geng.Beam.Build.collect`, which turn an array
+  of `Result`s into a `Result` of an array, did an `Array.pushLast` for each
+  element: quadratic, in every literal's elements and every module's
+  definitions. A `Builder` of the input's length: the backend worker at
+  `literal-items` `int` 64,000 takes 1.33 s where it took 9.46. The `.erl` is
+  the old compiler's.
+- **D662 · The C printer's string-literal table and extern list build into a
+  `Builder`.** `Geng.C.Print` folded `Dict` of a program's string literals into
+  an array with `Array.pushLast`, so 64,000 distinct literals were quadratic
+  where 64,000 `Int`s were not: the backend worker at `literal-items` `string`
+  64,000 takes 2.30 s where it took 10.50. The C is the old compiler's.
+- **D663 · `Erl.binary` writes a literal as one quoted segment.** Every byte
+  outside printable ASCII is a three-digit octal escape of its UTF-8, `"` and
+  `\` are escaped, and a segment with no type is bytes, so a NUL, U+FFFE and
+  U+10FFFF all go through, where `\x{…}` did not (the scanner refuses a
+  noncharacter's) and per-character `16#A/utf8` segments cost erlc a node
+  each. At 256,000 newlines erlc took 1.37 GB and 2.36 s; it takes 295 MB and
+  0.56 s. One segment is linear in erlc, about 400 bytes for each source
+  character, erlc's own: 64,000 characters 0.22 s and 122 MB, 1,024,000
+  2.75 s and 829 MB, 4,096,000 10.05 s and 3.22 GB. That is the BEAM's limit
+  now. `./harness/run.py -t geng-beam -f string`: 17 case-runs, all pass.
+- **D664 · An array literal of constants is a table and a loop in C** (item 9).
+  An array literal of at least sixteen items, each a constant or a record or
+  constructor of constants and all of one form, is written as a block-scope
+  `static … const` table of the constants and a loop that makes each item from
+  its row, where it was one store a line. The items are still allocated at run
+  time, so the collector and the in-place passes see what they did; only the
+  C's size changes. For the 16,000-record probe's C, clang at `-O2` took
+  55.2 s and 693 MB; the table form takes 0.60 s and 176 MB, and the whole
+  native build 14.2 s and 519 MB. The program answers 128,020,800, the
+  answer worked out independently. Fewer than sixteen items, or any item
+  that is not a constant, is written as it was.
+- **D665 · The formatter inserts a comment in time linear in its siblings**
+  (item 12, `gilramir/gren-format-lib`). In
+  `Formatter.Logical.Comments.insertCommentIntoSubtree`, each child the walk
+  passed asked whether any later sibling started at or before the comment,
+  a fold over all of them: quadratic in the children for one comment, and
+  cubic in the comments of one body, since each is a child by the time the
+  next comes. The last sibling starting at or before the comment is now found
+  once, and a later sibling claims a child exactly when its index is past it.
+  The walk also rebuilt the children with an `Array.pushLast` each, and
+  `splitAt` did the same; the walk now replaces the one child that owns the
+  comment with `Array.set`, and `splitAt` is two slices. The CLI, which
+  formats twice to check its output:
+
+  | line comments | before | after |
+  |---|---|---|
+  | 1,000 | 65.3 s | 0.53 s |
+  | 2,000 | | 1.47 s |
+  | 4,000 | | 5.42 s |
+  | 8,000 | | 23.1 s |
+
+  (Both columns were measured with gates running, the 65.3 s worst; §SW30
+  measured 28.9 s through `bench/native-fmt`'s driver, which formats once, on
+  a quiet machine.) What is left is quadratic: each comment's insertion still
+  visits every sibling once, and going below that needs the insertion to find
+  its place by position, a restructuring rather than a fix. The library's 392
+  tests pass, and `gen-random.py --diff-against` with the old library's CLI
+  found no difference in 20,000 modules, run once on each step (its 18
+  `break-ignored` findings are the same seeds in both runs, and the old CLI's,
+  since every module came out the same).
+
+  `bench/sweep`'s toolchain fingerprint now names `compiler-common` and
+  `gren-format-lib` too: the formatter it builds keyed only on their paths,
+  and would have stayed the old library's after this.
+
+### SW33.2 · What is left of item 3
+
+- **Item 12's other half**, node's stack: `geng fmt` overflows at about 1,000
+  deep on node. Leaning: the whole command on D645's worker, its file I/O,
+  output and exit status with it.
+- **The formatter's comments, quadratic** (above).
+- **Items 5, 6 and 13** on a profiled build of the compiler, and **item 11**'s
+  design.
+
+### SW33.3 · The gates
+
+All twelve pass. The eleven a non-syntax change needs ran over D661–D663
+(6,555 s; `run` 2,937 case-runs, 44 diverges, as in §SW31.11). `run`,
+`native`, `cache` and `embed` ran again over D664: all pass but one `run`
+point, `accept/string-promoted` under `geng-c-gc`, which timed out with the
+machine loaded by the formatter's fuzzing and passed run alone (200 s with its
+build, against a 180 s limit on the program). None of its array literals
+reaches sixteen items and D662's C is byte for byte the old, so its C is
+unchanged; it is near its limit under GC stress, which is worth knowing.
+`fmt` and `fmt-fuzz` ran over D665 with the fork rebuilt on the library.
+Nothing moved: no case's Core changed, and core-golden passed over D661–D663.

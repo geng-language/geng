@@ -47,6 +47,7 @@ so that the two backends make the same program out of the same Core.
 
 -}
 
+import Array.Builder
 import Bytes
 import Dict exposing (Dict)
 import Float32
@@ -3039,7 +3040,7 @@ patternLiteral lit =
 
 
 collect : Array (Result String a) -> Result String (Array a)
-collect =
+collect results =
     Array.foldl
         (\next acc ->
             when acc is
@@ -3052,6 +3053,8 @@ collect =
                             Err e
 
                         Ok value ->
-                            Ok (Array.pushLast value kept)
+                            Ok (Array.Builder.pushLast value kept)
         )
-        (Ok [])
+        (Ok (Array.Builder.empty (Array.length results)))
+        results
+        |> Result.map Array.Builder.toArray

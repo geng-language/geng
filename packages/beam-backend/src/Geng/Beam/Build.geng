@@ -26,6 +26,7 @@ whoever called.
 
 -}
 
+import Array.Builder
 import Bytes exposing (Bytes)
 import Dict exposing (Dict)
 import Geng.Beam.Emit as Emit
@@ -176,7 +177,7 @@ root r =
 
 
 collect : Array (Result String a) -> Result String (Array a)
-collect =
+collect results =
     Array.foldl
         (\next acc ->
             when acc is
@@ -189,9 +190,11 @@ collect =
                             Err e
 
                         Ok value ->
-                            Ok (Array.pushLast value kept)
+                            Ok (Array.Builder.pushLast value kept)
         )
-        (Ok [])
+        (Ok (Array.Builder.empty (Array.length results)))
+        results
+        |> Result.map Array.Builder.toArray
 
 
 {-| The Erlang functions a linked program's `erlang` rows call

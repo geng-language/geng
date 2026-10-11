@@ -7386,21 +7386,27 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       in its per-field state.
       *Measured 2026-10-10 (§SW32.1): `int` at 64,000 is 0.65 s natively
       where it was 16.7. Two remainders are entries of their own, below.*
-- [ ] **The BEAM backend is super-linear on a 64,000-element literal**
-      (§SW32.1): `beam.backend` 0.16–0.47 s net at 16,000 and 8.1–9.5 s at
+- [x] **The BEAM backend is super-linear on a 64,000-element literal**
+      (§SW32.1): *done, D661 (§SW33): `collect` pushed one element at a
+      time; a `Builder`, 1.33 s where it was 9.46.* `beam.backend` 0.16–0.47 s net at 16,000 and 8.1–9.5 s at
       64,000, for `int`, `string` and `record` alike, with D647's reader. In
       the BEAM backend's own part. Not profiled.
-- [ ] **The native backend is super-linear on a literal of 64,000 strings**
-      (§SW32.1): `native.backend` 0.40 s at 16,000 and 8.97 s at 64,000,
+- [x] **The native backend is super-linear on a literal of 64,000 strings**
+      (§SW32.1): *done, D662 (§SW33): the printer's string table pushed one
+      literal at a time; a `Builder`, 2.30 s where it was 10.50.* `native.backend` 0.40 s at 16,000 and 8.97 s at 64,000,
       where 64,000 `Int`s take 0.65 s. Not profiled.
-- [ ] **erlc takes about 7 KB for each character outside printable ASCII in
-      a string literal** (§SW32.1): `Erl.binary` writes each as a segment of
+- [x] **erlc takes about 7 KB for each character outside printable ASCII in
+      a string literal** (§SW32.1): *done, D663 (§SW33): one quoted segment,
+      octal escapes; 256,000 newlines 295 MB where they took 1.37 GB. erlc is
+      linear now, about 400 bytes a source character, its own cost.* `Erl.binary` writes each as a segment of
       its own (`16#A/utf8`), so 256,000 lines take erlc 1.73 GB and the BEAM
       reaches the 4 GB cap at 1,024,000 lines and 4,096,000 escapes. Fix: the
       characters inside the quoted segment, as `\n` and octal escapes of
       their UTF-8 bytes.
-- [ ] **clang is super-linear on a large array of record literals**
-      (§SW30.2 item 9): 52.2 s at 16,000 records, 6.4 s at 4,000. Leaning:
+- [x] **clang is super-linear on a large array of record literals**
+      (§SW30.2 item 9): *done, D664 (§SW33): a table of the constants and a
+      loop, allocated at run time as before; 16,000 records' C 0.60 s and
+      176 MB where it took 55.2 s and 693 MB.* 52.2 s at 16,000 records, 6.4 s at 4,000. Leaning:
       a literal of constants emitted as static data. Not investigated.
       *2026-10-10 (§SW32.1): strings as well, clang 22.2 s and 2.27 GB at
       64,000.*
@@ -7416,7 +7422,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       object in place, which D600 set aside for its leak, or dropping a
       slot whose array a full collection found dead.
 - [ ] **The formatter has a cubic and a recursion node's stack cannot hold**
-      (§SW30.2 item 12, `gilramir/gren-format-lib`): 1,000 consecutive line
+      (§SW30.2 item 12, `gilramir/gren-format-lib`): *the cubic done, D665
+      (§SW33): 1,000 comments 0.53 s in the CLI; what is left is quadratic,
+      8,000 in 23.1 s, and needs the insertion to find its place by position.
+      Left: node's stack, for which the leaning is `geng fmt` on D645's worker
+      with its file I/O and exit status.* 1,000 consecutive line
       comments 28.9 s on node, 3.75 s natively, in
       `Formatter.Logical.Comments`; and on node a stack overflow from about
       1,000 deep (`let` chains, nesting, comments) or 4,000 long (operator

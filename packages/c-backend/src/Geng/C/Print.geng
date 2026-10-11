@@ -456,16 +456,17 @@ program options low =
                         when Array.first (Dict.values sigs) is
                             Just sig ->
                                 if Set.member symbol found.tasks then
-                                    Array.pushLast (row symbol sig) acc
+                                    Builder.pushLast (row symbol sig) acc
 
                                 else
-                                    Array.pushLast ("extern " ++ ctype sig.result ++ " " ++ symbol ++ "(" ++ params (Array.map ctype sig.args) ++ ");\n") acc
+                                    Builder.pushLast ("extern " ++ ctype sig.result ++ " " ++ symbol ++ "(" ++ params (Array.map ctype sig.args) ++ ");\n") acc
 
                             Nothing ->
                                 acc
                     )
-                    []
+                    (Builder.empty (Dict.count found.externs))
                     found.externs
+                    |> Builder.toArray
                 )
             , "\n/* string literals: static, since a String's bytes are never written (§NA22) */\n"
             , String.join ""
@@ -475,7 +476,7 @@ program options low =
                             bytes =
                                 utf8 text
                         in
-                        Array.pushLast
+                        Builder.pushLast
                             ("static uint8_t geng_sd_"
                                 ++ String.fromInt i
                                 ++ "[] = "
@@ -490,8 +491,9 @@ program options low =
                             )
                             acc
                     )
-                    []
+                    (Builder.empty (Dict.count strings))
                     strings
+                    |> Builder.toArray
                 )
             , "\n/* records */\n"
             , String.join "" (Array.map recordStruct (Dict.values found.records))
@@ -1915,30 +1917,44 @@ stmt ctx ind dest expr =
 
         Low.XArray a ->
             let
-                items =
-                    Array.map (value ctx ind) a.items
-
                 temp =
                     "geng_a_" ++ a.id
-            in
-            String.join "" (Array.map .pre items)
-                ++ ind
-                ++ "void *"
-                ++ temp
-                ++ " = geng_array_alloc("
-                ++ String.fromInt (Array.length a.items)
-                ++ ", sizeof("
-                ++ ctype a.shape
-                ++ "), "
-                ++ (if a.shape == Low.P then
-                        "0"
 
-                    else
-                        "1"
-                   )
-                ++ ");\n"
-                ++ String.join "" (Array.indexedMap (\i v -> ind ++ "((" ++ ctype a.shape ++ " *) geng_array_items(" ++ temp ++ "))[" ++ String.fromInt i ++ "] = " ++ v.v ++ ";\n") items)
-                ++ put ind dest temp
+                alloc =
+                    ind
+                        ++ "void *"
+                        ++ temp
+                        ++ " = geng_array_alloc("
+                        ++ String.fromInt (Array.length a.items)
+                        ++ ", sizeof("
+                        ++ ctype a.shape
+                        ++ "), "
+                        ++ (if a.shape == Low.P then
+                                "0"
+
+                            else
+                                "1"
+                           )
+                        ++ ");\n"
+
+                slot i =
+                    "((" ++ ctype a.shape ++ " *) geng_array_items(" ++ temp ++ "))[" ++ i ++ "]"
+            in
+            when constantTable a.items is
+                Just table ->
+                    alloc
+                        ++ literalTable ctx ind a.id slot table
+                        ++ put ind dest temp
+
+                Nothing ->
+                    let
+                        items =
+                            Array.map (value ctx ind) a.items
+                    in
+                    String.join "" (Array.map .pre items)
+                        ++ alloc
+                        ++ String.join "" (Array.indexedMap (\i v -> ind ++ slot (String.fromInt i) ++ " = " ++ v.v ++ ";\n") items)
+                        ++ put ind dest temp
 
         _ ->
             let
@@ -1946,6 +1962,144 @@ stmt ctx ind dest expr =
                     value ctx ind expr
             in
             v.pre ++ put ind dest v.v
+
+
+{-| An array literal of at least sixteen items, each of them a constant or one
+record or constructor of constants, all of one form: a table of their constants
+and the function that makes an item from a row, `Nothing` for an item that is
+its row's one constant. Written as it is, one store per item, 16,000 records
+took clang 55 s and 690 MB at `-O2`; as a table and a loop, 0.6 s and 180 MB
+(`docs/m3-sweep.md` §SW33, D664).
+-}
+constantTable : Array Low.Expr -> Maybe { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) }
+constantTable items =
+    let
+        unwrap expr =
+            when expr is
+                Low.XAt a ->
+                    unwrap a.body
+
+                _ ->
+                    expr
+
+        constant expr =
+            when unwrap expr is
+                Low.XLit l ->
+                    l.shape /= Low.S
+
+                Low.XStaticData _ ->
+                    True
+
+                _ ->
+                    False
+
+        form expr =
+            let
+                item =
+                    unwrap expr
+            in
+            when item is
+                Low.XRecord r ->
+                    { maker = Just ("geng_new_" ++ Low.recordName r.layout), leaves = r.fields }
+
+                Low.XData d ->
+                    { maker = Just ("geng_new_" ++ ctorStruct d.ctor), leaves = d.args }
+
+                _ ->
+                    { maker = Nothing, leaves = [ item ] }
+
+        forms =
+            Array.map form items
+    in
+    when Array.first forms is
+        Just first ->
+            let
+                shapes =
+                    Array.map Low.shapeOfExpr first.leaves
+
+                fits f =
+                    f.maker == first.maker
+                        && Array.map Low.shapeOfExpr f.leaves == shapes
+                        && Array.all constant f.leaves
+            in
+            if Array.length items >= 16 && not (Array.isEmpty shapes) && Array.all fits forms then
+                Just { maker = first.maker, shapes = shapes, rows = Array.map (\f -> Array.map unwrap f.leaves) forms }
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| `constantTable`'s table, as a block-scope constant array the items
+are made from in a loop. Every constant prints as a C constant expression, a
+string literal and a static object as their addresses.
+-}
+literalTable : Ctx -> String -> String -> (String -> String) -> { maker : Maybe String, shapes : Array Low.Shape, rows : Array (Array Low.Expr) } -> String
+literalTable ctx ind id slot table =
+    let
+        name =
+            "geng_lit_" ++ id
+
+        index =
+            "geng_li_" ++ id
+
+        constant expr =
+            (value ctx ind expr).v
+
+        column i =
+            "c" ++ String.fromInt i
+
+        rowType =
+            when table.maker is
+                Just _ ->
+                    "struct { " ++ String.join "" (Array.indexedMap (\i s -> decl s (column i) ++ "; ") table.shapes) ++ "}"
+
+                Nothing ->
+                    String.join "" (Array.map ctype table.shapes)
+
+        initialiser cells =
+            when table.maker is
+                Just _ ->
+                    "{ " ++ params (Array.map constant cells) ++ " }"
+
+                Nothing ->
+                    params (Array.map constant cells)
+
+        item =
+            when table.maker is
+                Just make ->
+                    make ++ "(" ++ params (Array.indexedMap (\i _ -> name ++ "[" ++ index ++ "]." ++ column i) table.shapes) ++ ")"
+
+                Nothing ->
+                    name ++ "[" ++ index ++ "]"
+    in
+    ind
+        ++ "static "
+        ++ rowType
+        ++ " const "
+        ++ name
+        ++ "["
+        ++ String.fromInt (Array.length table.rows)
+        ++ "] = {\n"
+        ++ String.join "" (Array.map (\cells -> ind ++ "    " ++ initialiser cells ++ ",\n") table.rows)
+        ++ ind
+        ++ "};\n"
+        ++ ind
+        ++ "for (int32_t "
+        ++ index
+        ++ " = 0; "
+        ++ index
+        ++ " < "
+        ++ String.fromInt (Array.length table.rows)
+        ++ "; "
+        ++ index
+        ++ "++) "
+        ++ slot index
+        ++ " = "
+        ++ item
+        ++ ";\n"
 
 
 {-| Whether an expression prints as a C expression with nothing before it. -}

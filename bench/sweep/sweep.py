@@ -329,9 +329,17 @@ def git_dirty(where: Path) -> bool:
 
 def toolchain() -> str:
     """What a build depends on beyond its own source: the fork and this
-    repository (whose `packages/` the fork builds with), and `core`."""
+    repository (whose `packages/` the fork builds with), `core`, and the
+    formatter's two packages, which `bench/native-fmt` and the fork's `geng
+    fmt` build from (a library fix left a stale formatter otherwise, §SW33)."""
     parts = []
-    for where in (REPO / "vendor" / "gren-lang" / "compiler", REPO, REPO / "vendor" / "gren-lang" / "core"):
+    for where in (
+        REPO / "vendor" / "gren-lang" / "compiler",
+        REPO,
+        REPO / "vendor" / "gren-lang" / "core",
+        REPO / "vendor" / "gren-lang" / "compiler-common",
+        REPO / "vendor" / "gilramir" / "gren-format-lib",
+    ):
         parts.append(git_head(where) + ("+" if git_dirty(where) else ""))
     return " ".join(parts)
 
