@@ -3191,3 +3191,46 @@ reaches sixteen items and D662's C is byte for byte the old, so its C is
 unchanged; it is near its limit under GC stress, which is worth knowing.
 `fmt` and `fmt-fuzz` ran over D665 with the fork rebuilt on the library.
 Nothing moved: no case's Core changed, and core-golden passed over D661–D663.
+
+### SW33.4 · The sweep
+
+`strings` and `literal-items` for `front`, `passes`, `js`, `native` and
+`beam`, and `comments` for `fmt-node` and `fmt-native`, against this
+repository at 9ac0b784 (`results/2026-10-10-9ac0b784-sw33.tsv`,
+`…-sw33-comments.tsv`). No mismatch. Every `regression` flag is a point
+below 0.25 s. Against §SW32.1's run:
+
+| point | §SW32.1 | now |
+|---|---|---|
+| `literal-items` `int` 64,000, `beam.backend` | 8.11 s | 0.43 s |
+| `literal-items` `string` 64,000, `beam.backend` | 8.10 s | 0.52 s |
+| `literal-items` `record` 64,000, `beam.backend` | 9.47 s | 1.61 s |
+| `literal-items` `string` 64,000, `native.backend` | 8.97 s | 1.03 s |
+| `literal-items` `string` 64,000, `native.cc` | 22.2 s, 2.21 GB | 1.67 s, 341 MB |
+| `literal-items` `int` 64,000, `native.cc` | 6.14 s, 728 MB | 0.03 s, 138 MB |
+| `literal-items` `record` 16,000, `native.cc` | 51.0 s, 675 MB | 0.47 s, 174 MB |
+| `literal-items` `record` 64,000, `native.cc` | (not reached) | 1.98 s, 366 MB |
+| `strings` `escapes` 1,024,000, `beam.erlc` | 4.74 s, 2.21 GB | 3.57 s, 896 MB |
+| `strings` `escapes` 4,096,000, `beam` | cap | 30.3 s, 3.11 GB |
+| `strings` `multiline` 256,000, `beam.erlc` | 3.88 s, 1.69 GB | 6.75 s, 1.08 GB |
+| `strings` `multiline` 1,024,000, `beam` | cap | 35.4 s, 3.90 GB |
+| `comments` `line` 1,000, `fmt-node` | 28.9 s (§SW30) | 0.37 s |
+| `comments` `line` 1,000, `fmt-native` | 3.75 s (§SW30) | 0.055 s |
+| `comments` `line` 16,000, `fmt-node` / `fmt-native` | (not reached) | 81.1 s / 20.5 s |
+
+**D663 traded erlc's time for its memory on `multiline`.** `escapes` is
+better on both, but at 256,000 lines erlc takes 1.08 GB where it took 1.69
+and 6.75 s where it took 3.88. One quoted segment of about 3 million source characters
+costs erlc more time a character than many short segments of a few each
+cost it, and less memory; `long`, one line of 4,096,000 characters with
+nothing to escape, takes 5.4 s in both runs. Memory is what stopped the
+BEAM: `multiline` at 1,024,000 and `escapes` at 4,096,000 now build under the
+4 GB cap, where both reached it. Not pursued further: a literal of
+millions of characters is the sweep's, and splitting one into segments of a
+few kilobytes would be the way to win back the time if one turns up.
+
+**`comments` `line` is quadratic now**, slope 1.86 then 2.07 on node, 81 s
+at 16,000; natively 20.5 s at 16,000 and a timeout at 64,000. `nested`
+still overflows node's stack at 1,000, the remainder §SW33.2 names. The
+rest of the flags are §SW32.1's: `front` past the cap at 4,096,000 lines,
+the memory slopes on `multiline` and on records in `passes` (items 5 and 6).
