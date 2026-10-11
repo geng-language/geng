@@ -7428,23 +7428,33 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       list whose items each carry a crossing `{- c -}`: 4,000 comments in a
       body 0.50 s where they took 4.65, and 500 such list items 0.22 s where
       they took 21.75. Its two remainders are entries of their own, below.
+      §SW30's `let` `wide` quadratic is done, D669 (§SW35): 16,000
+      definitions 3.80 s where they took 7.53.
       Left: node's stack, for which the leaning is `geng fmt` on D645's worker
       with its file I/O and exit status.* 1,000 consecutive line
       comments 28.9 s on node, 3.75 s natively, in
       `Formatter.Logical.Comments`; and on node a stack overflow from about
       1,000 deep (`let` chains, nesting, comments) or 4,000 long (operator
       chains).
-- [ ] **Placing a comment rebuilds its parent's cached bounds over all its
-      children** (§SW34.3): tight loops since D667, but still quadratic in
-      one node's comments, at a slope of about 1.9: 4,000 commented list
-      items 1.89 s and 16,000 50.8 s through the CLI. Needs the bounds
-      updated by the insertion, reproducing `lpnReplaceChildren`'s
-      adjustments exactly: a design, not a fix.
+- [ ] **Placing a comment copies its parent's children** (§SW34.3,
+      §SW35.3): *the bounds done, D670 and D671 (§SW35): updated from the
+      child that changed, and the owner and insertion point found by
+      bisection; 16,000 commented list items 18.4 s where they took 52.6.*
+      What is left is the copy: each insertion appends and slices a children
+      array that holds every item and every comment placed so far, 69% of
+      `lst` at 16,000. Placing a container's comments in one pass would remove
+      it, and needs a design.
 - [ ] **The formatter's operator chain nests one `OpAndRhs` in the next**
       (§SW34.3): the kth comment of a chain descends k levels, 4,000 in
       11.6 s, and node runs out of heap at 16,000. The same nesting overflows
       node's stack at 4,000 operators (§SW30.2 item 12). A flat chain in the
       logical tree, which the renderer would have to read.
+- [ ] **The stock `gren-format` CLI does not work on core 7.5.0 or 7.6.0**
+      (§SW35.2): it pins 7.4.2, whose `findSubString` makes line comments
+      quadratic (§SW34.1). On 7.5.0 it exits 0 and prints nothing; on 7.6.0
+      15 of its 93 tests fail, `--remove-unused-imports` keeping an unused
+      import with a comment above it. Next step: find which of 7.5.0's
+      changes it trips on, then a fix in the CLI or a report upstream.
 - [ ] **Rebuilding a module that imports 1,024 modules takes the binary
       1.1 GB** (§SW30.2 item 13), against 231 MB from scratch and stock's
       356 MB at 4,096; at 4,096 it reaches the 4 GB cap. Cause not located.

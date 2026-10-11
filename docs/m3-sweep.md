@@ -3369,3 +3369,133 @@ formatter change moves, as for D665; nothing else reads the library.
   tree is the fix, and it touches the renderer. Registered.
 - `let` without comments is still quadratic (3.84 s at 4,000), §SW30's `let`
   `wide`, registered there.
+
+## SW35 · §SW34.3's remainders, 2026-10-11
+
+§SW34.3 left three things: each comment rebuilt its parent's bounds, an
+operator chain nests, and `let` without comments was quadratic. This section
+fixes the first and the third. The second is a design change in the logical
+tree and the renderer, and stays registered.
+
+All timings are through the CLI (`gren-format --show`, which formats twice) on
+node, against the CLI built from 46fb8f0, §SW34's library. Every output below is
+byte-identical to that CLI's. The shapes are §SW34's, plus `letplain`: one
+`let` of N definitions, each the last plus one, with no comments, as §SW30's
+`let` `wide`.
+
+### SW35.1 · The fixes
+
+All are in `gilramir/gren-format-lib` (`geng` ee0edf4). The same change is on
+its `main` for stock Gren (bc7c9d6, with a CHANGELOG entry).
+
+- **D669 · `MakeRenderBox.assembleFlowImpl` keeps its finished rows in a
+  `Builder`.** Each row was pushed onto an `Array`, which copies it, so a flow
+  of many rows was quadratic: 41% of `letplain` at 16,000. The last row is held
+  apart, since a glue replaces it, and the height of the rows before it is
+  kept as a sum, which only a measuring pass asks for.
+
+  §SW34.3 gave `letplain` 3.84 s at 4,000. 46fb8f0 takes 1.13 s on it. The
+  3.84 s could not be reproduced and should not be compared against.
+- **D670 · A comment's container updates its bounds from the child that
+  changed.** `LogicalPrintingTree.lpnReplaceChildrenGrown` takes the old node,
+  the children removed, the children added and the new children:
+  - The row range is the old one widened by what was added. This holds only
+    when every removed child's range lies inside the added range. A comment
+    placed into a child only makes that child grow, so this is the usual case.
+  - The bracket end stays the old one. This holds when the node had a bracket
+    end, or when neither the node nor anything added or removed has one.
+  - The first and last positions come from the same early-exit searches
+    `lpnNode` uses. `pullBackToBracketStart` is `lpnWithBracketStart`'s rule,
+    shared by both.
+
+  In every other case it calls `lpnReplaceChildren`, and its doc comment
+  argues that both give the same node. A node of 16 children or fewer is
+  always rebuilt by `lpnReplaceChildren`. On an operator chain, which nests
+  one two-child node in the next, the record update and the tests made `binop`
+  60% slower than the rebuild (21.6 s against 13.2 at 4,000).
+- **D671 · The owner and the insertion point are found by bisection.** The
+  owner is the last child starting at or before the comment. The insertion
+  point is the last child ending at or before it. Both were searches from the
+  end, and once D670 had made the bounds cheap they were 55% of `lst`.
+  `Comments.lastIndexAtOrBefore` bisects the children, walking back over a
+  child with no position. Below 17 children, or when the children are not in
+  source order, it searches from the end as before.
+
+  Every container's children are in source order but one. An elided token
+  takes its neighbour's position (`mkZeroWidthText`), but an `import`'s `as`
+  and alias take the end of the whole import (`MakeLogical`), past its
+  `exposing` list. `childrenInSourceOrder` therefore answers false for an
+  `OriginalRows`, the shape of every declaration header.
+
+  This was found by a build that ran both the bisection and the old search and
+  marked every comment where they disagreed. It disagreed in one place:
+  `TrickyComments`'s `import Dict as D exposing {- … -} (Dict)`, a container of
+  6 children. That build found no disagreement in the other 1,403 sources under
+  `vendor/`. In 20,000 `gen-random.py` modules it formatted no module
+  differently from 46fb8f0.
+
+| shape | size | 46fb8f0 | now |
+|---|---|---|---|
+| `body` | 4,000 | 0.51 s | 0.37 s |
+| `body` | 16,000 | 4.01 s | 1.32 s |
+| `lst` | 4,000 | 2.08 s | 0.77 s |
+| `lst` | 16,000 | 52.6 s | 18.4 s |
+| `lstb` | 4,000 | 2.19 s | 0.80 s |
+| `lstb` | 16,000 | 55.8 s | 20.6 s |
+| `rec` | 4,000 | 2.34 s | 1.02 s |
+| `rec` | 16,000 | 61.1 s | 19.6 s |
+| `let` | 4,000 | 2.40 s | 1.12 s |
+| `let` | 16,000 | 42.6 s | 6.91 s |
+| `letplain` | 4,000 | 1.13 s | 1.09 s |
+| `letplain` | 16,000 | 7.53 s | 3.80 s |
+| `decls` | 4,000 | 1.10 s | 1.17 s |
+| `decls` | 16,000 | 3.73 s | 3.76 s |
+| `binop` | 4,000 | 13.2 s | 13.6 s |
+
+With node's default stack, `binop` overflows it at 2,000 on both CLIs; its row
+was run with `--stack-size=30000`. §SW34 gave it 11.6 s at 4,000 without
+naming a stack size. `decls` puts its comments in the module root, which
+D666 already searched only near the comment, so it does not move.
+
+### SW35.2 · The gates, and stock Gren
+
+The library's 392 tests pass on `geng`. `gen-random.py --diff-against` the
+46fb8f0 CLI found no module formatted differently in 20,000. Its 18
+`break-ignored` findings are §SW34's seeds, and the old CLI formats each of
+their pairs the same way. `fmt` passes with the fork rebuilt on the library:
+formatting changed no Core. `fmt-fuzz` was not run, since no syntax changed.
+
+The same change is on the library's `main` for stock Gren. There the tests
+pass 415, and so do the `gren-format` CLI's 93, built on it with `gren` 0.6.6
+and core 7.4.2. Outputs are identical to a46674a, §SW34's `main`:
+
+| shape | size | a46674a | now |
+|---|---|---|---|
+| `body` | 4,000 | 1.32 s | 0.91 s |
+| `lst` | 4,000 | 4.15 s | 1.98 s |
+| `lstb` | 4,000 | 4.71 s | 2.45 s |
+| `rec` | 4,000 | 6.78 s | 3.11 s |
+| `let` | 4,000 | 6.17 s | 3.75 s |
+| `letplain` | 4,000 | 2.52 s | 2.55 s |
+| `letplain` | 16,000 | 13.1 s | 9.56 s |
+
+The stock CLI cannot simply move to the core release that fixes
+`findSubString` (§SW34.1). On 7.5.0 the CLI and its test runner exit 0 and
+print nothing, even formatting a three-line module. On 7.6.0, released today
+and fixing the scheduler, 15 of the CLI's 93 tests fail, the same with
+a46674a's library: `--remove-unused-imports` keeps an unused import that has
+a comment above it. 7.5.0 changed the parser's columns, `chompIf` and
+`chompWhile` to code points, and the scheduler; which of these the CLI trips
+on has not been looked for. Registered.
+
+### SW35.3 · What is left
+
+- **Placing a comment copies its container's children.** The bounds no
+  longer cost the siblings, but each insertion still appends and slices a
+  children array holding every item and every comment already placed. That
+  is 69% of `lst` at 16,000, where the slope from 4,000 is still about 2.3.
+  Placing a container's comments in one pass would remove it. Registered,
+  replacing §SW34.3's entry for the bounds.
+- **An operator chain nests**, as §SW34.3 had it. Unchanged, and still
+  registered.
+- **The stock CLI on core 7.6.0**, above.
