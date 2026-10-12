@@ -135,6 +135,36 @@ two more such folds in laying it out on one row; it takes 1.3 s. A `let` of
 16,000 definitions took 7.5 s, 41% of it in pushing each finished output row
 onto an array; with a `Builder` it takes 3.8 s ([`m3-sweep.md` §SW35, §SW36]).
 
+**A step that only adds to the end.** Many folds take each input item and push
+what it becomes, and nothing else: the step never reads the accumulator. Then
+the step does not need the accumulator at all. Write a function from one item
+to what it adds, and let one function do the collecting, once:
+
+```gren
+-- Before: each step is handed every node so far, and copies it.
+folderInsertField : Field -> Array Node -> Result String (Array Node)
+folderInsertField field acc =
+    insertField field
+        |> Result.map (\node -> Array.pushLast node acc)
+
+-- After: each step answers what it adds.
+insertField : Field -> Result String Node
+```
+
+`geng fmt` has two such collectors, for steps that can fail: one for a step that
+adds one node, and one for a step that adds an array of them, which goes into a
+`Builder` with `Builder.append`. Moving fifteen of the formatter's folds onto
+them took a call of 64,000 arguments on one line from 72 s to 3.7 s, and a
+record of 64,000 fields from 24 s to 6.6 s ([`m3-sweep.md` §SW37]).
+
+**Linear is not the end of it.** The first version of the one-node collector
+made three passes: `Array.map` of the step over the input, `Array.findFirst` for
+an `Err`, and `Array.mapAndKeepJust` for the values. Each pass is linear, but
+together they made a `when` of 16,000 branches take 5.0 s and 960 MB where the
+quadratic fold had taken 3.9 s and 400 MB. One `Array.foldl` into a `Builder`
+sized to the input takes 3.8 s and 383 MB. Measure a rewrite against what it
+replaces, at the sizes that matter, and not only for its growth.
+
 **A parser that builds an array.** The same rules hold inside a
 `Parser.loop`, with one more catch: the parser's combinators are values,
 built before they run. `Parser.succeed (Parser.Done (Builder.toArray b))`
@@ -401,3 +431,4 @@ one of them was wrong until it was.
 [`m3-sweep.md` §SW35]: ../m3-sweep.md
 [`m3-sweep.md` §SW35, §SW36]: ../m3-sweep.md
 [`m3-sweep.md` §SW36]: ../m3-sweep.md
+[`m3-sweep.md` §SW37]: ../m3-sweep.md

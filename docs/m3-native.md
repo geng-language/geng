@@ -786,6 +786,10 @@ Gilbert took the remaining leanings the same day. With them every question
   witnesses; for native it is set here.
 - **D493 · A type variable nothing determines is `{}`** (question 3), in every
   copy, after every enclosing instantiation is applied. Its shape is `U`.
+  *Amended by D676 (`m3-sweep.md` §SW37): a local's own variables are its
+  type's with the quantifier taken off. The specializer binds a local's copy
+  at `forall a. …`, and `Mono` took that `a` for bound, walked the copy as
+  though closed and made `a` `{}`, though values of it are built.*
 - **D494 · `keepName` renames a flexible variable whose name another variable
   has** (question 4), keeping rigid variables' names as §G26 needs, and it is
   built first, with a corpus case of §NA3's eight lines. `mono.py`'s mismatch

@@ -1,0 +1,275 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Array
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+
+foldlHelp$q61 : ((a -> { count : Basics.Int, items : Array.Transient.Transient a }), { count : Basics.Int, items : Array.Transient.Transient a }, Array.Array a, Basics.Int, Basics.Int -> { count : Basics.Int, items : Array.Transient.Transient a })
+foldlHelp$q61 =
+  \$q62, acc, array, index, len ->
+    join
+      $t0 =
+        \$q62, acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q65 =
+                    prim arr_get
+                      array
+                      index
+                  $q66 =
+                    acc
+                  $n0 =
+                    access .count
+                      $q66
+                  $q67 =
+                    let
+                      $m0 =
+                        prim i32_eq
+                          $n0
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            $q62
+                            $q65
+                        Basics.False#1 ->
+                          record
+                            .count =
+                              let
+                                $n1 =
+                                  access .count
+                                    $q66
+                              in
+                                prim i32_add
+                                  $n1
+                                  1i32
+                            .items =
+                              let
+                                $n2 =
+                                  access .items
+                                    $q66
+                              in
+                                prim tr_push
+                                  $n2
+                                  $q65
+
+                  $q68 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q62
+                    $q67
+                    array
+                    $q68
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        $q62
+        acc
+        array
+        index
+        len
+
+collect : (Array.Array a -> Array.Array a)
+collect =
+  \xs ->
+    let
+      single$s0 =
+        \x ->
+          record
+            .count =
+              1i32
+            .items =
+              let
+                $n1 =
+                  prim tr_new
+                    0i32
+              in
+                prim tr_push
+                  $n1
+                  x
+    in
+      let
+        $n6 =
+          access .items
+            let
+              $q58 =
+                record
+                  .count =
+                    0i32
+                  .items =
+                    prim tr_new
+                      0i32
+            in
+              app
+                Case.foldlHelp$q61
+                single$s0
+                $q58
+                xs
+                0i32
+                prim arr_length
+                  xs
+      in
+        prim tr_to_array
+          $n6
+
+twice : (String.String -> Array.Array String.String)
+twice =
+  \w ->
+    let
+      single$s0 =
+        \x ->
+          record
+            .count =
+              1i32
+            .items =
+              let
+                $n1 =
+                  prim tr_new
+                    0i32
+              in
+                prim tr_push
+                  $n1
+                  x
+    in
+      let
+        $n2 =
+          access .items
+            app
+              single$s0
+              w
+        $n3 =
+          prim tr_push
+            $n2
+            w
+      in
+        prim tr_to_array
+          $n3
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "witness copy, String"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Case.twice
+            "a"
+    record
+      .name =
+        "fold copy, String"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Case.collect
+            array
+              "x"
+              "y"
+              "z"
+    record
+      .name =
+        "fold copy, Int"
+      .value =
+        app
+          String.join
+          ","
+          let
+            $n0 =
+              String.fromInt
+          in
+            let
+              $n1 =
+                app
+                  Case.collect
+                  array
+                    1i32
+                    2i32
+                    3i32
+            in
+              let
+                $n2 =
+                  prim arr_length
+                    $n1
+              in
+                let
+                  $n3 =
+                    app
+                      Array.mapHelp
+                      $n0
+                      $n1
+                      0i32
+                      $n2
+                      prim tr_new
+                        $n2
+                in
+                  prim tr_to_array
+                    $n3
+    record
+      .name =
+        "fold copy, record"
+      .value =
+        app
+          String.join
+          ","
+          let
+            $n4 =
+              app
+                Case.collect
+                array
+                  record
+                    .n =
+                      "p"
+                  record
+                    .n =
+                      "q"
+          in
+            let
+              $n5 =
+                prim arr_length
+                  $n4
+            in
+              let
+                $n6 =
+                  app
+                    Array.mapHelp
+                    \$r ->
+                      access .n
+                        $r
+                    $n4
+                    0i32
+                    $n5
+                    prim tr_new
+                      $n5
+              in
+                prim tr_to_array
+                  $n6
+

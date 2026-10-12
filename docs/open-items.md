@@ -7461,12 +7461,30 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (§SW36.4): `binopChainFlow` composes a box per level from
       `rnNestBinopChain`, and overflows node's stack at 1,000 terms, as before
       D672. Needs that composition said flat.
-- [ ] **A long call or record on one row is quadratic in the formatter**
-      (§SW36.4): `long-lines` `call` 69.3 s and `record` 22.4 s on node at
-      64,000. In `call`, the flow's current row in
+- [x] **A long call or record on one row is quadratic in the formatter**
+      (§SW36.4): *done, D675, D678 and D679 (§SW37): the flow's current row,
+      the parser's call arguments and fifteen folds that pushed what each
+      step added build into `Builder`s; through the CLI, `call` at 64,000
+      3.74 s where it took 72.4, `record` 6.61 s where 24.0. Building it
+      natively found a miscompilation, D676 and D677: a `let`-bound function
+      that generalized, copied by the specializer or the fold specializer,
+      had its variable made `{}` by `Mono`.* `long-lines` `call` 69.3 s and
+      `record` 22.4 s on node at 64,000. In `call`, the flow's current row in
       `MakeRenderBox.assembleFlowImpl` and `compiler-common`'s
       `Expression.pushStateArg` each push one element at a time; the second is
       the fork's front end too.
+- [ ] **A `when` or a custom type of many branches is quadratic in the
+      formatter on node** (§SW37.5): `when` `int` and `string` about 56 s at
+      64,000, slope near 1.97; `custom-type` past the 120 s timeout at 64,000.
+      The profile of `when` `int` at 64,000 names two folds that grow an
+      array, both in the renderer: `BoxOps.stackWithBlanks`, `acc ++ [
+      B.blankLine, b ]`, 45%, and `renderWhenBranchesBox`'s `boxes`, 24%;
+      `custom-type` at 16,000 spends 32% in the first. The same fix as
+      D679's.
+- [ ] **`compiler-common`'s parser takes a first declaration off column 1**
+      (§SW37.4, upstream 4d2d37f, to carry by hand): a later one is refused,
+      but a module whose first declaration is indented parses, and `geng fmt`
+      writes it at column 1, where the compiler refuses the module.
 - [ ] **The stock `gren-format` CLI does not work on core 7.5.0 or 7.6.0**
       (§SW35.2): it pins 7.4.2, whose `findSubString` makes line comments
       quadratic (§SW34.1). On 7.5.0 it exits 0 and prints nothing; on 7.6.0

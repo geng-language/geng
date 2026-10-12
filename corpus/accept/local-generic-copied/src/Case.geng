@@ -1,0 +1,50 @@
+module Case exposing (results)
+
+{-| A let-bound function that generalized, copied by a pass before
+`Core.Pass.Mono` (`m3-sweep.md` §SW37).
+
+`single` takes a `Num` witness, from its `count = 1`, so the specializer binds
+a copy of it for `Int` at `forall a. a -> ...`; Mono read that `a` as bound and
+walked the copy as though it were closed, where D493 makes a variable nothing
+determines `{}`. `push` is handed to `Array.foldl`, and the fold specializer
+copied it as written, in its own variable, with `single` a capture at that
+variable. Natively both pushed their argument onto a Builder as a unit, and
+the array came back with a null where the value was: the formatter's driver
+crashed on its first line.
+-}
+
+import Array.Builder as Builder
+
+
+collect : Array a -> Array a
+collect xs =
+    let
+        single x =
+            { items = Builder.pushLast x (Builder.empty 0), count = 1 }
+
+        push x acc =
+            if acc.count == 0 then
+                single x
+
+            else
+                { items = Builder.pushLast x acc.items, count = acc.count + 1 }
+    in
+    Builder.toArray (Array.foldl push { items = Builder.empty 0, count = 0 } xs).items
+
+
+twice : String -> Array String
+twice w =
+    let
+        single x =
+            { items = Builder.pushLast x (Builder.empty 0), count = 1 }
+    in
+    Builder.toArray (Builder.pushLast w (single w).items)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "witness copy, String", value = String.join "," (twice "a") }
+    , { name = "fold copy, String", value = String.join "," (collect [ "x", "y", "z" ]) }
+    , { name = "fold copy, Int", value = String.join "," (Array.map String.fromInt (collect [ 1, 2, 3 ])) }
+    , { name = "fold copy, record", value = String.join "," (Array.map .n (collect [ { n = "p" }, { n = "q" } ])) }
+    ]

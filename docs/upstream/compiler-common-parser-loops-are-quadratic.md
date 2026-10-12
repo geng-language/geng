@@ -120,8 +120,13 @@ These are the loops at 3.0.0, all in `src/Compiler/Parse/`:
 
 The first five are the ones that grow with a file's size in practice.
 `Variable.gren`'s `foreignUpperLoop` and `foreignVarLoop` use the same pattern,
-but they only collect the segments of one qualified name. `Expression.gren:214`
-collects the arguments of one call. Neither is in the table.
+but they only collect the segments of one qualified name, and are not in the
+table.
+
+`pushStateArg` (`Expression.gren:214`) collects the arguments of one call the
+same way. That grows too, with a generated call: in a formatter built on this
+parser, a call of 32,000 arguments on one line spent 18% of its time there, and
+a `Builder` took it out.
 
 ## Fix
 

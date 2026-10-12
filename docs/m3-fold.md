@@ -54,7 +54,10 @@ four were measured:
 - **An argument is known** when it is a lambda written at the call, a variable
   a `let` in scope binds to a lambda, or a global. A call that is not
   saturated counts: `xs |> Array.foldl f d` is `apR xs (Array.foldl f d)` until
-  the inliner runs, which on JavaScript it never does.
+  the inliner runs, which on JavaScript it never does. *Amended by D677
+  (`m3-sweep.md` §SW37): a `let`-bound function is taken at the use's type.
+  One that generalized was copied in its own variables, so its captures were
+  passed at them, and natively `Mono` made them `{}`.*
 - **The copy** is the callee's body with the parameter replaced by the
   function, its binders renamed at each use, every self call pointed at the
   copy, and a lambda applied at once turned into `let`s, a `let` left as an

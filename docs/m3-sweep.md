@@ -3662,3 +3662,174 @@ formatting changed no Core.
 `docs/user/performance.md` is a first draft of documentation for people writing
 Geng, drawn from §SW33–§SW36: what made `geng fmt` super-linear, what it cost,
 and what to write instead.
+
+## SW37 · A long call or record on one row, 2026-10-11
+
+§SW36.4 left `long-lines` `call` at 69.3 s and `record` at 22.4 s on node at
+64,000, quadratic. The first question was whether the fork's front end shared
+it, since the profile of `call` named `compiler-common`'s
+`Expression.pushStateArg`, and the sweep's `front` target stops at 4,000:
+at 16,000 it exits 1. That is not a quadratic. The Haskell parser's column is a
+`Word16`, so a line past 65,535 columns does not parse (`compiler#147`, which
+§SW30.2 noted among its "Not findings"), and `call` at 16,000 is a line of
+about 100,000. Rows are `Word16` too; nothing tested that limit.
+
+### SW37.1 · The fixes
+
+The CLI's times on node, `--show`, at 64,000, each line adding one fix to the
+line above it:
+
+| | `call` | `record` |
+|---|---|---|
+| §SW36 | 72.4 s | 24.0 s |
+| D675, the flow's current row | 37.8 s | 23.2 s |
+| D678, the parser's arguments | 20.7 s | |
+| D679, the folds | 3.74 s | 6.61 s |
+
+- **D675 · `MakeRenderBox.assembleFlowImpl` keeps the current row in a
+  `Builder`, and the measures too.** A row was an `Array` that each item
+  was pushed onto, interspersed with spaces when it was flushed; it is
+  `{ items : Builder, count }`, the spaces pushed with the items, and `noRow`'s
+  builder is never pushed to. At 32,000, `call` spent 54% of its time in
+  `Array.pushLast` and 18% in `Array.append`, here and in the parser's
+  arguments (D678).
+- **D678 · `compiler-common`'s `pushStateArg` collects a call's arguments in a
+  `Builder`**, converted at the two places the call is made. It was 18% of
+  `call` at 32,000. It is the pattern
+  `docs/upstream/compiler-common-parser-loops-are-quadratic.md` reports, and
+  the report now names it.
+- **D679 · Fifteen of the formatter's folds answer what they add.** Each was a
+  `resultFoldl` whose step pushed onto the array it was handed; none read it.
+  `Formatter.Results` collects them: `traverseResult` for a step that adds one
+  node, and a new `resultConcatMap` for one that adds an array, which
+  `Builder.append`s it. Record fields in a literal and an update, `let`
+  definitions, `when` branches, a lambda's and a definition's arguments
+  (`InsertPatterns.insertArgPattern`, which `call`'s 64,000 parameters went
+  through), record and array pattern items, a signature's arrows, a record
+  type's fields, a custom type's variants, and a class's and an instance's
+  methods. `folderInsertElseIfBranch` reads the last body before it, so it
+  keeps its fold, over `{ nodes : Builder, lastBody }`. At 64,000, 44% of
+  `record` was the record-field fold.
+
+  The first `traverseResult` here was the two-pass one already in
+  `Results`: `Array.map` of the step, `Array.findFirst` for an `Err`, and
+  `Array.mapAndKeepJust`. Linear, and slower than the quadratic it replaced,
+  at the sizes the sweep runs: `when` `int` at 16,000 took 5.0 s and 960 MB
+  where the quadratic fold took 3.95 s and 397 MB, and `custom-type` 13.4 s and
+  1.6 GB where it took 9.3 s and 850 MB, the collector 45% of the run. The
+  sweep showed it; a CLI built from the library with each change backed out in
+  turn put it on `insertWhen`'s fold, and `traverseResult` as one `Array.foldl`
+  into a `Builder` sized to the input takes 3.84 s and 383 MB and 9.0 s and
+  590 MB. That is the `traverseResult` committed, and the renderer's own
+  uses of it, which were there before, take it too.
+
+The library changes are on `gilramir/gren-format-lib`'s `geng` (24c6cd3)
+and, for stock Gren, its `main` (b3bfa43, with a CHANGELOG entry); D678 is
+`compiler-common`'s ad031aa, and D676 and D677 the fork's db550b9e.
+
+### SW37.2 · The native driver crashed: D676 and D677
+
+With D675 built, the sweep's native formatter crashed on the first line of every
+input: `Box.renderLineState` read a NULL `Line`. Backing `MakeRenderBox` out
+cured it; the code was right, and the C was not. Two programs of a dozen lines
+reproduced it, one through the specializer and one through the fold
+specializer, both ending in `Core.Pass.Mono`, and in both the C pushed onto
+the Builder with `tr_push_U`, the unit shape, where the value was a pointer.
+The runtime starts a new buffer when the element size changes, keeping nothing,
+so the elements already pushed came back NULL.
+
+- **D676 · `Mono.isGeneric` reads a local's type unquantified,** as `local`
+  beside it already did. The specializer binds a local's copy at
+  `forall a. …`: `rowOf l = { items = Builder.pushLast l …, count = 1 }` takes
+  a `Num` witness from its `count`, so it is copied for `Int` and keeps its own
+  `a`. `freeVars` does not count a quantified variable, so `Mono` took the copy
+  for closed, walked it once where it stood, and D493 made `a` `{}`, though
+  values of it are built. `docs/m3-native.md`'s D493 is amended.
+- **D677 · `FoldSpec.classify` takes a `let`-bound function at the use's
+  type** (`Specialize.matchT` of its unquantified type against the use's,
+  and `retype`). One that generalized was copied as written, in its own
+  variables, with its captures passed at them, and `Mono` made those `{}`
+  for the same reason. `docs/m3-fold.md`'s "An argument is known" is amended.
+
+`corpus/accept/local-generic-copied` holds both routes, and a record pushed
+through them, and passes on every target. Without either fix it fails on
+`geng-c`: without both, UBSan reports a call through a pointer to the wrong
+function type; with D676 alone, it exits on signal 11. No golden moved:
+`core-golden` adds the case's own files, and in `deps.sha256` only its name,
+beside hashes already listed.
+
+Neither the corpus nor the gates had a let-bound function that generalized,
+took a witness or was handed to a fold, and pushed its argument onto a
+`Builder`. The formatter's driver, built natively by the sweep, is the largest
+Geng program built natively, and found it.
+
+### SW37.3 · Measured
+
+The sweep against this repository at 3772961d with this section's changes
+(`results/2026-10-11-3772961d-sw37-folds.tsv`); "before" is §SW30
+(`2026-10-10-5bd9238cc9.tsv`) and, for `long-lines`, §SW36
+(`2026-10-11-4194eb84-sw36-chains.tsv`).
+
+At the largest size each target finished, or where it stopped. §SW33–§SW36
+changed the formatter between §SW30 and this section, so the rows after
+`long-lines` are not this section's alone; the CLI
+built from 3772961d against this section's, on the same compiler, takes 3.95 s
+against 3.84 on `when` `int` at 16,000, and 9.3 s against 9.0 on
+`custom-type`.
+
+| probe | size | before, node | now, node | before, native | now, native |
+|---|---|---|---|---|---|
+| `long-lines` `call` | 64,000 | 69.3 s | 3.43 s | 63.4 s | 1.18 s |
+| `long-lines` `record` | 64,000 | 22.4 s | 6.13 s | 18.4 s | 1.95 s |
+| `records` `literal` | 16,000 | 3.26 s | 3.14 s | 2.92 s | 1.06 s |
+| `records` `update` | 16,000 | 6.43 s | 7.02 s | 4.81 s | 1.99 s |
+| `records` `pattern` | 16,000 | 3.78 s | 3.60 s | 3.99 s | 1.18 s |
+| `let` `wide` | 64,000 | 63.2 s at 16,000 | 14.7 s | cap at 16,000 | 13.7 s |
+| `if-chain` | 64,000 | timeout at 16,000 | 16.8 s | timeout at 4,000 | 18.5 s |
+| `when` `int` | 64,000 | 85.6 s | 55.7 s | cap at 16,000 | cap at 16,000 |
+| `when` `nested` | 16,000 | 24.7 s | 18.4 s | timeout at 4,000 | 113 s at 4,000 |
+| `custom-type` | 16,000 | 9.02 s | 8.45 s | cap at 16,000 | cap at 16,000 |
+| `arity` `annotated` | 4,096 | stack overflow | stack overflow | 3.77 s | 2.11 s |
+
+`long-lines` `call` and `record` are linear on both targets, and native is
+faster than node on each. `records` `update` on node is within what two runs of
+this section gave (6.53 s and 7.02 s). The first run of this section, with the
+two-pass `traverseResult`, is kept out of `results/`; it had `when` `int` at
+64,000 at 64.8 s and 1.9 GB.
+
+### SW37.4 · The gates, and stock Gren
+
+All eleven gates pass, without `fmt-fuzz`, as no syntax changed. The library's
+392 tests pass. `gen-random.py --diff-against` the 3772961d CLI finds no
+difference in 20,000 modules; its 18 `break-ignored` findings are §SW34's. On
+`main`, with stock Gren, the library's 415 tests pass, the stock CLI's 105
+pass against it, and the 796 fixtures format as before. Through that CLI, `call`
+at 64,000 takes 36.1 s where it took 85.4, and `record` 23.4 s where it took
+39.6; the rest is stock `compiler-common` 3.0.0's parser, which collects both
+an element at a time, as the upstream report has it.
+
+`scripts/upstream-drift.sh` listed six new commits on `compiler-common`. Five
+are not taken: the fork has three of them in its own form (a name's letters in
+any script, a hex literal's digit added before it touches the accumulator, a
+record update as an accessible term) and two touch only dependencies and
+`devbox.lock`. The sixth, 4d2d37f, holds a top-level declaration to column 1.
+The fork already refuses a later declaration off column 1, but takes a first
+one indented, and `geng fmt` writes it at column 1, a module the compiler
+refuses; registered, to carry by hand.
+
+### SW37.5 · What is left
+
+- **A `when` and a custom type are still quadratic on node:** `when` `int`
+  and `string` take about 56 s at 64,000, with a slope near 1.97, and
+  `custom-type` reaches the 120 s timeout at 64,000. The profile of `when`
+  `int` at 64,000 names two more folds that grow an array, both in the
+  renderer: `BoxOps.stackWithBlanks`, which joins the branches with
+  `acc ++ [ B.blankLine, b ]`, 45% of the run, and `renderWhenBranchesBox`'s
+  `boxes`, 24%. `custom-type` at 16,000 spends 32% in the first. Registered.
+- **Natively, `when` and `custom-type` are §SW30.2's item 11**, the
+  remembered slots: 6.7 s at 4,000 against node's 0.6 s, and the 4 GB cap at
+  16,000. Unchanged, and registered there.
+- **A chain on one row with inline comments still nests when rendered**, and
+  **placing a comment copies its container's children**, as §SW36.4 had them.
+- **A line past 65,535 columns does not parse** in the fork's front end, as on
+  stock (`compiler#147`); `geng fmt` formats it.

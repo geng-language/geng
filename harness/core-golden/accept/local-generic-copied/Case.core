@@ -1,0 +1,185 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+collect : (Array.Array a -> Array.Array a)
+collect =
+  \xs ->
+    let
+      single =
+        \wit $w1 ->
+          \x ->
+            record
+              .count =
+                app
+                  access .fromInt
+                    $w1
+                  1i32
+              .items =
+                app
+                  Array.Builder.pushLast
+                  x
+                  app
+                    Array.Builder.empty
+                    0i32
+    in
+      let
+        push =
+          \wit $w2, $w3 ->
+            \x, acc ->
+              case
+                app
+                  access .eq
+                    $w2
+                  access .count
+                    acc
+                  app
+                    access .fromInt
+                      $w3
+                    0i32
+              of
+                Basics.True#0 ->
+                  app
+                    witapp
+                      single
+                      $w3
+                    x
+                Basics.False#1 ->
+                  record
+                    .count =
+                      app
+                        access .add
+                          $w3
+                        access .count
+                          acc
+                        app
+                          access .fromInt
+                            $w3
+                          1i32
+                    .items =
+                      app
+                        Array.Builder.pushLast
+                        x
+                        access .items
+                          acc
+
+      in
+        app
+          Array.Builder.toArray
+          access .items
+            app
+              Array.foldl
+              witapp
+                push
+                Basics.$i$Eq$Int
+                Basics.$i$Num$Int
+              record
+                .count =
+                  0i32
+                .items =
+                  app
+                    Array.Builder.empty
+                    0i32
+              xs
+
+twice : (String.String -> Array.Array String.String)
+twice =
+  \w ->
+    let
+      single =
+        \wit $w0 ->
+          \x ->
+            record
+              .count =
+                app
+                  access .fromInt
+                    $w0
+                  1i32
+              .items =
+                app
+                  Array.Builder.pushLast
+                  x
+                  app
+                    Array.Builder.empty
+                    0i32
+    in
+      app
+        Array.Builder.toArray
+        app
+          Array.Builder.pushLast
+          w
+          access .items
+            app
+              witapp
+                single
+                Basics.$i$Num$Int
+              w
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "witness copy, String"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Case.twice
+            "a"
+    record
+      .name =
+        "fold copy, String"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Case.collect
+            array
+              "x"
+              "y"
+              "z"
+    record
+      .name =
+        "fold copy, Int"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            app
+              Case.collect
+              array
+                1i32
+                2i32
+                3i32
+    record
+      .name =
+        "fold copy, record"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            \$r ->
+              access .n
+                $r
+            app
+              Case.collect
+              array
+                record
+                  .n =
+                    "p"
+                record
+                  .n =
+                    "q"
+
