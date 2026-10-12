@@ -122,8 +122,7 @@ function generateKey(build, name, modulusLength, publicExponent, hash, namedCurv
     )
     .then(function (key) {
       succeed(describe(build, key));
-    })
-    .catch(function (err) {
+    }, function (err) {
       throw unforeseen("to generate " + kindOfKey(name));
     });
 }
@@ -137,8 +136,7 @@ function generateKeyPair(build, pair, name, modulusLength, publicExponent, hash,
     )
     .then(function (key) {
       succeed(pair(describe(build, key.publicKey), describe(build, key.privateKey)));
-    })
-    .catch(function (err) {
+    }, function (err) {
       throw unforeseen("to generate " + kindOfKey(name));
     });
 }
@@ -148,8 +146,7 @@ function generateEd25519KeyPair(build, pair, notSupported, extractable, usages, 
     .generateKey({ name: "Ed25519" }, extractable, usages)
     .then(function (key) {
       succeed(pair(describe(build, key.publicKey), describe(build, key.privateKey)));
-    })
-    .catch(function (err) {
+    }, function (err) {
       fail(notSupported);
     });
 }
@@ -161,8 +158,7 @@ function exportKey(error, format, key, succeed, fail) {
     .exportKey(format, key)
     .then(function (res) {
       succeed(new Uint8Array(res));
-    })
-    .catch(function (err) {
+    }, function (err) {
       fail(error);
     });
 }
@@ -172,8 +168,7 @@ function exportJwk(error, key, succeed, fail) {
     .exportKey("jwk", key)
     .then(function (res) {
       succeed(JSON.stringify(res));
-    })
-    .catch(function (err) {
+    }, function (err) {
       fail(error);
     });
 }
@@ -185,8 +180,7 @@ function importKey(build, error, format, keyData, name, hash, namedCurve, length
     .importKey(format, keyData, algorithmOf(name, 0, [], hash, namedCurve, length), extractable, usages)
     .then(function (key) {
       succeed(describe(build, key));
-    })
-    .catch(function (err) {
+    }, function (err) {
       fail(error);
     });
 }
@@ -196,8 +190,7 @@ function importJwk(build, error, jwk, name, hash, namedCurve, length, extractabl
     .importKey("jwk", JSON.parse(jwk), algorithmOf(name, 0, [], hash, namedCurve, length), extractable, usages)
     .then(function (key) {
       succeed(describe(build, key));
-    })
-    .catch(function (err) {
+    }, function (err) {
       fail(error);
     });
 }
@@ -210,8 +203,7 @@ function run(promise, succeed, onError) {
   promise
     .then(function (res) {
       succeed(new Uint8Array(res));
-    })
-    .catch(onError);
+    }, onError);
 }
 
 function rsaOaep(hasLabel, label) {
@@ -322,8 +314,7 @@ function verify(algorithm, key, signature, bytes, what, succeed, fail) {
         return succeed(bytes);
       }
       return fail();
-    })
-    .catch(function (err) {
+    }, function (err) {
       throw unforeseen("to verify with the " + what + " algorithm");
     });
 }

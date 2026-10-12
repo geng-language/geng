@@ -1,0 +1,13 @@
+# targets: stock-gren
+# why: stock's kernel answers the scheduler inside fetch's promise chain, which
+# ends in a `.catch` that answers a failed request. The `Debug.todo` runs inside
+# the chain, the `.catch` takes it for the request's failure, and its answer
+# goes to a binding already answered, so the crash is lost: the program exits 0
+# with nothing on stderr. The fork's extern settles past its `.catch`
+# (D683, m3-sweep.md §SW39), as core 7.6.0's 047b54a does for Crypto and Stream.
+#
+# Reported upstream: not yet filed —
+# docs/upstream/node-httpclient-crash-after-response-is-lost.md
+# resolved-by: the report
+# exit: 0
+before the request

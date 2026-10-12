@@ -7500,8 +7500,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `custom-type` 1.73 s at 16,000 and 12.3 s at 64,000, `when` `nested`
       2.28 s and 19.3 s. Node grows 4.5 and 4.3 times over the same range.
       Not profiled.
-- [ ] **`compiler-common`'s parser takes a block comment glued in front of an
-      import, or of a definition under its signature** (§SW38.2):
+- [x] **`compiler-common`'s parser takes a block comment glued in front of an
+      import, or of a definition under its signature** (§SW38.2): *done, D685
+      (`m3-sweep.md` §SW39): an import starts at column 1 and a definition in
+      its annotation's column, and the comment was only one way off them.
+      Stock has both, reported as
+      `docs/upstream/compiler-common-import-and-definition-off-column.md`, not
+      yet filed.*
       `{- c -} import Os` and `foo : Int` ⏎ `{- c -} foo =` parse, where
       `geng make` refuses both; 4d2d37f holds only a declaration's head to
       column 1. The permissive direction, as `compiler-common#37` was. Next

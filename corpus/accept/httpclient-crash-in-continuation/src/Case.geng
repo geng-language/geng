@@ -1,0 +1,32 @@
+module Case exposing (run)
+
+{-| A crash in the task that continues `HttpClient.send` is that crash.
+
+`fetch` answers by a promise, and the extern answers the Geng side from the
+promise chain, which runs the continuation there and then. The chain ended in a
+`.catch` that turns an error into a failed request, so a crash in the
+continuation was answered as a failure as well, and the program ended on
+"the implementation completed more than once" in place of its own `Debug.todo`.
+The chain now answers how to settle and settles past its `.catch`, as
+`gren-lang/core` 047b54a does for `Crypto` and `Stream`. The request is to a
+`data:` URL, as in `accept/node-httpclient`, so no network is needed.
+-}
+
+import HttpClient
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> HttpClient.Permission -> Task Never {}
+run write http =
+    let
+        request : Task Never {}
+        request =
+            HttpClient.get "data:text/plain,hello"
+                |> HttpClient.expectString
+                |> HttpClient.send http
+                |> Task.mapError (\_ -> "failed")
+                |> Task.andThen (\_ -> Debug.todo "after the response")
+                |> Task.onError write
+    in
+    write "before the request"
+        |> Task.andThen (\_ -> request)

@@ -8,6 +8,10 @@
 and bears on [core#169](https://github.com/gren-lang/core/issues/169), which
 proposes the same change for `Crypto`.
 
+**Not to be filed (2026-10-12):** 7.6.0's `047b54a`, which closes core#169,
+hands each operation's answer and failure to one `.then`, and run on 7.6.0
+both programs below answer as on 7.4.2.
+
 ## Summary
 
 `7c95136` fixed core#142, where an exception thrown after a stream write was

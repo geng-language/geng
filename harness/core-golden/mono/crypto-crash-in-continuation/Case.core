@@ -1,0 +1,64 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Task
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      digest =
+        app
+          Task.onError$kUPP
+          write
+          app
+            Task.andThen$kPUP
+            \$0 ->
+              crash todo "TODO in module `Case` on line 26"
+                "after the digest"
+            app
+              Task.andThen$kI4PP
+              \context ->
+                let
+                  $n0 =
+                    app
+                      Crypto.digest$kU
+                      context
+                      Crypto.Sha256#0
+                      app
+                        Bytes.fromString
+                        "abc"
+                in
+                  app
+                    Task.onError$kPUP
+                    app
+                      Basics.composeL$kUPP
+                      Task.fail$kPP
+                      \$0 ->
+                        "no digest"
+                    $n0
+              let
+                $n1 =
+                  Crypto.getSecureContext
+              in
+                app
+                  Task.onError$kI4UP
+                  app
+                    Basics.composeL$kUPP
+                    Task.fail$kI4P
+                    \$0 ->
+                      "no secure context"
+                  $n1
+    in
+      app
+        Task.andThen$kUUP
+        \$0 ->
+          digest
+        app
+          write
+          "before the digest"
+

@@ -1,0 +1,53 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), HttpClient.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, http ->
+    let
+      request =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    HttpClient.get
+                    "data:text/plain,hello"
+                  HttpClient.expectString
+                app
+                  HttpClient.send
+                  http
+              app
+                Task.mapError
+                \$0 ->
+                  "failed"
+            app
+              Task.andThen
+              \$0 ->
+                crash todo "TODO in module `Case` on line 28"
+                  "after the response"
+          app
+            Task.onError
+            write
+    in
+      app
+        Basics.apR
+        app
+          write
+          "before the request"
+        app
+          Task.andThen
+          \$0 ->
+            request
+

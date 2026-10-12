@@ -120,8 +120,9 @@ class Suite:
 SUITES = [
     # 806 since 2026-09-24: `Dict.update` in one descent brought a test that
     # runs it over many keys against `get` with `set` and `remove`
-    # (m2-beam-toptier.md §TT15.2).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 847, "failed": 0})], beam=True),
+    # (m2-beam-toptier.md §TT15.2). 851 since 2026-10-12: core 7.6.0's three
+    # `Bytes.toHexString` tests and its `indices` that does not overlap (§SW39).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 851, "failed": 0})], beam=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
@@ -145,10 +146,13 @@ SUITES = [
     # 443 since 2026-10-12: a declaration, and an attribute above one, start at
     # column 1, which four of upstream 4d2d37f's tests pin, and two more for
     # an attribute (D681, m3-sweep.md §SW38).
+    # 452 the same day: an import starts at column 1 and a definition in its
+    # annotation's column, which seven tests pin, upstream 4d2d37f's fifth
+    # among them, with two beside them that still parse (D685, §SW39).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 443, "failed": 0})],
+        [Run("Main", {"passed": 452, "failed": 0})],
         beam=True,
     ),
     Suite(
@@ -256,11 +260,14 @@ SUITES = [
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
-    # (m1a-fmt.md §F18).
+    # (m1a-fmt.md §F18). 90 where it was 92: an import starts at column 1
+    # (D685, §SW39), so the two fixtures that glued a comment in front of a
+    # removed import are refused and gone, and TrailingCommentChain's kept
+    # comment sits on its own row.
     Suite(
         "format-cli",
         "vendor/gilramir/gren-format/tests",
-        [Run("Main", {"passed": 92, "failed": 0})],
+        [Run("Main", {"passed": 90, "failed": 0})],
         kind="unit-node",
         prebuild=[("vendor/gilramir/gren-format", "Main", "app")],
     ),

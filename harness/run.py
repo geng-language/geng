@@ -663,6 +663,9 @@ class GengHaskell(GrenJsTarget):
                 # `Char.replacementChar` (m3-sweep.md §SW22). Stock is held at
                 # 7.4.2, which has none of them.
                 "core-7-5-additions",
+                # D682: what core 7.6.0 added that the fork carries,
+                # `Bytes.toHexString` (m3-sweep.md §SW39).
+                "core-7-6-additions",
                 # D641: `String.Parser.keyword` ends a word at a letter or
                 # number in any script (m3-sweep.md §SW25). Stock 7.4.2 ends it
                 # at ASCII, so `let` matches the front of `letés`.
@@ -2035,7 +2038,19 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     # A case with no crash may still give `exit`: the status a program that
     # completes ends with, as `accept/os-exit-status` sets one (§NA27).
     want_status = int(case.meta.get("exit", 0)) if want_crash is None else 0
-    if run.returncode == want_status and got == want:
+    # A case whose spec is a crash is matched only by that crash: a recorded
+    # target that exits 0 with the same output has not caught up with the spec
+    # (`accept/httpclient-crash-in-continuation` on stock, §SW39).
+    if want_crash is not None:
+        got_crash = normalize(run.stderr).splitlines()
+        matches_spec = (
+            run.returncode == int(case.meta.get("exit", 0))
+            and got == want
+            and (got_crash[0] if got_crash else "") == want_crash
+        )
+    else:
+        matches_spec = run.returncode == want_status and got == want
+    if matches_spec:
         if recorded is not None:
             # The divergence has been fixed and its record is now a lie. Fail
             # loudly: a stale divergence file quietly excuses the next one.

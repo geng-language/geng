@@ -1,0 +1,141 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+every : Bytes.Bytes
+every =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.range
+          0i32
+          255i32
+        app
+          Array.map
+          \i ->
+            app
+              Bytes.Encode.unsignedInt8
+              app
+                UInt8.fromInt
+                i
+      Bytes.Encode.sequence
+    Bytes.Encode.encode
+
+text : Bytes.Bytes
+text =
+  app
+    Bytes.fromString
+    "These are my 😎 Bytes"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "no bytes"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.False#1
+          Bytes.empty
+    record
+      .name =
+        "no bytes padded"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.True#0
+          Bytes.empty
+    record
+      .name =
+        "one byte"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.False#1
+          app
+            Bytes.fromString
+            "
+"
+    record
+      .name =
+        "one byte padded"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.True#0
+          app
+            Bytes.fromString
+            "
+"
+    record
+      .name =
+        "text"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.False#1
+          Case.text
+    record
+      .name =
+        "text padded"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.True#0
+          Case.text
+    record
+      .name =
+        "every byte"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.False#1
+          Case.every
+    record
+      .name =
+        "every byte padded"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.True#0
+          Case.every
+    record
+      .name =
+        "a slice"
+      .value =
+        app
+          Bytes.toHexString
+          record
+            .padding =
+              Basics.True#0
+          app
+            Bytes.slice
+            250i32
+            253i32
+            Case.every
+

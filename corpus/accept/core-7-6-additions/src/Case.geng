@@ -1,0 +1,42 @@
+module Case exposing (results)
+
+{-| What `gren-lang/core` 7.6.0 added that the fork carries (D682,
+`m3-sweep.md` §SW39): `Bytes.toHexString`, two lower-case digits a byte, with a
+space between bytes when `padding` is `True`.
+
+The fork writes it in Geng where 7.6.0 has kernel JavaScript, so every backend
+runs the same code. The rows reach every digit, by every byte from 0 to 255, no
+byte and one byte with and without padding, and a slice, whose bytes start
+part-way into another's.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode
+import UInt8
+
+
+every : Bytes
+every =
+    Array.range 0 255
+        |> Array.map (\i -> Bytes.Encode.unsignedInt8 (UInt8.fromInt i))
+        |> Bytes.Encode.sequence
+        |> Bytes.Encode.encode
+
+
+text : Bytes
+text =
+    Bytes.fromString "These are my \u{1F60E} Bytes"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "no bytes", value = Bytes.toHexString { padding = False } Bytes.empty }
+    , { name = "no bytes padded", value = Bytes.toHexString { padding = True } Bytes.empty }
+    , { name = "one byte", value = Bytes.toHexString { padding = False } (Bytes.fromString "\n") }
+    , { name = "one byte padded", value = Bytes.toHexString { padding = True } (Bytes.fromString "\n") }
+    , { name = "text", value = Bytes.toHexString { padding = False } text }
+    , { name = "text padded", value = Bytes.toHexString { padding = True } text }
+    , { name = "every byte", value = Bytes.toHexString { padding = False } every }
+    , { name = "every byte padded", value = Bytes.toHexString { padding = True } every }
+    , { name = "a slice", value = Bytes.toHexString { padding = True } (Bytes.slice 250 253 every) }
+    ]

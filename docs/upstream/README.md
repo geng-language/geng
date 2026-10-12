@@ -65,18 +65,20 @@ corpus entry changes colour on its own.
 | `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 | `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
-| `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174), open; the maintainer thinks it related to core#173 and core#136 |
+| `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174), closed 2026-10-11, fixed in 7.6.0 by `e7ac919` |
 | `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-05) |
 | `core-dict-keys-is-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-raw-line-break-in-string.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `core-keyword-matches-before-a-digit.md` | `gren-lang/core` | — | not yet filed — reviewed, Gilbert files it (2026-10-07) |
-| `core-stream-rejection-runs-both-callbacks.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08) |
-| `core-string-indices-ascii-answers-changed.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08) |
+| `core-stream-rejection-runs-both-callbacks.md` | `gren-lang/core` | — | not to be filed — fixed in 7.6.0 by `047b54a` (core#169) before it was; both programs answer as on 7.4.2 (2026-10-12) |
+| `core-string-indices-ascii-answers-changed.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08); 7.6.0's `1f44add` fixes the overlapping matches, and the empty needle is left, `lastIndexOf "" "abc"` now `Just 2` (2026-10-12) |
 | `compiler-long-chains-overflow-node.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
 | `compiler-compile-time-quadratic.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
+| `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | not yet filed — waiting for review (2026-10-12) |
+| `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
 
-Sixty of the sixty-one were found against **stock `gren` 0.6.6**, with
+Sixty-two of the sixty-three were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
 the latest core 7.5.0's fix for #136, which stops a program the second time it

@@ -1,0 +1,30 @@
+module Case exposing (run)
+
+{-| A crash in the task that continues a `Crypto` operation is that crash.
+
+Web Crypto answers by a promise, and the extern answers the Geng side from the
+promise's handler, which runs the continuation there and then. The handler was
+`.then(answer).catch(failure)`, so a crash in the continuation reached the
+`.catch` as a failed digest, and the program ended on "an unforeseen error ...
+when attempting to digest some bytes" in place of its own `Debug.todo`.
+`gren-lang/core` 047b54a hands both to one `.then`, and so does the extern.
+-}
+
+import Bytes
+import Crypto
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        digest : Task Never {}
+        digest =
+            Crypto.getSecureContext
+                |> Task.mapError (\_ -> "no secure context")
+                |> Task.andThen (\context -> Crypto.digest context Crypto.Sha256 (Bytes.fromString "abc") |> Task.mapError (\_ -> "no digest"))
+                |> Task.andThen (\_ -> Debug.todo "after the digest")
+                |> Task.onError write
+    in
+    write "before the digest"
+        |> Task.andThen (\_ -> digest)

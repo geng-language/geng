@@ -3966,3 +3966,162 @@ of 7.6.0 are still undecided, and this step does not touch `core`.
 - §SW37.5's other items stand: a chain on one row with inline comments still
   nests, placing a comment copies its container's children, and a line past
   65,535 columns does not parse.
+
+## SW39 · core 7.6.0: the upstream drift, 2026-10-12
+
+`scripts/upstream-drift.sh` lists seven `core` commits nobody has decided on,
+all of 2026-10-11 and the 7.6.0 release, and nothing new elsewhere. Each
+touches a file the fork has rewritten, so each was read against the fork's
+code. Three are tooling: `9fa1034` (devbox), `82c72b6` (the changelog) and
+`7b3c150` (the release).
+
+**Already in the fork.** `e7ac919` fixes core#174
+(`docs/upstream/core-binding-task-runs-once.md`): a binding node carried a
+`__running` flag, so a node shared between runs, as `Time.now` is, ran once
+and never again, and upstream moves the flag onto the process as `__parked`.
+The fork's scheduler has kept a wait on the process since D286, a fresh token
+for each, and the node holds only what to run, so the shared node was never
+the problem. In `1f44add`, `indices` stops counting matches that overlap; the
+fork's `indicesHelp` already starts again past each match, and
+`indices "aa" "aaaa"`, upstream's new test, is now a test of the fork's too.
+`047b54a`'s `Stream` half is `packages/stream`'s `then(ok, err)` (§SW22).
+
+**D682 (2026-10-12): `Bytes.toHexString` is carried, in Geng.** `b5a5bc9`
+adds `toHexString : { padding : Bool } -> Bytes -> String`, two lower-case
+digits a byte, with a space between bytes when `padding` is `True`. Upstream's
+is kernel JavaScript. The fork's writes the digits into a `Bytes.Transient`
+sized for them and reads it back as UTF-8, which the hex digits and the space
+are, so the three backends run the same code and need no extern. Upstream's
+three tests are in `core`'s tests, which `suites.py` holds at 851 on node and
+on the BEAM, where it held 847, the fourth new test being `indices`'s. 
+`accept/core-7-6-additions` holds every byte from 0 to 255, padded and not,
+the empty and one-byte edges and a slice that starts part-way into its parent,
+on every fork target, under a new `core-7-6-additions` feature that stock's
+7.4.2 lacks.
+
+**D683 (2026-10-12): a crash in the task that continues a promise is that
+crash, in `Crypto` and in `HttpClient`.** `047b54a` turns `Crypto`'s
+`.then(answer).catch(failure)` into `.then(answer, failure)`. The answer
+steps the process there and then, so the continuation runs inside the
+`.then`, and a crash there reached the `.catch` as a failed operation.
+`packages/crypto` had the same shape at nine sites and takes the same change.
+Measured on `geng-hs`, with a `Debug.todo` after a digest: before it the
+program exited 1 on "There was an unforseen error that occured when attempting
+to digest some bytes", the `.catch`'s own throw, and after it on the
+`Debug.todo`'s `TODO in module`. `node`'s `HttpClient.js`, which upstream did
+not touch, has the shape too, ending a `fetch` chain in a `.catch` that turns
+an error into a failed request. There the second answer reached an extern
+already answered, and the program exited 1 on "extern
+HttpClient.requestText: the implementation completed more than once" in place
+of the crash. Its steps now answer how to settle rather than settling, and one
+`.then` past the `.catch` settles; the `JSON` case still parses inside the
+chain, so a body that is not JSON still fails the request.
+`accept/crypto-crash-in-continuation` and
+`accept/httpclient-crash-in-continuation` hold the crash's first line on every
+fork target. On stock the `HttpClient` case exits 0 with nothing on stderr,
+since stock's binding ignores the second answer, and the crash is lost;
+`docs/upstream/node-httpclient-crash-after-response-is-lost.md`, with
+`~/prj/gren-bug-reports/2026-10-12-httpclient-crash-after-response`, waits for
+review. That divergence is the first in a case whose spec is a crash, and
+`run.py` called it stale because stock's output matched `expected.txt`; a
+target recorded as diverging now matches such a spec only with the case's exit
+status and crash message as well.
+
+**D684 (2026-10-12): `lastIndexOf ""` stays at the end.** `1f44add` also
+makes `lastIndexOf "" s` answer `Just (count s - 1)`, and `Just 0` for `""`,
+"to match the behaviour of `firstIndexOf`". The fork answers `Just (count s)`,
+as 7.4.2 did, as 7.6.0's own `unitLastIndexOf` does, and as `firstIndexOfFrom
+n "" s == Just n` for `n` up to `count s` (D637) says an empty needle is found
+at every position, the end included. Stock-gren, the oracle, runs 7.4.2. Run
+on 7.6.0, the report's program gives:
+
+| call | 7.4.2 | 7.5.0 | 7.6.0 | `unit…` form | the fork |
+|---|---|---|---|---|---|
+| `indices "aa" "aaaa"` | `[0,2]` | `[0,1,2]` | `[0,2]` | `[0,2]` | `[0,2]` |
+| `firstIndexOf "" ""` | `Just 0` | `Nothing` | `Nothing` | `Just 0` | `Just 0` |
+| `lastIndexOf "" "abc"` | `Just 3` | `Nothing` | `Just 2` | `Just 3` | `Just 3` |
+
+`docs/upstream/core-string-indices-ascii-answers-changed.md`, not yet filed,
+now says what 7.6.0 left. Its stream companion,
+`core-stream-rejection-runs-both-callbacks.md`, is not to be filed: run on
+7.6.0, both of its programs answer as on 7.4.2.
+
+**D685 (2026-10-12): an import starts at column 1, and a definition in the
+column of its annotation's name, as `gren make` has them.** §SW38.5 left a
+block comment glued in front of an import, or in front of a definition under
+its annotation, parsing in the fork. Run on stock `compiler-common` at
+`e4d61ec`, with the module parser over each module, the comment turned out to be
+only one way off the column: stock takes an import at any column, after the
+module line or after another import, and a definition at any column under its
+annotation, at the top level or in a `let`, all of which `gren make` refuses
+("TOO MUCH INDENTATION", "UNFINISHED IMPORT", "EXPECTING DEFINITION",
+"PROBLEM IN DEFINITION"). §SW38.2's own example of the second, `foo : Int` ⏎
+`{- c -} foo =`, is refused on stock and in the fork, but not for its column:
+the type parser reads `Int foo` as one type. A type that ends in a type
+variable or an arrow stops, and then the definition is taken from anywhere.
+`docs/upstream/compiler-common-import-and-definition-off-column.md`, with
+`~/prj/gren-bug-reports/2026-10-12-import-and-definition-off-column`, waits for
+review.
+
+In the fork, the import loop reads the `import` keyword and then checks the
+column it started at, answering `ImportNotAtColumnOne`; checked before the
+keyword, the failure would end the imports without consuming anything and
+leave `import` to the declaration parser, which would refuse it as a
+declaration. `letDefNamedParser`, which compares the name under an annotation
+with the annotation's, compares their columns too, and answers
+`DefinitionNotUnderAnnotation`. `compiler-common`'s suite gains nine tests,
+seven refusals, upstream's fifth from 4d2d37f among them, and two comments on
+a row of their own that still parse, and `suites.py` holds it to 452. The two
+that glue a definition under `a` fail without the column check.
+
+`gren-format-lib` on `geng` loses what relied on the old reading.
+`LeadingGluedComment`'s glued imports are refused, the last of the fixture,
+so it is gone, and `SortingCommentZoo`'s two, "legal" in their own words and
+refused by `gren make` too, are on their own rows; formatting it changes those
+two rows and nothing else, the sort included. The library's tests are 391, the
+fixture fewer. Divergence #31's fixture becomes the form a program has to
+take, the comment on its own row, and the catalogue says why; on `main` both
+are unchanged. `gen-random.py` no longer draws a comment glued in front of an
+import, and that tenth of its imports has none.
+
+The `gren-format` CLI on `geng` is the same. Two of its `--remove-unused-imports`
+fixtures, `GluedLeadSpansRows` and `GluedLeadWithRunAbove`, glue a comment in
+front of the import they remove. The CLI now refuses both with "Expected this
+import to start at column 1", as `geng make` refuses them, so they are gone. `TrailingCommentChain` glued
+its kept comment to `import Dict`; that comment now sits on its own row and
+still follows `Dict` to its sorted place. The README's two glued rows go too.
+`gluedLeadStartRow` stays, as `main` has it for stock Gren. On Geng it cannot
+be reached, and `docs/internals.md` says so. The CLI's suite is 90, and
+`suites.py` holds it there.
+
+### SW39.1 · The gates
+
+All eleven a non-syntax change needs pass. Seven passed in a first run of all
+eleven together (6,378 s). `run`'s 2,981 case-runs include the three new
+cases; 45 diverge, where §SW33.3 had 44, the 45th being
+`httpclient-crash-in-continuation` on stock Gren, which loses the crash and
+exits 0, as its `divergence.txt` says. No STALE was reported, and
+`time-every-closed-source` and `main-stalled-exit-status` still pass under
+the stricter match above. The other four moved, and each move is explained:
+
+- `core-golden` and `fmt` had no goldens for the three new cases. They also
+  had changed hashes for `core.Bytes` (`toHexString`), for `bytes-widths`'
+  monomorphized `core.Bytes`, and for the new cases' rows in
+  `mono/deps.sha256`. The goldens were rewritten with `--update`, and nothing
+  else moved. Both then pass over 181 items.
+- `suites` failed on `format-cli`. D685 refuses three of its fixtures, which
+  glue a comment in front of an import, as above. With them handled it
+  passes at 90.
+- `beam` had one row fail: "a source sent to a process on this node, which
+  drops it, is freed" counted two sources left where it wants one. That row
+  measures when a spawned process has dropped its message, and the machine
+  was running ten other gates. Nothing here touches the BEAM runtime. Run
+  alone, twice, all 111 rows hold. With the new link goldens, the link
+  covers 178 of 190 programs, where it covered 175.
+
+The library's tests are 391; `gen-random.py --diff-against` the CLI built
+before this step finds no difference in 20,000 modules, its 15 `break-ignored` findings all
+reproduced by that base CLI, the generator having moved the seeds §SW38.4's
+18 stood at. `fmt-fuzz` did not run; the syntax Geng takes is narrower, not
+new, and gen-random covers what the formatter reads. `scripts/upstream-drift.sh`
+lists nothing undecided.

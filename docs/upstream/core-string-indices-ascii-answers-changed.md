@@ -7,6 +7,13 @@
 [core#148](https://github.com/gren-lang/core/issues/148), closed by `6636098`
 and `98c3594`.
 
+**7.6.0 (2026-10-12):** `1f44add` fixes the overlapping matches, and
+`indices "aa" "aaaa"` is `[0,2]` again. The empty needle is left:
+`firstIndexOf "" ""` is still `Nothing`, and `lastIndexOf "" s` is now
+`Just (count s - 1)`, `Just 2` for `"abc"`, where 7.4.2 and 7.6.0's own
+`unitLastIndexOf` answer `Just 3`. Filed now, the report is the two empty-needle
+rows.
+
 ## Summary
 
 7.5.0 moved `firstIndexOf`, `lastIndexOf` and `indices` from code units to code

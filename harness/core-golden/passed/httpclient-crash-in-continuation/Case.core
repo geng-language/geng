@@ -1,0 +1,59 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 HttpClient
+  2 Task
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), HttpClient.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, http ->
+    let
+      request =
+        app
+          Task.onError
+          write
+          app
+            Task.andThen
+            \$0 ->
+              crash todo "TODO in module `Case` on line 28"
+                "after the response"
+            let
+              $n1 =
+                app
+                  HttpClient.send
+                  http
+                  record
+                    .body =
+                      HttpClient.BodyEmpty#0
+                    .expect =
+                      HttpClient.ExpectString#2
+                    .headers =
+                      Dict.RBEmpty_gren_builtin#1
+                    .method =
+                      HttpServer.GET#0
+                    .timeout =
+                      10000i32
+                    .url =
+                      "data:text/plain,hello"
+            in
+              app
+                Task.onError
+                app
+                  Basics.composeL
+                  Task.fail
+                  \$0 ->
+                    "failed"
+                $n1
+    in
+      app
+        Task.andThen
+        \$0 ->
+          request
+        app
+          write
+          "before the request"
+
