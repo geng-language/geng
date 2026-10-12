@@ -7361,12 +7361,33 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       allows.* `Specialize.hs`'s `depthCap`, kept for polymorphic
       recursion, which the type checker refuses (`m2-beam-toptier.md`
       §TT43.5). Leaning: drop the cap.
-- [ ] **The front end is super-linear where stock is flat** (§SW30.2 item
-      5): a 1,000-field record update 14.9 s and 2 GB (stock 0.3 s), a type
+- [x] **The front end is super-linear where stock is flat** (§SW30.2 item
+      5): *done, D686–D690 (§SW40): a profiled build put it in the Core
+      encoder's lists and its walk of every type occurrence, `Core.Order`'s
+      Kahn loop, `witnessNameOf` and stock's `addLocals`; every row is linear
+      but the per-node types, below, and 64,000 declarations take 3.4 s where
+      stock takes 79.* a 1,000-field record update 14.9 s and 2 GB (stock 0.3 s), a type
       256 deep 20.9 s, arrays and records nested 256 deep 6.5–7.7 s, a
       4,000-branch `if` chain 21.2 s, a 16,000-term sum 83 s, a 256-module
       mesh 12.1 s. The Core written is small, so the time is before it. Next
       step: a profiled build of the compiler.
+- [ ] **Every expression's type is a copy of its own** (§SW40.6): a type
+      of size s at n nodes costs n·s in `Type.toNodeTypes`, the lowering and
+      the encoder, in time and memory. A 4,000-field record update 9.1 s and
+      5.8 GB, a type 4,096 deep 23.6 s and 3.9 GB, records nested 4,096 deep
+      past 6 GB; stock takes 0.35 s and 0.30 s for the first two. A design question about
+      `m1a-node-types.md`'s representation. Leaning: intern Core types into
+      a table at the lowering, as the wire format already does (D94), and
+      carry indices.
+- [ ] **The `geng` binary every build runs is `-O0`** (§SW40.1, §SW40.6):
+      `devbox run build` builds `-f dev`, 5 to 7 times slower than `-O2`
+      (fixed cost 2.14 s against 0.30 s, a 64,000-branch `if` chain 20.1 s
+      against 3.8 s). Whether the gates and a user's build go to `-O2`, at
+      the cost of the build's time, is Gilbert's to decide.
+- [ ] **`module-mesh` costs the fork 3 times stock's** (§SW40.4): 15.0 s at
+      1,024 modules where stock takes 4.75 s, linear in the source; the
+      difference is a constant per import, each import's instance closure
+      unioned (D122). Not pursued.
 - [ ] **The Core passes are super-linear on branches and chains** (§SW30.2
       item 6): a `when` of 4,000 `Int` branches 13.1 s and 16,000 past
       120 s; 1,000 nested-pattern branches 11.8 s. Same next step.

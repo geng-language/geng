@@ -4125,3 +4125,234 @@ reproduced by that base CLI, the generator having moved the seeds §SW38.4's
 18 stood at. `fmt-fuzz` did not run; the syntax Geng takes is narrower, not
 new, and gen-random covers what the formatter reads. `scripts/upstream-drift.sh`
 lists nothing undecided.
+
+## SW40 · Item 5: the front end, on a profiled build, 2026-10-12
+
+§SW30.2's item 5 left the fork's front end super-linear where stock's is flat,
+on nine probes, with the cause not located, "The binary takes `+RTS -s` and
+nothing more, so a profiled build of the compiler is the next step." This
+section is that step, and the fixes it led to, D686–D690.
+
+### SW40.1 · How it was measured
+
+The fork at `db550b9e` was built three ways, outside its checkout
+(`cabal build --builddir`):
+
+- **dev**, `-f dev`, which is what `devbox run build` makes and what every
+  gate, the sweep and a user's `geng` run. Its `-O0` is the flag's own
+  ("Turn off optimization"), as upstream's `build_dev_bin.sh` has it;
+- **`-O2`**, the flag off, as a release would be;
+- **profiled**, `-O2 --enable-profiling --profiling-detail=late -rtsopts`.
+  Late cost centres are put in after optimization, so the profile is of the
+  `-O2` program and not of one the cost centres changed.
+
+A scratch driver builds the sweep's own generated programs
+(`bench/sweep/source.py`) with `geng make` staged at `front`, as the sweep
+does, with `GENG_BIN` a wrapper that runs the binary under `/usr/bin/time`, so
+that a row is the Haskell binary alone, without node's start and the
+backend's work. Stock is `gren make` on the same program. Every run is in a
+systemd scope with a memory cap.
+
+The `-O0` build costs a factor, not a slope, and does not explain item 5:
+before the fixes `records` `update` grew about 4 times from 500 fields to
+1,000 at both levels. The factor is large all the same. With this section's
+fixes, on an idle machine:
+
+| | dev (`-O0`) | `-O2` |
+|---|---|---|
+| `nesting` `parens` 16, the fixed cost | 2.14 s | 0.30 s |
+| `records` `update` 1,000 | 4.65 s | 0.85 s |
+| `if-chain` 64,000 | 20.1 s | 3.83 s |
+
+Every `geng make` pays it, the gates' and a user's alike (§SW40.6).
+
+### SW40.2 · Where the time went
+
+The guess before the profile was the solver's node types
+(`m1a-node-types.md`), since `Type.toNodeTypes` converts every expression's
+type to a `Can.Type` of its own and a 1,000-field record at 4,000 nodes is
+4 million fields. That was not the first cause, and no row's time was in
+the type checker or the solver. Five causes in four places took it:
+
+| probe | size | where (share of the profile) |
+|---|---|---|
+| `records` `update` | 1,000 | `Core.Wire.Encode`, 60%: its collecting pass reports every type inside every occurrence, 4.1 million, and the `Set` of them compares each |
+| `if-chain` | 4,000 | `Core.Wire.Encode`'s `Piece` `<>`, 97% |
+| `operators` `plus` | 8,000 | the same, 97% |
+| `module-mesh` | 256 | the same, 44% |
+| `type-depth`, `nesting` `array`, `record` | 256 | the derived `Ord` on Core types, 34–55%, and `<>`, 19–21%, both in the encoder |
+| `constraint-chain` | 16,000 | `Core.Order.groups`, 69%; `Canonicalize.Environment.addLocals`, 15% |
+| `derive-types` | 2,000 | `Core.Order.groups`, 47%; `Canonicalize.Instance.witnessNameOf`, 8% |
+
+Each probe's module is encoded twice, once for the artifact cache
+(`Build.compile`) and once for the stage (`Core.Stage.write`), and every
+dependency's once more when the project is first built, so the encoder's cost
+is also in the fixed cost.
+
+- **The encoder's `Piece` joined lists.** D92–D94's collecting pass reports
+  the strings, qualified names and types an expression needs as three lists
+  in a `Piece`, joined by `++`. A `Piece`'s list holds everything under it, so
+  an expression n deep copies its child's lists once for each level: an `else
+  if` chain, an operator chain, the mesh's sum of every module before.
+- **The encoder walked every type at every occurrence.** `withType`, when
+  collecting, ran `typeEnc` on the type it was handed, which reports every
+  type inside it, and the type table was built from a `Set` of all of them.
+  A module's expressions name the same few types thousands of times, so the
+  pass cost the sum of their sizes, n² for an update of an n-field record,
+  and every one of them was compared on its way into the set.
+- **`Core.Order.groups`'s Kahn loop** (C14) took the next group and then
+  ran `Map.map (Set.delete i)` and `Map.partition` over every group still
+  waiting: n² over a chain of n bindings, which is what `constraint-chain`
+  and `derive-types`' derived instances are.
+- **`witnessNameOf`** listed every instance made so far each time it named
+  one, to find a name not yet taken: n² in a module's instances.
+- **`addLocals`** is stock's, unchanged in the fork. It merges a definition's
+  arguments into the environment with `Map.mergeA`, and keeps the names the
+  arguments do not shadow with `mapMissing (\_ homes -> homes)`, which
+  `Data.Map` cannot tell from any other function, so it rebuilds every name in
+  scope for every definition.
+
+### SW40.3 · The fixes: D686–D690
+
+**D686 · The encoder's collecting pass reports sets, and a type alone.** A
+`Piece` holds a `Set` of strings, of qualified names and of types, joined by
+`Set.union`. `withType` reports the type it is handed and not what is inside
+it, and `run` closes the set afterwards (`closeTypes`): it runs `typeEnc`
+collecting on each type once, which reports that type's children, strings and
+names, and walks a child only the first time it is seen. Every table was
+already built from a set, so the tables, and the bytes, are the same; the
+stage files of all nine probes, built before and after, are byte for byte
+the same, and `core-golden` and `wire` hold them.
+
+**D687 · `Core.Order`'s Kahn loop counts.** Each group waits on a count of
+the groups it depends on, and an emitted group counts down its dependents'.
+The ready set is the same at every step, so the order is C14's as before.
+
+**D688 · `witnessNameOf` takes the set of names already taken**, which the
+three folds that name instances (`Canonicalize.Instance.canonicalizeInto`, the
+`@derive` fold in `Canonicalize.Module`, and `Canonicalize.Implicit.add`)
+keep beside their instances. Each starts it from the instances it is given.
+
+**D689 · `addLocals` keeps the names it does not shadow with
+`Map.preserveMissing`**, which `Data.Map` keeps a subtree at a time. The
+answer is the same map. Stock has the same line, and the same fix measured on
+stock 0.6.6 is §SW40.5's.
+
+**D690 · The encoder keeps types in order of height, then of the type.**
+With D686–D689 in, `type-depth` and the two deep `nesting` series still spent
+83% of the profile in the derived `Ord` on Core types, all of it in the
+encoder's sets and table. Two types of one module are most often one and a
+type a level shorter that agree all the way down to where it ends,
+`Maybe (Maybe Int)` and `Maybe Int`, and the derived order walks that whole
+prefix: n per comparison in a type n deep. The sets and the table hold
+`Tall`, a type and its height, so those differ at the first field. Types of
+different heights are never equal, and `buildTypes` orders the table by its
+own key, so the bytes are the same; the six probes it moves, built with and
+without it, are byte for byte the same. `type-depth` 1,024 takes 1.56 s where
+D686 left it at 4.60 s, `nesting` `record` 1.34 s where 2.91 and `array`
+0.64 s where 1.44; `records` `update`, whose types are equal and not
+merely alike, does not move.
+
+### SW40.4 · Measured
+
+`-O2`, the binary alone, on an idle machine, with a 120 s limit and a 6 GB
+cap: "before" is `db550b9e`, "after" is the same with D686–D690. Stock is
+`gren make` on the same program, the node CLI included, so its rows carry
+about 0.2 s that the fork's do not.
+
+| probe | size | before | after | stock |
+|---|---|---|---|---|
+| fixed cost (`nesting` `parens` 16) | | 0.62 s | 0.30 s | 0.22 s |
+| `records` `update` | 1,000 | 5.97 s, 1.67 GB | 0.92 s, 498 MB | 0.24 s |
+| `records` `update` | 4,000 | cap | 9.12 s, 5.76 GB | 0.35 s |
+| `type-depth` | 256 | 6.57 s | 0.38 s | 0.22 s |
+| `type-depth` | 1,024 | timeout | 1.58 s | 0.22 s |
+| `type-depth` | 4,096 | cap | 23.6 s, 3.88 GB | 0.30 s |
+| `nesting` `array` | 1,024 | 70.8 s | 0.61 s | 0.25 s |
+| `nesting` `array` | 4,096 | cap | 6.07 s, 1.27 GB | 0.26 s |
+| `nesting` `record` | 1,024 | timeout | 1.16 s | 0.24 s |
+| `if-chain` | 4,000 | 19.5 s | 0.48 s | 0.29 s |
+| `if-chain` | 16,000 | timeout | 1.09 s | 0.45 s |
+| `operators` `plus` | 16,000 | 90.3 s | 0.66 s | 0.37 s |
+| `operators` `plus` | 64,000 | timeout | 1.98 s | 0.83 s |
+| `long-lines` `sum` | 16,000 | 89.9 s | 0.67 s | 0.35 s |
+| `module-mesh` | 256 | 4.30 s | 1.32 s | 0.58 s |
+| `module-mesh` | 1,024 | timeout | 15.0 s | 4.75 s |
+| `derive-types` | 4,000 | 23.7 s | 4.93 s | |
+| `derive-types` | 16,000 | timeout | 19.9 s | |
+| `constraint-chain` | 16,000 | 15.8 s | 2.09 s | |
+| `constraint-chain` | 64,000 | timeout | 8.10 s | |
+| `declarations` `independent` | 64,000 | 68.6 s | 3.37 s | 78.6 s |
+| `exposing` | 64,000 | 86.3 s | 3.43 s | 69.2 s |
+| `let` `wide` | 64,000 | timeout | 4.50 s | 51.3 s |
+
+`if-chain`, `operators`, `long-lines`, `derive-types`, `constraint-chain`,
+`declarations`, `exposing` and `let` are linear now, and the last three are
+faster than stock, which is §SW40.5's. `module-mesh`'s source grows as n², and
+from 256 modules to 1,024, 16 times the source, the fork's time grows 11
+times and stock's 8; what it spends beyond stock is a constant for each
+import, the union of each import's closure of instances (D122) and the
+interface's own, 15% between them at 512. `records`, `type-depth` and the deep
+`nesting` series still grow as the square of their size, in time and memory:
+§SW40.6.
+
+The fixed cost halves, 0.62 s to 0.30, because a first build encodes every
+dependency's modules too, through the same encoder.
+
+### SW40.5 · Stock Gren
+
+`addLocals` is stock's (D689), and it is what makes stock's `declarations`,
+`exposing` and `let` rows quadratic, which §SW30.3's report had left
+unlocated. The 0.6.6 tag built with the one word changed, run through stock's
+own `gren` with `GREN_BIN`, checks 64,000 declarations in 1.2 s where the
+released 0.6.6 takes 72.1 s, 64,000 one-argument functions in 2.7 s where 80.1,
+and a `let` of 64,000 in 1.5 s where 51.4. That is
+`docs/upstream/compiler-addlocals-rebuilds-the-environment.md`, with its
+reproduction, `gren-bug-reports/2026-10-12-addlocals-quadratic`, not filed.
+`compiler-compile-time-quadratic.md` keeps the `when` shapes, whose cause is
+still not located, and drops the two this one explains; its reproduction
+drops them too. The tracker has nothing for the symptom ("slow compile",
+"compile time", "quadratic", "performance large", `addLocals`).
+
+The encoder, `Core.Order`, `witnessNameOf` and node types are the fork's, and
+stock has nothing like them.
+
+### SW40.6 · What is left
+
+- **Every node's type is a copy of its own.** `records` `update` at 4,000
+  fields takes 9.12 s and 5.76 GB, `type-depth` at 4,096 23.6 s and 3.88 GB,
+  and `nesting` `record` reaches the cap at 4,096. A type of size s at n
+  nodes is n·s everywhere it is held: `Type.toNodeTypes` builds a `Can.Type`
+  for each node by walking its variable, the lowering a Core type from each,
+  and the encoder hashes each occurrence back into its table. The profile of
+  `records` `update` at 4,000 after D686 has the derived `Ord` on Core types at
+  39% (equal types, which D690 does not shorten), the lowering of types at 13%
+  and `toNodeTypes` about 20%, and a residency of 2.9 GB. What would make it
+  linear is to share them: a node type built once for each union-find
+  variable, a Core type once for each node type, and the encoder keyed on
+  that sharing. That is `m1a-node-types.md`'s representation, not a loop, and
+  is registered as a design question. Leaning: intern Core types into a
+  table at the lowering, which the wire format already has (D94), and carry
+  indices.
+- **The dev binary is `-O0`**, 5 to 7 times the `-O2` one throughout
+  (§SW40.1), 1.8 s of every build's fixed cost. Whether `devbox run build`, or
+  what the gates and a user run, should build at `-O2` is Gilbert's to
+  decide; the cost is the build's time.
+- **Item 6**, the Core passes on branches and chains, and **item 13**, the
+  rebuild that imports 1,024 modules, are not touched here. The profiled build
+  is in place for them.
+- **Stock's `when`** is still quadratic and unlocated
+  (`compiler-compile-time-quadratic.md`).
+
+### SW40.7 · The gates
+
+All eleven a non-syntax change needs pass, over D686–D689 (5,758 s) and again
+over D690 with the fork rebuilt (5,788 s), with nothing moved: `core-golden`
+checks 181 items with no Core changed, `fmt` changes no Core, `cache` 181 and
+`wire` decode and re-encode every module, and `run`'s 2,981 case-runs have the
+45 diverges of §SW39. In the second run `beam` failed the one row §SW39 saw
+fail under the same load, "a source sent to a process on this node, which
+drops it, is freed" counting two where it wants one; nothing here touches the
+BEAM runtime, and run alone all its rows hold. `suites` passes 31 of 31.
+`fmt-fuzz` did not run: the syntax Geng takes is unchanged.
+`scripts/upstream-drift.sh` lists nothing undecided.

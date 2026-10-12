@@ -77,8 +77,9 @@ corpus entry changes colour on its own.
 | `compiler-compile-time-quadratic.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
 | `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | not yet filed — waiting for review (2026-10-12) |
 | `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
+| `compiler-addlocals-rebuilds-the-environment.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-12) |
 
-Sixty-two of the sixty-three were found against **stock `gren` 0.6.6**, with
+Sixty-three of the sixty-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
 the latest core 7.5.0's fix for #136, which stops a program the second time it
@@ -110,8 +111,13 @@ review. Two more came from the scaling sweep's compile run (2026-10-10,
 `m3-sweep.md` §SW30): a long `else if`, `|>` or `+` chain compiles to
 JavaScript nested one level per step, which node will not load past about
 2,000; and `gren make`'s time grows quadratically with a `when`'s branches (two
-to three minutes at 16,000), a module's declarations and a `let`'s
-definitions, all of it before code generation. Both wait for review. Of the ones filed on 2026-09-24:
+to three minutes at 16,000), all of it before code generation. Both wait for
+review. That second report also had a module's declarations and a `let`'s
+definitions in it until the fork's profiled build found their cause
+(2026-10-12, `m3-sweep.md` §SW40, D689): `addLocals` rebuilds every name in
+scope for each definition, and a one-word change makes 0.6.6 check 64,000 of
+them in about a second where it took over a minute. That is a report of its
+own, with the change, and waits for review too. Of the ones filed on 2026-09-24:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
