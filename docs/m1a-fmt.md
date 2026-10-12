@@ -858,7 +858,9 @@ refused, a nested `when` ending at the outer one's branch.
 accepted at any column where the Haskell parser requires column 1. It is the
 permissive direction and cannot refuse a program `geng make` compiles. With
 #14 fixed it no longer mis-reads a stray row either, since the row is now an
-argument in both parsers.
+argument in both parsers. *Since closed upstream by 4d2d37f, which the fork
+carries (D681, `m3-sweep.md` §SW38); a comment glued in front of an import, or
+of a definition under its signature, is still taken (§SW38.2).*
 
 **Two of the formatter's fixtures pinned the old reading**, and check 5 said
 so. Both were layouts `geng make` reads differently, so each is re-recorded

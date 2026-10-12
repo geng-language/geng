@@ -142,10 +142,13 @@ SUITES = [
     # escape, a right-to-left mark and Hebrew letters are not (D604).
     # 437 since 2026-10-08: `host` is a platform, compatible with `common` and
     # not with `node` (D621, m3-embed.md §EM15).
+    # 443 since 2026-10-12: a declaration, and an attribute above one, start at
+    # column 1, which four of upstream 4d2d37f's tests pin, and two more for
+    # an attribute (D681, m3-sweep.md §SW38).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 437, "failed": 0})],
+        [Run("Main", {"passed": 443, "failed": 0})],
         beam=True,
     ),
     Suite(

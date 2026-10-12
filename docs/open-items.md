@@ -7420,7 +7420,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       944 minor collections, 23.6 million slots at once, and every dead array
       copy behind a slot kept alive. Needs a design: promoting a pinned
       object in place, which D600 set aside for its leak, or dropping a
-      slot whose array a full collection found dead.
+      slot whose array a full collection found dead. *The formatter's `when`
+      and `custom-type` no longer reach it, since D680 (§SW38.3) took out the
+      copies it kept: 3.55 s and 12.3 s at 64,000, where both reached the
+      4 GB cap at 16,000. The mechanism stands for any other program that
+      copies an array per step.*
 - [ ] **The formatter has a cubic and a recursion node's stack cannot hold**
       (§SW30.2 item 12, `gilramir/gren-format-lib`): *the cubic done, D665
       (§SW33): 1,000 comments 0.53 s in the CLI. The quadratic it left is
@@ -7473,18 +7477,36 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `MakeRenderBox.assembleFlowImpl` and `compiler-common`'s
       `Expression.pushStateArg` each push one element at a time; the second is
       the fork's front end too.
-- [ ] **A `when` or a custom type of many branches is quadratic in the
-      formatter on node** (§SW37.5): `when` `int` and `string` about 56 s at
+- [x] **A `when` or a custom type of many branches is quadratic in the
+      formatter on node** (§SW37.5): *done, D680 (§SW38): `stackWithBlanks`,
+      `renderWhenBranchesBox` and a third fold the profile of `custom-type`
+      then named, `makeUnionBodyVerticalBox`, build into `Builder`s; through
+      the CLI at 64,000, `when` `int` 7.14 s, `custom-type` 21.1 s where it
+      took 138.* `when` `int` and `string` about 56 s at
       64,000, slope near 1.97; `custom-type` past the 120 s timeout at 64,000.
       The profile of `when` `int` at 64,000 names two folds that grow an
       array, both in the renderer: `BoxOps.stackWithBlanks`, `acc ++ [
       B.blankLine, b ]`, 45%, and `renderWhenBranchesBox`'s `boxes`, 24%;
       `custom-type` at 16,000 spends 32% in the first. The same fix as
       D679's.
-- [ ] **`compiler-common`'s parser takes a first declaration off column 1**
-      (§SW37.4, upstream 4d2d37f, to carry by hand): a later one is refused,
-      but a module whose first declaration is indented parses, and `geng fmt`
-      writes it at column 1, where the compiler refuses the module.
+- [x] **`compiler-common`'s parser takes a first declaration off column 1**
+      (§SW37.4, upstream 4d2d37f, to carry by hand): *done, D681 (§SW38):
+      carried, and an attribute's declaration held to column 1 too.* A later
+      one is refused, but a module whose first declaration is indented parses,
+      and `geng fmt` writes it at column 1, where the compiler refuses the
+      module.
+- [ ] **Natively, the formatter's `custom-type` and `when` `nested` grow
+      faster than linearly** (§SW38.3): slopes 1.41 and 1.54 to 64,000;
+      `custom-type` 1.73 s at 16,000 and 12.3 s at 64,000, `when` `nested`
+      2.28 s and 19.3 s. Node grows 4.5 and 4.3 times over the same range.
+      Not profiled.
+- [ ] **`compiler-common`'s parser takes a block comment glued in front of an
+      import, or of a definition under its signature** (§SW38.2):
+      `{- c -} import Os` and `foo : Int` ⏎ `{- c -} foo =` parse, where
+      `geng make` refuses both; 4d2d37f holds only a declaration's head to
+      column 1. The permissive direction, as `compiler-common#37` was. Next
+      step: reproduce on stock `compiler-common`, and a report in
+      `docs/upstream/` if it is there.
 - [ ] **The stock `gren-format` CLI does not work on core 7.5.0 or 7.6.0**
       (§SW35.2): it pins 7.4.2, whose `findSubString` makes line comments
       quadratic (§SW34.1). On 7.5.0 it exits 0 and prints nothing; on 7.6.0

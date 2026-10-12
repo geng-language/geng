@@ -3833,3 +3833,136 @@ refuses; registered, to carry by hand.
   **placing a comment copies its container's children**, as §SW36.4 had them.
 - **A line past 65,535 columns does not parse** in the fork's front end, as on
   stock (`compiler#147`); `geng fmt` formats it.
+
+## SW38 · A `when` and a custom type of many branches, and column 1, 2026-10-12
+
+§SW37.5 left `when` `int` and `string` at about 56 s on node at 64,000, and
+`custom-type` past the 120 s timeout, both quadratic, with two folds named.
+§SW37.4 registered upstream's 4d2d37f, a top-level declaration held to column
+1, to carry by hand.
+
+### SW38.1 · The folds: D680
+
+**D680 · Three of the renderer's folds build into a `Builder`.** Each pushed
+the box it made onto the array of the ones before it, which copies that array:
+
+- `BoxOps.stackWithBlanks`, which joins a `when`'s branches with a blank line
+  between each, appended `[ B.blankLine, b ]` to what it had. It pushes both
+  into a `Builder` sized to `2n - 1`.
+- `renderWhenBranchesBox` pushed each branch onto `boxes`, and a comment that
+  glues onto the branch before it popped that branch and pushed it back
+  glued. The branches go into a `Builder`, and the last is held beside it, so
+  that a comment glues onto the one it holds; the else-if fold of D679 is the
+  same shape.
+- `makeUnionBodyVerticalBox`, a custom type's variants one a line, the same
+  way, with the same fix. The profile of `custom-type` at 64,000 named it once
+  the first two were fixed: 35% of the run, in `Array.pushLast`.
+
+The CLI's times on node, `--show`, against the CLI built from cc1dea91 on the
+same compiler, with the same output at each size:
+
+| | size | before | after |
+|---|---|---|---|
+| `when` `int` | 16,000 | 3.90 s | 1.89 s |
+| `when` `int` | 64,000 | 55.7 s (§SW37.3) | 7.14 s |
+| `when` `string` | 64,000 | 56 s (§SW37.3) | 8.33 s |
+| `custom-type` | 16,000 | 8.61 s | 5.13 s |
+| `custom-type` | 64,000 | 138.4 s | 21.1 s |
+
+From 16,000 to 64,000 `when` `int` grows 3.8 times and `custom-type` 4.1
+times. In the profile of `custom-type` at 64,000 after the change, the
+collector is 29% and nothing else is above 7%.
+
+The same change is on `gren-format-lib`'s `main`, for stock Gren, where the
+rest of the time is elsewhere: through the stock CLI at 16,000, `when` `int`
+takes 14.0 s where it took 17.1, and `custom-type` 34.6 s where 41.9.
+
+The library change is on `gilramir/gren-format-lib`'s `geng` (ef6e823) and,
+for stock Gren, its `main` (a4b4f49, with a CHANGELOG entry).
+
+### SW38.2 · Column 1: D681
+
+**D681 · A top-level declaration, and an attribute above one, start at column
+1, as upstream's 4d2d37f has it.** `Space.checkStartOfLine` and
+`Declaration.ExpectedColumnOne` are upstream's, and `Declaration.parser` checks
+the column after the documentation comment, as upstream does. The fork's
+parser also has attributes, which upstream's has not, and `geng make` refuses
+both an indented attribute ("UNFINISHED IMPORT", after the imports) and a
+declaration indented under one ("I was expecting the declaration this
+attribute is attached to next"). The first is the check above, since an
+attribute comes after the documentation comment; for the second, both
+attribute parsers, `bareAttributeEndParser` and `attributeArgsParser`, check
+the column after the fresh line they already required, and answer
+`AttributeNeedsFreshLine`. `compiler-common`'s suite gains four of 4d2d37f's
+tests and two for the attributes: 443 pass, where `suites.py` held it to 437.
+The fifth of upstream's tests pins a refusal that is not this check's. It is
+`compiler-common`'s a3c44f8.
+
+`geng fmt` on §SW37.4's module, whose first declaration is indented, now says
+"Expected to find a declaration here", where it wrote the declaration at
+column 1, a module the compiler refuses.
+
+One of the library's fixtures had relied on what the check refuses.
+`ImportStatements/LeadingGluedComment` ended in a block comment glued in front
+of a top-level function, `{- … -} myFunc x =`, which `geng make` refuses: after
+the imports as an unfinished import, and after another declaration as part of
+it. That half is dropped on `geng` and the test's description says so; the
+glued imports stay. On `main`, stock `compiler-common` 3.0.0 does not have
+4d2d37f, and the fixture is unchanged.
+
+Not covered, and registered: a block comment glued in front of an import
+(`{- c -} import Os`, which `geng make` refuses as "TOO MUCH INDENTATION"), or
+in front of a definition under its signature (`foo : Int` ⏎
+`{- c -} foo =`, "EXPECTING DEFINITION"), still parses in the fork's
+front end. 4d2d37f holds only a declaration's head to column 1, so stock is
+likely the same; that is the next step's to show.
+
+### SW38.3 · Measured
+
+The sweep of `when` and `custom-type` on `fmt-node` and `fmt-native` against
+this repository at cc1dea91 with this section's changes
+(`results/2026-10-12-cc1dea91-sw38-branches.tsv`); "before" is §SW37.3.
+
+| probe | size | before, node | now, node | before, native | now, native |
+|---|---|---|---|---|---|
+| `when` `int` | 64,000 | 55.7 s | 6.44 s | cap at 16,000 | 3.55 s |
+| `when` `string` | 64,000 | about 56 s | 7.25 s | cap at 16,000 | 4.20 s |
+| `when` `nested` | 16,000 | 18.4 s | 6.73 s | 113 s at 4,000 | 2.28 s |
+| `when` `nested` | 64,000 | | 29.0 s | | 19.3 s |
+| `custom-type` | 16,000 | 8.45 s | 4.41 s | cap at 16,000 | 1.73 s |
+| `custom-type` | 64,000 | timeout | 19.8 s | | 12.3 s |
+
+Natively, `when` and `custom-type` were §SW30.2's item 11: a remembered slot
+at a pinned object kept every dead copy of an array alive, and these folds
+made a copy per branch, so they reached the 4 GB cap at 16,000. With the copies
+gone they take 440 MB at 64,000 for `when` `int` and 1.06 GB for
+`custom-type`, and native is faster than node on every row. Item 11 itself is
+not fixed: any other program that copies an array per step still reaches it.
+
+The sweep flags two native slopes: `custom-type` 1.41 to 64,000 (1.73 s at
+16,000, 12.3 s at 64,000) and `when` `nested` 1.54 (2.28 s, 19.3 s). On node,
+`custom-type` grows 4.5 times from 16,000 to 64,000, and `when` `nested` 4.3
+times. Not looked into; registered.
+
+### SW38.4 · The gates, and stock Gren
+
+The library's 392 tests pass. `gen-random.py --diff-against` the cc1dea91 CLI
+finds no difference in 20,000 modules; its 18 `break-ignored` findings are
+§SW34's, at the same seeds. On `main`, with stock Gren, the library's 415
+tests pass, the stock CLI's 93 pass against it, and its 796 fixtures format as
+before.
+
+`scripts/upstream-drift.sh` lists nothing new for `compiler-common`; 4d2d37f's
+row in `upstream-seen.tsv` now says it is carried. The seven `core` commits
+of 7.6.0 are still undecided, and this step does not touch `core`.
+
+### SW38.5 · What is left
+
+- **Natively, `custom-type` and `when` `nested` grow faster than linearly**,
+  slopes 1.41 and 1.54 to 64,000 (§SW38.3).
+- **A block comment glued in front of an import, or of a definition under its
+  signature, still parses** in the fork's front end, where `geng make`
+  refuses it (§SW38.2).
+- §SW37.5's other items stand: a chain on one row with inline comments still
+  nests, placing a comment copies its container's children, and a line past
+  65,535 columns does not parse.
