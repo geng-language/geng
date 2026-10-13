@@ -7626,6 +7626,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       names. Elm's `List` measured as a custom type: 6× the memory per
       `Int`, +38% to sum. Six questions for Gilbert, §PL13.6, leaning to the
       slice natively, a JS prototype next, and no `List`.*
+      *Decided 2026-10-13 (§PL13.7): D703, the slice natively, the pass kept
+      for the BEAM; D704, JS prototyped first; D705, the quarter rule and a
+      retention probe; D706, the BEAM keeps D656's terms; D707, no `List`;
+      D708, the forked shapes left to D699 and the step-4 warning.*
+      *Prototyped 2026-10-13 (§PL14): the JS slice, a JS array or a
+      `_Slice` told apart by `Array.isArray`, in the backend
+      (`bench/pushlast/slice/js/slice-js.patch`): the self-compile on node
+      unchanged, `geng fmt` +2.5%, every growth series and walk linear
+      (4,096,000 pushes in 0.26–0.29 s), reads up to +39% in the worst micro
+      case, the forked shapes 1.5× control; `geng-hs` and all 31 suites pass
+      with it. Open: §PL14.5, whether to take it, leaning yes with D703.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

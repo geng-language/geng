@@ -1,0 +1,203 @@
+diff --git a/compiler/src/Generate/CoreJS.hs b/compiler/src/Generate/CoreJS.hs
+index 27717e21..a4f287d5 100644
+--- a/compiler/src/Generate/CoreJS.hs
++++ b/compiler/src/Generate/CoreJS.hs
+@@ -329,9 +329,10 @@ sourceHelpers prims
+   | otherwise = mempty
+ 
+ arrayHelpers :: [Prim.PrimOp] -> B.Builder
+-arrayHelpers prims
+-  | any JsPrim.isArray prims = JsPrim.arrayHelpers
+-  | otherwise = mempty
++arrayHelpers _ =
++  -- SLICE PROTOTYPE: patterns, externs and the task and string helpers read
++  -- arrays through these too.
++  JsPrim.arrayHelpers
+ 
+ -- | The primitive a binding /is/, when its whole body is one applied to its own
+ -- parameters in order.
+diff --git a/compiler/src/Generate/CoreJS/Expression.hs b/compiler/src/Generate/CoreJS/Expression.hs
+index cb2a1cbe..2c18b85b 100644
+--- a/compiler/src/Generate/CoreJS/Expression.hs
++++ b/compiler/src/Generate/CoreJS/Expression.hs
+@@ -1271,9 +1271,10 @@ match env value pattern =
+     Core.PRecord fields ->
+       collect [match env (JS.Access value (generateField (_mode env) f)) p | (f, p) <- fields]
+     Core.PArray items Nothing ->
+-      let subs = Index.indexedMap (\i p -> match env (JS.Index value (JS.Int (Index.toMachine i))) p) items
++      let subs = Index.indexedMap (\i p -> match env (arr "_Arr_get" [value, JS.Int (Index.toMachine i)]) p) items
+           (tests, binds) = collect subs
+-       in (JS.Infix JS.OpEq (JS.Access value (JsName.fromLocal "length")) (JS.Int (length items)) : tests, binds)
++          arr name as = JS.Call (JS.Ref (JsName.fromLocalHumanReadable name)) as
++       in (JS.Infix JS.OpEq (arr "_Arr_len" [value]) (JS.Int (length items)) : tests, binds)
+     Core.PArray _ (Just _) ->
+       error "Generate.CoreJS: an array pattern with a tail — the frontend has no syntax for one"
+     Core.PCtor name _ args
+diff --git a/compiler/src/Generate/CoreJS/Extern.hs b/compiler/src/Generate/CoreJS/Extern.hs
+index 2616a179..4cb81b66 100644
+--- a/compiler/src/Generate/CoreJS/Extern.hs
++++ b/compiler/src/Generate/CoreJS/Extern.hs
+@@ -320,11 +320,17 @@ outbound label depth value v =
+     Extern.SourceOf element ->
+       "_Extern_source(" <> label <> ", " <> v <> ", " <> elementFn element <> ")"
+     Extern.Scalar Extern.Bytes -> "_Extern_bytesOut(" <> v <> ")"
++    -- SLICE PROTOTYPE: an array goes out as a JS array of its elements.
+     Extern.Array element
+-      | holdsBytes element ->
++      | holdsBytes element || isArray element ->
+           let x = B.stringUtf8 ("x" ++ show depth)
+-           in v <> ".map(function (" <> x <> ") { return " <> outbound label (depth + 1) element x <> "; })"
++           in "_Arr_flat(" <> v <> ").map(function (" <> x <> ") { return " <> outbound label (depth + 1) element x <> "; })"
++      | otherwise -> "_Arr_flat(" <> v <> ")"
+     _ -> v
++  where
++    isArray e = case e of
++      Extern.Array _ -> True
++      _ -> False
+ 
+ -- | The check one value of a source or an array gets on the way in, as a
+ -- function of the label and the value.
+diff --git a/compiler/src/Generate/CoreJS/Prim.hs b/compiler/src/Generate/CoreJS/Prim.hs
+index 83a7fea3..e43e6359 100644
+--- a/compiler/src/Generate/CoreJS/Prim.hs
++++ b/compiler/src/Generate/CoreJS/Prim.hs
+@@ -464,6 +464,7 @@ function _Str_foldr(s, acc, f) {
+ 
+ // Not `String.fromCodePoint(...cs)`: an argument list has a length limit.
+ function _Str_fromCodepoints(cs) {
++  cs = _Arr_flat(cs);
+   var out = "";
+   for (var i = 0; i < cs.length; i++) out += String.fromCodePoint(cs[i]);
+   return out;
+@@ -590,16 +591,21 @@ function _BytesPrim_setBytes(t, i, b) {
+ array :: ArrPrim -> [JS.Expr] -> JS.Expr
+ array p args =
+   case (p, args) of
+-    (ALength, [a]) -> JS.Access a (JsName.fromLocalHumanReadable "length")
+-    (AGet, [a, i]) -> JS.Index a i
+-    (ASet, [a, i, v]) -> method a "with" [i, v]
+-    (ASlice, [a, i, j]) -> method a "slice" [i, j]
+-    (AAppend, [a, b]) -> method a "concat" [b]
+-    (AInsert, [a, i, v]) -> method a "toSpliced" [i, JS.Int 0, v]
+-    (ARemove, [a, i]) -> method a "toSpliced" [i, JS.Int 1]
++    -- SLICE PROTOTYPE (geng-lang m3-pushlast.md §PL14): an array is a JS
++    -- array or a `_Slice` over a growable one, so each is a helper that
++    -- tells them apart.
++    (ALength, [_]) -> helper "_Arr_len" args
++    (AGet, [_, _]) -> helper "_Arr_get" args
++    (ASet, [_, _, _]) -> helper "_Arr_set" args
++    (ASlice, [_, _, _]) -> helper "_Arr_slice" args
++    (AAppend, [_, _]) -> helper "_Arr_append" args
++    (AInsert, [a, i, v]) -> method (flat a) "toSpliced" [i, JS.Int 0, v]
++    (ARemove, [a, i]) -> method (flat a) "toSpliced" [i, JS.Int 1]
+     _ -> arityError (ArrOp p) args
+   where
+     method target name as = JS.Call (JS.Access target (JsName.fromLocalHumanReadable name)) as
++    helper name as = JS.Call (JS.Ref (JsName.fromLocalHumanReadable name)) as
++    flat a = helper "_Arr_flat" [a]
+ 
+ -- | C7's transient. Every one is a helper: the type is the helpers' own class,
+ -- and @push@, @set@ and @to_array@ each read their transient more than once on
+@@ -907,6 +913,7 @@ function _TaskPrim_scope(tasks, makeAnswer) {
+ }
+ 
+ function _TaskPrim_concurrent(tasks) {
++  tasks = _Arr_flat(tasks);
+   if (tasks.length === 0) return _TaskPrim_succeed([]);
+ 
+   return _TaskPrim_scope(tasks, function () {
+@@ -927,7 +934,7 @@ function _TaskPrim_concurrent(tasks) {
+ // task is apart from the rest, as in `Task.race` (D110), so there is always at
+ // least one and this always has an answer to give.
+ function _TaskPrim_race(first, rest) {
+-  return _TaskPrim_scope([first].concat(rest), function () {
++  return _TaskPrim_scope([first].concat(_Arr_flat(rest)), function () {
+     return function (i, res) {
+       return _TaskPrim_succeed(res);
+     };
+@@ -1494,6 +1501,77 @@ isArray op =
+ arrayHelpers :: B.Builder
+ arrayHelpers =
+   [r|
++// SLICE PROTOTYPE (geng-lang m3-pushlast.md §PL14). An `Array` is either a JS
++// array, which is never written after it is made, or a `_Slice`: `len`
++// elements of a growable JS array `buf` from `off`. A growable array carries
++// `f`, the index of its first written element; its `length` is how far it has
++// been written, D607's `used`. An append writes in place when its left
++// operand ends at `buf.length`, or its right one starts at `buf.f` with room
++// before it; otherwise it copies into a new growable array.
++// `Array.isArray` tells the two apart: V8 inlines it, where `instanceof`
++// walks the prototype chain, which cost `geng fmt` 6% where this costs 2.5%
++// (geng-lang m3-pushlast.md §PL14.3).
++function _Slice(buf, off, len) {
++  this.buf = buf;
++  this.off = off;
++  this.len = len;
++}
++
++function _Arr_len(a) { return !Array.isArray(a) ? a.len : a.length; }
++
++function _Arr_get(a, i) { return !Array.isArray(a) ? a.buf[a.off + i] : a[i]; }
++
++// A JS array of the elements: the array itself, or a copy of a slice's.
++function _Arr_flat(a) { return !Array.isArray(a) ? a.buf.slice(a.off, a.off + a.len) : a; }
++
++function _Arr_set(a, i, v) {
++  var it = !Array.isArray(a) ? a.buf.slice(a.off, a.off + a.len) : a.slice();
++  it[i] = v;
++  return it;
++}
++
++// A view, unless it would hold less than a quarter of what it keeps alive or
++// is four elements or fewer: then a copy, as before.
++function _Arr_slice(a, i, j) {
++  var n = j - i;
++  var buf, off;
++  if (!Array.isArray(a)) { buf = a.buf; off = a.off + i; } else { buf = a; off = i; }
++  if (n === _Arr_len(a)) return a;
++  if (n > 4 && n * 4 >= buf.length - (buf.f | 0)) return new _Slice(buf, off, n);
++  return buf.slice(off, off + n);
++}
++
++function _Arr_append(a, b) {
++  var al = _Arr_len(a), bl = _Arr_len(b), i;
++  if (al === 0) return b;
++  if (bl === 0) return a;
++  var buf;
++  if (!Array.isArray(a) && a.buf.f !== undefined && a.off + al === a.buf.length) {
++    buf = a.buf;
++    if (!Array.isArray(b)) { for (i = 0; i < bl; i++) buf.push(b.buf[b.off + i]); }
++    else { for (i = 0; i < bl; i++) buf.push(b[i]); }
++    return new _Slice(buf, a.off, al + bl);
++  }
++  if (!Array.isArray(b) && b.buf.f !== undefined && b.off === b.buf.f && al <= b.off) {
++    buf = b.buf;
++    var at = b.off - al;
++    if (!Array.isArray(a)) { for (i = 0; i < al; i++) buf[at + i] = a.buf[a.off + i]; }
++    else { for (i = 0; i < al; i++) buf[at + i] = a[i]; }
++    buf.f = at;
++    return new _Slice(buf, at, al + bl);
++  }
++  // A new growable array, room at the front when the right operand is the
++  // longer: the end grows by `push`, as JavaScript grows any array.
++  var front = al < bl ? al + bl : 0;
++  buf = front > 0 ? new Array(front) : [];
++  buf.f = front;
++  if (!Array.isArray(a)) { for (i = 0; i < al; i++) buf.push(a.buf[a.off + i]); }
++  else { for (i = 0; i < al; i++) buf.push(a[i]); }
++  if (!Array.isArray(b)) { for (i = 0; i < bl; i++) buf.push(b.buf[b.off + i]); }
++  else { for (i = 0; i < bl; i++) buf.push(b[i]); }
++  return new _Slice(buf, front, al + bl);
++}
++
+ function _ArrayPrim_Transient(live, escaped, array) {
+   this.live = live;
+   this.escaped = escaped;
+@@ -1505,6 +1583,7 @@ function _ArrayPrim_trNew(capacity) {
+ }
+ 
+ function _ArrayPrim_trFromArray(array) {
++  array = _Arr_flat(array);
+   return new _ArrayPrim_Transient(array.length, true, array);
+ }
+ 

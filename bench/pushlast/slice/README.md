@@ -36,3 +36,22 @@ type) under the sweep's `Main`. Work goes to `.harness-work/pushlast-slice/`.
 To run the corpus against it, apply the patch to the runtime,
 `./harness/native.py --embed`, and rebuild the fork; then take it back out
 the same way.
+
+## `js/`: the slice in the JavaScript backend (m3-pushlast.md §PL14)
+
+`slice-js.patch` is against the fork (`vendor/gren-lang/compiler`, at
+`a99105d8`): an `Array` is a JS array or a `_Slice` over a growable one, told
+apart by `Array.isArray`; the `arr_` primitives, array patterns, the
+helpers that take an array and the extern boundary read both. Each variant
+is built by a build of the fork, so:
+
+    cd vendor/gren-lang/compiler && git apply ../../../bench/pushlast/slice/js/slice-js.patch && devbox run build
+    ./js/run.py build --variant slice
+    cd vendor/gren-lang/compiler && git checkout compiler/src/Generate && devbox run build
+    ./js/run.py build --variant control
+    ./js/run.py time [--runs N]
+    ./js/run.py probe [--sizes N,...] [--series S,...]
+
+`self` reads the stage `native/run.py build` writes, so build that first.
+The §PL14.3 `isarray` column was the first build's output with `instanceof
+_Slice` replaced by hand; the patch is now that form.

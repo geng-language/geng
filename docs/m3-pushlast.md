@@ -2,7 +2,9 @@
 
 Status: **survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
-built natively and the three choices compared (D702), the same day.** §SW41.7's
+built natively and the three choices compared (D702), the same day, with
+Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
+the same day.** §SW41.7's
 second step: D656 decided that a pass rewrites an accumulator a loop only
 appends to into an `Array.Builder`, on every target, as a speedup held by sweep
 probes and not a promise; D655 decided that native gets spare capacity for
@@ -1069,3 +1071,192 @@ prototype changes in each:
    pop-then-push loops. §SW41.7's step-4 warning would name a version
    extended twice, which a compiler can see in a `let` and a runtime
    cannot.*
+
+### PL13.7 · Gilbert's answers
+
+Given 2026-10-13: §PL13.6's six leanings, all taken.
+
+- **D703** (§PL13.6.1): natively, `Array` becomes a slice, reversing D698 for
+  native. It lands with the correctness gates run on the real build and
+  `Shapes.geng`'s series as sweep probes. D697's pass is still built, for the
+  BEAM and for the shapes a pass can prove.
+- **D704** (§PL13.6.2): JavaScript's half is prototyped next, in the backend,
+  and timed on the self-compile and `geng fmt` on node as native's was,
+  before it is decided (§PL14).
+- **D705** (§PL13.6.3): a view that would hold less than a quarter of its
+  block copies, and a sweep probe slices a little off a large array and
+  holds it.
+- **D706** (§PL13.6.4): on the BEAM, D656's "a speedup, not a promise"
+  stands, with the pass; an `array`-backed `Array` is surveyed only if a BEAM
+  program is found quadratic in a shape the slice makes linear elsewhere.
+- **D707** (§PL13.6.5): Geng does not go back to Elm's `List`.
+- **D708** (§PL13.6.6): the forked shapes stay quadratic under the slice:
+  D699's transient `popLast` covers the pop-then-push loops, and §SW41.7's
+  step-4 warning names a version a `let` extends twice.
+
+## PL14 · The slice on JavaScript, built in the backend (D704)
+
+*Added 2026-10-13, after D704: §PL12.4's JavaScript half, prototyped in the
+fork's backend and timed as §PL13 timed native's. The fork was patched,
+built, measured and put back; the patch is
+`bench/pushlast/slice/js/slice-js.patch` against `a99105d8`, and
+`bench/pushlast/slice/js/run.py` builds and times both variants. Node
+v22.23.2, the sweep's.*
+
+### PL14.1 · What was built
+
+§PL12.4 offered two forms. This prototype is the second: **a JS array, or a
+wrapper.** A JS array stays a valid `Array`: an exact one, never written
+after it is made. Only an append or a slice answers a `_Slice {buf, off,
+len}` over a growable JS array. The growable array carries `f`, its first
+written index, and its `length` is D607's `used`. The rules are native's
+(§PL13.1): an append writes in place at `buf.length` or before `buf.f`, and
+otherwise copies into a new growable array with room at the front when the
+right operand is the longer. A slice is a view unless it holds four elements
+or fewer, or less than a quarter of its block.
+
+This form was chosen because it leaves every producer of arrays alone:
+literals, the transient's `toArray`, every extern's result, every helper
+that answers an array. What changes is every **reader**. The patch is 200
+lines over four modules of the fork:
+
+- **`Prim.hs`**: the seven `arr_` primitives become helpers (`_Arr_len`,
+  `_Arr_get`, `_Arr_set`, `_Arr_slice`, `_Arr_append`; `insert` and `remove`
+  are `toSpliced` of `_Arr_flat`). `tr_from_array`, `str_from_codepoints`,
+  `task_concurrent`, `task_parallel` and `task_race` take `_Arr_flat` of
+  their array.
+- **`Expression.hs`**: an array pattern tests `_Arr_len` and reads `_Arr_get`.
+- **`Extern.hs`**: an array going out to an extern is `_Arr_flat`, element
+  by element where it holds arrays or `Bytes`. Arrays coming in are already
+  copied by `_Extern_Array`, so they arrive as JS arrays. No extern file
+  changed.
+- **`CoreJS.hs`**: the array helpers are emitted in every program, since
+  patterns, externs and the task and string helpers call them.
+
+The two forms are told apart by `Array.isArray`. The first build used
+`instanceof _Slice`, which §PL14.3 measured.
+
+**Correctness.** With the fork built with the patch (the `instanceof` form,
+which answers the same), the corpus passes on `geng-hs` (259 pass, 12 skip,
+the `os` cases) and all 31 of `harness/suites.py`'s suites hold their counts
+and give-up lists. The fork's own front end, `app`, is built by the patched
+backend in `devbox run build`, and it compiled every program here. The
+probe's answers are native's on every series checked. The fork was then put
+back and rebuilt.
+
+### PL14.2 · The self-compile and `geng fmt` on node
+
+`run.py time --runs 10`, best of ten by wall time, inner time by each
+driver's own clock:
+
+| | control | slice, `instanceof` | slice, `Array.isArray` |
+|---|---:|---:|---:|
+| self-compile, three runs of ten | 2.71, 2.60, 2.57 s | 2.60, 2.67, 2.63 s | 2.63 s |
+| `geng fmt`, three runs of ten | 4.71, 4.76, 4.75 s | 5.10, 5.13, 5.05 s (**+7%**) | 4.87 s (**+2.5%**) |
+| peak RSS, self / `fmt` | 319–368 / 197–208 MB | 332–335 / 201–212 MB | 335 / 204 MB |
+
+The self-compile is unchanged within the noise. `geng fmt` pays 2.5% with
+`Array.isArray`. A CPU profile of the `instanceof` build put only 0.07 s of
+its 0.3 s in the helpers' own frames: the rest is spread over the callers
+they are inlined into.
+
+### PL14.3 · The shapes on node
+
+`run.py probe`, one run each, seconds and peak MB. `isarray` is the
+`Array.isArray` form, measured on the four series it could change:
+
+| series | control 16,000 | control 64,000 | slice 64,000 | slice 256,000 | slice 1,024,000 | slice 4,096,000 | MB at 4,096,000 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `builder` | 0.058 | 0.062 | 0.063 | 0.074 | 0.121 | 0.243 | 211 |
+| `rec` | 0.120 | 8.034 | 0.065 | 0.077 | 0.122 | 0.270 | 215 |
+| `fold` | 0.113 | 7.914 | 0.063 | 0.087 | 0.136 | 0.271 | 214 |
+| `concat` | 0.116 | 7.994 | 0.059 | 0.073 | 0.126 | 0.264 | 214 |
+| `concat2` | 0.085 | 3.971 | 0.066 | 0.078 | 0.112 | 0.268 | 234 |
+| `indexed` | 0.116 | 7.796 | 0.069 | 0.082 | 0.126 | 0.273 | 214 |
+| `read` | 0.119 | 7.811 | 0.059 | 0.072 | 0.128 | 0.288 | 214 |
+| `record` | 0.119 | 7.939 | 0.070 | 0.072 | 0.134 | 0.287 | 214 |
+| `result` | 0.113 | 7.952 | 0.069 | 0.070 | 0.127 | 0.283 | 214 |
+| `local` | 0.118 | 7.878 | 0.068 | 0.083 | 0.123 | 0.257 | 214 |
+| `dict` | 0.137 | 8.128 | 0.097 | 0.189 | 0.569 | 2.028 | 758 |
+| `string` | 0.109 | 7.790 | 0.060 | 0.080 | 0.138 | 0.292 | 220 |
+| `front` | 0.119 | 7.885 | 0.073 | 0.110 | 0.223 | 0.664 | 299 |
+| `escape` | 0.120 | 7.917 | 0.061 | 0.072 | 0.122 | 0.255 | 214 |
+| `walk` | 0.116 | 7.397 | 0.064 | 0.074 | 0.116 | 0.256 | 144 |
+| `drop` | 0.112 | 7.418 | 0.063 | 0.076 | 0.107 | 0.255 | 145 |
+| `poppush` | 0.213 | 23.223 | 24.385 | — | — | — | — |
+| `two` | 0.167 | 15.983 | 24.408 | — | — | — | — |
+| `twoLate` | 0.172 | 15.824 | 24.477 | — | — | — | — |
+| `list` | 0.059 | 0.063 | 0.066 | 0.095 | 0.233 | 0.593 | 458 |
+| `listsum` | 0.062 | 0.096 | 0.109 | 0.239 | 0.798 | 2.806 | 468 |
+
+`concat2` under control is 60.8 s at 256,000; the rest of control stopped at
+64,000. The answers agree wherever both ran. The reads:
+
+| series | control 256,000 / 1,024,000 / 4,096,000 | `instanceof` | `Array.isArray` |
+|---|---|---|---|
+| `small` | 0.457 / 2.491 / 8.502 | 0.811 / 4.628 / 18.665 (+77–120%) | 0.636 / 3.185 / 11.605 (**+28–39%**) |
+| `sum` | 0.155 / 0.488 / 1.490 | 0.200 / 0.642 / 2.469 (+29–66%) | 0.175 / 0.505 / 1.928 (**+3–29%**) |
+| `rec` | 129.2 / — / — | 0.081 / 0.130 / 0.289 | 0.078 / 0.145 / 0.267 |
+| `walk` | 121.9 / — / — | 0.077 / 0.123 / 0.276 | 0.088 / 0.121 / 0.265 |
+
+What the tables say:
+
+- **Every growth series, and both walks, are linear on node**, as natively:
+  4,096,000 pushes in 0.26–0.29 s, where control takes 8 s for 64,000 and
+  times out past it. It is 2× native's slice (0.11–0.14 s), where control
+  was 15× native's (§PL2); no large array is copied, so §PL2's
+  large-object faults have nothing to fault on, as `slice.js` found
+  (§PL12.3). A pushed loop is within 20% of the hand-written `Builder`
+  (0.243 s). `front` is slower, 0.66 s; why was not looked into.
+- **The forked shapes are slower on node than control**, as `slice.js` found
+  (§PL12.3) and native did not: 24.4 s at 64,000 against 16.0 for `two` and
+  23.2 for `poppush`, and 3× control at 16,000. Each step's copy is a loop of
+  `push`es into a new growable array, where control's `concat` is one
+  native copy. Copying with `slice` and `concat` instead was not tried.
+- **Reads cost on node, and did not natively.** The arrays `small` and `sum`
+  read are JS arrays, never wrapped, so what they pay is the test in every
+  `_Arr_get` and `_Arr_len`: a site V8 compiled for one shape now has two.
+  `Array.isArray` halves it, and the self-compile and `geng fmt` show 0% and
+  2.5%. The micro cases are the worst: one array read millions of times in a
+  loop of nothing else.
+- **Elm's `List` on node**: building 4,096,000 by cons and reverse is 0.59 s
+  against the slice's 0.27, and it holds 458 MB against 214. Summing it is
+  2.8 s against the array's 1.4–1.9.
+
+### PL14.4 · What it leaves
+
+1. **Native and JS can both be linear.** With both, the slice's targets
+   differ from each other only by a constant: native is about twice as fast
+   on a pushed loop, and node's reads cost a few percent more than native's.
+   The BEAM is the target that differs (D706).
+2. **The cost on node is the reads**, 0% to 2.5% on the two programs and up
+   to 39% in the worst micro case, where native's was 0–1%. The other form,
+   "always a wrapper", would make every read monomorphic again (`a.buf[a.off
+   + i]`), at the price of a wrapper on every literal and every extern's
+   result, and converting every array an extern returns. §PL12.3's
+   hand-written measure of that form was +8–9% on scattered reads. It was
+   not built.
+3. **The forked shapes get slower on node**: 1.5× at 64,000, and 3× at
+   16,000. D708 already registers them; the copy could use native `slice`
+   and `concat`.
+4. **What this prototype did not touch**: an extern whose type is a type
+   variable (`Extern.Var`, passed unchanged by D200) is handed a `_Slice` as
+   an object, not an array. Nothing in the corpus, the suites or `core`'s
+   own externs reads one that way: `Debug.toString` is gone (D16's
+   `inspect` is Geng), and `Json.js` inspects only the arrays it parsed.
+   A user's extern could.
+
+### PL14.5 · For Gilbert
+
+1. **Take the JS slice?** D704 asked for this number before deciding. The
+   self-compile is unchanged and `geng fmt` 2.5% slower, every growth series
+   and walk is linear, and the gates pass. *Leaning: yes, in this form, a JS
+   array or a wrapper told apart by `Array.isArray`, landing with native's
+   (D703) so that the two are linear on the same shapes.*
+2. **The forked shapes' copy on node.** *Leaning: copy with native `slice`
+   and `concat` when it lands, and measure `two` and `poppush` against
+   control again.*
+3. **Values through a type variable** (§PL14.4.4). *Leaning: document in
+   `ffi.md` that an `Array` reaches an extern as a JS array only where its
+   type says `Array`, as D200 already says a type variable is passed as it
+   is.*
