@@ -97,11 +97,31 @@ Every growth series' slope is 1.9–2.1 from 64,000 on, on every target, and
 probe is for: the series D697 builds the pass for are to stop being flagged,
 and §PL8.6's split (D701) keeps the ones it is known to miss apart.
 
-Natively a pushed loop is a fifteenth of node's time at 64,000 (why was not
-looked into), and at 1,024,000 it is about
+Natively a pushed loop is a fifteenth of node's time at 64,000, and at 1,024,000 it is about
 2,000 times the `Builder`'s. Nothing about today's code is different between
 shapes except the constant: `record`, `result` and `dict` allocate a record,
 an `Ok` or a closure each step besides the copy.
+
+**Why node is fifteen times native's time: the kernel, not the copy.**
+Geng's `Array.pushLast` on JavaScript is `array.concat([ value ])`. V8 puts
+an object over 128 KB, an array of more than about 16,380 small integers, in
+its large-object space, where each one is a fresh `mmap` returned with
+`munmap` when it dies; every 4 KB page of every copy is then a page fault the
+kernel zeroes. `rec` at 64,000 on the sweep's node (v22.23.2), run under
+`/usr/bin/time`: 8.14 s, of which 6.28 s is system time, and 3,825,267 minor
+faults; natively 0.49 s, 0.04 s system, 3,711 faults, Boehm reusing its own
+blocks. A plain JavaScript loop of `concat`s measures the same (8.04 s, 6.12
+s system, 3,824,579 faults), and so does a hand-written copy loop (9.17 s), so
+it is not `concat`'s. The cost per element copied steps at the threshold:
+0.46 ns at 16,000 elements and 4.6 ns at 64,000, and `strace -c` counts 3,914
+`mmap`s for the 3,616 copies above 16,384 elements in a run to 20,000 and 295
+for a run to 16,000. What is left beside the kernel is 1.9 s of user time
+against native's 0.45, not looked into.
+
+So on node any persistent copy of an array of more than about 16,000 elements
+costs a system call and a fault per 4 KB besides the copy: an `Array.set` or
+`pushLast` on a large array as well as a loop. A `Builder` makes no such copy
+(`builder` is 0.08 s at 256,000), which is the pass's whole effect here.
 
 ---
 
