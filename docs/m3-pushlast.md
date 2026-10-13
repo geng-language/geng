@@ -1,7 +1,8 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
 Status: **survey, written 2026-10-12, before anything is built; §PL11 (Elm's
-`List`) and §PL12 (`Array` as a slice) added 2026-10-13.** §SW41.7's
+`List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
+built natively and the three choices compared (D702), the same day.** §SW41.7's
 second step: D656 decided that a pass rewrites an accumulator a loop only
 appends to into an `Array.Builder`, on every target, as a speedup held by sweep
 probes and not a promise; D655 decided that native gets spare capacity for
@@ -799,3 +800,272 @@ Nothing here is decided. The questions this raises, as a draft:
    that does not fork a version, the BEAM differs on more shapes than it does
    today. Does D656's "a speedup, not a promise" still describe it, or does
    the BEAM need its own survey (an `array`-backed `Array`)?
+
+## PL13 · The slice built natively, and the three choices compared (D702)
+
+*Added 2026-10-13, at Gilbert's request: §PL12.5's first leaning, a native
+prototype timed on the self-compile and `geng fmt`, and then a comparison of
+keeping Gren's `Array`, going back to Elm's `List`, and an `Array` as a
+slice. Nothing in the fork or in `packages/c-backend` was committed; the
+prototype is `bench/pushlast/slice/native/slice.patch`, and
+`bench/pushlast/slice/native/run.py` builds and times it.*
+
+### PL13.1 · What was built
+
+**A runtime-only change.** §PL12.4 listed three places where `Geng.C.Print`
+touches the layout, but it touches it through `geng_array_items`,
+`geng_array_length` and `geng_array_alloc`, and so do the externs in `os` and
+`log`. The emitted C is the same bytes under both runtimes, so `run.py`
+compiles each program's C twice, as `bench/memory` compiles its variants:
+`control`, the runtime at this commit, and `slice`, the same files with
+`slice.patch` (276 lines over `geng.h`, `geng_prim.h`, `geng.c` and
+`geng_rt.c`). Both keep the nursery and Boehm as `geng make` builds them.
+
+`geng_array` gains a `form` byte and a `data` word, 16 bytes where it was 8:
+
+| form | what it is | its items |
+|---|---|---|
+| exact | every array made by `geng_array_alloc` (a literal, `map`, a `Builder`'s `toArray`, `set`) | inline after the header, `data` pointing at them |
+| view | `{header, block}`, 24 bytes: what an append or a slice answers | `length` of its block's, from `data` |
+| buffer | a growable block, never a Geng value: `{header, front, used}` then `length` items of room | written from `front` up to `used` |
+
+- **`arr_append`** (and so `pushLast`, `pushFirst`, `++`, `prepend`) is
+  `str_append` for an array: `b` is written in place past `a`'s end when `a`'s
+  block is a buffer and `a` ends where its `used` is, or `a` before `b` when
+  `b` starts at its buffer's `front`; otherwise both are copied into a new
+  buffer of twice the length, with room on the longer operand's side, as D607
+  places it. A young pointer written into an old buffer goes through the
+  write barrier, as a transient's push does.
+- **`arr_slice`** (`slice`, `dropFirst`, `dropLast`, `takeFirst`,
+  `takeLast`, `popFirst`, `popLast`) answers a view, O(1), unless the result
+  is 16 bytes or less of items or under a quarter of its block's length; then
+  it copies, as before. The quarter is §PL12.4's retention bound, and it keeps
+  a `dropFirst` walk linear, the copies shrinking geometrically.
+- **The nursery** sizes an object by its form, moves an exact array's or a
+  buffer's `data` with it, moves a view's `data` with its block when the block
+  moves, and scans a buffer only from `front` to `used`, so its room is never
+  read and need not be zeroed. A view of 64 bytes of items or fewer over a
+  young block is promoted as an exact array of its own, as D612 promotes a
+  short string, and leaves the block behind. A buffer is promoted whole, room
+  and all, so that a long push loop keeps writing in place across minor
+  collections.
+- **Unchanged:** `set`, `insert`, `remove` and the transient still copy into
+  an exact array; `tr_from_array` of a view copies, as it copied an escaped
+  buffer. The embedding boundary, the scheduler's own arrays and the `os` and
+  `log` externs needed nothing.
+
+### PL13.2 · The self-compile and `geng fmt`
+
+`run.py time --runs 10`, run twice, best of ten by wall time each; the inner
+time is each driver's own clock (`bench/native-self`, `bench/native-fmt`);
+the fork at `a99105d8`, this repository at `c4cec430`:
+
+| | control | slice | |
+|---|---:|---:|---|
+| self-compile, inner | 0.81, 0.82 s | 0.81, 0.81 s | **no change** |
+| self-compile, peak RSS | 181 MB | 188 MB | +4% |
+| self-compile, minor collections / promoted | 585 / 101 MB | 570 / 104 MB | |
+| `geng fmt`, inner | 1.44, 1.45 s | 1.46, 1.46 s | **+1–2%** |
+| `geng fmt`, peak RSS | 61–62 MB | 62 MB | no change |
+| `geng fmt`, minor collections / promoted | 1,789 / 189 MB | 1,833 / 205 MB | +2.5% allocated, +8% promoted |
+
+Every answer is the control's: the self-compile's C byte for byte, and
+`geng fmt`'s output. **This is the number §PL12.5 said decides whether native
+can afford it, and it can**: the extra load in every element read, which
+cost 39% in `slice.c`'s worst case, is lost in what these programs do. The
+self-compile's arrays are tens to hundreds of elements (§AR4), read in loops
+where the compiler keeps `data` in a register. `geng fmt` allocates 2.5%
+more: each append makes a view and a buffer of twice the length where it made
+one exact array, and it appends more than the self-compile does.
+
+### PL13.3 · The shapes
+
+`run.py probe`: `array-build`'s series (§PL2) and `Shapes.geng`'s, under both
+runtimes, one run each, seconds and peak MB; a variant stops after a run past
+5 s. `—` is not run.
+
+| series | control 64,000 | control 256,000 | slice 64,000 | slice 256,000 | slice 1,024,000 | slice 4,096,000 | MB at 256,000, control / slice | MB at 4,096,000, slice |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `builder` | 0.023 | 0.025 | 0.025 | 0.029 | 0.034 | 0.090 | 12 / 12 | 56 |
+| `rec` | 0.516 | 7.975 | 0.037 | 0.028 | 0.050 | 0.132 | 26 / 13 | 69 |
+| `fold` | 0.549 | 7.998 | 0.023 | 0.041 | 0.050 | 0.134 | 25 / 13 | 74 |
+| `concat` | 0.552 | 7.642 | 0.030 | 0.037 | 0.044 | 0.129 | 26 / 13 | 69 |
+| `concat2` | 0.292 | 3.903 | 0.030 | 0.032 | 0.056 | 0.115 | 20 / 13 | 80 |
+| `indexed` | 0.527 | 7.707 | 0.029 | 0.031 | 0.049 | 0.132 | 26 / 13 | 72 |
+| `read` | 0.568 | 7.709 | 0.024 | 0.033 | 0.050 | 0.126 | 26 / 13 | 66 |
+| `record` | 0.733 | 10.298 | 0.020 | 0.030 | 0.050 | 0.137 | 41 / 13 | 66 |
+| `result` | 0.755 | 9.521 | 0.027 | 0.040 | 0.048 | 0.130 | 40 / 13 | 69 |
+| `local` | 0.518 | 7.882 | 0.025 | 0.039 | 0.055 | 0.122 | 26 / 13 | 69 |
+| `dict` | 1.060 | 20.515 | 0.036 | 0.081 | 0.242 | 0.979 | 59 / 22 | 210 |
+| `string` | 0.527 | 7.622 | 0.027 | 0.031 | 0.048 | 0.126 | 26 / 14 | 74 |
+| `front` | 0.528 | 7.306 | 0.024 | 0.043 | 0.048 | 0.114 | 26 / 13 | 69 |
+| `escape` | 0.536 | 7.591 | 0.022 | 0.025 | 0.045 | 0.117 | 26 / 13 | 74 |
+| `walk` | 0.528 | 7.109 | 0.033 | 0.029 | 0.043 | 0.094 | 24 / 11 | 45 |
+| `drop` | 0.504 | 7.281 | 0.027 | 0.026 | 0.038 | 0.088 | 24 / 12 | 45 |
+| `poppush` | 1.453 | 21.194 | 0.994 | 11.907 | — | — | 21 / 43 | — |
+| `two` | 0.986 | 14.286 | 0.994 | 11.902 | — | — | 21 / 46 | — |
+| `twoLate` | 0.980 | 14.487 | 0.977 | 12.007 | — | — | 21 / 46 | — |
+| `small` | 0.036 | 0.124 | 0.034 | 0.125 | 0.579 | 2.388 | 24 / 24 | 224 |
+| `sum` | 0.046 | 0.104 | 0.048 | 0.109 | 0.350 | 1.320 | 11 / 11 | 40 |
+| `list` | 0.027 | 0.046 | 0.029 | 0.034 | 0.074 | 0.227 | 14 / 14 | 142 |
+| `listsum` | 0.042 | 0.113 | 0.041 | 0.118 | 0.432 | 1.815 | 15 / 14 | 142 |
+
+Control at 4,096,000, for the series that are linear under it: `builder`
+0.092, `small` 2.363, `sum` 1.330, `list` 0.243, `listsum` 1.829. Every answer
+is the same under both runtimes, and `list`'s is `rec`'s.
+
+`Shapes.geng`'s series:
+
+| series | what |
+|---|---|
+| `walk` | `popFirst` to the end of an array of n, summing: Elm's `x :: xs` walk |
+| `drop` | the same by `first` and `dropFirst 1` |
+| `poppush` | two pushes and a `dropLast 1` each step, as §PL4's five comment-glue loops |
+| `two`, `twoLate` | two pushes onto one version each step, one kept: `recordInnerLoop`'s shape |
+| `small` | n arrays of four, element 2 of each read in a scattered order 20 times: the read's worst case |
+| `sum` | one array of n summed 100 times |
+| `list`, `listsum` | Elm's `List` as a custom type, `Cons { head, tail }`: n consed and reversed, and summed 100 times |
+
+What the table says:
+
+- **All 13 of `array-build`'s growth series are linear**, the BEAM aside:
+  4,096,000 pushes in 0.11–0.14 s, where today's runtime takes 7.3–10.3 s
+  for 256,000, and the hand-written `Builder` 0.09 s. `dict` is the `Dict`'s
+  own cost (0.98 s), as it was `Builder`'s in §PL2. At 4,096,000 a pushed
+  loop holds 66–80 MB where `builder` holds 56: the buffer's room, up to
+  twice the length.
+- **A `popFirst` or `dropFirst` walk is linear** (`walk`, `drop`): 0.09 s at
+  4,096,000 where today's is 7.1 s at 256,000. The quarter rule copies about
+  log₄ n times.
+- **What forks a version stays quadratic**, as §PL12.2 said: `poppush`,
+  `two` and `twoLate`. Natively it is not slower than today, as `slice.js`
+  found on node (§PL12.3): 11.9 s at 256,000 where control takes 14.3 and
+  21.2. It holds twice the memory (43–46 MB against 21), each step's copy
+  being a buffer with room it never uses.
+- **Reads cost nothing measurable** in either shape: `small`, the scattered
+  worst case that cost 39% in `slice.c`, is 2.388 s against 2.363 (+1%), and
+  `sum` 1.320 against 1.330. `slice.c` kept a separate header; the
+  prototype's exact array has its items in the same block, 16 bytes past the
+  start, so the extra load is to a line already being read. It costs memory:
+  `small`'s million arrays of four `Int`s promote 32.8 MB where control
+  promotes 24.6 (+33%), 32 bytes each against 24. The peak RSS is the same,
+  Boehm's heap being sized by the nursery's budget (D590).
+- **Elm's `List`**, a `Cons { head, tail }` custom type: consing 4,096,000
+  and reversing them is 0.23 s, against the slice's push loop at 0.13 and
+  the `Builder` at 0.09, and the list holds 142 MB where an array of them
+  holds 40, a cell being `{tag, head, tail}`, 24 bytes with its header, for
+  a 4-byte `Int`. Summing it 100 times is 1.82 s against the array's 1.32
+  (+38%), a pointer chased per element.
+
+### PL13.4 · What the prototype found that §PL12 did not
+
+1. **The emitted C did not change.** §PL12.4 counted three places in
+   `Geng.C.Print` and the externs as costs; all of them go through the
+   runtime's accessors. A slice is a change to four runtime files, not to
+   the backend, and the prototype is 276 lines of diff.
+2. **Which of two pushes claims the room is decided by the binding's name.**
+   `twoLate` was written with the kept push first, to show that source order
+   picks the winner (§PL12.2), and it is as quadratic as `two`. C14 orders a
+   `let`'s bindings by dependency and then by **name** (`Core.Order`), so
+   `dropped` is evaluated before `kept` in both, claims the room, and `kept`
+   copies. In a `let`, renaming a binding changes the complexity of the loop.
+   In `oneOf`'s list of alternatives it is still source order, as §PL12.2
+   said of `recordInnerLoop`.
+3. **The read cost is not the obstacle.** §PL12.3's +39% was a layout the
+   prototype does not have. What an exact array pays is 8 bytes more per
+   array, which is about a third more for an array of four `Int`s and nothing
+   for a long one.
+4. **The forked shapes are no worse natively, and use twice the memory.** On
+   node, `slice-two` was 2.5 times slower than `concat` (§PL12.3). Natively
+   each copy is one `memcpy` into a buffer of twice the length, and it
+   measured faster than control's exact copy; why was not looked into.
+5. **Correctness.** With the patch applied to `packages/c-backend/runtime`,
+   embedded (`./harness/native.py --embed`) and the fork rebuilt, the
+   corpus passes on `geng-c` under UBSan (237 pass, 34 skip) and on
+   `geng-c-gc` with the nursery collected every 250 allocations (236 pass,
+   35 skip), `native.py` passes its 11 programs, and `embed.py` passes 128 of
+   its 135 cases with 7 skipped, from C and Go hosts, threads, `fork` and
+   `GENG_GC_STRESS`. The tree was then put back and the fork rebuilt; no
+   gate was run on it as a change, since none is one.
+
+### PL13.5 · The three choices
+
+A. **Gren's `Array`, as today, with D697's pass** (and D699's transient
+   `popLast`): a flat block, every growth a copy, a Core pass rewriting the
+   loops it can prove into a `Builder`.
+B. **Elm's `List`**: a cons list as the sequence type, `::` to grow and
+   match, `Array` beside it for indexing.
+C. **`Array` as a slice**, natively and on JavaScript, as built here; the
+   BEAM keeps its tuple and A's pass.
+
+| | A: `Array` + pass | B: Elm's `List` | C: slice |
+|---|---|---|---|
+| grow at the end in a loop | linear only where the pass proves it: 18–26 of §PL4's 89 fixed loops, 7–9 of the 13 series | linear by `::` and one `reverse`; `acc ++ [ x ]` is quadratic (§PL11) | **linear wherever no version is extended twice: 80 of 89 by shape, all 13 series** (§PL13.3) |
+| grow at the front | quadratic | O(1) | linear (`front`) |
+| walk by `popFirst` | quadratic | O(1) a step, a pattern | linear (`walk`, `drop`) |
+| pop, then push | quadratic; D699's transient later | O(1) | quadratic |
+| two pushes from one version | quadratic | O(1), the tail shared | quadratic, and which one is decided by a binding's name |
+| `get`, `length` | O(1) | O(n) | O(1) |
+| `set` | a copy | O(n) | a copy |
+| reads in a loop | the baseline | +38% summing (`listsum`) | +0–1% (`small`, `sum`) |
+| memory per `Int` | 4 bytes, 8 per array | 24 bytes a cell (`list`: 142 MB against 40) | 4 bytes, 16 per array, up to twice the length in a grown buffer |
+| self-compile, `geng fmt` natively | the baseline | not measured: every port rewritten first | 0%, +1–2% (§PL13.2) |
+| the BEAM | a tuple, the pass | a BEAM list, its native sequence | **cannot**: a tuple and the pass, as A |
+| JavaScript | a JS array, the pass | linked objects, as Elm's; every extern converts | a wrapper: +8–9% on scattered reads by hand (§PL12.3), every extern converts; not built in the backend |
+| the targets alike | yes, by D698's reasoning | yes | no: native and JS linear on more shapes than the BEAM |
+| source a user writes | unchanged | `::`, list patterns, a `List` module beside `Array`, conversions between them; Gren took `List` out | **unchanged**: the same API, the same answers |
+| what the toolchain changes | one Core pass | every port: about 2,900 qualified `Array.` calls and 2,600 lines of literals and patterns over the 125,000 lines of `core`, `compiler-common`, `compiler-node`, `node`, `gren-format-lib` and this repository's packages, plus syntax in the fork | four runtime files natively (276 lines); `Prim.hs`'s array primitives, the emitted literal and pattern code and about 40 extern sites on JS (§PL12.4) |
+| the cost a reader can see | a growth is a copy unless the pass took it; the pass's reach is not visible either | Elm's, well known | a growth is cheap unless something else extended the same version; not visible in the source |
+| what crashes or leaks | nothing new | a non-tail recursion over a long list overflows the stack (`List.foldr`'s guard, §PL11) | a view keeps its block: at most four times what it holds (the quarter rule), and a buffer's room; a leak, not a crash |
+
+**Reading the table.** B is the only choice that makes every shape cheap,
+pops and forks included, and it does so by giving up O(1) `get` and
+`length` and three to six times the memory per element, after a rewrite of
+every port and a syntax Gren removed. Its quadratic trap, `acc ++ [ x ]`,
+is the one Gren's users already write. A keeps the targets alike and costs
+nothing to read, and reaches a fifth to a third of the mistakes actually
+made. C reaches nine in ten of them with no change to any source, at a cost
+on the self-compile and `geng fmt` within noise, but not on the BEAM, and
+the shapes it misses look exactly like the ones it takes.
+
+C and A are not exclusive. On native and JS the pass would save a slice's
+per-push view and buffer check, not the copy; on the BEAM it is still the
+only cover. D698 withdrew D655 because spare capacity was not D607's size.
+§PL13.1 shows it is close to that size natively: four runtime files, with the
+emitted code unchanged. On JavaScript it is not, and that is now the larger
+piece of work.
+
+### PL13.6 · For Gilbert
+
+Nothing here is decided. §PL12.5's four questions, with what the
+prototype changes in each:
+
+1. **Does §PL13 reverse D698 natively?** The number §PL12.5 asked for is in:
+   0% on the self-compile, +1–2% on `geng fmt`, every growth series linear.
+   *Leaning: yes. Take the slice natively, with the correctness gates run on
+   the real build (§PL13.4) and the probe's series as its sweep probes, and
+   keep D697's pass for the BEAM and for the shapes a pass can prove.*
+2. **JavaScript.** Native without JS would make native faster than node on
+   every push loop. Gilbert's bar is that native beats node, so that is
+   allowed, but the targets would then differ on 80 of 89 shapes rather than
+   on none. *Leaning: build the wrapper form in `Prim.hs` as a prototype next
+   and time the self-compile and `geng fmt` on node, as here, before deciding
+   the JS half.*
+3. **Retention.** The prototype's rule is a quarter, and a short view over a
+   young block is compacted when it is promoted. No measured program kept a
+   large block through a small view. *Leaning: keep the quarter, and add a
+   sweep probe that slices a little off a large array and holds it.*
+4. **The BEAM.** Under C it differs on more shapes than it does today.
+   *Leaning: D656's "a speedup, not a promise" still describes it, with the
+   pass. Survey an `array`-backed `Array` only if a BEAM program is found
+   quadratic in a shape C makes linear elsewhere.*
+5. **Elm's `List`.** *Leaning: no.* It fixes the forked shapes C leaves.
+   It costs indexing, memory, a rewrite of every port and a divergence from
+   Gren's language, and its own quadratic, `acc ++ [ x ]`, is the shape
+   Gren's users already write.
+6. **The forked shapes under C** (`poppush`, two pushes from one version).
+   They are no slower natively, but which push wins depends on a `let`
+   binding's name. *Leaning: D699's transient `popLast` covers the five
+   pop-then-push loops. §SW41.7's step-4 warning would name a version
+   extended twice, which a compiler can see in a `let` and a runtime
+   cannot.*

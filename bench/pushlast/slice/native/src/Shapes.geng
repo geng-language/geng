@@ -1,0 +1,209 @@
+module Shapes exposing (run)
+
+{-| m3-pushlast.md §PL13: the shapes a slice changes that the array-build
+probe does not have. -}
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+{-| `popFirst` to the end, Elm's `x :: xs` walk. -}
+walk : Int -> Array Int -> Int
+walk s a =
+    when Array.popFirst a is
+        Just { first, rest } ->
+            walk (modBy 1000003 (s * 3 + first)) rest
+
+        Nothing ->
+            s
+
+
+{-| `first` and `dropFirst 1`, the same walk by hand. -}
+drop : Int -> Array Int -> Int
+drop s a =
+    when Array.first a is
+        Just x ->
+            drop (modBy 1000003 (s * 3 + x)) (Array.dropFirst 1 a)
+
+        Nothing ->
+            s
+
+
+{-| A stack: two pushes and a pop each step, as §PL4's five loops do. -}
+poppush : Int -> Int -> Array Int -> Array Int
+poppush i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            pushed =
+                acc |> Array.pushLast (next i) |> Array.pushLast i
+        in
+        poppush (i + 1) n (Array.dropLast 1 pushed)
+
+
+{-| Two pushes onto one version each step, the second kept: the first claims
+the room, so the kept one copies (`recordInnerLoop`, §PL12.2). -}
+two : Int -> Int -> Array Int -> Array Int
+two i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            dropped =
+                Array.pushLast i acc
+
+            kept =
+                Array.pushLast (next i) acc
+        in
+        two (i + 1) n (if Array.length dropped > 0 then kept else dropped)
+
+
+{-| The same, the first kept. -}
+twoLate : Int -> Int -> Array Int -> Array Int
+twoLate i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            kept =
+                Array.pushLast (next i) acc
+
+            dropped =
+                Array.pushLast i acc
+        in
+        twoLate (i + 1) n (if Array.length dropped > 0 then kept else dropped)
+
+
+{-| `size` arrays of four, element 2 of each read in a scattered order 20
+times: the read's worst case, as `slice.c`'s `read-*`. -}
+small : Int -> Int
+small size =
+    let
+        arrays =
+            Array.range 0 (size - 1) |> Array.map (\i -> [ i, next i, i + 2, i * 3 ])
+
+        order =
+            Array.range 0 (size - 1) |> Array.map (\i -> modBy size (i * 7919))
+
+        round r total =
+            Array.foldl (\i t -> t + (Array.get i arrays |> Maybe.andThen (Array.get 2) |> Maybe.withDefault 0)) total order
+    in
+    Array.foldl round 0 (Array.range 1 20)
+
+
+{-| One array of `size` summed 100 times. -}
+sum : Int -> Int
+sum size =
+    let
+        array =
+            Array.range 1 size |> Array.map next
+    in
+    Array.foldl (\_ t -> Array.foldl (\x s -> modBy 1000003 (s + x)) t array) 0 (Array.range 1 100)
+
+
+{-| Elm's `List`, as a custom type: grown by a cons and reversed once, as an
+Elm author would. A variant takes one parameter in Gren, so the cell is a
+record. -}
+type List
+    = Nil
+    | Cons { head : Int, tail : List }
+
+
+reverse : List -> List -> List
+reverse acc l =
+    when l is
+        Nil ->
+            acc
+
+        Cons { head = x, tail = rest } ->
+            reverse (Cons { head = x, tail = acc }) rest
+
+
+foldList : (Int -> Int -> Int) -> Int -> List -> Int
+foldList f s l =
+    when l is
+        Nil ->
+            s
+
+        Cons { head = x, tail = rest } ->
+            foldList f (f x s) rest
+
+
+consUp : Int -> Int -> List -> List
+consUp i n acc =
+    if i > n then
+        acc
+
+    else
+        consUp (i + 1) n (Cons { head = next i, tail = acc })
+
+
+lengthList : Int -> List -> Int
+lengthList k l =
+    when l is
+        Nil ->
+            k
+
+        Cons { tail = rest } ->
+            lengthList (k + 1) rest
+
+
+{-| The same digest as an array's. -}
+digestList : List -> String
+digestList l =
+    String.fromInt (lengthList 0 l) ++ " " ++ String.fromInt (foldList (\x s -> modBy 1000003 (s * 3 + x)) 0 l)
+
+
+{-| One list of `size` summed 100 times, as `sum`. -}
+sumList : Int -> Int
+sumList size =
+    let
+        list =
+            reverse Nil (consUp 1 size Nil)
+    in
+    Array.foldl (\_ t -> foldList (\x s -> modBy 1000003 (s + x)) t list) 0 (Array.range 1 100)
+
+
+digest : Array Int -> String
+digest built =
+    String.fromInt (Array.length built) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s * 3 + x)) 0 built)
+
+
+run : String -> Int -> String
+run name size =
+    when name is
+        "walk" ->
+            String.fromInt (walk 0 (Array.range 1 size |> Array.map next))
+
+        "drop" ->
+            String.fromInt (drop 0 (Array.range 1 size |> Array.map next))
+
+        "poppush" ->
+            digest (poppush 1 size [])
+
+        "two" ->
+            digest (two 1 size [])
+
+        "twoLate" ->
+            digest (twoLate 1 size [])
+
+        "small" ->
+            String.fromInt (small size)
+
+        "sum" ->
+            String.fromInt (sum size)
+
+        "list" ->
+            digestList (reverse Nil (consUp 1 size Nil))
+
+        "listsum" ->
+            String.fromInt (sumList size)
+
+        _ ->
+            ""

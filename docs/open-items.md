@@ -7615,6 +7615,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       §PL7's sites registered, each measured before it is changed; D701,
       `array-build` split into `array-build` and `array-build-missed` when
       the pass is built. Open: §PL8.2, the loops no Core pass reaches.*
+      *Surveyed 2026-10-13 (§PL11–§PL13, D702): `Array` as a Go-style slice
+      with D607's high-water mark, built natively as a runtime-only patch
+      (`bench/pushlast/slice/native/slice.patch`, the emitted C unchanged),
+      costs 0% on the self-compile and +1–2% on `geng fmt`, makes all 13
+      `array-build` series and a `popFirst` walk linear (4,096,000 pushes in
+      0.11–0.14 s), and passes `geng-c`, `geng-c-gc`, `native.py` and
+      `embed.py`; pops-then-pushes and two pushes from one version stay
+      quadratic, and which push claims the room follows C14's order of `let`
+      names. Elm's `List` measured as a custom type: 6× the memory per
+      `Int`, +38% to sum. Six questions for Gilbert, §PL13.6, leaning to the
+      slice natively, a JS prototype next, and no `List`.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
