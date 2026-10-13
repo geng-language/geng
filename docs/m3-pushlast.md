@@ -1,6 +1,7 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **survey, written 2026-10-12, before anything is built.** §SW41.7's
+Status: **survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+`List`) and §PL12 (`Array` as a slice) added 2026-10-13.** §SW41.7's
 second step: D656 decided that a pass rewrites an accumulator a loop only
 appends to into an `Array.Builder`, on every target, as a speedup held by sweep
 probes and not a promise; D655 decided that native gets spare capacity for
@@ -543,3 +544,258 @@ A draft of the questions for the review, not a leaning yet:
   `traverseResult` / `concatMap`-with-`Result`? That is API for upstream as
   well, since stock Gren has the same quadratics.
 - Does D (`String.foldl`) join D697's rule C step?
+
+## PL11 · Elm's `List`, for comparison
+
+*Added 2026-10-13. Read from `elm/core` 1.0.5's `List.elm` and `Array.elm`;
+nothing in Elm was run.*
+
+Gren replaced Elm's `List` with an `Array` over a JavaScript array. The
+question is whether Elm authors fell into the same quadratic, and they could,
+but in one shape and not in all of them:
+
+| growth in Elm | per step | a loop of n |
+|---|---|---|
+| `x :: acc`, then one `List.reverse` | O(1) | linear |
+| `List.map`, `foldr`, `range`, a recursion `f x :: go xs` | O(1) | linear |
+| `acc ++ [ x ]` (`append xs ys = foldr cons ys xs` copies `xs`) | O(length acc) | **quadratic** |
+| `List.length acc`, or an index into the list, in the loop | O(n) | **quadratic** |
+| `Array.push x acc` (a 32-way trie with a tail of at most 32, copied) | about O(1) | linear |
+
+So `acc ++ [ x ]` is Elm's `Array.pushLast`. It is a rarer mistake there for
+three reasons. The cheap growth, `::`, is syntax and is how every list pattern
+is written, so prepend-then-reverse is the idiom taught first. Most lists are
+made by `map`, `filter`, `foldr` or `range`, never grown one element at a
+time. And an Elm author who wants to append at the end and uses `Array` gets
+the linear push.
+
+Gren has neither cheap growth. `pushLast`, `pushFirst` and `++` all copy, so
+no shape is linear to teach, which is §PL2's result: all 13 series quadratic.
+Gren gave up both of Elm's cheap growths together, `List`'s prepend and the
+trie's push.
+
+Elm's own trap is a crash, not a slowdown. A recursion `f x :: go xs` over a
+long list overflows the stack. `List.foldr` guards against it: after 500
+levels of four elements (`ctr > 500`) it finishes with `foldl` over the
+reversed rest, and `List.map` is that `foldr`. A user's own recursion has no
+such guard. A flat `Array` walked by folds does not have this problem, which
+matters to any proposal that answers §PL10 with a cons list.
+
+What §PL10 takes from this: the cheap growth has to be the one an author
+writes without thinking. If the pass (D697) makes `pushLast` cheap only in
+the shapes it reaches, the shapes it misses are Elm's `acc ++ [ x ]`,
+quadratic with nothing in the source to say so.
+
+## PL12 · `Array` as a slice: a view over a buffer, as Go has it
+
+*Added 2026-10-13, at Gilbert's request: §PL6 again, worked through instead of
+listed. Nothing in the compiler or the runtimes was changed. The figures are
+two stand-alone programs, `bench/pushlast/slice/slice.js` and `slice.c`, run
+under a 4 GB cap on node v22.23.2 and clang 21.1.8 `-O2`. Where a claim comes
+from reading code, it says so.*
+
+### PL12.1 · Go's slice, and the rule Geng would add
+
+A Go slice is a header of three words, `{ptr, len, cap}`, over a backing
+array. `s[i:j]` makes a new header over the same array. `append(s, x)`
+writes `x` at `ptr[len]` when `len < cap` and answers a header one longer;
+otherwise it allocates a backing array about twice as large, copies, and
+writes there. A loop `s = append(s, x)` is amortized O(1) per element.
+
+Go's `append` is unsafe for a value that is shared. Two appends to the same
+`s` both write `ptr[len]`, and the second overwrites what the first slice
+already holds. Go programmers learn this as a bug. In a language whose values
+do not change, it would be a wrong answer.
+
+Geng's native `String` already has a solution (D607, §SW16): the buffer
+records how far it has been written (`used`, and `front` at the other end). An
+append writes in place only when the left operand **ends where the written
+part ends**, so the first append from a version claims the room and a second
+append from the same version finds `used` moved and copies. Every version made
+before still sees only its own length, so none of them changes. **A Geng slice
+is Go's slice plus that high-water mark:**
+
+```
+Array a  =  { data, length, buffer }        -- a header, as geng_bytes is
+buffer   =  { front, used, capacity, items… }
+```
+
+- `pushLast x a`: if `a.data + a.length == buffer.items + buffer.used` and
+  there is room, write `x` there, `used += 1`, and answer `{data, length + 1,
+  buffer}`. Otherwise copy into a buffer with room, as `str_append` does.
+- `pushFirst`: the same at `front`, which is D607's other half.
+- `slice`, `dropFirst`, `takeFirst`: a new header over the same buffer, O(1)
+  where today's `arr_slice` copies on both native and JavaScript (read from
+  `geng_prim.h` and `Prim.hs`). A loop that walks an `Array` with `dropFirst`,
+  the nearest thing to Elm's `x :: xs`, is quadratic today and would be linear.
+- `set`: still a copy. A slot inside the written part may be read by another
+  version, so a slice changes nothing for `set` or for C7's transient.
+
+Natively there is only ever one thread running Geng code at a time (D495's
+scheduler; D20's lock for an embedding host), so the claim needs no atomic
+instruction, as `str_append` uses none today. A runtime with several Geng
+threads would need the check and the `used += 1` to be one compare-and-swap.
+
+### PL12.2 · What it would make linear
+
+Every shape in which **no two versions are extended from the same version**
+becomes amortized O(1) per push, whatever holds the array and wherever it
+goes. The rule does not need to see the loop. That is the difference from the
+pass (§PL5): the pass decides statically and refuses whatever it cannot prove,
+while a slice checks each push at run time.
+
+| | the pass, D697's A and B | a slice |
+|---|---|---|
+| `array-build`'s 13 series (§PL2) | `rec`, `fold`, `concat`, `concat2`, `indexed`, `read`, `record`; then `result` and `dict` with C | all 13, `front` because of the room at the front, and `escape` because a reader does not claim |
+| §PL3's 22 arrays grown and also handed on | refused | linear, unless the function they are handed to extends them itself |
+| §PL4's 89 loops fixed by hand | 18 (26 with C) | **80** by their shape; 6 not; 3 not read |
+
+The 80, by the shape of each fix: all 30 of A–D; the 20 `resultFoldl` folders,
+since the folder's push in `Result.map` is the only push on the version it
+gets; 22 of the 23 `Parser.loop`s; the four `pushFirst` and prepend loops; the
+two `Protobuf.Decode` repeated fields; `insertAmongChildren`'s local loop; and
+`String.graphemes`' helper. This is from reading what each push is applied to,
+not from running anything.
+
+The 6 that stay quadratic:
+
+- **The five that pop and push again** (§PL4's "other shapes"). `popLast`
+  answers a header one shorter, which does not end where `used` does, so the
+  push after it copies. Letting it write would overwrite a slot that the
+  version before the pop still reads. This is the same reason D699 puts a
+  transient `popLast` under D583's safety rule.
+- **`Pattern.recordInnerLoop`**: the only one of the 23 parser loops in which a
+  `oneOf` pushes onto the same `acc` eagerly in two alternatives (compiler-common
+  `841f6e8`'s removed lines; every other loop pushes inside the lambda
+  `succeed` applies to the parsed item, once per step). The first push claims
+  the room and the second copies. Which version survives depends on the order
+  of the alternatives in the source: in the first pair `Done` comes first, so
+  `Loop`'s copy is the one kept, and the loop is quadratic. In the second pair
+  `Loop` comes first and claims. That dependence on source order is the cost
+  of deciding at run time. Measured with `slice.js slice-two`, two pushes from
+  one version each step with the second one kept: **0.59 s at 16,000 and 19.7
+  s at 64,000**, quadratic, and slower than today's `concat` (7.9 s at
+  64,000), because each step's copy now also allocates the room it never
+  uses.
+
+The 3 not read are the two records the recursion returns (`flattenPipeline`,
+`flattenBinop`) and `Box.andThen`'s `++` of two halves. A `++` whose left
+operand ends at `used` writes the right one in place, as `str_append` does.
+
+One further case still copies: a push on a path a parser then backtracks from,
+followed by another alternative pushing onto the same version. The cost is
+paid only on a failed path, so it is quadratic only if a path fails on every
+step. It was not looked for.
+
+### PL12.3 · What was measured
+
+| run | today | slice |
+|---|---:|---:|
+| JS, push loop, 64,000 | 7.92 s (`concat`) | 0.0044 s |
+| JS, push loop, 256,000 / 1,024,000 | §PL2: timeout / — | 0.0088 s / 0.032 s |
+| JS, two pushes per step, 16,000 / 64,000 | — | 0.59 s / 19.7 s |
+| JS, element 2 of 1,000,000 arrays of 4, random order, 20× | 2.57–2.58 s | 2.79–2.81 s (**+8–9%**) |
+| JS, one array of 1,000,000 summed 100× | 0.068–0.072 s | 0.072–0.075 s (+0–10%, within noise) |
+| C, element 2 of 1,000,000 arrays of 4, random order, 20× | 0.197–0.198 s | 0.273–0.276 s (**+39%**) |
+| C, push loop, 256,000 / 1,024,000 | — | 0.008 s / 0.030 s |
+
+The JS slice is an object `{buf, off, len}` over a JS array, with `buf.length`
+as `used`, so a push is `buf.push(x)` and V8 grows the buffer itself. It
+also avoids the large-object page faults of §PL2: no array is copied, so none
+is freshly `mmap`ed. The C slice keeps a fresh array's items in the same block
+as its header, as `geng_bytes` keeps a short string's bytes. The C push times
+use `malloc`, so they are not Geng's. The sweep's own native `rec` is 0.53 s
+at 64,000 and 7.64 s at 256,000 (§PL2).
+
+The read rows are worst cases on purpose: many tiny arrays, read once each in
+an order the cache cannot predict. In C the header grows from 8 bytes to 24,
+so four `Int`s take 56 bytes instead of 40, and a read loads `data` before the
+element. Summing one long array, which is what a loop over an array does, is
+within noise on JS. Natively clang hoists `data` out of such a loop, so it was
+not timed in C. **What the self-compile or `geng fmt` would pay was not
+measured**, and that number decides the question.
+
+### PL12.4 · What it would cost, per target
+
+**Native** (read from `packages/c-backend`):
+
+- **The representation.** `geng_array` becomes a header like `geng_bytes`
+  (`length`, `data`, `buffer`, `block`), and a growable buffer gets D607's
+  `front`, `used` and `capacity`. 14 primitives in `geng_prim.h` take or
+  answer arrays (`arr_length`, `arr_slice`, `arr_append`, `arr_remove`,
+  `arr_set_`, `arr_insert_`, the `tr_` family); `Geng.C.Print` touches the
+  layout in three places (an element read, a length, a literal's fill), and
+  `geng.c` and `geng_rt.c` about 40 lines between them, the collector's scan
+  and the scheduler's slot arrays among them (grep counts).
+- **The collector.** It already handles the hard part for bytes: the nursery
+  moves `data` with whichever block it points into (D561), and interior
+  pointers past 4 KB are handled by `block` (D521). What is new is that the
+  buffer holds pointers: it is scanned up to `used`, so an element written by
+  a version that is now dead is still reachable while any version of the
+  buffer is live. An in-place push into an old buffer storing a young pointer
+  is a remembered slot (D600), as a transient's push already is.
+- **Retention.** A three-element `slice` of a million-element array keeps the
+  million alive. This is Go's best-known slice leak, and it is a leak, the
+  lesser failure, not a crash. Copying when a view would be less than a
+  quarter of its buffer bounds the waste to four times and keeps a `dropFirst`
+  loop amortized linear (the copies shrink geometrically). That threshold is
+  a guess, not measured.
+- **Literals** become a static header over a static block with `buffer` NULL,
+  which cannot be extended, as a string literal is now.
+- **The embedding ABI does not change.** §PL6 listed it as a cost, but `Array`
+  is opaque to a host (`m3-embed.md`, the end of §EM18: "An `Array`, a `Dict`,
+  `Bytes` and a `Set` stay opaque").
+- **`Builder` and the transient.** A `Builder` would be a slice the code knows
+  it alone holds, and `Builder.toArray` would hand over the header with no
+  `geng_array_shrink`. The transient remains for `set`.
+
+**JavaScript** (read from `Generate/CoreJS/Prim.hs` and the `Ext/*.js`
+externs). §PL6 said the idea "is not open at all" on JavaScript, because a
+Geng `Array` is a JavaScript array whose length is its own. That holds for
+today's representation, not for a wrapper. A JS array cannot be the slice:
+pushing onto a value someone else holds lengthens theirs. So a Geng `Array`
+becomes either:
+
+- **always a wrapper** `{buf, off, len}`. Measured above: +8–9% on scattered
+  reads of tiny arrays, noise on a long loop, and one more object for every
+  array (its size not measured). Every one of `Prim.hs`'s array primitives is
+  rewritten (9 `_ArrayPrim_` helpers, used 22 times, and the inline `slice`, `concat`,
+  `length` and index forms). The emitted code changes for array literals and
+  array patterns. Every extern that takes or answers an array converts at the
+  boundary: `Ext/Json.js` most of all (10 array sites), and 7 of node's 8
+  extern files (about 30 sites, grep counts).
+- **a JS array or a wrapper**, where a plain JS array is a slice of all of its
+  buffer that may never be extended in place. Its first push copies it into a
+  wrapper with room. Externs that build arrays keep handing out plain ones,
+  but every read checks which it has, so read sites V8 sees as one shape
+  become two. Not measured.
+
+**The BEAM: not possible.** A tuple is written once (D518), and there is no
+buffer to claim room in. The BEAM keeps its tuple and the pass, or would need
+a different representation altogether (Erlang's `array`, which is what its
+transient already is). §PL6 and C7's warning both stand: native and JS would
+be linear on shapes where the BEAM is quadratic. D697's pass would still be
+the BEAM's only cover, and natively and on JS it would save the check and a
+header per push but no longer the copy.
+
+### PL12.5 · What it leaves for Gilbert
+
+Nothing here is decided. The questions this raises, as a draft:
+
+1. **Does §PL12 change D698?** D698 withdrew D655 because it was not D607's
+   size (§PL6). It is not, but by its shape it reaches 80 of the 89 fixed
+   loops on the targets it covers, where the pass reaches 18 to 26. It would
+   be most of §PL8.2's answer on native and JS, though not on the BEAM.
+   *Leaning: the next step is a measurement, not a decision. Build the native
+   representation as a prototype branch and time the self-compile and
+   `geng fmt` against `a99105d8`. That number, and not the +39% micro case,
+   says whether native can afford it.*
+2. **JS's two forms.** Always a wrapper is simpler and measured at single
+   digits on reads. The mixed form keeps externs free but makes every read
+   check which form it has. *No leaning before the native number.*
+3. **Retention.** Is a quarter-full copy rule acceptable as the answer to
+   Go's slice leak, given that a leak is the lesser failure?
+4. **The BEAM's asymmetry.** If native and JS become linear on every push
+   that does not fork a version, the BEAM differs on more shapes than it does
+   today. Does D656's "a speedup, not a promise" still describe it, or does
+   the BEAM need its own survey (an `array`-backed `Array`)?
