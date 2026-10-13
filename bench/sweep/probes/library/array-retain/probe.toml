@@ -6,5 +6,8 @@
 # results does, as the memory `eighth` holds against `half`.
 expect = "1"
 sizes = [1000, 1024000]
-targets = ["native", "node", "beam"]
+# Not the BEAM: its `Array.slice` copies a tuple (D706), so there is no rule
+# to guard, and its time at 1,024,000 grows at slope 1.56 holding sixteen
+# copied halves (m3-pushlast.md §PL16).
+targets = ["native", "node"]
 variants = { KEEP = ["eighth", "half"] }

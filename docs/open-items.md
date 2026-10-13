@@ -7646,6 +7646,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (`array-slice`, `array-forked`, `array-retain`); all eleven gates
       pass. Still open: D697's pass (now the BEAM's only cover), D699,
       the step-4 warning (D708), §PL8.2.*
+      *Built 2026-10-13 (§PL16): D697's pass, `Core.Pass.ArrayTransient`
+      (`arraytr`), rules A and B, in the BEAM's defaults alone (D703). On the
+      BEAM seven `array-build` series and `dict` grow 1,024,000 in 0.51–1.02 s
+      where they timed out at 256,000; `result`, `local`, `string`, `front`
+      and `escape` stay quadratic. Held by `corpus/accept/array-transient`
+      and a new `geng-hs-arraytr` target. Still open: rule C (`Ok`, `Just`),
+      D699, the step-4 warning (D708), §PL8.2.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

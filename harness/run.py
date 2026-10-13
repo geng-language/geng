@@ -890,6 +890,29 @@ class GengMono(GengHaskell):
         return e
 
 
+class GengArrayTransient(GengHaskell):
+    """The fork with JavaScript's passes and `arraytr`, run on node.
+
+    `Core.Pass.ArrayTransient` (D697, `docs/m3-pushlast.md` §PL16) is the
+    BEAM's alone (D703), and the BEAM's transient is Erlang's persistent
+    `array`, so a rewrite the rule should not have made still answers the same
+    there. JavaScript's transient is written in place, and copies first through
+    a header that has been written through or handed out: that copy is what
+    makes the pass a cost rule and not a safety rule (§PL5), and this target is
+    where a corpus case can show it is not.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-arraytr"
+        self.description = "the geng fork, JavaScript's passes and the Array transient pass -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CORE_PASSES"] = "specialize,foldspec,transient,arraytr,float,mutual,case,tailcall"
+        return e
+
+
 class GengWire(GengHaskell):
     """The fork with every module put through the Core wire format.
 
@@ -1418,6 +1441,7 @@ TARGETS: dict[str, Target] = {
         GengNoPasses(),
         GengSpecialize(),
         GengMono(),
+        GengArrayTransient(),
         GengWire(),
         GengBodies(),
         GengStaged(),

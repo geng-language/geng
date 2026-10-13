@@ -4,7 +4,7 @@ Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (�
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
-the same day.** §SW41.7's
+the same day; §PL16, D697's pass built for the BEAM, the same day.** §SW41.7's
 second step: D656 decided that a pass rewrites an accumulator a loop only
 appends to into an `Array.Builder`, on every target, as a speedup held by sweep
 probes and not a promise; D655 decided that native gets spare capacity for
@@ -1347,3 +1347,115 @@ unchanged; `embed` passes 128 of 135, 7 skipped. `fmt` first failed on
 files are formatted now. D710's copy took its final form after that run, so `suites`, `cache`
 and `run -t geng-hs` were run again on it: 31 of 31, 181 checked, and 259
 pass with 12 skipped.
+
+## PL16 · D697's pass, built for the BEAM
+
+*2026-10-13, at Gilbert's request after §PL15.* `Core.Pass.ArrayTransient`
+in the fork, pass name `arraytr`, in the BEAM's defaults alone (D703): a loop
+that only appends to an `Array`, or to a record's `Array` field, threads C7's
+transient in its place. Natively and on JavaScript an `Array` is a slice now,
+on which a push already writes in place. On the BEAM a push copies a tuple,
+and this pass is its only cover (D706).
+
+### PL16.1 · What it does
+
+**Which loops**: D583's. A top-level function that calls itself, every use of
+its name a saturated call outside any lambda, so a fold the fold pass has
+copied for its lambda is one. Its *version* is a parameter that is an
+`Array a` (rule A), or a closed record with an `Array a` field (rule B), and
+the loop answers that same type.
+
+**The rule**: the version, and each name a `let` binds it to or binds a growth
+of it to, is used only
+
+- grown, as `Array.pushLast`'s array, or the left side of `++`,
+  `Array.append` or `Array.prepend` whose other side is an array literal;
+- read by `Array.length`, anywhere;
+- handed back to the loop in the parameter's place, or answered;
+- under rule B, as the record whose field it is: its other fields read, and a
+  record built or updated with a growth of the field in its place.
+
+Anything else refuses the loop: handed to another function, captured by a
+lambda, put in a constructor, or a self call whose answer is used as a value.
+
+**What it writes**: the loop keeps its name as the entry, which calls a copy,
+`…$at`, with `tr_from_array` of the array and answers `tr_to_array` of the
+copy's answer (field by field under rule B). In the copy the version is a
+`Transient`: a push is `tr_push`, a length `tr_length`, and a self call is the
+copy's. A self call handed no version, `loop (i + 1) []`, is the copy's too,
+with `tr_from_array []`. Made the entry's, it would not have been a tail
+call. No primitive is new.
+
+**A cost rule, not a safety rule** (§PL5). Nothing checks that a version is
+used once. On JavaScript and natively a write through a transient that has
+been written through copies first, and on the BEAM the transient is Erlang's
+persistent `array`, where a second push from one version is `array:set` again.
+`corpus/accept/array-transient` holds the case: two pushes onto one version,
+the first kept and then the second, and the old version's length read after
+a push through it.
+
+### PL16.2 · What it takes
+
+On `array-build` (§PL2) the pass takes `rec`, `fold`, `concat`, `concat2`,
+`indexed`, `read` and `record`, D697's A and B, and `dict`. `Dict.foldl`'s
+copy grows its own recursive answer, which a self call's answer handed on as
+the version reaches. It refuses `result` (rule C, not built), `local` (a `let`
+loop), `string` (a primitive's fold, not copied), `front` (a growth at the
+front) and `escape` (handed to `peek` each step), as §PL5 said it would. Of
+`array-forked`'s two, it takes `two` and refuses `poppush`: a `dropLast` is
+not a growth.
+
+`./sweep.py run --probe array-build,array-forked,array-retain --targets beam`
+(`bench/sweep/results/2026-10-13-717e732508.tsv`), seconds:
+
+| series | before, 64,000 (§PL2) | 64,000 | 256,000 | 1,024,000 |
+|---|---:|---:|---:|---:|
+| `builder` | 0.16 | 0.19 | 0.27 | 0.58 |
+| `rec`, `fold`, `concat`, `concat2`, `indexed`, `read`, `record` | 12.8–13.2 | 0.17–0.21 | 0.24–0.29 | 0.51–0.64 |
+| `dict` | 12.9 | 0.19 | 0.34 | 1.02 |
+| `result`, `local`, `string`, `front`, `escape` | 12.0–13.1 | 11.8–13.3 | timeout | — |
+| `array-forked` `two`, 20,000 / 40,000 / 80,000 | — | 0.15 / 0.16 / 0.17 | | |
+| `array-forked` `poppush`, 20,000 / 40,000 / 80,000 | — | 4.8 / 18.3 / 80.5 | | |
+
+Seven growth series and `dict`, which timed out at 256,000, now grow as the
+hand-written `Builder` does (0.51–0.64 s at 1,024,000 against 0.58), on the
+target whose push copies a tuple. `two` is linear on the BEAM alone, its
+second push not being a copy there; natively and on node it stays quadratic
+(D708), the pass not being among their defaults. The run's 11 flags are the
+five refused series, each a timeout and a slope, and `array-retain`'s `half`
+on the BEAM at slope 1.56. That last is the BEAM's `Array.slice`, which copies
+a tuple, holding sixteen copied halves, with no rule there to guard, so
+`array-retain` is native's and node's from now on.
+
+**The BEAM's own programs**: the five ported suites that run on the BEAM
+(D459), timed by `suites.py` with the pass and with the BEAM's former list in
+`GENG_CORE_PASSES`, pass the same counts in 55 s either way. As §AR4 found
+for the self-compile, a program's arrays are tens to hundreds of elements,
+and the pass is a guard against the shape at size, not a speedup of programs
+that do not have it.
+
+### PL16.3 · How it is held
+
+- **`corpus/accept/array-transient`**, on every target, stock Gren's among
+  them. Each row runs a loop the pass takes beside the same work in one it
+  refuses, and the digests must agree. The rows are a push; a fold's lambda; a
+  literal of two; a push of the length; a record's field built and updated;
+  two forks of one version; an old version's length; restarts from a literal,
+  once and 150,000 times; `Dict.foldl`; and one array handed to two loops.
+  The restart row is 300,000 self calls deep, which `geng-hs-nopasses` and
+  `geng-hs-spec`, with no tail-call pass, cannot run; `divergence.txt` says
+  so, as `mutual-tail-deep`'s does.
+- **`geng-hs-arraytr`**, a new `run.py` target: JavaScript's passes with
+  `arraytr`, on node. The BEAM's persistent transient would answer the same
+  after any rewrite. JavaScript's mutable one is where a rewrite the rule
+  should not have made would show.
+- **Natively, once by hand**: the whole corpus on `geng-c` with `arraytr`
+  added to native's list passes (238 pass, 34 skip), the pass taking every
+  loop of `array-transient` it should.
+- `core-golden` pins the new case. `passed/` is the JavaScript compile's,
+  so no other golden moves.
+
+Built and measured in the course of it: the first version left a self call
+that is handed no version calling the entry. It answered the same and was
+taken, and a loop that started again from a literal every time round would
+have kept a frame each time. The restart-often row is there for it.

@@ -1,0 +1,297 @@
+module Case exposing (results)
+
+import Dict exposing (Dict)
+
+
+{-| An `Array` a loop only appends to, or a record's `Array` field, is grown
+through C7's transient (D697, `m3-pushlast.md` §PL16), and the program answers
+exactly as if it were not.
+
+Each row runs a loop the pass takes and the same work in a loop it refuses,
+where every version is also handed to `keep`, and prints the two digests and
+whether they agree. A digest is the length and a fold over every element in
+order.
+
+The rows: a loop that pushes; `Array.foldl` handed a lambda that pushes, which
+the fold pass makes a loop first; `++` of a literal of two; a push of the
+length read the same time round; a record's field pushed while its other field
+counts, built and updated; two pushes onto one version, the first kept and
+then the second, where the transient copies before the second write; the old
+version's length read after it was pushed through; a loop that starts again
+from a fresh literal part way, and one that does so every other time round,
+300,000 times, where a self call handed no version must still be the copy's
+tail call and not a call to the entry that keeps a stack frame; `Dict.foldl` growing an array; and one array
+handed to two loops, which must each copy before they write and leave it as it
+was.
+
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "push", value = both (push 0 3000 [ 7 ]) (pushKept 0 3000 [ 7 ]) }
+    , { name = "Array.foldl handed a lambda that pushes", value = both (Array.foldl (\x acc -> Array.pushLast (x * 3) acc) [] (Array.range 1 2000)) (pushKept 0 0 (Array.map (\x -> x * 3) (Array.range 1 2000))) }
+    , { name = "++ a literal of two", value = both (pairs 0 1500 []) (pairsKept 0 1500 []) }
+    , { name = "push the length", value = both (lengths 0 2000 []) (lengthsKept 0 2000 []) }
+    , { name = "a record's field, built", value = both (counted 0 2500 { count = 0, out = [] }).out (countedKept 0 2500 { count = 0, out = [] }).out }
+    , { name = "a record's field, updated", value = both (updated 0 2500 { count = 0, out = [] }).out (updatedKept 0 2500 { count = 0, out = [] }).out }
+    , { name = "two pushes onto one version, the first kept", value = both (forkFirst 0 1500 []) (forkFirstKept 0 1500 []) }
+    , { name = "two pushes onto one version, the second kept", value = both (forkSecond 0 1500 []) (forkSecondKept 0 1500 []) }
+    , { name = "the old version's length after a push", value = both (stale 0 1500 []) (staleKept 0 1500 []) }
+    , { name = "start again from a literal", value = both (restart 0 3000 []) (restartKept 0 3000 []) }
+    , { name = "start again from a literal every other time round", value = both (restartOften 0 300000 []) [ 299998, 299998 ] }
+    , { name = "Dict.foldl growing an array", value = both (Dict.foldl (\k v acc -> Array.pushLast (k + v) acc) [] squares) (Array.map (\k -> k + k * k) (Array.range 0 999)) }
+    , { name = "one Array handed to two loops", value = shared }
+    ]
+
+
+both : Array Int -> Array Int -> String
+both a b =
+    digest a
+        ++ (if digest a == digest b then " (agrees)" else " (DISAGREES: " ++ digest b ++ ")")
+
+
+digest : Array Int -> String
+digest a =
+    String.fromInt (Array.length a) ++ " " ++ String.fromInt (Array.foldl (\x s -> md 1000003 (s * 31 + x)) 7 a)
+
+
+{-| `modBy` on the non-negative numbers this case makes, which stock Gren
+and Geng spell in different modules. -}
+md : Int -> Int -> Int
+md m a =
+    a - (a // m) * m
+
+
+{-| What a loop the pass refuses does with each version: reads it whole. -}
+keep : Array Int -> Int
+keep a =
+    Array.foldl (\x s -> s + x) 0 a
+
+
+next : Int -> Int
+next x =
+    md 10007 (x * 1103 + 12345)
+
+
+push : Int -> Int -> Array Int -> Array Int
+push i n acc =
+    if i >= n then
+        acc
+
+    else
+        push (i + 1) n (Array.pushLast (next i) acc)
+
+
+pushKept : Int -> Int -> Array Int -> Array Int
+pushKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        pushKept (i + 1) n (Array.pushLast (next i) acc)
+
+
+pairs : Int -> Int -> Array Int -> Array Int
+pairs i n acc =
+    if i >= n then
+        acc
+
+    else
+        pairs (i + 1) n (acc ++ [ next i, i ])
+
+
+pairsKept : Int -> Int -> Array Int -> Array Int
+pairsKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        pairsKept (i + 1) n (acc ++ [ next i, i ])
+
+
+lengths : Int -> Int -> Array Int -> Array Int
+lengths i n acc =
+    if i >= n then
+        acc
+
+    else
+        lengths (i + 1) n (Array.pushLast (next (i + Array.length acc)) acc)
+
+
+lengthsKept : Int -> Int -> Array Int -> Array Int
+lengthsKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        lengthsKept (i + 1) n (Array.pushLast (next (i + Array.length acc)) acc)
+
+
+counted : Int -> Int -> { count : Int, out : Array Int } -> { count : Int, out : Array Int }
+counted i n acc =
+    if i >= n then
+        acc
+
+    else
+        counted (i + 1) n { count = acc.count + 1, out = Array.pushLast (next (i + acc.count)) acc.out }
+
+
+countedKept : Int -> Int -> { count : Int, out : Array Int } -> { count : Int, out : Array Int }
+countedKept i n acc =
+    if i >= n || keep acc.out < 0 then
+        acc
+
+    else
+        countedKept (i + 1) n { count = acc.count + 1, out = Array.pushLast (next (i + acc.count)) acc.out }
+
+
+updated : Int -> Int -> { count : Int, out : Array Int } -> { count : Int, out : Array Int }
+updated i n acc =
+    if i >= n then
+        acc
+
+    else
+        updated (i + 1) n { acc | out = Array.pushLast (next (i * 2)) acc.out }
+
+
+updatedKept : Int -> Int -> { count : Int, out : Array Int } -> { count : Int, out : Array Int }
+updatedKept i n acc =
+    if i >= n || keep acc.out < 0 then
+        acc
+
+    else
+        updatedKept (i + 1) n { acc | out = Array.pushLast (next (i * 2)) acc.out }
+
+
+{-| `a` is evaluated before `b` (C14 orders a `let` by name), so `a` writes
+the slot past the version's end and `b`, when it is kept, must copy first. -}
+forkFirst : Int -> Int -> Array Int -> Array Int
+forkFirst i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            a =
+                Array.pushLast (next i) acc
+
+            b =
+                Array.pushLast (i * 5) acc
+        in
+        forkFirst (i + 1) n (if Array.length b > 0 then a else b)
+
+
+forkFirstKept : Int -> Int -> Array Int -> Array Int
+forkFirstKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        forkFirstKept (i + 1) n (Array.pushLast (next i) acc)
+
+
+forkSecond : Int -> Int -> Array Int -> Array Int
+forkSecond i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            a =
+                Array.pushLast (next i) acc
+
+            b =
+                Array.pushLast (i * 5) acc
+        in
+        forkSecond (i + 1) n (if Array.length a > 0 then b else a)
+
+
+forkSecondKept : Int -> Int -> Array Int -> Array Int
+forkSecondKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        forkSecondKept (i + 1) n (Array.pushLast (i * 5) acc)
+
+
+stale : Int -> Int -> Array Int -> Array Int
+stale i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            grown =
+                Array.pushLast (next i) acc
+        in
+        stale (i + 1) n (Array.pushLast (Array.length acc) grown)
+
+
+staleKept : Int -> Int -> Array Int -> Array Int
+staleKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        staleKept (i + 1) n (Array.pushLast (Array.length acc) (Array.pushLast (next i) acc))
+
+
+restart : Int -> Int -> Array Int -> Array Int
+restart i n acc =
+    if i >= n then
+        acc
+
+    else if i == n // 2 then
+        restart (i + 1) n [ i, i ]
+
+    else
+        restart (i + 1) n (Array.pushLast (next i) acc)
+
+
+restartKept : Int -> Int -> Array Int -> Array Int
+restartKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else if i == n // 2 then
+        restartKept (i + 1) n [ i, i ]
+
+    else
+        restartKept (i + 1) n (Array.pushLast (next i) acc)
+
+
+restartOften : Int -> Int -> Array Int -> Array Int
+restartOften i n acc =
+    if i >= n then
+        acc
+
+    else if md 2 i == 0 then
+        restartOften (i + 1) n [ i ]
+
+    else
+        restartOften (i + 1) n (Array.pushLast (i - 1) acc)
+
+
+squares : Dict Int Int
+squares =
+    Array.foldl (\k d -> Dict.set k (k * k) d) Dict.empty (Array.range 0 999)
+
+
+shared : String
+shared =
+    let
+        base =
+            push 0 500 []
+
+        a =
+            push 0 300 base
+
+        b =
+            pairs 0 200 base
+    in
+    "base "
+        ++ (if digest base == digest (push 0 500 []) then "unchanged" else "CHANGED")
+        ++ ", a "
+        ++ digest a
+        ++ ", b "
+        ++ digest b

@@ -1,0 +1,12 @@
+# targets: geng-hs-nopasses, geng-hs-spec
+# why: `restartOften` and the other loops here are self tail calls 300,000
+# deep, which `Core.Pass.TailCall` makes loops and these two targets leave out
+# on purpose. Without it every call is a JavaScript frame, and 300,000 of them
+# exhaust the stack, as in `mutual-tail-deep`. The harness's two "without"
+# targets are for differential testing, not for shipping (D169).
+#
+# Both print nothing and exit 1, as every fork target does from a crash since
+# D257.
+# resolved-by: never, by what these targets are
+# exit: 1
+# stderr-first-line: RangeError: Maximum call stack size exceeded

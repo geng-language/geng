@@ -1,0 +1,1325 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+keep : (Array.Array Basics.Int -> Basics.Int)
+keep =
+  \a ->
+    app
+      Array.foldl
+      \x, s ->
+        app
+          Basics.$i$Num$Int$add
+          s
+          x
+      0i32
+      a
+
+forkSecondKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+forkSecondKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.forkSecondKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Basics.$i$Num$Int$mul
+              i
+              5i32
+            acc
+
+
+md : (Basics.Int, Basics.Int -> Basics.Int)
+md =
+  \m, a ->
+    app
+      Basics.$i$Num$Int$sub
+      a
+      app
+        Basics.$i$Num$Int$mul
+        app
+          Basics.$i$Integral$Int$idiv
+          a
+          m
+        m
+
+digest : (Array.Array Basics.Int -> String.String)
+digest =
+  \a ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Array.length
+          a
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.fromInt
+          app
+            Array.foldl
+            \x, s ->
+              app
+                Case.md
+                1000003i32
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    s
+                    31i32
+                  x
+            7i32
+            a
+
+both : (Array.Array Basics.Int, Array.Array Basics.Int -> String.String)
+both =
+  \a, b ->
+    app
+      String.$i$Appendable$String$append
+      app
+        Case.digest
+        a
+      case
+        app
+          String.$i$Eq$String$eq
+          app
+            Case.digest
+            a
+          app
+            Case.digest
+            b
+      of
+        Basics.True#0 ->
+          " (agrees)"
+        Basics.False#1 ->
+          app
+            String.$i$Appendable$String$append
+            " (DISAGREES: "
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.digest
+                b
+              ")"
+
+
+next : (Basics.Int -> Basics.Int)
+next =
+  \x ->
+    app
+      Case.md
+      10007i32
+      app
+        Basics.$i$Num$Int$add
+        app
+          Basics.$i$Num$Int$mul
+          x
+          1103i32
+        12345i32
+
+counted : (Basics.Int, Basics.Int, { count : Basics.Int, out : Array.Array Basics.Int } -> { count : Basics.Int, out : Array.Array Basics.Int })
+counted =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.counted
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          record
+            .count =
+              app
+                Basics.$i$Num$Int$add
+                access .count
+                  acc
+                1i32
+            .out =
+              app
+                Array.pushLast
+                app
+                  Case.next
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    access .count
+                      acc
+                access .out
+                  acc
+
+
+countedKept : (Basics.Int, Basics.Int, { count : Basics.Int, out : Array.Array Basics.Int } -> { count : Basics.Int, out : Array.Array Basics.Int })
+countedKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              access .out
+                acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.countedKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          record
+            .count =
+              app
+                Basics.$i$Num$Int$add
+                access .count
+                  acc
+                1i32
+            .out =
+              app
+                Array.pushLast
+                app
+                  Case.next
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    access .count
+                      acc
+                access .out
+                  acc
+
+
+forkFirst : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+forkFirst =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        let
+          a =
+            app
+              Array.pushLast
+              app
+                Case.next
+                i
+              acc
+        in
+          let
+            b =
+              app
+                Array.pushLast
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  5i32
+                acc
+          in
+            app
+              Case.forkFirst
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              case
+                app
+                  witapp
+                    Basics.gt
+                    Basics.$i$Ord$Int
+                  app
+                    Array.length
+                    b
+                  0i32
+              of
+                Basics.True#0 ->
+                  a
+                Basics.False#1 ->
+                  b
+
+
+
+forkFirstKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+forkFirstKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.forkFirstKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Case.next
+              i
+            acc
+
+
+forkSecond : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+forkSecond =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        let
+          a =
+            app
+              Array.pushLast
+              app
+                Case.next
+                i
+              acc
+        in
+          let
+            b =
+              app
+                Array.pushLast
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  5i32
+                acc
+          in
+            app
+              Case.forkSecond
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              case
+                app
+                  witapp
+                    Basics.gt
+                    Basics.$i$Ord$Int
+                  app
+                    Array.length
+                    a
+                  0i32
+              of
+                Basics.True#0 ->
+                  b
+                Basics.False#1 ->
+                  a
+
+
+
+lengths : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+lengths =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.lengths
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Case.next
+              app
+                Basics.$i$Num$Int$add
+                i
+                app
+                  Array.length
+                  acc
+            acc
+
+
+lengthsKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+lengthsKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.lengthsKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Case.next
+              app
+                Basics.$i$Num$Int$add
+                i
+                app
+                  Array.length
+                  acc
+            acc
+
+
+pairs : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+pairs =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.pairs
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.$i$Appendable$Array$append
+            acc
+            array
+              app
+                Case.next
+                i
+              i
+
+
+pairsKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+pairsKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.pairsKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.$i$Appendable$Array$append
+            acc
+            array
+              app
+                Case.next
+                i
+              i
+
+
+push : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+push =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.push
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Case.next
+              i
+            acc
+
+
+pushKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+pushKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.pushKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Case.next
+              i
+            acc
+
+
+restart : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+restart =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            i
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+        of
+          Basics.True#0 ->
+            app
+              Case.restart
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              array
+                i
+                i
+          Basics.False#1 ->
+            app
+              Case.restart
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              app
+                Array.pushLast
+                app
+                  Case.next
+                  i
+                acc
+
+
+
+restartKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+restartKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            i
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              2i32
+        of
+          Basics.True#0 ->
+            app
+              Case.restartKept
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              array
+                i
+                i
+          Basics.False#1 ->
+            app
+              Case.restartKept
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              app
+                Array.pushLast
+                app
+                  Case.next
+                  i
+                acc
+
+
+
+restartOften : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+restartOften =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            app
+              Case.md
+              2i32
+              i
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Case.restartOften
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              array
+                i
+          Basics.False#1 ->
+            app
+              Case.restartOften
+              app
+                Basics.$i$Num$Int$add
+                i
+                1i32
+              n
+              app
+                Array.pushLast
+                app
+                  Basics.$i$Num$Int$sub
+                  i
+                  1i32
+                acc
+
+
+
+shared : String.String
+shared =
+  let
+    base =
+      app
+        Case.push
+        0i32
+        500i32
+        array
+  in
+    let
+      a =
+        app
+          Case.push
+          0i32
+          300i32
+          base
+    in
+      let
+        b =
+          app
+            Case.pairs
+            0i32
+            200i32
+            base
+      in
+        app
+          String.$i$Appendable$String$append
+          "base "
+          app
+            String.$i$Appendable$String$append
+            case
+              app
+                String.$i$Eq$String$eq
+                app
+                  Case.digest
+                  base
+                app
+                  Case.digest
+                  app
+                    Case.push
+                    0i32
+                    500i32
+                    array
+            of
+              Basics.True#0 ->
+                "unchanged"
+              Basics.False#1 ->
+                "CHANGED"
+
+            app
+              String.$i$Appendable$String$append
+              ", a "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.digest
+                  a
+                app
+                  String.$i$Appendable$String$append
+                  ", b "
+                  app
+                    Case.digest
+                    b
+
+squares : Dict.Dict Basics.Int Basics.Int
+squares =
+  app
+    Array.foldl
+    \k, d ->
+      app
+        witapp
+          Dict.set
+          Basics.$i$Ord$Int
+        k
+        app
+          Basics.$i$Num$Int$mul
+          k
+          k
+        d
+    Dict.empty
+    app
+      Array.range
+      0i32
+      999i32
+
+stale : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+stale =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        let
+          grown =
+            app
+              Array.pushLast
+              app
+                Case.next
+                i
+              acc
+        in
+          app
+            Case.stale
+            app
+              Basics.$i$Num$Int$add
+              i
+              1i32
+            n
+            app
+              Array.pushLast
+              app
+                Array.length
+                acc
+              grown
+
+
+staleKept : (Basics.Int, Basics.Int, Array.Array Basics.Int -> Array.Array Basics.Int)
+staleKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.staleKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          app
+            Array.pushLast
+            app
+              Array.length
+              acc
+            app
+              Array.pushLast
+              app
+                Case.next
+                i
+              acc
+
+
+updated : (Basics.Int, Basics.Int, { count : Basics.Int, out : Array.Array Basics.Int } -> { count : Basics.Int, out : Array.Array Basics.Int })
+updated =
+  \i, n, acc ->
+    case
+      app
+        witapp
+          Basics.ge
+          Basics.$i$Ord$Int
+        i
+        n
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.updated
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          update
+            acc
+            .out =
+              app
+                Array.pushLast
+                app
+                  Case.next
+                  app
+                    Basics.$i$Num$Int$mul
+                    i
+                    2i32
+                access .out
+                  acc
+
+
+updatedKept : (Basics.Int, Basics.Int, { count : Basics.Int, out : Array.Array Basics.Int } -> { count : Basics.Int, out : Array.Array Basics.Int })
+updatedKept =
+  \i, n, acc ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          i
+          n
+      of
+        Basics.True#0 ->
+          Basics.True#0
+        Basics.False#1 ->
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            app
+              Case.keep
+              access .out
+                acc
+            0i32
+
+    of
+      Basics.True#0 ->
+        acc
+      Basics.False#1 ->
+        app
+          Case.updatedKept
+          app
+            Basics.$i$Num$Int$add
+            i
+            1i32
+          n
+          update
+            acc
+            .out =
+              app
+                Array.pushLast
+                app
+                  Case.next
+                  app
+                    Basics.$i$Num$Int$mul
+                    i
+                    2i32
+                access .out
+                  acc
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "push"
+      .value =
+        app
+          Case.both
+          app
+            Case.push
+            0i32
+            3000i32
+            array
+              7i32
+          app
+            Case.pushKept
+            0i32
+            3000i32
+            array
+              7i32
+    record
+      .name =
+        "Array.foldl handed a lambda that pushes"
+      .value =
+        app
+          Case.both
+          app
+            Array.foldl
+            \x, acc ->
+              app
+                Array.pushLast
+                app
+                  Basics.$i$Num$Int$mul
+                  x
+                  3i32
+                acc
+            array
+            app
+              Array.range
+              1i32
+              2000i32
+          app
+            Case.pushKept
+            0i32
+            0i32
+            app
+              Array.map
+              \x ->
+                app
+                  Basics.$i$Num$Int$mul
+                  x
+                  3i32
+              app
+                Array.range
+                1i32
+                2000i32
+    record
+      .name =
+        "++ a literal of two"
+      .value =
+        app
+          Case.both
+          app
+            Case.pairs
+            0i32
+            1500i32
+            array
+          app
+            Case.pairsKept
+            0i32
+            1500i32
+            array
+    record
+      .name =
+        "push the length"
+      .value =
+        app
+          Case.both
+          app
+            Case.lengths
+            0i32
+            2000i32
+            array
+          app
+            Case.lengthsKept
+            0i32
+            2000i32
+            array
+    record
+      .name =
+        "a record's field, built"
+      .value =
+        app
+          Case.both
+          access .out
+            app
+              Case.counted
+              0i32
+              2500i32
+              record
+                .count =
+                  0i32
+                .out =
+                  array
+          access .out
+            app
+              Case.countedKept
+              0i32
+              2500i32
+              record
+                .count =
+                  0i32
+                .out =
+                  array
+    record
+      .name =
+        "a record's field, updated"
+      .value =
+        app
+          Case.both
+          access .out
+            app
+              Case.updated
+              0i32
+              2500i32
+              record
+                .count =
+                  0i32
+                .out =
+                  array
+          access .out
+            app
+              Case.updatedKept
+              0i32
+              2500i32
+              record
+                .count =
+                  0i32
+                .out =
+                  array
+    record
+      .name =
+        "two pushes onto one version, the first kept"
+      .value =
+        app
+          Case.both
+          app
+            Case.forkFirst
+            0i32
+            1500i32
+            array
+          app
+            Case.forkFirstKept
+            0i32
+            1500i32
+            array
+    record
+      .name =
+        "two pushes onto one version, the second kept"
+      .value =
+        app
+          Case.both
+          app
+            Case.forkSecond
+            0i32
+            1500i32
+            array
+          app
+            Case.forkSecondKept
+            0i32
+            1500i32
+            array
+    record
+      .name =
+        "the old version's length after a push"
+      .value =
+        app
+          Case.both
+          app
+            Case.stale
+            0i32
+            1500i32
+            array
+          app
+            Case.staleKept
+            0i32
+            1500i32
+            array
+    record
+      .name =
+        "start again from a literal"
+      .value =
+        app
+          Case.both
+          app
+            Case.restart
+            0i32
+            3000i32
+            array
+          app
+            Case.restartKept
+            0i32
+            3000i32
+            array
+    record
+      .name =
+        "start again from a literal every other time round"
+      .value =
+        app
+          Case.both
+          app
+            Case.restartOften
+            0i32
+            300000i32
+            array
+          array
+            299998i32
+            299998i32
+    record
+      .name =
+        "Dict.foldl growing an array"
+      .value =
+        app
+          Case.both
+          app
+            Dict.foldl
+            \k, v, acc ->
+              app
+                Array.pushLast
+                app
+                  Basics.$i$Num$Int$add
+                  k
+                  v
+                acc
+            array
+            Case.squares
+          app
+            Array.map
+            \k ->
+              app
+                Basics.$i$Num$Int$add
+                k
+                app
+                  Basics.$i$Num$Int$mul
+                  k
+                  k
+            app
+              Array.range
+              0i32
+              999i32
+    record
+      .name =
+        "one Array handed to two loops"
+      .value =
+        Case.shared
+
