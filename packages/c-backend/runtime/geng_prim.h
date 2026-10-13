@@ -578,8 +578,9 @@ static inline void *geng_prim_bt_to_bytes(void *t) { return t; }
 
 /* ---- ArrOp (D236) ---------------------------------------------------------- *
  *
- * A flat block (geng.h), copied by every operation that makes a new one, as
- * JavaScript's `with`, `slice`, `concat` and `toSpliced` copy. D239 puts every
+ * A slice (geng.h, D703): `arr_append` writes in place where it can and
+ * `arr_slice` answers a view, and `set`, `insert` and `remove` copy into an
+ * exact array, as JavaScript's `with` and `toSpliced` copy. D239 puts every
  * bound in Geng, so an index here is in range and a splice bound clamped. The
  * three that take or give an element are named by its shape (D505). */
 
@@ -589,22 +590,103 @@ static inline geng_array *geng_array_like(geng_array *a, int32_t length) {
 
 static inline int32_t geng_prim_arr_length(void *a) { return ((geng_array *) a)->length; }
 
+/* An array is exact, its items in itself, or a view of a block's, an exact
+ * array's or a buffer's (geng.h; D703, m3-pushlast.md §PL13). A view is
+ * made after the block, so that a collection in that allocation never sees
+ * the block half built (D561); `data` and `block` on the C stack pin both. */
+static inline geng_array *geng_array_view_new(geng_array *block, char *data, int32_t length, geng_array *like) {
+    geng_array_view *v = geng_alloc(sizeof *v, GENG_HEADER_ARRAY);
+    v->a.length = length;
+    v->a.size = like->size;
+    v->a.pointers = like->pointers;
+    v->a.form = GENG_ARRAY_VIEW;
+    v->a.data = data;
+    v->block = block;
+    return &v->a;
+}
+
+/* The block `a`'s items are in. */
+static inline geng_array *geng_array_block(geng_array *a) {
+    return a->form == GENG_ARRAY_VIEW ? ((geng_array_view *) a)->block : a;
+}
+
+/* The block's whole length, in items: what a view of it keeps alive. */
+static inline int32_t geng_array_span(geng_array *block) { return block->length; }
+
+/* A view, O(1), unless it would keep more than four times what it holds alive
+ * (Go's slice leak, D705) or is no larger than its own header: then a copy.
+ * So a `dropFirst` walk copies about log4 n times and stays linear. */
 static inline void *geng_prim_arr_slice(void *array, int32_t from, int32_t to) {
     geng_array *a = array;
-    geng_array *it = geng_array_like(a, to - from);
-    if (to > from) memcpy(GENG_ITEMS(it), GENG_ITEMS(a) + (size_t) from * a->size, (size_t) (to - from) * a->size);
+    int32_t n = to - from;
+    if (n == a->length) return a;
+    geng_array *block = geng_array_block(a);
+    if (n > 0 && (size_t) n * a->size > 16 && (int64_t) n * 4 >= geng_array_span(block))
+        return geng_array_view_new(block, GENG_ITEMS(a) + (size_t) from * a->size, n, a);
+    geng_array *it = geng_array_like(a, n);
+    if (n > 0) memcpy(GENG_ITEMS(it), GENG_ITEMS(a) + (size_t) from * a->size, (size_t) n * a->size);
     return it;
 }
 
+/* Items written into a buffer that may be old: a young pointer among them is
+ * remembered, as a transient's push is (geng.h). */
+static inline void geng_array_written(geng_array *buf, char *at, int32_t n) {
+    if (buf->pointers != 1 || geng_young(buf)) return;
+    void **items = (void **) at;
+    for (int32_t k = 0; k < n; k++) geng_write_barrier(buf, &items[k], items[k]);
+}
+
+/* D607 for an `Array`: `b` written in place past `a`'s end when `a` ends where
+ * its buffer's written items end, or `a` before `b`'s start when `b` starts
+ * where they start; otherwise both copied into a new buffer with room on the
+ * longer one's side. */
 static inline void *geng_prim_arr_append(void *x, void *y) {
     geng_array *a = x;
     geng_array *b = y;
     if (a->length == 0) return b;
     if (b->length == 0) return a;
-    geng_array *it = geng_array_like(a, a->length + b->length);
-    memcpy(GENG_ITEMS(it), GENG_ITEMS(a), (size_t) a->length * a->size);
-    memcpy(GENG_ITEMS(it) + (size_t) a->length * a->size, GENG_ITEMS(b), (size_t) b->length * b->size);
-    return it;
+    if ((int64_t) a->length + b->length > INT32_MAX) geng_crash("Array.append: the result is longer than 2^31 - 1 items");
+    int32_t n = a->length + b->length;
+    size_t size = a->size;
+    geng_array *ablock = geng_array_block(a);
+    geng_array *bblock = geng_array_block(b);
+    geng_array_buffer *buf;
+    char *data;
+    if (ablock->form == GENG_ARRAY_BUFFER &&
+        GENG_ITEMS(a) + (size_t) a->length * size == GENG_BUFFER_ITEMS(ablock) + (size_t) ((geng_array_buffer *) ablock)->used * size &&
+        (int64_t) ((geng_array_buffer *) ablock)->used + b->length <= ablock->length) {
+        buf = (geng_array_buffer *) ablock;
+        char *at = GENG_BUFFER_ITEMS(buf) + (size_t) buf->used * size;
+        memcpy(at, GENG_ITEMS(b), (size_t) b->length * size);
+        buf->used += b->length;
+        geng_array_written(&buf->a, at, b->length);
+        data = GENG_ITEMS(a);
+    } else if (bblock->form == GENG_ARRAY_BUFFER &&
+               GENG_ITEMS(b) == GENG_BUFFER_ITEMS(bblock) + (size_t) ((geng_array_buffer *) bblock)->front * size &&
+               a->length <= ((geng_array_buffer *) bblock)->front) {
+        buf = (geng_array_buffer *) bblock;
+        buf->front -= a->length;
+        data = GENG_BUFFER_ITEMS(buf) + (size_t) buf->front * size;
+        memcpy(data, GENG_ITEMS(a), (size_t) a->length * size);
+        geng_array_written(&buf->a, data, a->length);
+    } else {
+        int32_t capacity = n < 4 ? 8 : n > INT32_MAX / 2 ? n : n * 2;
+        int32_t room = capacity - n;
+        int32_t front = a->length < b->length ? room - room / 4 : room / 4;
+        size_t bytes = sizeof(geng_array_buffer) + (size_t) capacity * size;
+        buf = a->pointers ? geng_alloc(bytes, GENG_HEADER_ARRAY) : geng_alloc_atomic(bytes, GENG_HEADER_ARRAY);
+        buf->a.length = capacity;
+        buf->a.size = (uint16_t) size;
+        buf->a.pointers = a->pointers;
+        buf->a.form = GENG_ARRAY_BUFFER;
+        buf->a.data = GENG_BUFFER_ITEMS(buf);
+        buf->front = front;
+        buf->used = front + n;
+        data = GENG_BUFFER_ITEMS(buf) + (size_t) front * size;
+        memcpy(data, GENG_ITEMS(a), (size_t) a->length * size);
+        memcpy(data + (size_t) a->length * size, GENG_ITEMS(b), (size_t) b->length * size);
+    }
+    return geng_array_view_new(&buf->a, data, n, a);
 }
 
 static inline void *geng_prim_arr_remove(void *array, int32_t i) {

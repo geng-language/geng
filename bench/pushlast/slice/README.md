@@ -55,3 +55,8 @@ is built by a build of the fork, so:
 `self` reads the stage `native/run.py build` writes, so build that first.
 The §PL14.3 `isarray` column was the first build's output with `instanceof
 _Slice` replaced by hand; the patch is now that form.
+
+**Landed** (D703, D709; m3-pushlast.md §PL15): the tree's runtime and the
+fork's backend now are what the two patches made, so neither patch applies
+any more and `native/run.py`'s `control` is the slice. They are kept as the
+record of what §PL13 and §PL14 measured, against `c4cec430` and `a99105d8`.

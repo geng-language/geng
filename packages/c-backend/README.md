@@ -31,7 +31,7 @@ header, `geng_info`, the two allocators D488 names and the header word every
 object they hand out has before it (D559), the crash and the entries;
 `geng_prim.h` holds the primitives, `static inline` (D490): 145 of the table
 since §NA22–§NA23, all but `TaskOp`'s and `debug_log`. `geng.h` has the data
-layouts — the string and bytes struct, the flat array, the transient — and
+layouts — the string and bytes struct, the array and its slices (D703), the transient — and
 `geng.c` is the spike's bump allocator until step 6 puts Boehm and §E18's
 scheduler behind the same names.
 

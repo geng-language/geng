@@ -1,0 +1,10 @@
+# Sixteen arrays of `size` elements, each built and dropped, with a slice of
+# each kept (D705, m3-pushlast.md §PL14.6): `eighth` keeps an eighth, which the
+# quarter rule copies, so what is held is twice `size`; `half` keeps a half,
+# a view that holds its whole block, sixteen times `size`. Both are linear, so
+# no slope flags a change in the rule: `sweep.py compare` of the committed
+# results does, as the memory `eighth` holds against `half`.
+expect = "1"
+sizes = [1000, 1024000]
+targets = ["native", "node", "beam"]
+variants = { KEEP = ["eighth", "half"] }

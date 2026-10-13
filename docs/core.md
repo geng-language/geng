@@ -362,8 +362,8 @@ the design space has this property; it is not specific to this one.
 
 | backend | `Array` | note |
 |---|---|---|
-| JS | dense JS array | unchanged |
-| native | flat heap block, header + elements | monomorphized element type, so unboxed where the element is |
+| JS | dense JS array | unchanged; since D709 also a `_Slice` over a growable one (`m3-pushlast.md` §PL14) |
+| native | flat heap block, header + elements | monomorphized element type, so unboxed where the element is; since D703 a slice: the block, or a view into a growable buffer (`m3-pushlast.md` §PL13) |
 | BEAM | **plain tuple** | `element/2` O(1), `setelement/3` O(n) |
 
 `gren-beam/docs/openQuestions.md` §1.1 calls the BEAM representation "the single

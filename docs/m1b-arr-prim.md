@@ -47,6 +47,11 @@ exposed), **D229–D235** (`bytes_`, and its transient).
 backend and what D192 lets cross an extern boundary unchanged. Nothing in this
 group changes the representation.
 
+*Amended by D709 (`m3-pushlast.md` §PL14, 2026-10-13).* An `Array` is a dense
+JS array or a `_Slice` over a growable one, which an append or a slice
+answers; the boundary flattens a slice wherever an extern's type says
+`Array` (D711).
+
 **In the compiler, `arr_` and `tr_` have constructors and nothing else.**
 `Core.Prim` has C13's seven `arr_` and seven `tr_` names, with their arities; `Canonicalize.Prim` has
 no type for any of them and `Generate.CoreJS.Prim` emits none. The C spike has

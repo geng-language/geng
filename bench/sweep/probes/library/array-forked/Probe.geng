@@ -1,0 +1,65 @@
+module Probe exposing (run)
+
+{-| An `Array` of about `size` elements grown in a shape that forks a version:
+two pushes and a `dropLast 1` each step (`poppush`, §PL4's comment glue), or
+two pushes onto one version with one kept (`two`, `recordInnerLoop`'s shape).
+Which of `two`'s pushes is evaluated first is the order C14 puts a `let`'s
+bindings in, by name. -}
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+poppush : Int -> Int -> Array Int -> Array Int
+poppush i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            pushed =
+                acc |> Array.pushLast (next i) |> Array.pushLast i
+        in
+        poppush (i + 1) n (Array.dropLast 1 pushed)
+
+
+two : Int -> Int -> Array Int -> Array Int
+two i n acc =
+    if i > n then
+        acc
+
+    else
+        let
+            dropped =
+                Array.pushLast i acc
+
+            kept =
+                Array.pushLast (next i) acc
+        in
+        two (i + 1)
+            n
+            (if Array.length dropped > 0 then
+                kept
+
+             else
+                dropped
+            )
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        built =
+            when Array.first given is
+                Just "poppush" ->
+                    poppush 1 size []
+
+                Just "two" ->
+                    two 1 size []
+
+                _ ->
+                    []
+    in
+    String.fromInt (Array.length built) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s * 3 + x)) 0 built)

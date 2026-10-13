@@ -3,7 +3,7 @@
  * program from `Geng.C.Runtime` (§NA25).
  *
  * The closure header and its `geng_info` (D502), the data layouts -- the
- * string and bytes struct, the flat array, the transient (§NA23) -- the two
+ * string and bytes struct, the array and its slices, the transient (§NA23) -- the two
  * allocators D488 names, the crash, the task slot and the scheduler's API
  * (D507, §NA24), and `main`'s entry. The primitives are `geng_prim.h`'s,
  * `geng.c` is Boehm and D489's thread, and `geng_rt.c` is §E18's scheduler.
@@ -241,23 +241,54 @@ static inline int geng_string_equal(void *a, void *b) {
     return x->length == y->length && (x->length == 0 || __builtin_memcmp(x->data, y->data, (size_t) x->length) == 0);
 }
 
-/* ARRAYS (R2, C7, §NA22). A flat block: the length, the size of an element
- * and whether elements are pointers, then the elements, eight-aligned.
- * `pointers` is 2 for the runtime's arrays of `geng_slot` (D565), which no
- * Geng value is. The
- * element's size is in the header because `arr_slice`, `arr_append` and
- * `arr_remove` do not change with the element's shape and so are not named
- * by it (D505); `pointers` is what step 6 allocates an atomic block by. A
- * transient's buffer is the same block, with `length` its capacity, and a
- * buffer of pointers is zeroed past what it holds, since the nursery's memory
- * is not (D561). */
+/* ARRAYS (R2, C7, §NA22; a slice since D703, m3-pushlast.md §PL13). The
+ * header: the length, the size of an element, whether elements are pointers,
+ * the form, and where the items are. `pointers` is 2 for the runtime's arrays
+ * of `geng_slot` (D565), which no Geng value is. The element's size is in the
+ * header because `arr_slice`, `arr_append` and `arr_remove` do not change with
+ * the element's shape and so are not named by it (D505); `pointers` is what
+ * an atomic block is allocated by.
+ *
+ * An `Array` is a Go slice with D607's high-water mark. Every array
+ * `geng_array_alloc` makes is EXACT, its items inline after the header; a
+ * literal, `map`, `set` and a transient's `toArray` make one, and a
+ * transient's buffer is one, with `length` its capacity and, for pointers,
+ * zeroed past what it holds, since the nursery's memory is not (D561). An
+ * append or a slice answers a VIEW, `length` items of a block's from `data`.
+ * A BUFFER is the block an append grows, never a Geng value: its `length` is
+ * its capacity, and its written items run from `front` up to `used`. An
+ * append writes in place past a view that ends at `used`, or before one that
+ * starts at `front`, so the first append from a version claims the room and
+ * every version made before still reads only its own items. */
 typedef struct geng_array {
     int32_t length;
     uint16_t size;
-    uint16_t pointers;
+    uint8_t pointers;
+    uint8_t form;
+    /* Where the items are: inline for an exact array or a buffer, in the
+     * block for a view. Word 1. */
+    char *data;
 } geng_array;
 
-#define GENG_ITEMS(a) ((char *) (a) + sizeof(geng_array))
+#define GENG_ARRAY_EXACT 0
+#define GENG_ARRAY_VIEW 1
+#define GENG_ARRAY_BUFFER 2
+
+typedef struct geng_array_view {
+    geng_array a;
+    /* The exact array or buffer `data` points into. Word 2. */
+    geng_array *block;
+} geng_array_view;
+
+typedef struct geng_array_buffer {
+    geng_array a;
+    int32_t front;
+    int32_t used;
+} geng_array_buffer;
+
+#define GENG_ITEMS(a) (((geng_array *) (a))->data)
+#define GENG_INLINE_ITEMS(a) ((char *) (a) + sizeof(geng_array))
+#define GENG_BUFFER_ITEMS(b) ((char *) (b) + sizeof(geng_array_buffer))
 
 /* An array whose items are zero, as Boehm's memory is and the nursery's is
  * not (D561), for a caller that fills them one at a time and may allocate

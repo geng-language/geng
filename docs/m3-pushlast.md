@@ -1,6 +1,6 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
@@ -1260,3 +1260,90 @@ What the tables say:
    `ffi.md` that an `Array` reaches an extern as a JS array only where its
    type says `Array`, as D200 already says a type variable is passed as it
    is.*
+
+### PL14.6 · Gilbert's answers
+
+Given 2026-10-13: §PL14.5's three leanings, all taken, and the slice to land
+on native and JavaScript together.
+
+- **D709** (§PL14.5.1): JavaScript's `Array` is a JS array or a `_Slice`,
+  told apart by `Array.isArray`, and lands with D703's native slice.
+- **D710** (§PL14.5.2): an append that cannot write in place copies with
+  JavaScript's own `slice` and `concat`, not element by element.
+- **D711** (§PL14.5.3): `ffi.md` says that an `Array` reaches an extern as a
+  JS array only where the extern's type says `Array`; through a type
+  variable it is passed as it is (D200).
+
+## PL15 · Landed: `Array` as a slice, natively and on JavaScript (D703, D709–D711)
+
+*2026-10-13.* The two prototypes are now the tree's: §PL13's runtime in
+`packages/c-backend/runtime` (and `Geng.C.Runtime`, embedded from it), and
+§PL14's backend in the fork's `Generate.CoreJS`. The BEAM is unchanged
+(D706).
+
+### PL15.1 · What changed from the prototypes
+
+- **Comments and documents.** `geng.h` describes the three forms where it
+  described the flat block. `m1b-arr-prim.md` (C7's JS row), `core.md`'s
+  per-backend table and `m3-native.md` §NA22 carry amendments, and `ffi.md`
+  carries D711's.
+- **D710, the copy on node.** A new growable array copies the longer operand
+  once, by JavaScript's own `slice` (appending) or `concat` (prepending), and
+  the shorter by `push`. A first version took `concat` of both operands
+  flattened. That copied a slice twice, once to flatten it and once to
+  concatenate, and the forked shapes took 27 s at 64,000 on node against the
+  prototype's 24.4. Now they take 20.7 s, where control takes 24.9 (`poppush`)
+  and 16.9 (`two`). Below V8's large-object threshold the forked shapes are
+  still about 3× control on node (0.68 s against 0.18–0.24 at 16,000): each
+  step's copy has exactly its length, so the push after it grows the
+  backing store, a second copy. D708 leaves these shapes quadratic, and
+  natively they are faster than control (§PL13.3).
+- **Three sweep probes**, as D703 and D705 asked:
+  - `library/array-slice` (`walk`, `drop`; `expect = "1"`, native and node).
+    The BEAM copies a tuple (D706) and is not a target.
+  - `library/array-forked` (`poppush`, `two`; `expect = "2"`, every target).
+    Its sizes start at 20,000, past where V8 moves an array to its
+    large-object space, since control's step from 16,000 to 64,000 is slope
+    3.4 there.
+  - `library/array-retain` (`eighth`, `half`; every target). An eighth is
+    under D705's quarter and copied; a half is a view holding its block. A
+    change in the rule is a constant factor, which no slope shows, so
+    `sweep.py compare` of committed results is what sees one.
+
+### PL15.2 · Measured on the landed code
+
+`./sweep.py run --probe array-build,array-slice,array-forked,array-retain
+--targets native,node`
+(`bench/sweep/results/2026-10-13-20941099b3.tsv`):
+
+| | native | node |
+|---|---:|---:|
+| `array-build`, 13 growth series at 1,024,000 | 0.058–0.067 s (`dict` 0.27) | 0.13–0.15 s (`dict` 0.58) |
+| `array-build`'s `builder` at 1,024,000 | 0.059 s | 0.125 s |
+| `array-slice` at 4,096,000 | 0.107–0.111 s | 0.243–0.272 s |
+| `array-forked` 20,000 / 40,000 / 80,000 | 0.16 / 0.48 / 1.60 s | 1.49 / 7.96 / 31.9 s |
+| `array-retain` at 1,024,000, `eighth` / `half`, peak RSS | 45 / 90 MB | 199 / 299 MB |
+
+Against §PL2's 7.1–19.8 s natively and timeouts on node at 256,000, every
+growth series is now within 10% of the hand-written `Builder` natively and
+20% on node. The run's two flags are `array-forked` on node: slope 2.46 from
+20,000 to 40,000, then 2.0 to 80,000. That is the shape D708 accepts, with
+V8 changing regime in its first step; natively it is 1.6 and 1.7.
+
+The self-compile and `geng fmt` on node, the landed backend against
+`a99105d8`'s, best of ten, two runs: self-compile 2.61, 2.69 s against 2.66,
+2.55 (level); `geng fmt` 4.94, 4.96 against 4.70, 4.71 (**+5%**). The
+prototype's `Array.isArray` build, timed again in the same session, is 4.92
+against 4.74, so §PL14.2's +2.5% was the low end of what `geng fmt` pays on
+node: **+2.5–5%**. Natively the runtime is §PL13's, comments aside:
+self-compile 0%, `geng fmt` +1–2%.
+
+**The gates.** All eleven pass on the landed tree (fmt-fuzz not run: no
+syntax changed). `run` has 2,981 case-runs, 2,553 pass, 45 diverge as
+recorded, and 383 skip. `suites` passes 31 of 31, with the specializer
+give-up lists unmoved; `core-golden` checks 181 items with the Core
+unchanged; `embed` passes 128 of 135, 7 skipped. `fmt` first failed on
+`bench/pushlast/slice/native/src`, which §PL13 committed unformatted; those
+files are formatted now. D710's copy took its final form after that run, so `suites`, `cache`
+and `run -t geng-hs` were run again on it: 31 of 31, 181 checked, and 259
+pass with 12 skipped.

@@ -7637,6 +7637,15 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (4,096,000 pushes in 0.26–0.29 s), reads up to +39% in the worst micro
       case, the forked shapes 1.5× control; `geng-hs` and all 31 suites pass
       with it. Open: §PL14.5, whether to take it, leaning yes with D703.*
+      *Landed 2026-10-13 (§PL14.6, §PL15): D709, the JS slice with D703's
+      native one; D710, a copy by JavaScript's own `slice` and `concat`;
+      D711, `ffi.md`'s note on arrays at a type variable. Every
+      `array-build` growth series is linear natively and on node (1,024,000
+      in 0.06 and 0.13 s); the self-compile is level on both, `geng fmt`
+      +1–2% natively and +2.5–5% on node; three sweep probes added
+      (`array-slice`, `array-forked`, `array-retain`); all eleven gates
+      pass. Still open: D697's pass (now the BEAM's only cover), D699,
+      the step-4 warning (D708), §PL8.2.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

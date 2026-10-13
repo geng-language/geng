@@ -227,6 +227,9 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  * no better than 32 on the sweep's probes (m3-sweep.md §SW21), and a buffer
  * shared by several strings is copied once for each, which this bounds. */
 #define GENG_INLINE_STRING 32
+/* The largest view promoted as an exact array of its own when its block is
+ * young, as D612 promotes a short string (D703, m3-pushlast.md §PL13.1). */
+#define GENG_INLINE_ARRAY 64
 
 enum { CHUNK_FREE, CHUNK_USED, CHUNK_PINNED };
 
@@ -310,6 +313,8 @@ static size_t body_of(geng_header h, const char *object) {
     case GENG_KIND_WORDS: return GENG_BODY(((h >> 3) & 0x1fff) * 8);
     case GENG_KIND_ARRAY: {
         const geng_array *a = (const geng_array *) object;
+        if (a->form == GENG_ARRAY_VIEW) return GENG_BODY(sizeof(geng_array_view));
+        if (a->form == GENG_ARRAY_BUFFER) return GENG_BODY(sizeof(geng_array_buffer) + (size_t) a->length * a->size);
         return GENG_BODY(sizeof(geng_array) + (size_t) a->length * a->size);
     }
     case GENG_KIND_LAYOUT: return GENG_BODY(((const uint32_t *) (uintptr_t) (h & ~(geng_header) 7))[0]);
@@ -637,9 +642,39 @@ static void *forward(void *p) {
             return copy;
         }
     }
-    int atomic = GENG_HEADER_KIND(h) == GENG_KIND_RAW || (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers);
+    if (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && ((geng_array *) object)->form == GENG_ARRAY_VIEW) {
+        /* A short view over a young block is promoted as an exact array of
+         * its own items, as D612 promotes a short string, and leaves the
+         * block behind. */
+        geng_array_view *v = (geng_array_view *) object;
+        size_t items = (size_t) v->a.length * v->a.size;
+        if (items <= GENG_INLINE_ARRAY && geng_young(v->block)) {
+            size_t own = GENG_BODY(sizeof(geng_array) + items);
+            int flat = !v->a.pointers;
+            geng_array *copy = copy_alloc(own, GENG_HEADER_ARRAY, flat);
+            copy->length = v->a.length;
+            copy->size = v->a.size;
+            copy->pointers = v->a.pointers;
+            copy->form = GENG_ARRAY_EXACT;
+            copy->data = GENG_INLINE_ITEMS(copy);
+            memcpy(copy->data, v->a.data, items);
+            ((geng_header *) object)[-1] = (geng_header) (uintptr_t) copy | GENG_KIND_FORWARDED;
+            *(uint64_t *) object = body;
+            N.promoted += own;
+            if (!flat) PUSH(N.copied, ((old_object) {copy, GENG_HEADER_ARRAY}));
+            return copy;
+        }
+    }
+    int atomic = GENG_HEADER_KIND(h) == GENG_KIND_RAW ||
+                 (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers && ((geng_array *) object)->form != GENG_ARRAY_VIEW);
     char *copy = copy_alloc(body, h, atomic);
     copy_body(copy, object, body);
+    if (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY) {
+        /* An exact array's or a buffer's items are in itself, and move with it. */
+        geng_array *a = (geng_array *) copy;
+        if (a->form == GENG_ARRAY_EXACT) a->data = GENG_INLINE_ITEMS(a);
+        else if (a->form == GENG_ARRAY_BUFFER) a->data = GENG_BUFFER_ITEMS(a);
+    }
     if (GENG_HEADER_KIND(h) == GENG_KIND_BYTES) {
         /* Its bytes in itself move with it. */
         geng_bytes *b = (geng_bytes *) copy;
@@ -691,9 +726,26 @@ static int scan(char *object, geng_header h, int old) {
     }
     case GENG_KIND_ARRAY: {
         geng_array *a = (geng_array *) object;
+        if (a->form == GENG_ARRAY_VIEW) {
+            /* `data` is in `block`, and moves with it. */
+            geng_array_view *v = (geng_array_view *) a;
+            if (geng_young(v->block)) {
+                char *was = (char *) v->block;
+                char *now = forward(was);
+                v->a.data = now + (v->a.data - was);
+                v->block = (geng_array *) now;
+                young |= geng_young(now);
+            }
+            break;
+        }
+        int32_t from = 0, to = a->length;
+        if (a->form == GENG_ARRAY_BUFFER) {
+            from = ((geng_array_buffer *) a)->front;
+            to = ((geng_array_buffer *) a)->used;
+        }
         if (a->pointers == 1) {
             void **items = (void **) GENG_ITEMS(a);
-            for (int32_t k = 0; k < a->length; k++) {
+            for (int32_t k = from; k < to; k++) {
                 items[k] = forward(items[k]);
                 if (geng_young(items[k])) {
                     if (old) PUSH(N.slots_next, ((old_slot) {object, &items[k]}));
@@ -702,7 +754,7 @@ static int scan(char *object, geng_header h, int old) {
             }
         } else if (a->pointers == 2) {
             geng_slot *items = (geng_slot *) GENG_ITEMS(a);
-            for (int32_t k = 0; k < a->length; k++) {
+            for (int32_t k = from; k < to; k++) {
                 if (items[k].shape != GENG_P) continue;
                 items[k].v.p = forward(items[k].v.p);
                 if (geng_young(items[k].v.p)) {
@@ -1173,7 +1225,9 @@ void *geng_array_alloc_unset(int32_t length, size_t size, int atomic) {
     geng_array *it = atomic ? geng_alloc_atomic(bytes, GENG_HEADER_ARRAY) : geng_alloc(bytes, GENG_HEADER_ARRAY);
     it->length = length;
     it->size = (uint16_t) size;
-    it->pointers = (uint16_t) !atomic;
+    it->pointers = (uint8_t) !atomic;
+    it->form = GENG_ARRAY_EXACT;
+    it->data = GENG_INLINE_ITEMS(it);
     return it;
 }
 

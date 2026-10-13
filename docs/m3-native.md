@@ -1502,7 +1502,9 @@ table** (the other 40 are `TaskOp`'s, `debug_log` and the retired codes).
   `geng.c`'s stand-in allocated one each time it was evaluated. D206's offsets
   are byte offsets, the BEAM's (§Z3).
 - **An `Array` is a flat block whose header holds the element's size and
-  whether elements are pointers.** The primitives that take or give an element
+  whether elements are pointers.** *(Since D703, `m3-pushlast.md` §PL13, a
+  slice: the flat block is one of three forms, beside a view and a growable
+  buffer, and the header also says which and where the items are.)* The primitives that take or give an element
   are named by its shape (D505) and know it; `arr_slice`, `arr_append` and
   `arr_remove` do not change with it, so they read it from the header, and
   step 6's allocator reads `pointers` to choose the atomic call.

@@ -240,6 +240,15 @@ declaration passes to the extern, as the kernel's `Time.now` already takes
 `millisToPosix`. The rows above still describe the representation; they no
 longer promise an extern may read or build it.
 
+*Amended by D709 and D711 (`m3-pushlast.md` §PL14, 2026-10-13).* On JS an
+`Array` is a JS array or a `_Slice` over a growable one, and the boundary
+flattens a slice into a JS array wherever the extern's type says `Array`,
+however deep. A value at a type variable is passed as it is (D200), so an
+array that reaches an implementation through `a` may be a `_Slice`, which is
+not a JS array: an implementation must not look inside a value it was handed
+at a variable. Natively an `Array` is opaque to a host already (`m3-embed.md`
+§EM18), and the BEAM's is a tuple as the row says.
+
 *Amended by D367 and D402 (`m2-beam.md` §BM5.2 and §BM19.4, `m2-interop.md`
 §EI3 and §EI10), for the BEAM, where the promise runs the other way.* D192's
 narrowing is JavaScript's, and its reason is `--optimize`, which renames every

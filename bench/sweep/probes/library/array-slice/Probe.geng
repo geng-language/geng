@@ -1,0 +1,46 @@
+module Probe exposing (run)
+
+{-| An `Array` of `size` elements walked to its end by `popFirst` (`walk`) or
+by `first` and `dropFirst 1` (`drop`), summing. -}
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+walk : Int -> Array Int -> Int
+walk s a =
+    when Array.popFirst a is
+        Just { first, rest } ->
+            walk (modBy 1000003 (s * 3 + first)) rest
+
+        Nothing ->
+            s
+
+
+drop : Int -> Array Int -> Int
+drop s a =
+    when Array.first a is
+        Just x ->
+            drop (modBy 1000003 (s * 3 + x)) (Array.dropFirst 1 a)
+
+        Nothing ->
+            s
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        array =
+            Array.range 1 size |> Array.map next
+    in
+    when Array.first given is
+        Just "walk" ->
+            String.fromInt (walk 0 array)
+
+        Just "drop" ->
+            String.fromInt (drop 0 array)
+
+        _ ->
+            ""

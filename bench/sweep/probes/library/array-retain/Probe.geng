@@ -1,0 +1,27 @@
+module Probe exposing (run)
+
+{-| Sixteen arrays of `size` elements, each dropped once a slice of it is
+kept: an eighth of it (`eighth`) or a half (`half`). -}
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        part =
+            when Array.first given is
+                Just "half" ->
+                    size // 2
+
+                _ ->
+                    size // 8
+
+        kept =
+            Array.range 1 16
+                |> Array.map (\k -> Array.range 1 size |> Array.map (\i -> next (i + k)) |> Array.slice 0 part)
+    in
+    String.fromInt (Array.foldl (\a s -> Array.foldl (\x t -> modBy 1000003 (t * 3 + x)) s a) 0 kept)
