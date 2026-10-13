@@ -4356,3 +4356,200 @@ drops it, is freed" counting two where it wants one; nothing here touches the
 BEAM runtime, and run alone all its rows hold. `suites` passes 31 of 31.
 `fmt-fuzz` did not run: the syntax Geng takes is unchanged.
 `scripts/upstream-drift.sh` lists nothing undecided.
+
+## SW41 · Item 6: a `when` in the passes and the front end, and `-O2`, 2026-10-12
+
+§SW40.6 left two decisions with Gilbert and §SW30.2's item 6, the Core passes
+super-linear on branches and chains, not touched. Gilbert took both leanings
+on 2026-10-12, D691 and D692, and set the order for the work that keeps Geng
+programs linear (§SW41.7), item 6 first. This section is item 6 and the
+fixes it led to, D693–D695, which reach past the passes into the front end
+and into stock Gren.
+
+### SW41.1 · Two decisions: D691, D692
+
+**D691 · `devbox run build` builds the backend `-O2`, as a release is built,
+and `devbox run build-dev` builds the `-O0` one.** `build_bin.sh` is
+`cabal build` without `-f dev`, so the cabal file's own `-O2 -Wall -Werror`.
+The gates and a user's `geng make` run it. §SW40.1 measured the `-O0` binary
+at 5 to 7 times the `-O2` one.
+
+The non-dev build had not compiled since §I20's flag day (`940411b8`):
+`Core.Wire.Encode`'s `legacyMin`, `legacyMax` and `legacyProblem` lost their
+last use there, and `-f dev` drops `-Werror`. They are deleted, and three
+shadowed names in `Canonicalize.Module` and `Core.Lower.Expression` are
+renamed. Those were the build's only warnings. A clean build of the package
+is 89 s at `-O2` and 33 s at `-O0`. A one-line change to `Core.Pass.Case`
+rebuilds in 3.4 s against 2.8.
+
+The eleven gates on the `-O2` binary take 2,778 s together, where §SW40.7's
+run on the `-O0` one took 5,788 s. `suites` alone is 67 s where it was 104.
+
+**D692 · Core types are interned into a table at the lowering and carried as
+indices.** That is §SW40.6's leaning for the per-node type copies, the wire
+format's table (D94) moved forward. Not built; it starts as a design section.
+
+### SW41.2 · What was left of item 6
+
+§SW30.2's rows for item 6 were taken on the `-O0` binary, before §SW40. On
+the profiled `-O2` build of `e54a68b9`, the passes stage (`GENG_STAGE_READ`
+of the front's Core, `GENG_STAGE_WRITE=passed:`) is linear on `if-chain`,
+`operators` `plus`, `long-lines` `sum`, `constraint-chain` and
+`derive-types`: the passes stage decodes and encodes Core too, through
+D686's encoder. What grew was `when`:
+
+| probe | size | front | passes |
+|---|---|---|---|
+| `when` `int` | 1,000 | 1.65 s | 1.74 s |
+| `when` `int` | 4,000 | 0.94 s | 10.2 s |
+| `when` `nested` | 1,000 | 1.01 s | 5.16 s |
+| `when` `nested` | 2,000 | 1.65 s | 17.3 s |
+
+and, once the passes were fixed, the front end on `when` at 16,000 and past,
+and on `custom-type`.
+
+### SW41.3 · Where the time went
+
+The passes, `when` `int` at 4,000: 84% of the time in `Core.Pass.Case`, the
+decision trees (`docs/core.md` C4):
+
+- **`pickPath` weighs one path for each branch that tests one**, so for a
+  `when` of n branches the same `Root` n times, and each weight walks every
+  branch: `smallDefaults` filters them, and `smallBranchingFactor` calls
+  `gatherEdges`, whose `testsAtPath` inserts every test into a `Set`. That is
+  the `Set` insert at 44% of the time and 60% of the allocation.
+- **`gatherEdges` filters every branch for every test** with
+  `toRelevantBranch`: 23%.
+- **`toCore`'s leaf reads its branch with `allAlts !! goal`.** With the first
+  two fixed, it was 77% of `when` `nested` at 16,000 and 92% of `when` `int`
+  at 64,000.
+
+The front end, `when` `nested` at 4,000: 64% in `Nitpick.PatternMatches`,
+which is stock's. The redundancy check asks `isUseful` for each branch
+against every branch before it. With that fixed, `custom-type` at 32,000 put
+46% in `isExhaustive`, which specializes the whole matrix once for each
+constructor of a `when` that names them all, and 10.5% in
+`Canonicalize.Derive.branch`, whose list of the constructors before this one
+walked all n before testing whether the type is ordered by index (D650) at
+all.
+
+### SW41.4 · The fixes: D693–D695
+
+**D693 · The Case pass sorts the branches once.** `relevantBranches` splits
+them by what each tests at the path, in one pass: a branch that tests it
+goes to its test's edge alone, one that does not goes to every edge, merged
+back in the branches' order. `pickPath` weighs each path once, at its first
+appearance; `bests` answers ties in the order given, and the first copy of a
+path is where it first stood, so the choice is the same. The leaf reads its
+branch from a `Map`. The passed Core is byte for byte the same on every
+probe built before and after, and `core-golden` holds it.
+
+**D694 · The pattern checks walk the matrix once.** `usefulRows` finds every
+useful row in one walk, the way rustc's usefulness check does: the first
+column's rows are split by constructor, literal or array length, a row that
+tests nothing going to every group, and the first row left when the columns
+run out is the one some value reaches first. Values a column names no test
+for reach only the rows that test nothing, the default group, which a union
+whose every constructor is named has none of. A row no value reaches first is
+redundant, and the first such is the one the old check reported, at the same
+index. Only the constructors the rows name are visited, not the type's.
+`isExhaustive` splits the rows by constructor once, and checks the rest of
+the row before listing the constructors no row names, which cost n for a
+`when` of two branches over a type of n.
+
+`tests/Nitpick/PatternUsefulnessSpec.hs` holds `checkPatterns` to brute force
+on 4,000 random `when`s over `Bool`, `Maybe`, `Int` literals, arrays and
+records of them: every value of the type is enumerated, one for each class
+the patterns can tell apart, and a branch is redundant when every value it
+matches matches a branch before it. It fails with either of two bugs planted
+in `usefulRows`, the literal default group dropped or the merge's order
+reversed. `cabal test -f dev` is 423 examples, 0 failures.
+
+**D695 · `Derive.branch` tests whether it lists the earlier constructors
+before it walks them.** An indexed type, or `eq`, never lists them.
+
+### SW41.5 · Measured
+
+`-O2`, the binary alone, on an idle machine, 120 s limit, 6 GB cap: "before"
+is `e54a68b9`, "after" is the same with D691–D695.
+
+| probe | size | front, before | front, after | passes, before | passes, after |
+|---|---|---|---|---|---|
+| `when` `int` | 4,000 | 0.72 s | 0.63 s | 4.36 s | 0.57 s |
+| `when` `int` | 16,000 | 1.51 s | 0.51 s | 105.2 s | 0.68 s |
+| `when` `int` | 64,000 | 25.2 s | 1.17 s | timeout | 1.20 s |
+| `when` `string` | 16,000 | 1.77 s | 0.51 s | timeout | 0.72 s |
+| `when` `string` | 64,000 | 39.9 s | 1.31 s | timeout | 1.39 s |
+| `when` `nested` | 1,000 | 0.45 s | 0.34 s | 2.10 s | 0.56 s |
+| `when` `nested` | 4,000 | 1.92 s | 0.49 s | 26.8 s | 0.64 s |
+| `when` `nested` | 16,000 | 66.1 s | 1.24 s | timeout | 1.06 s |
+| `when` `nested` | 64,000 | timeout | 4.32 s, 1.1 GB | timeout | 2.84 s |
+| `custom-type` | 16,000 | 7.87 s | 4.29 s | timeout | 3.54 s |
+| `custom-type` | 64,000 | timeout | 16.7 s, 3.4 GB | timeout | 13.7 s, 2.3 GB |
+
+Every row is linear now. Where both binaries finished a stage its output is
+the same byte for byte: the front stage of every row "before" finished, and
+the passes of `int` at 4,000 and 16,000 and `nested` at 4,000.
+
+### SW41.6 · Stock Gren
+
+Stock's `Optimize.DecisionTree` has the Case pass's first two: the same
+`edgesFor` filter for each test and the same `pickPath` over every branch's
+copy of the path. Its
+`Nitpick.PatternMatches` is the fork's as it was. So
+`compiler-compile-time-quadratic.md`'s `when` shapes, left unlocated by
+§SW40.5, are these three. The 0.6.6 tag with the decision tree and the
+pattern checks fixed as here, through stock's `gren` with `GREN_BIN`,
+checks a `when` of 16,000 `Int` branches in 0.4 s where the release takes
+119.3, a `when` over 16,000 variants in 0.5 s where 182.2, and 64,000 of
+each in 0.9 s and 1.4 s. Each alone, at 16,000: the decision tree fix takes
+them to 1.36 s and 2.53 s, the redundancy fix alone to 113.9 s and 188.9 s;
+with the tree fixed the pattern checks are still n², 25.0 s and 92.5 s at
+64,000. The JavaScript stock writes for both shapes at 1,000 is byte for byte
+the release's, and stock's test suite passes with the brute-force spec
+added, 53 examples. The report is rewritten with the cause and the fix, and
+its reproduction carries the patch (`fix.patch`); not filed. The tracker has
+nothing for it ("DecisionTree", "exhaustive slow", "pattern match slow",
+"many branches", "large case").
+
+### SW41.7 · Keeping programs linear: the order
+
+Gilbert asked what would stop Geng programs being super-linear so easily.
+Most of what §SW33–§SW40 fixed in Geng code was one shape, an `Array` grown
+in a loop, and the rest was in the Haskell compiler, which scaling tests
+would have caught and no language change would have. The order he set,
+registered as one entry:
+
+1. Item 6: this section.
+2. The survey for D656's pass, an `Array` a loop only appends to rewritten to
+   an `Array.Builder`, with D655's native spare capacity.
+3. A scaling gate counted in work rather than time: each probe and ported
+   suite at n and 4n, the native runtime's bytes allocated and copied, failing
+   when the ratio is well past 4.
+4. A `let` binding that one branch reads moved into that branch, which
+   purity allows but for where a crash happens, and a warning where an
+   `Array` accumulator grows in a loop the pass did not rewrite.
+5. An audit of `core` for operations dearer than they look, each function's
+   cost written in its documentation, and a scaling assertion for users in
+   `gren-unit-node`.
+
+### SW41.8 · What is left
+
+- **Memory, from the per-node types.** `custom-type` at 64,000 is linear now
+  and takes 3.5 GB in the front end and 2.4 GB in the passes; `derive-types`
+  at 16,000 2.6 GB. That is §SW40.6's copies, and D692.
+- **Item 13**, the rebuild that imports 1,024 modules, is next of §SW30.2's.
+- One intermediate binary, with D694's `isExhaustive` but before D695, timed
+  `custom-type` at 64,000 at 230 s and once past 300, where the binary before
+  it took 85 s; at 32,000 the two agree (16.6 to 24.0 s). Not explained; the
+  final binary takes 17.3 s.
+
+### SW41.9 · The gates
+
+All eleven a non-syntax change needs pass on the `-O2` binary, in 2,778 s,
+with nothing moved: `core-golden` checks 181 items with no Core changed,
+`fmt` changes no Core, `cache` 181, `wire` decodes and re-encodes every
+module, `run`'s 2,981 case-runs have §SW39's 45 diverges, `suites` 31 of 31,
+`embed` 128 pass and 7 skip, and `beam`'s every row holds. `fmt-fuzz` did not
+run: the syntax Geng takes is unchanged. `scripts/upstream-drift.sh` lists
+nothing undecided.

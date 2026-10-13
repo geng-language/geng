@@ -605,7 +605,9 @@ Every gate's output is the same as a serial run's, line for line, apart from
 all seven running, the load average sits near 19 whether `-j` is 3 or 8, and the
 totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
 3. Of that CPU, 96% of a cold compile is the Haskell backend, which
-`build_dev_bin.sh` builds with `-f dev`, meaning `-O0`.
+`build_dev_bin.sh` built with `-f dev`, meaning `-O0`. Since D691
+(`m3-sweep.md` §SW41.1) `devbox run build` builds it `-O2`, as a release is
+built, and `devbox run build-dev` builds the `-O0` one.
 
 **What keeps them from stepping on each other:**
 

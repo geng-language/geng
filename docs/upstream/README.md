@@ -74,7 +74,7 @@ corpus entry changes colour on its own.
 | `core-stream-rejection-runs-both-callbacks.md` | `gren-lang/core` | — | not to be filed — fixed in 7.6.0 by `047b54a` (core#169) before it was; both programs answer as on 7.4.2 (2026-10-12) |
 | `core-string-indices-ascii-answers-changed.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08); 7.6.0's `1f44add` fixes the overlapping matches, and the empty needle is left, `lastIndexOf "" "abc"` now `Just 2` (2026-10-12) |
 | `compiler-long-chains-overflow-node.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
-| `compiler-compile-time-quadratic.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
+| `compiler-compile-time-quadratic.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10; located and a fix added 2026-10-12) |
 | `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | not yet filed — waiting for review (2026-10-12) |
 | `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
 | `compiler-addlocals-rebuilds-the-environment.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-12) |

@@ -7379,8 +7379,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `m1a-node-types.md`'s representation. Leaning: intern Core types into
       a table at the lowering, as the wire format already does (D94), and
       carry indices.
-- [ ] **The `geng` binary every build runs is `-O0`** (§SW40.1, §SW40.6):
-      `devbox run build` builds `-f dev`, 5 to 7 times slower than `-O2`
+      *Decided 2026-10-12 (§SW41.1): D692, the leaning — Core types interned
+      into a table at the lowering and carried as indices. Not built; it
+      starts as a design section.*
+- [x] **The `geng` binary every build runs is `-O0`** (§SW40.1, §SW40.6):
+      *done, D691 (§SW41.1): `devbox run build` builds `-O2`, as a release
+      is built, and `devbox run build-dev` the `-O0` one; the non-dev build
+      had not compiled since §I20, and does. A clean build is 89 s where
+      `-O0`'s is 33.* `devbox run build` builds `-f dev`, 5 to 7 times slower than `-O2`
       (fixed cost 2.14 s against 0.30 s, a 64,000-branch `if` chain 20.1 s
       against 3.8 s). Whether the gates and a user's build go to `-O2`, at
       the cost of the build's time, is Gilbert's to decide.
@@ -7388,9 +7394,30 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       1,024 modules where stock takes 4.75 s, linear in the source; the
       difference is a constant per import, each import's instance closure
       unioned (D122). Not pursued.
-- [ ] **The Core passes are super-linear on branches and chains** (§SW30.2
-      item 6): a `when` of 4,000 `Int` branches 13.1 s and 16,000 past
+- [x] **The Core passes are super-linear on branches and chains** (§SW30.2
+      item 6): *done, D693–D695 (§SW41): after §SW40 only `when` was left,
+      in the Case pass's edges, path choice and leaf lookup (D693), and the
+      front end's pattern checks, stock's `Nitpick.PatternMatches` (D694),
+      and the derived `Ord`'s walk of every constructor (D695); a `when` of
+      64,000 branches builds in about 1 s in each stage.* a `when` of 4,000 `Int` branches 13.1 s and 16,000 past
       120 s; 1,000 nested-pattern branches 11.8 s. Same next step.
+- [ ] **Keeping programs linear, in Gilbert's order** (2026-10-12,
+      §SW41.7): Geng makes a quadratic easy to write, an `Array` grown in a
+      loop above all. The order, each its own piece of work:
+      1. §SW30.2 item 6 — *done, above.*
+      2. The survey for D656's pass, an `Array` a loop only appends to
+         rewritten to an `Array.Builder`, below ("Building an array by
+         `pushLast` in a loop"), with D655's native spare capacity.
+      3. A scaling gate counted in work, not time: each sweep probe and
+         ported suite at n and 4n, the native runtime's bytes allocated and
+         copied, failing when the ratio is well past 4.
+      4. A `let` binding read by one branch moved into it (pure, so the
+         meaning is the same but for where a crash happens), and a warning
+         where an `Array` accumulator grows in a loop D656's pass did not
+         rewrite.
+      5. An audit of `core` for operations dearer than they look, with each
+         function's cost in its documentation (C7 promises none), and a
+         scaling assertion for users in `gren-unit-node`.
 - [x] **Both Geng backends are quadratic in a string literal's length**
       (§SW30.2 item 7): *done, D648 (§SW31).* `Print.utf8`'s `acc ++ encode …` natively (a
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per

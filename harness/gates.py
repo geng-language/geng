@@ -20,7 +20,8 @@ Measured on 2026-09-13 on 16 CPUs: all seven gates then defined took 456 s with 
 452 s with `-j 3`, with the load average near 19 both times. The machine is
 saturated either way, so the default is the smaller number: fewer processes and
 less memory for the same time. What is left is CPU work, and 96% of a cold
-compile's CPU is the Haskell backend, which `build_dev_bin.sh` builds `-O0`.
+compile's CPU is the Haskell backend, which `build_dev_bin.sh` built `-O0` then;
+since D691 `devbox run build` builds it `-O2`.
 
 **`suites` runs first, alone** (`m1b-test.md` §TS10.6). Some of the packages'
 own tests measure wall-clock time: `core`'s integration tests hold
