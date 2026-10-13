@@ -7408,6 +7408,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       2. The survey for D656's pass, an `Array` a loop only appends to
          rewritten to an `Array.Builder`, below ("Building an array by
          `pushLast` in a loop"), with D655's native spare capacity.
+         *Surveyed 2026-10-12, D696 (`m3-pushlast.md`); Gilbert answered
+         five of §PL8's six (§PL9): D697, the pass takes rules A and B;
+         D698, D655 withdrawn; D699, D700, D701. §PL8.2, the
+         `Parser.loop` and library-fold cases, is open: their shapes and
+         the approaches that could cover them are to be gone over first.*
       3. A scaling gate counted in work, not time: each sweep probe and
          ported suite at n and 4n, the native runtime's bytes allocated and
          copied, failing when the ratio is well past 4.
@@ -7597,6 +7602,19 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Decided 2026-10-10 (§SW32.2): D655, native spare capacity; D656, C7
       stands, the pass a speedup held by sweep probes, not a promise. The
       survey is next.*
+      *Surveyed 2026-10-12 (`m3-pushlast.md`, D696): D583's rule generalised
+      would have caught 8 of the 89 growth loops fixed by hand since §T21,
+      18 with a record's field, 26 with `Ok` and `Just`; 43 were in a
+      `Parser.loop` or a library's own fold, which no Core pass sees as a
+      loop. D655's premise does not hold: a native `Array` is a flat block,
+      not a view as `String` was, so spare capacity is a representation
+      change (§PL6). Six questions for Gilbert, §PL8.*
+      *Decided 2026-10-12 (§PL9): D697, rules A and B (bare, a record's
+      field) on every target, C after; D698, D655 withdrawn; D699, a
+      transient `popLast` under D583's safety rule, after A and B; D700,
+      §PL7's sites registered, each measured before it is changed; D701,
+      `array-build` split into `array-build` and `array-build-missed` when
+      the pass is built. Open: §PL8.2, the loops no Core pass reaches.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

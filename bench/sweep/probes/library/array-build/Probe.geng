@@ -1,0 +1,109 @@
+module Probe exposing (run)
+
+{-| An `Array` of about `size` elements, grown the series' way (`OP`). -}
+
+import Array.Builder
+import Dict
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+{-| A top-level loop that hands the array back to itself. -}
+rec : Int -> Int -> Array Int -> Array Int
+rec i n acc =
+    if i > n then
+        acc
+
+    else
+        rec (i + 1) n (Array.pushLast (next i) acc)
+
+
+{-| The same loop, the array handed every step to a function that keeps
+nothing of it: the pass may not see through the call. -}
+escape : Int -> Int -> Int -> Array Int -> Int
+escape i n seen acc =
+    if i > n then
+        seen + Array.length acc
+
+    else
+        escape (i + 1) n (seen + peek acc) (Array.pushLast (next i) acc)
+
+
+peek : Array Int -> Int
+peek a =
+    Maybe.withDefault 0 (Array.last a)
+
+
+build : String -> Int -> Array Int
+build op size =
+    let
+        range =
+            Array.range 1 size
+    in
+    when op is
+        "builder" ->
+            Array.foldl (\i acc -> Array.Builder.pushLast (next i) acc) (Array.Builder.empty 0) range
+                |> Array.Builder.toArray
+
+        "rec" ->
+            rec 1 size []
+
+        "fold" ->
+            Array.foldl (\i acc -> Array.pushLast (next i) acc) [] range
+
+        "concat" ->
+            Array.foldl (\i acc -> acc ++ [ next i ]) [] range
+
+        "concat2" ->
+            Array.foldl (\i acc -> acc ++ [ next i, i ]) [] (Array.range 1 (size // 2))
+
+        "indexed" ->
+            Array.indexedFoldl (\k i acc -> Array.pushLast (next (i + k)) acc) [] range
+
+        "read" ->
+            Array.foldl (\i acc -> Array.pushLast (next (i + Array.length acc)) acc) [] range
+
+        "record" ->
+            (Array.foldl (\i acc -> { count = acc.count + 1, out = Array.pushLast (next i) acc.out }) { count = 0, out = [] } range).out
+
+        "result" ->
+            Array.foldl (\i acc -> Result.map (\a -> Array.pushLast (next i) a) acc) (Ok []) range
+                |> Result.withDefault []
+
+        "local" ->
+            let
+                go i acc =
+                    if i > size then
+                        acc
+
+                    else
+                        go (i + 1) (Array.pushLast (next i) acc)
+            in
+            go 1 []
+
+        "dict" ->
+            Dict.foldl (\k _ acc -> Array.pushLast (next k) acc) [] (Array.foldl (\i d -> Dict.set i {} d) Dict.empty range)
+
+        "string" ->
+            String.foldl (\c acc -> Array.pushLast (next (Char.toCode c)) acc) [] (String.repeat size "a")
+
+        "front" ->
+            Array.foldl (\i acc -> Array.pushFirst (next i) acc) [] range
+
+        "escape" ->
+            [ escape 1 size 0 [] ]
+
+        _ ->
+            []
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        built =
+            build (Array.first given |> Maybe.withDefault "") size
+    in
+    String.fromInt (Array.length built) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s * 3 + x)) 0 built)

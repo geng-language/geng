@@ -1,0 +1,213 @@
+diff --git a/compiler/src/Core/Pass.hs b/compiler/src/Core/Pass.hs
+index e9515309..e140099a 100644
+--- a/compiler/src/Core/Pass.hs
++++ b/compiler/src/Core/Pass.hs
+@@ -94,6 +94,7 @@ where
+ 
+ import Core.AST qualified as Core
+ import Core.Dump qualified as Dump
++import Core.Pass.ArrayCensus qualified as ArrayCensus
+ import Core.Pass.Case qualified as Case
+ import Core.Pass.Float qualified as Float
+ import Core.Pass.FoldSpec qualified as FoldSpec
+@@ -129,7 +130,7 @@ run target cores =
+   let pass name f = if name `elem` names target then f else id
+       specialized = pass "specialize" Specialize.run cores
+       folded = pass "foldspec" FoldSpec.run specialized
+-      transient = pass "transient" Transient.run folded
++      transient = pass "transient" Transient.run (ArrayCensus.run folded)
+       monomorphized = pass "mono" (Mono.run (Target.language target) Dump.externBodies) transient
+       inlined = pass "inline" Inline.run monomorphized
+       floated = pass "float" (Map.map Float.run) inlined
+diff --git a/compiler/src/Core/Pass/ArrayCensus.hs b/compiler/src/Core/Pass/ArrayCensus.hs
+new file mode 100644
+index 00000000..dc95da46
+--- /dev/null
++++ b/compiler/src/Core/Pass/ArrayCensus.hs
+@@ -0,0 +1,174 @@
++{-# LANGUAGE OverloadedStrings #-}
++{-# OPTIONS_GHC -Wall #-}
++
++-- | The survey's census of loops that thread an @Array@ (geng-lang
++-- @m3-pushlast.md@): not a pass, a report. With @GENG_ARRAY_CENSUS=<file>@ it
++-- appends, for every top-level function that calls itself as
++-- "Core.Pass.Transient" takes one, and every parameter whose type holds an
++-- @Array@ (bare, a record's field, @Result@'s or @Maybe@'s), a line for each
++-- place the parameter, or a name derived from it, is used, with the chain of
++-- what holds it from there out to where its value goes: a @let@, the loop's
++-- own call, the result, a lambda.
++module Core.Pass.ArrayCensus
++  ( run,
++  )
++where
++
++import Core.AST qualified as Core
++import Core.Pass.Specialize qualified as Specialize
++import Core.Refs qualified as Refs
++import Data.List qualified as List
++import Data.Map (Map)
++import Data.Map qualified as Map
++import Data.Monoid (All (..), Any (..))
++import Data.Name (Name)
++import Data.Name qualified as Name
++import Data.Set (Set)
++import Data.Set qualified as Set
++import Gren.ModuleName qualified as ModuleName
++import Gren.Package qualified as Pkg
++import System.Environment qualified as Env
++import System.IO.Unsafe (unsafePerformIO)
++
++census :: Maybe FilePath
++census = unsafePerformIO (Env.lookupEnv "GENG_ARRAY_CENSUS")
++{-# NOINLINE census #-}
++
++run :: Map ModuleName.Canonical Core.Module -> Map ModuleName.Canonical Core.Module
++run cores =
++  case census of
++    Nothing -> cores
++    Just path ->
++      unsafePerformIO $ do
++        appendFile path (concatMap (uncurry module_) (Map.toList cores))
++        return cores
++
++module_ :: ModuleName.Canonical -> Core.Module -> String
++module_ home@(ModuleName.Canonical pkg m) modul =
++  concat
++    [ unlines (loopLine : useLines)
++    | Core.Bind b (Core.Expr (Core.ELam ps body) _ _) <- Core._moduleDefs modul,
++      let q = Core.QualName home (Core._binderName b),
++      calls q body,
++      (i, p) <- zip [0 :: Int ..] ps,
++      Just holder <- [holderOf (Core._binderType p)],
++      let self = selfOnly q (length ps) body,
++      let where_ = Pkg.toChars pkg ++ "\t" ++ Name.toChars m ++ "\t" ++ Name.toChars (Core._binderName b) ++ "\t" ++ Name.toChars (Core._binderName p),
++      let loopLine = List.intercalate "\t" ["loop", where_, show i, holder, if self then "self" else "not-self"],
++      let useLines =
++            [ List.intercalate "\t" ["use", where_, Name.toChars n, List.intercalate " > " chain]
++            | (n, chain) <- walk q (length ps) (Set.singleton (Core._binderName p)) ["result"] body
++            ]
++    ]
++    ++ concat
++      [ unlines ["local\t" ++ Pkg.toChars pkg ++ "\t" ++ Name.toChars m ++ "\t" ++ Name.toChars (Core._binderName lb) ++ "\t" ++ holder]
++      | Core.Bind _ v <- Core._moduleDefs modul,
++        Core.Bind lb (Core.Expr (Core.ELam lps _) _ _) <- letRecs v,
++        p <- lps,
++        Just holder <- [holderOf (Core._binderType p)]
++      ]
++
++-- | How a parameter's type holds an @Array@, when it does.
++holderOf :: Core.Type -> Maybe String
++holderOf t =
++  case t of
++    Core.TCon (Core.QualName home n) args
++      | isArray home n -> Just "bare"
++      | Name.toChars n == "Result", any isArrayT args -> Just "result"
++      | Name.toChars n == "Maybe", any isArrayT args -> Just "maybe"
++      | any isArrayT args -> Just ("con:" ++ Name.toChars n)
++    Core.TRecord fields _
++      | fs <- [f | (f, ft) <- fields, isArrayT ft || maybe False (const True) (holderOf ft)],
++        not (null fs) ->
++          Just ("record:" ++ List.intercalate "," (map Name.toChars fs))
++    _ -> Nothing
++  where
++    isArrayT ty = case ty of
++      Core.TCon (Core.QualName home n) _ -> isArray home n
++      _ -> False
++    isArray home n = home == ModuleName.array && Name.toChars n == "Array"
++
++letRecs :: Core.Expr -> [Core.Bind]
++letRecs e =
++  case Core._exprValue e of
++    Core.ELetRec binds body -> binds ++ concatMap (letRecs . Core._bindValue) binds ++ letRecs body
++    _ -> Specialize.children_ letRecs e
++
++calls :: Core.QualName -> Core.Expr -> Bool
++calls q e =
++  case Core._exprValue e of
++    Core.EGlobal g -> g == q
++    _ -> getAny (Specialize.children_ (Any . calls q) e)
++
++selfOnly :: Core.QualName -> Int -> Core.Expr -> Bool
++selfOnly q arity = go
++  where
++    go e =
++      case Core._exprValue e of
++        Core.EGlobal g -> g /= q
++        Core.EApp (Core.Expr (Core.EGlobal g) _ _) args
++          | g == q -> length args == arity && all go args
++        Core.ELam _ body -> not (calls q body)
++        Core.ELetRec binds body -> not (any (calls q . Core._bindValue) binds) && go body
++        _ -> getAll (Specialize.children_ (All . go) e)
++
++-- | Every use of a tracked name, with what holds it, innermost first, out to
++-- a boundary. A @let@ whose binding mentions a tracked name tracks its own
++-- name from there, as does a pattern's binder when the subject is a tracked
++-- name.
++walk :: Core.QualName -> Int -> Set Name -> [String] -> Core.Expr -> [(Name, [String])]
++walk q arity = go
++  where
++    go tracked stack e =
++      case Core._exprValue e of
++        Core.EVar x
++          | Set.member x tracked -> [(x, stack)]
++          | otherwise -> []
++        Core.EApp (Core.Expr (Core.EGlobal g) _ _) args ->
++          let self = g == q && length args == arity
++           in concat
++                [ go tracked (if self then ["rec@" ++ show j] else (short g ++ "@" ++ show j) : stack) a
++                | (j, a) <- zip [0 :: Int ..] args
++                ]
++        Core.EApp fn args -> go tracked ("apply-fn" : stack) fn ++ concatMap (go tracked ("apply-arg" : stack)) args
++        Core.ELam _ body -> go tracked ["lambda"] body
++        Core.ELet binds body ->
++          let step (acc, tr) (Core.Bind b r) =
++                let n = Core._binderName b
++                    out = go tr ["let:" ++ Name.toChars n] r
++                    tr' = if mentions tr r then Set.insert n tr else Set.delete n tr
++                 in (acc ++ out, tr')
++              (uses, trackedBody) = foldl step ([], tracked) binds
++           in uses ++ go trackedBody stack body
++        Core.ELetRec binds body -> concatMap (go tracked ["letrec"] . Core._bindValue) binds ++ go tracked stack body
++        Core.EJoin binds body -> concatMap (go tracked ("join" : stack) . Core._bindValue) binds ++ go tracked stack body
++        Core.EJump j args -> concat [go tracked ["jump:" ++ Name.toChars j ++ "@" ++ show i] a | (i, a) <- zip [0 :: Int ..] args]
++        Core.ECase scrut alts fallback ->
++          let unwrap = case Core._exprValue scrut of
++                Core.EVar x -> Set.member x tracked
++                _ -> False
++           in go tracked ("case" : stack) scrut
++                ++ concat
++                  [ go (if unwrap then Set.union tracked binders else Set.difference tracked binders) stack b
++                  | Core.Alt p b <- alts,
++                    let binders = Refs.patternBinders p
++                  ]
++                ++ maybe [] (go tracked stack) fallback
++        Core.ECtor c _ args -> concatMap (go tracked (("ctor:" ++ short c) : stack)) args
++        Core.ERecord fields -> concat [go tracked (("record." ++ Name.toChars f) : stack) x | (f, x) <- fields]
++        Core.EUpdate base fields -> go tracked ("update-base" : stack) base ++ concat [go tracked (("update." ++ Name.toChars f) : stack) x | (f, x) <- fields]
++        Core.EAccess base f -> go tracked (("access." ++ Name.toChars f) : stack) base
++        Core.EArray xs -> concatMap (go tracked ("array-lit" : stack)) xs
++        Core.EPrim op args -> concatMap (go tracked (("prim:" ++ takeWhile (/= ' ') (show op)) : stack)) args
++        _ -> Specialize.children_ (go tracked ("other" : stack)) e
++    mentions tr r = not (Set.null (Set.intersection tr (freeIn r)))
++
++short :: Core.QualName -> String
++short (Core.QualName (ModuleName.Canonical _ m) n) = Name.toChars m ++ "." ++ Name.toChars n
++
++
++freeIn :: Core.Expr -> Set Name
++freeIn e =
++  case Core._exprValue e of
++    Core.EVar n -> Set.singleton n
++    _ -> Specialize.children_ freeIn e
+diff --git a/gren.cabal b/gren.cabal
+index ef92788f..9948f15b 100644
+--- a/gren.cabal
++++ b/gren.cabal
+@@ -135,6 +135,7 @@ Library common
+         Core.Pass.Mutual
+         Core.Pass.Specialize
+         Core.Pass.TailCall
++        Core.Pass.ArrayCensus
+         Core.Pass.Transient
+         Core.Prim
+         Core.Program
