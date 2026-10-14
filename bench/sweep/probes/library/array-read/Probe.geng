@@ -1,0 +1,81 @@
+module Probe exposing (run)
+
+{-| An `Array` of `size` elements, grown by `pushLast` (`pushed`) or made whole
+by `initialize` (`whole`), then read: every index in order five times (`get`),
+`size` scattered indices five times (`scatter`), or folded five times
+(`fold`). -}
+
+
+next : Int -> Int
+next x =
+    modBy 1000003 (x * 1103 + 12345)
+
+
+getAll : Array Int -> Int -> Int -> Int -> Int
+getAll arr i n sum =
+    if i >= n then
+        sum
+
+    else
+        getAll arr (i + 1) n (modBy 1000003 (sum + Maybe.withDefault 0 (Array.get i arr)))
+
+
+scatterAll : Array Int -> Int -> Int -> Int -> Int -> Int
+scatterAll arr i n at sum =
+    if i >= n then
+        sum
+
+    else
+        let
+            j =
+                modBy n (at * 7919 + 13)
+        in
+        scatterAll arr (i + 1) n j (modBy 1000003 (sum + Maybe.withDefault 0 (Array.get j arr)))
+
+
+times : Int -> (Int -> Int) -> Int -> Int
+times k f acc =
+    if k <= 0 then
+        acc
+
+    else
+        times (k - 1) f (f acc)
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        made =
+            Array.get 0 given |> Maybe.withDefault ""
+
+        read =
+            Array.get 1 given |> Maybe.withDefault ""
+
+        -- A loop in a `let`, which the BEAM's `arraytr` does not take, so the
+        -- pushes are the runtime's.
+        pushed i acc =
+            if i >= size then
+                acc
+
+            else
+                pushed (i + 1) (Array.pushLast (next i) acc)
+
+        arr =
+            if made == "pushed" then
+                pushed 0 []
+
+            else
+                Array.initialize size 0 next
+
+        answer =
+            when read is
+                "get" ->
+                    times 5 (\s -> getAll arr 0 size s) 0
+
+                "scatter" ->
+                    times 5 (\s -> scatterAll arr 0 size 1 s) 0
+
+                _ ->
+                    times 5 (\s -> Array.foldl (\x t -> modBy 1000003 (t + x)) s arr) 0
+    in
+    String.fromInt (Array.length arr) ++ " " ++ String.fromInt answer

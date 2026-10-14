@@ -6841,6 +6841,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Array.maxLength` (`d4b1995`) waits on it.*
       *2026-10-09: `d4b1995` no longer waits on it, decided not taken as
       D642 (§SW25), since no 32-bit `Int` reaches its limit.*
+      *2026-10-14: `m3-pushlast.md` §PL20 (D714) prototyped an `Array` on
+      the BEAM that is a tuple or a persistent 32-way tree; a tree has no
+      length limit, so this item would ride with it if it lands (§PL20.6).*
 - [x] **Native: an `Array.Builder` capacity hint is allocated whole**
       (§SW22). `Builder.empty n` makes a buffer of `n` with no element size,
       and the first `pushLast` gives it the element's size at the full

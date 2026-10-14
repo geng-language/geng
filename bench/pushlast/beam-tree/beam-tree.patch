@@ -1,0 +1,556 @@
+diff --git a/harness/beam.py b/harness/beam.py
+index d1bd04e8..e42e8942 100755
+--- a/harness/beam.py
++++ b/harness/beam.py
+@@ -403,8 +403,9 @@ def compile_runtime(verbose: bool) -> None:
+     # has.
+     limits = WORK / "geng_limits.erl"
+     limits.write_text(
+-        "-module(geng_limits).\n-export([str_parts_from/0]).\n"
++        "-module(geng_limits).\n-export([str_parts_from/0, arr_tree_from/0]).\n"
+         "-spec str_parts_from() -> pos_integer().\nstr_parts_from() -> 64.\n"
++        "-spec arr_tree_from() -> pos_integer().\narr_tree_from() -> 64.\n"
+     )
+     sources.append(limits)
+     cmd = [tool("erlc"), *ERLC, "-o", str(WORK), *[str(s) for s in sources]]
+diff --git a/packages/beam-backend/runtime/geng_in.erl b/packages/beam-backend/runtime/geng_in.erl
+index abad8664..f04929ee 100644
+--- a/packages/beam-backend/runtime/geng_in.erl
++++ b/packages/beam-backend/runtime/geng_in.erl
+@@ -140,6 +140,10 @@ never(W, V) ->
+ -spec array(binary(), term(), fun((binary(), term()) -> term())) -> tuple().
+ array(W, V, Element) when erlang:is_tuple(V) ->
+     erlang:list_to_tuple([Element(W, X) || X <- erlang:tuple_to_list(V)]);
++%% A tree (m3-pushlast.md §PL20), which only Geng's own state can hold: what an
++%% upgrade migrates (D458).
++array(W, [{N, _, _, _, _}] = V, Element) when erlang:is_integer(N) ->
++    erlang:list_to_tuple([Element(W, X) || X <- geng_prim:arr_to_list(V)]);
+ array(W, V, _) ->
+     crash(W, V, <<"Array, which is a tuple">>).
+ 
+@@ -147,6 +151,7 @@ array(W, V, _) ->
+ %% (D200), and only the tuple is checked.
+ -spec tuple(binary(), term()) -> tuple().
+ tuple(_, V) when erlang:is_tuple(V) -> V;
++tuple(_, [{N, _, _, _, _}] = V) when erlang:is_integer(N) -> erlang:list_to_tuple(geng_prim:arr_to_list(V));
+ tuple(W, V) -> crash(W, V, <<"Array, which is a tuple">>).
+ 
+ %% A function Erlang hands in where the type says one of `Arity` arguments.
+diff --git a/packages/beam-backend/runtime/geng_prim.erl b/packages/beam-backend/runtime/geng_prim.erl
+index bb479b55..7c842693 100644
+--- a/packages/beam-backend/runtime/geng_prim.erl
++++ b/packages/beam-backend/runtime/geng_prim.erl
+@@ -85,10 +85,17 @@
+ -type str() :: binary() | {gs, binary(), binary()}.
+ -export_type([str/0]).
+ 
++%% What a Geng `Array` is here (m3-pushlast.md §PL20): a tuple, or a tree.
++-type arr() :: tuple()
++             | [{non_neg_integer(), non_neg_integer(), pos_integer(), tuple(), tuple()}].
++-export_type([arr/0]).
++
+ %% ArrOp, all 7, and BytesOp's 8 live of 12: `bytes_append`, `bytes_cmp`,
+ %% `bytes_to_array` and `bytes_from_array` keep their codes with no type.
+ -export([arr_length/1, arr_get/2, arr_set/3, arr_slice/3, arr_append/2,
+          arr_insert/3, arr_remove/2]).
++%% §PL20: an `Array` as a list, for the runtime and `Outbound`'s walk.
++-export([arr_to_list/1]).
+ -export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2,
+          bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1]).
+ 
+@@ -975,7 +982,7 @@ str_foldr(S, Acc, F) ->
+ %% that one day does crashes instead of handing a tuple to `String.append`.
+ %% `dialyzer` over the emitted Erlang is what noticed (§BM26.4).
+ str_from_codepoints(A) ->
+-    case unicode:characters_to_binary(erlang:tuple_to_list(A)) of
++    case unicode:characters_to_binary(arr_to_list(A)) of
+         Bin when erlang:is_binary(Bin) -> Bin;
+         Other -> erlang:error({geng_crash, {str_from_codepoints, Other}})
+     end.
+@@ -1183,38 +1190,310 @@ rev_chunks(C, Acc) -> [rev(C) | Acc].
+ %% -- ArrOp -------------------------------------------------------------------
+ %%
+ %% `core.md` publishes the JavaScript cost model for `Array`, and an Erlang
+-%% tuple reproduces it: `element/2` is O(1), building a new one is O(n).
+-%% D239 puts every bound in Geng, so an index here is in range and a splice
+-%% bound is clamped already.
++%% tuple reproduces it for reads: `element/2` is O(1). Building a new tuple is
++%% O(n), so on a tuple alone every push, slice and set copies the array and a
++%% loop of them is quadratic (geng-lang m3-pushlast.md §PL2). D239 puts every
++%% bound in Geng, so an index here is in range and a splice bound is clamped
++%% already.
++%%
++%% So an `Array` is a tuple, or -- once it is at least
++%% `geng_limits:arr_tree_from()` long and has been grown, sliced or set -- a
++%% tree (m3-pushlast.md §PL20):
++%%
++%%     [{Cnt, Start, Shift, Root, Tail}]
++%%
++%% a persistent 32-way vector, as Clojure's and Elm's are, with a start
++%% offset. Its live elements are the slots [Start, Start + Cnt) of the tree;
++%% the last up to 32 slots are `Tail`, a tuple of their own, and the rest are
++%% in `Root`, tuples 32 wide (each sized to what it holds) `Shift` bits deep.
++%% A push at the end appends to `Tail`, or moves a full tail into the tree; a
++%% push at the front writes slot Start - 1, and when Start is 0 the tree gains
++%% a root with the old one as its last child, so there is room at the front
++%% again. A slice moves Start, or pops a few slots off the end. Each copies a
++%% path of 32-wide tuples, O(log32 n), and every old version stays as it was,
++%% so a push onto a version pushed onto before is as cheap as the first.
++%%
++%% It is a list of one so that `is_tuple` tells the two forms apart: any
++%% tuple is an `Array`. (An improper list, a word shorter, is what `dialyzer`
++%% warns of at every cons.) An array shorter than `arr_tree_from()` is always a
++%% tuple, so the tuple patterns `Emit` writes for array patterns never meet a
++%% tree, as D609's rule keeps string patterns off a two-part string.
+ 
+-arr_length(A) -> erlang:tuple_size(A).
++-define(W, 32).
++%% What `arr_tree_from()` is at the least, so a short append need not ask.
++-define(TREE_FROM_LEAST, 64).
+ 
+-%% Precondition: `0 =< I < length`.
+-arr_get(A, I) -> erlang:element(I + 1, A).
++tree_from() -> geng_limits:arr_tree_from().
+ 
+-%% `Array.with(i, v)`. Core's indices are 0-based and Erlang's are 1-based,
+-%% which is the whole of the translation.
+-arr_set(A, I, V) -> erlang:setelement(I + 1, A, V).
++arr_length(A) when erlang:is_tuple(A) -> erlang:tuple_size(A);
++arr_length([{Cnt, _, _, _, _}]) -> Cnt.
+ 
+-%% Precondition: `0 =< From =< To =< length`. The slice's elements are read
+-%% with `element/2`, so a short slice of a long array costs its own length, not
+-%% the array's (geng-lang m3-sweep.md §SW12.2 item 4).
++%% Precondition: `0 =< I < length`.
++arr_get(A, I) when erlang:is_tuple(A) -> erlang:element(I + 1, A);
++arr_get(G, I) -> ga_get(G, I).
++
++%% `Array.with(i, v)`. A long tuple is made a tree first: that costs what the
++%% `setelement` would have, and the sets after it cost a path each.
++arr_set(A, I, V) when erlang:is_tuple(A) ->
++    case erlang:tuple_size(A) >= tree_from() of
++        true -> ga_set(ga_from_tuple(A), I, V);
++        false -> erlang:setelement(I + 1, A, V)
++    end;
++arr_set(G, I, V) -> ga_set(G, I, V).
++
++%% Precondition: `0 =< From =< To =< length`. A short result is a tuple; a
++%% long one is a view of a tree. A tuple is made a tree only when the slice
++%% drops at most 32 elements, which is what a walk by `popFirst`, `popLast` or
++%% `dropFirst 1` does each step; any other slice of a tuple copies its range,
++%% as it always has, so a short slice of a long array costs its own length
++%% (geng-lang m3-sweep.md §SW12.2 item 4) and a one-off slice no more than it
++%% did.
+ arr_slice(A, From, To) ->
+-    erlang:list_to_tuple(slice_elements(A, From + 1, To, [])).
+-
+-slice_elements(A, Low, I, Acc) when I >= Low ->
+-    slice_elements(A, Low, I - 1, [erlang:element(I, A) | Acc]);
+-slice_elements(_, _, _, Acc) ->
+-    Acc.
++    L = To - From,
++    N = arr_length(A),
++    T = tree_from(),
++    if
++        L =:= N -> A;
++        L < T -> erlang:list_to_tuple(range_list(A, From, To));
++        erlang:is_tuple(A), N - L > ?W -> erlang:list_to_tuple(range_list(A, From, To));
++        erlang:is_tuple(A) -> ga_view(ga_from_tuple(A), From, To);
++        true -> ga_view(A, From, To)
++    end.
+ 
++%% Two tuples, neither of them short, are joined as one tuple, as they always
++%% were. Otherwise the shorter side is pushed onto the longer, one element at
++%% a time: `acc ++ [ x ]` and `[ x ] ++ acc` on a long array, or anything
++%% joined to a tree.
++arr_append(A, B) when erlang:is_tuple(A), erlang:is_tuple(B),
++                      erlang:tuple_size(A) > ?W, erlang:tuple_size(B) > ?W ->
++    erlang:list_to_tuple(erlang:tuple_to_list(A) ++ erlang:tuple_to_list(B));
+ arr_append(A, B) ->
+-    erlang:list_to_tuple(erlang:tuple_to_list(A) ++ erlang:tuple_to_list(B)).
++    LA = arr_length(A),
++    LB = arr_length(B),
++    if
++        LB =:= 0 -> A;
++        LA =:= 0 -> B;
++        LA + LB < ?TREE_FROM_LEAST -> erlang:list_to_tuple(arr_to_list(A) ++ arr_to_list(B));
++        true ->
++            case LA + LB < tree_from() of
++                true -> erlang:list_to_tuple(arr_to_list(A) ++ arr_to_list(B));
++                false when LB =< LA -> lists:foldl(fun(X, G) -> ga_push(G, X) end, as_tree(A), arr_to_list(B));
++                false -> lists:foldl(fun(X, G) -> ga_push_first(G, X) end, as_tree(B), lists:reverse(arr_to_list(A)))
++            end
++    end.
+ 
+ %% `toSpliced(i, 0, v)` and `toSpliced(i, 1)`, which the BEAM has as BIFs of
+-%% its own -- one more thing a flat tuple gets for nothing.
+-arr_insert(A, I, V) -> erlang:insert_element(I + 1, A, V).
++%% its own for a tuple; a tree is copied, as a tuple is, unless the change is
++%% at an end.
++arr_insert(A, I, V) when erlang:is_tuple(A) -> erlang:insert_element(I + 1, A, V);
++arr_insert([{Cnt, _, _, _, _}] = G, Cnt, V) -> ga_push(G, V);
++arr_insert(G, 0, V) -> ga_push_first(G, V);
++arr_insert(G, I, V) ->
++    {H, T} = lists:split(I, arr_to_list(G)),
++    ga_from_list(H ++ [V | T]).
++
++arr_remove(A, I) when erlang:is_tuple(A) -> erlang:delete_element(I + 1, A);
++arr_remove([{Cnt, _, _, _, _}] = G, I) -> arr_slice_remove(G, I, Cnt).
++
++arr_slice_remove(G, 0, Cnt) -> arr_slice(G, 1, Cnt);
++arr_slice_remove(G, I, Cnt) when I =:= Cnt - 1 -> arr_slice(G, 0, I);
++arr_slice_remove(G, I, _Cnt) ->
++    {H, [_ | T]} = lists:split(I, arr_to_list(G)),
++    norm(ga_from_list(H ++ T)).
++
++%% The runtime's own reads of a whole array.
++arr_to_list(A) when erlang:is_tuple(A) -> erlang:tuple_to_list(A);
++arr_to_list([{Cnt, _, _, _, _}] = G) -> range_list(G, 0, Cnt).
++
++range_list(A, From, To) when erlang:is_tuple(A) -> tuple_range(A, From + 1, To, []);
++range_list(G, From, To) -> lists:reverse(ga_fold(fun(X, L) -> [X | L] end, [], G, From, To)).
++
++tuple_range(A, Low, I, Acc) when I >= Low -> tuple_range(A, Low, I - 1, [erlang:element(I, A) | Acc]);
++tuple_range(_, _, _, Acc) -> Acc.
++
++as_tree(A) when erlang:is_tuple(A) -> ga_from_tuple(A);
++as_tree(G) -> G.
++
++%% A tree that has shrunk below `arr_tree_from()` is a tuple again.
++norm([{Cnt, _, _, _, _}] = G) ->
++    case Cnt < tree_from() of
++        true -> erlang:list_to_tuple(range_list(G, 0, Cnt));
++        false -> G
++    end;
++norm(A) -> A.
++
++%% THE TREE
++
++ga_tailoff(End) -> ((End - 1) bsr 5) bsl 5.
++
++ga_get([{Cnt, Start, Shift, Root, Tail}], I) ->
++    J = Start + I,
++    Off = ga_tailoff(Start + Cnt),
++    case J >= Off of
++        true -> erlang:element(J - Off + 1, Tail);
++        false -> ga_lookup(Root, Shift, J)
++    end.
++
++ga_lookup(Node, 0, I) -> erlang:element((I band 31) + 1, Node);
++ga_lookup(Node, Level, I) -> ga_lookup(erlang:element(((I bsr Level) band 31) + 1, Node), Level - 5, I).
++
++ga_push([{Cnt, Start, Shift, Root, Tail}], X) ->
++    End = Start + Cnt,
++    case End - ga_tailoff(End) < ?W of
++        true ->
++            [{Cnt + 1, Start, Shift, Root, erlang:append_element(Tail, X)}];
++        false ->
++            case (End bsr 5) > (1 bsl Shift) of
++                true ->
++                    [{Cnt + 1, Start, Shift + 5, {Root, ga_new_path(Shift, Tail)}, {X}}];
++                false ->
++                    [{Cnt + 1, Start, Shift, ga_push_tail(End, Shift, Root, Tail), {X}}]
++            end
++    end.
++
++ga_new_path(0, Node) -> Node;
++ga_new_path(Level, Node) -> {ga_new_path(Level - 5, Node)}.
++
++ga_push_tail(End, Level, Parent, TailNode) ->
++    Sub = ((End - 1) bsr Level) band 31,
++    Insert =
++        case Level of
++            5 -> TailNode;
++            _ when Sub < erlang:tuple_size(Parent) ->
++                ga_push_tail(End, Level - 5, erlang:element(Sub + 1, Parent), TailNode);
++            _ -> ga_new_path(Level - 5, TailNode)
++        end,
++    ga_put_child(Parent, Sub, Insert).
++
++%% A child at Sub: appended when Sub is one past the end, padded with empty
++%% subtrees when it is further.
++ga_put_child(Node, Sub, X) when Sub < erlang:tuple_size(Node) -> erlang:setelement(Sub + 1, Node, X);
++ga_put_child(Node, Sub, X) when Sub =:= erlang:tuple_size(Node) -> erlang:append_element(Node, X);
++ga_put_child(Node, Sub, X) -> ga_put_child(erlang:append_element(Node, {}), Sub, X).
++
++ga_push_first([{Cnt, 0, Shift, Root, Tail}], X) ->
++    Delta = 31 bsl (Shift + 5),
++    Root1 = erlang:append_element(erlang:make_tuple(31, {}), Root),
++    ga_push_first([{Cnt, Delta, Shift + 5, Root1, Tail}], X);
++ga_push_first([{Cnt, Start, Shift, Root, Tail}], X) ->
++    J = Start - 1,
++    Off = ga_tailoff(Start + Cnt),
++    case J >= Off of
++        true -> [{Cnt + 1, J, Shift, Root, erlang:setelement(J - Off + 1, Tail, X)}];
++        false -> [{Cnt + 1, J, Shift, ga_assoc(Root, Shift, J, X), Tail}]
++    end.
++
++ga_set([{Cnt, Start, Shift, Root, Tail}], I, X) ->
++    J = Start + I,
++    Off = ga_tailoff(Start + Cnt),
++    case J >= Off of
++        true -> [{Cnt, Start, Shift, Root, erlang:setelement(J - Off + 1, Tail, X)}];
++        false -> [{Cnt, Start, Shift, ga_assoc(Root, Shift, J, X), Tail}]
++    end.
++
++%% A write at I, making the path where the front is still empty.
++ga_assoc(Node, 0, I, X) ->
++    Leaf = case erlang:tuple_size(Node) of 0 -> erlang:make_tuple(?W, undefined); _ -> Node end,
++    erlang:setelement((I band 31) + 1, Leaf, X);
++ga_assoc(Node, Level, I, X) ->
++    S = (I bsr Level) band 31,
++    Child = case S < erlang:tuple_size(Node) of true -> erlang:element(S + 1, Node); false -> {} end,
++    ga_put_child(Node, S, ga_assoc(Child, Level - 5, I, X)).
++
++ga_leaf_for(Node, 0, _I) -> Node;
++ga_leaf_for(Node, Level, I) -> ga_leaf_for(erlang:element(((I bsr Level) band 31) + 1, Node), Level - 5, I).
++
++%% The last element off, Cnt >= 2.
++ga_pop([{Cnt, Start, Shift, Root, Tail}]) ->
++    End = Start + Cnt,
++    case End - ga_tailoff(End) > 1 of
++        true ->
++            [{Cnt - 1, Start, Shift, Root, erlang:delete_element(erlang:tuple_size(Tail), Tail)}];
++        false ->
++            NewTail = ga_leaf_for(Root, Shift, End - 2),
++            Root1 = case ga_pop_tail(End, Shift, Root) of nil -> {}; R -> R end,
++            [{Cnt - 1, Start, Shift, Root1, NewTail}]
++    end.
++
++ga_pop_tail(End, Level, Node) ->
++    Sub = ((End - 2) bsr Level) band 31,
++    if
++        Level > 5 ->
++            case ga_pop_tail(End, Level - 5, erlang:element(Sub + 1, Node)) of
++                nil when Sub =:= 0 -> nil;
++                nil -> erlang:delete_element(Sub + 1, Node);
++                Child -> erlang:setelement(Sub + 1, Node, Child)
++            end;
++        Sub =:= 0 -> nil;
++        true -> erlang:delete_element(Sub + 1, Node)
++    end.
++
++%% Elements [From, To) of a tree at least `arr_tree_from()` long. Up to 32
++%% are popped off the end; more are copied. A view that would keep under a
++%% quarter of its slots live is copied, as D705 does natively, which bounds
++%% what a dropped front keeps alive and keeps a `popFirst` walk linear.
++ga_view([{Cnt, _, _, _, _}] = G, From, To) when Cnt - To > ?W ->
++    ga_from_list(range_list(G, From, To));
++ga_view([{Cnt, _, _, _, _}] = G, From, To) when To < Cnt ->
++    ga_view(ga_pop(G), From, To);
++ga_view([{Cnt, Start, Shift, Root, Tail}] = G, From, To) ->
++    L = To - From,
++    case L * 4 < Start + Cnt andalso Start + Cnt > ?W * 4 of
++        true -> ga_from_list(range_list(G, From, To));
++        false -> [{L, Start + From, Shift, Root, Tail}]
++    end.
++
++%% Folds elements [From, To) of a tree, in order.
++ga_fold(_F, Acc, _G, From, To) when From >= To -> Acc;
++ga_fold(F, Acc, [{Cnt, Start, Shift, Root, Tail}], From, To) ->
++    End = Start + Cnt,
++    Off = ga_tailoff(End),
++    Lo = Start + From,
++    Hi = Start + To,
++    Acc1 = case Lo < Off of
++               true -> ga_fold_node(F, Acc, Root, Shift, 0, Lo, erlang:min(Hi, Off));
++               false -> Acc
++           end,
++    case Hi > Off of
++        true -> ga_fold_tuple(F, Acc1, Tail, erlang:max(Lo, Off) - Off + 1, Hi - Off);
++        false -> Acc1
++    end.
+ 
+-arr_remove(A, I) -> erlang:delete_element(I + 1, A).
++ga_fold_node(F, Acc, Leaf, 0, Base, Lo, Hi) ->
++    ga_fold_tuple(F, Acc, Leaf, erlang:max(Lo - Base, 0) + 1, erlang:min(Hi - Base, ?W));
++ga_fold_node(F, Acc, Node, Level, Base, Lo, Hi) ->
++    Span = 1 bsl Level,
++    First = erlang:max((Lo - Base) bsr Level, 0),
++    ga_fold_children(F, Acc, Node, Level, Base, Lo, Hi, First, Span).
++
++ga_fold_children(F, Acc, Node, Level, Base, Lo, Hi, I, Span)
++  when I < erlang:tuple_size(Node), Base + I * Span < Hi ->
++    Acc1 = ga_fold_node(F, Acc, erlang:element(I + 1, Node), Level - 5, Base + I * Span, Lo, Hi),
++    ga_fold_children(F, Acc1, Node, Level, Base, Lo, Hi, I + 1, Span);
++ga_fold_children(_, Acc, _, _, _, _, _, _, _) -> Acc.
++
++ga_fold_tuple(F, Acc, T, I, Last) when I =< Last -> ga_fold_tuple(F, F(erlang:element(I, T), Acc), T, I + 1, Last);
++ga_fold_tuple(_, Acc, _, _, _) -> Acc.
++
++%% A tuple made a tree in one pass: its 32-element chunks are the leaves, the
++%% last chunk (1 to 32 elements) the tail.
++ga_from_tuple(T) ->
++    N = erlang:tuple_size(T),
++    Off = ga_tailoff(N),
++    Tail = erlang:list_to_tuple(tuple_range(T, Off + 1, N, [])),
++    Leaves = [erlang:list_to_tuple(tuple_range(T, S, S + 31, [])) || S <- lists:seq(1, Off, ?W)],
++    {Shift, Root} = ga_build(Leaves, 5),
++    [{N, 0, Shift, Root, Tail}].
++
++ga_from_list(L) -> ga_from_tuple(erlang:list_to_tuple(L)).
++
++ga_build([], Shift) -> {Shift, {}};
++ga_build(Nodes, Shift) when erlang:length(Nodes) =< ?W -> {Shift, erlang:list_to_tuple(Nodes)};
++ga_build(Nodes, Shift) -> ga_build(ga_chunk(Nodes), Shift + 5).
++
++ga_chunk([]) -> [];
++ga_chunk(L) when erlang:length(L) =< ?W -> [erlang:list_to_tuple(L)];
++ga_chunk(L) -> {H, T} = lists:split(?W, L), [erlang:list_to_tuple(H) | ga_chunk(T)].
+ 
+ %% -- BytesOp -----------------------------------------------------------------
+ %%
+@@ -1322,7 +1601,7 @@ poke(Filled, I, Chunk) ->
+ tr_new(_Capacity) -> {geng_tr, 0, array:new()}.
+ 
+ tr_from_array(A) ->
+-    {geng_tr, erlang:tuple_size(A), array:from_list(erlang:tuple_to_list(A))}.
++    {geng_tr, arr_length(A), array:from_list(arr_to_list(A))}.
+ 
+ tr_push({geng_tr, Live, A}, V) -> {geng_tr, Live + 1, array:set(Live, V, A)}.
+ 
+@@ -1362,19 +1641,19 @@ task_on_error(K, T) -> geng_rt:task_on_error(K, T).
+ task_concurrent(Tasks) ->
+     geng_rt:task_and_then(
+       fun(Results) -> geng_rt:task_succeed(erlang:list_to_tuple(Results)) end,
+-      geng_rt:task_concurrent(erlang:tuple_to_list(Tasks))).
++      geng_rt:task_concurrent(arr_to_list(Tasks))).
+ 
+ %% The first task is apart from the rest, as `Task.race` is, so a race can
+ %% never be given none (D110). What it answers is one value, so only the
+ %% argument converts.
+-task_race(First, Rest) -> geng_rt:task_race(First, erlang:tuple_to_list(Rest)).
++task_race(First, Rest) -> geng_rt:task_race(First, arr_to_list(Rest)).
+ 
+ %% D373 · `concurrent`'s contract with each child a scheduler in an Erlang
+ %% process of its own, and the same conversion on both sides.
+ task_parallel(Tasks) ->
+     geng_rt:task_and_then(
+       fun(Results) -> geng_rt:task_succeed(erlang:list_to_tuple(Results)) end,
+-      geng_rt:parallel(erlang:tuple_to_list(Tasks))).
++      geng_rt:parallel(arr_to_list(Tasks))).
+ 
+ task_bracket(Acquire, Release, Use) -> geng_rt:task_bracket(Acquire, Release, Use).
+ 
+diff --git a/packages/beam-backend/src/Geng/Beam/Emit.geng b/packages/beam-backend/src/Geng/Beam/Emit.geng
+index 07c6b6cb..bc57669d 100644
+--- a/packages/beam-backend/src/Geng/Beam/Emit.geng
++++ b/packages/beam-backend/src/Geng/Beam/Emit.geng
+@@ -388,6 +388,54 @@ longestLiteralOf pat longest =
+             longest
+ 
+ 
++-- HOW LONG AN ARRAY STAYS A TUPLE
++
++
++{-| `m3-pushlast.md` §PL20: the length from which `geng_prim` may answer an
++`Array` as a tree rather than a tuple. An array pattern is emitted as a tuple
++pattern, which a tree never matches; that is right only while every tree is
++longer than every array pattern, so it is 64, or one more than the most items
++an array pattern in the program has, as `partsFrom` is for strings.
++-}
++treeFrom : Link.Program -> Int
++treeFrom program =
++    program.bindings
++        |> Array.foldl (\b acc -> longestArrayIn b.bind.value acc) 63
++        |> (\longest -> longest + 1)
++
++
++longestArrayIn : Core.Expr -> Int -> Int
++longestArrayIn e longest =
++    Array.foldl longestArrayIn
++        (when e.node is
++            Core.ECase c ->
++                Array.foldl (\alt acc -> longestArrayOf alt.pattern acc) longest c.alts
++
++            _ ->
++                longest
++        )
++        (children e)
++
++
++longestArrayOf : Core.Pattern -> Int -> Int
++longestArrayOf pat longest =
++    when pat is
++        Core.PArray a ->
++            Array.foldl longestArrayOf (max longest (Array.length a.items)) a.items
++
++        Core.PCtor c ->
++            Array.foldl longestArrayOf longest c.args
++
++        Core.PRecord r ->
++            Array.foldl (\f acc -> longestArrayOf f.pattern acc) longest r.fields
++
++        Core.PAs a ->
++            longestArrayOf a.pattern longest
++
++        _ ->
++            longest
++
++
+ {-| `geng_limits`, which every build has, a library as well as a program,
+ since `geng_prim` calls it in both.
+ -}
+@@ -395,11 +443,15 @@ limitsFile : Link.Program -> File
+ limitsFile program =
+     { name = "geng_limits"
+     , text =
+-        preamble "geng_limits" [ "str_parts_from/0" ] { types = [], exports = [] }
++        preamble "geng_limits" [ "str_parts_from/0", "arr_tree_from/0" ] { types = [], exports = [] }
+             ++ "-spec str_parts_from() -> pos_integer().\n"
+             ++ "str_parts_from() ->\n    "
+             ++ String.fromInt (partsFrom program)
+             ++ ".\n"
++            ++ "-spec arr_tree_from() -> pos_integer().\n"
++            ++ "arr_tree_from() ->\n    "
++            ++ String.fromInt (treeFrom program)
++            ++ ".\n"
+     }
+ 
+ 
+diff --git a/packages/beam-backend/src/Geng/Beam/Inbound.geng b/packages/beam-backend/src/Geng/Beam/Inbound.geng
+index 8d0ffc6d..e3480f35 100644
+--- a/packages/beam-backend/src/Geng/Beam/Inbound.geng
++++ b/packages/beam-backend/src/Geng/Beam/Inbound.geng
+@@ -1294,13 +1294,14 @@ holdsCollection =
+ 
+ 
+ {-| Whether a value of the type goes out converted: whether it holds a `Dict`,
+-a `Set` or a `String` (D610). A `String` changes no `-spec`, since what it is
+-made into is the binary the spec already says, so `holdsCollection` is what
+-decides a spec.
++a `Set`, a `String` (D610) or an `Array` (`m3-pushlast.md` §PL20, which may be
++a tree). A `String` or an `Array` changes no `-spec`, since what it is made
++into is the binary or the tuple the spec already says, so `holdsCollection` is
++what decides a spec.
+ -}
+ convertedOut : Types -> Set String -> Core.Type -> Bool
+ convertedOut =
+-    holdsWhere (\name -> isDict name || isSet name || isString name)
++    holdsWhere (\name -> isDict name || isSet name || isString name || isArray name)
+ 
+ 
+ holdsWhere : (Core.QualName -> Bool) -> Types -> Set String -> Core.Type -> Bool
+@@ -1425,7 +1426,7 @@ outBody types type_ state =
+                 outMany types c.args state
+                     |> Result.map
+                         (\got ->
+-                            { body = "erlang:list_to_tuple([" ++ applyOut (Maybe.withDefault Kept (Array.first got.outs)) "X" ++ " || X <- erlang:tuple_to_list(V)])"
++                            { body = "erlang:list_to_tuple([" ++ applyOut (Maybe.withDefault Kept (Array.first got.outs)) "X" ++ " || X <- geng_prim:arr_to_list(V)])"
+                             , state = got.state
+                             }
+                         )
+diff --git a/packages/beam-backend/src/Geng/Beam/Spec.geng b/packages/beam-backend/src/Geng/Beam/Spec.geng
+index 0b502af7..34035767 100644
+--- a/packages/beam-backend/src/Geng/Beam/Spec.geng
++++ b/packages/beam-backend/src/Geng/Beam/Spec.geng
+@@ -547,7 +547,8 @@ builtin name =
+                 Just "binary()"
+ 
+             { m = "Array", n = "Array" } ->
+-                Just "tuple()"
++                -- A tuple, or a tree (`m3-pushlast.md` §PL20).
++                Just "geng_prim:arr()"
+ 
+             _ ->
+                 Nothing

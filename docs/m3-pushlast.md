@@ -1,6 +1,6 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the whole line of inquiry summarized for Gilbert, with what could do a warning's job instead (§PL19, 2026-10-14); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the whole line of inquiry summarized for Gilbert, with what could do a warning's job instead (§PL19, 2026-10-14); a growable `Array` on the BEAM surveyed and prototyped, D714 (§PL20, 2026-10-14); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
@@ -1942,3 +1942,243 @@ questions instead; each leaning is a suggestion, not a decision.
 4. **A report on request (C)** or **measurement (D)**, as the way a user
    finds a quadratic. D is already in the order; C would wait for a refusal's
    reason. *Leaning: D as ordered; C only if 2 is not taken.*
+
+## PL20 · An `Array` that grows on the BEAM: a survey (D714)
+
+*2026-10-14. Gilbert's answer to §PL19.5's second question, given as "survey
+the growable BEAM Array next", is **D714**: D706's clause is reopened, and an
+`Array` on the BEAM that grows is surveyed now, before any BEAM program has
+been found quadratic in a shape the slice makes linear elsewhere. §PL19.5's
+other three questions are not answered yet. Nothing here is landed: the
+prototype is `bench/pushlast/beam-tree/beam-tree.patch` against `c6876cd2`,
+applied, built, measured and taken out again, as §PL13's native slice was
+before D703. Every figure was measured on the machine §PL1 names, on OTP
+27.3.4.17 (erts 15.2.7.13); sweep times are net of the BEAM's start, best of
+the sweep's runs.*
+
+### PL20.1 · What was asked, and what was found
+
+| asked | found | § |
+|---|---|---|
+| Which form | **A persistent 32-way vector with a tail and a start offset**, Clojure's and Elm's vector with room at the front. In plain Erlang at 1,024,000 a push takes 0.042 s against 0.110 for stdlib's `array` (what `Builder` is today) and a tuple's quadratic 2.9 s at 64,000; a front push 0.14 s; a `popFirst` walk 0.054 s; 1.065 words an element against a tuple's 1.0 | PL20.2 |
+| What it touches | **About 40 sites, none of them in emitted code but the array pattern.** No array primitive is inlined; `==` and `compare` are `core`'s, by content. The pattern is kept off a tree by D609's rule for strings: an array shorter than the longest array pattern stays a tuple | PL20.3 |
+| What it buys | **Every growth shape linear on the BEAM**, where `array-build`'s four refused series, `poppush` and a `popFirst` walk were quadratic. The refused series, 11–13 s at 64,000 and a timeout at 256,000, take 0.30–0.47 s at 1,024,000; `array-forked`'s `poppush` goes from 81 s to 0.018 s at 80,000; a `popFirst` walk from 17.8 s at 64,000 to 0.49 s at 1,024,000. Without `arraytr` the loops it takes are as fast as with it | PL20.4 |
+| What it costs | **Little that a probe sees.** Reads of a grown array cost what reads of a tuple do in Geng code (within 3%); 20 of `array-bulk`'s 22 series are within 3% at 4,096,000. A one-off slice that drops a few elements of a long tuple converts it, +37% for `slice 1 (n − 1)` and +27–32% for `intersperse`. `dialyzer` loses one dead branch it saw through `tuple_size` | PL20.5 |
+| What it leaves | The BEAM ahead of native and JavaScript on forks, drop-then-push and `set` loops; `arraytr` with nothing left to do on the BEAM; `Builder` still stdlib's `array`; D605's arrays past 2^24 within reach | PL20.6 |
+
+### PL20.2 · The forms, measured in plain Erlang
+
+`bench/beam-array/vec.erl` measures a flat tuple (today), stdlib's `array`
+(`ea`, a 10-way tree, what C7's transient is on the BEAM, §PL16.1) and a
+32-way persistent vector (`v32`). `bench/beam-array/dq.erl` is `v32` with a
+start offset (`dq`), so that it grows and shrinks at both ends. Each holds
+itself to a list before it measures, `dq` by 126,000 random pushes, pops,
+sets and reads at both ends. 1,024,000 elements, best of five, seconds:
+
+| | tuple | `ea` | `v32` | `dq` |
+|---|---:|---:|---:|---:|
+| push at the end, n times | 2.92 at 64,000 | 0.110 | 0.044 | 0.042 |
+| push at the front, n times | — | — | — | 0.143 |
+| `popFirst` walk | — | — | — | 0.054 |
+| two pushes onto one version, one kept | — | — | 0.069 | — |
+| pop and push back, every other step | — | — | 0.051 | — |
+| n reads in order | 0.0107 | 0.049 | 0.026 | 0.027 |
+| n reads in order, through a test of the form | 0.0110 | — | — | — |
+| n reads at random | 0.042 | 0.118 | 0.070 | 0.063 |
+| one fold | 0.0073 | 0.0133 | 0.0072 | 0.0076 |
+| n sets at random | 2.00 at 64,000 | — | 0.63 | — |
+| made from a tuple / made into one | — | — | 0.041 / 0.014 | — |
+| words an element | 1.00 | 1.23 | 1.065 | 1.065 |
+
+**How it works.** The last up to 32 elements are a tuple of their own, the
+tail, and a push copies it (at most 32 words) or, when it is full, moves it
+into the tree, copying one path of 32-wide tuples. The tree is a tuple of up
+to 32 children at each level, each sized to what it holds, so a million
+elements are four levels. A read walks the path; a set copies it. The start
+offset makes a `popFirst` an addition, and a push at the front writes slot
+`Start − 1`; when `Start` is 0, the tree gains a root with the old root as its
+last child and 31 empty ones before it, so there is room at the front again,
+and the copy that costs is paid once per factor of 32. Every old version is
+left as it was, which is why two pushes onto one version cost no more than
+one: the property the slice lacks (§PL13.4).
+
+**Why not the others.** `ea` is a 10-way tree with no tail: every push walks
+and copies its whole path, 2.5 times `v32`'s, and every element costs 23% more.
+A tuple with a short list beside it for what was pushed would make a push
+O(1) but a read of a recent element O(the list), and flattening the list
+whenever it grows past a constant is O(n) each time. A form that is a tree at
+every length would make every small array slower to read and every literal a
+tree.
+
+**Telling the forms apart.** Any tuple is an `Array`, so the tree must not be
+one: it is `[{Cnt, Start, Shift, Root, Tail}]`, a list of one, which
+`is_tuple` tells from a tuple in a guard. The read through that test costs 3%
+over `element/2` alone (0.0110 s against 0.0107). An improper list,
+`[Cnt | {…}]`, is a word shorter, and was the first version; `dialyzer` warns at
+every cons of one, in 33 of the gate's interop cases.
+
+### PL20.3 · What it touches
+
+A census of the BEAM backend, its runtime and every package with Erlang
+externs found about 40 sites that assume an `Array` is a tuple:
+
+- **The runtime's array primitives** (`geng_prim.erl`, 7 `arr_`, and
+  `tr_from_array`), and five places that turn an array into a list:
+  `str_from_codepoints`, `task_concurrent`, `task_race`, `task_parallel`. Each
+  dispatches on the form.
+- **The array pattern.** `Emit` writes `when xs is [ a, b ] ->` as the tuple
+  pattern `{A, B}`, nested anywhere in a pattern. A tree never matches one.
+  D609 met the same thing for strings and answered it with a length: a string
+  is one binary until it is longer than the longest string literal in a
+  pattern. So here: `geng_limits:arr_tree_from()` is 64, or one more than the
+  most items any array pattern in the program has (`Emit.treeFrom`, beside
+  `partsFrom`), and an array shorter than it is always a tuple. Every
+  operation that can shrink a tree below it answers a tuple.
+- **Leaving Geng.** `Inbound.convertedOut` gains `Array`, so every array that
+  goes to Erlang code (an extern's argument, a root's answer, a server's
+  reply) is flattened to a tuple by the walk D610 made for strings; the four
+  externs that read an array (`geng_log`, `geng_supervisor`, `geng_statem`,
+  `geng_upgrade`) need nothing of their own. Arrays coming in are tuples.
+  `geng_in`'s two checks accept a tree, which only Geng's own state can hold,
+  on an upgrade's migration (D458).
+- **`-spec`s.** An `Array` is `geng_prim:arr()`, the union of the two forms,
+  as a `String` is `geng_prim:str()` (D608).
+- **Nothing else.** No primitive is inlined (`Prim.geng` inlines integer
+  arithmetic, `str_eq` and five task nodes). `==` and `compare` on arrays are
+  `core`'s `Eq` and `Ord` instances, element by element through the
+  primitives, and `Dict` and `Set` order through `Ord`, never Erlang term
+  order. `Debug.toString` is Geng code. The runtime's generic walkers
+  (`geng_rt`'s `sources_in` and `mark`, `geng_in`'s `touches`) walk lists as
+  well as tuples.
+
+**When an array becomes a tree.** A push, an append or a set onto a tuple at
+least `arr_tree_from()` long makes it a tree; so does a slice of one that
+drops at most 32 elements, the step of a `popFirst` or `popLast` walk. Any
+other slice of a tuple copies its range, and two tuples neither of which is
+short are joined as one tuple, as they always were, so that a one-off
+operation on an array made whole costs what it did. An array made whole
+(a literal, `Array.map`, `Builder.toArray`) is a tuple. The rules are in the
+patch's comments; a first version made a tree of any slice keeping a quarter
+and of any append, and `array-bulk`'s `append` was 66% slower and `takeFirst`
+51% (§PL20.5).
+
+**Held** by `bench/pushlast/beam-tree/arrmodel.erl`, which holds the
+primitives to a list by 62,200 random operations, every old version checked
+unchanged after what was made from it and every array under 64 checked a
+tuple; and by the gates below.
+
+### PL20.4 · What it buys
+
+`./sweep.py run --probe array-build,array-forked,array-read,array-slice,array-bulk
+--targets beam` on the prototype
+(`bench/sweep/results/2026-10-14-pl20-after2.tsv`), against HEAD built and
+swept the same day (`2026-10-14-pl20-before-*.tsv`) and §PL17's run for
+`array-build` and `array-forked` (`2026-10-13-pl17.tsv`). `array-slice` and
+`array-retain` were run on the BEAM for this, whose `probe.toml`s name only
+native and node. A new probe, `library/array-read`, grows an array by pushes in
+a `let` loop, which `arraytr` does not take, or makes it whole by
+`Array.initialize`, and reads it five times over. Net seconds:
+
+| series | before, 64,000 | before, 256,000 | after, 1,024,000 |
+|---|---:|---:|---:|
+| `array-build`'s `escape`, `front`, `local`, `string` | 11.2–12.8 | timeout | 0.30–0.47 |
+| `array-build`'s eleven others (`builder` among them) | — | — | 0.34–0.89, before 0.35–0.91 |
+| `array-forked` `poppush`, 80,000 | 81.2 | | 0.018 |
+| `array-forked` `two`, 80,000 | 0.024 | | 0.022 |
+| `array-read` `pushed`, `get`, `scatter`, `fold` | 13.0–13.3 | timeout | 0.28–0.34 |
+| `array-read` `whole`, the same three | — | — | 0.28–0.32, before 0.27–0.32 |
+| `array-slice` `walk`, `drop` | 17.8 | timeout | 0.49 (3.5 at 4,096,000) |
+
+Every growth shape the BEAM had quadratic is linear, and the shapes the slice
+leaves quadratic natively and on JavaScript (`poppush`, D708) are linear on
+the BEAM. With `GENG_CORE_PASSES` naming the BEAM's passes without `arraytr`
+(`2026-10-14-pl20-after-noarraytr.tsv`, the first version of the patch), all
+fifteen `array-build` series take 0.32–0.96 s at 1,024,000, as with it: the
+loops `arraytr` takes are as fast without it.
+
+Natively and on node, `array-read` takes 0.022–0.046 s and 0.034–0.123 s at
+1,024,000 (`2026-10-14-pl20-array-read-native-node.tsv`). The BEAM stays
+three to thirteen times slower on the same work, a constant factor, as on
+every other probe.
+
+The `array-slice` step from 1,024,000 to 4,096,000 is slope 1.4. The heap is
+past a gigabyte there, where the BEAM spends as long in the kernel as in the
+program (register M7's BEAM heap item, D599); it was not looked into further.
+
+### PL20.5 · What it costs
+
+- **Reads.** In Geng code a read is a call into `geng_prim`, and the test of
+  the form and the walk of a four-level tree are lost in it: `array-read`
+  reads a grown array within 3% of a tuple, and a tuple as fast as before
+  (0.276–0.317 s against 0.274–0.320). `array-bulk`'s 22 series, every one
+  reading through the primitives, are within 3% of before at 4,096,000 but
+  two.
+- **A one-off slice of a long tuple that drops a few elements** makes it a
+  tree, which costs a conversion and leaves the reads after it on the tree:
+  `slice 1 (n − 1)` takes 1.34 s at 4,096,000 against 0.98 (+37%), and
+  `intersperse`, which drops the first element and then pushes it onto the
+  front of what it built, 5.71 s against 4.34 (+32%; +26% at 1,024,000). A
+  third form, a view over a tuple, would make these O(1) and leave reads on
+  the tuple; it is not built.
+- **The first version, measured more widely** (`2026-10-14-pl20-after-reads.tsv`
+  against `before-reads`): `array-sort`, `dict-build` and `json`, 36 series,
+  within the noise at 1,024,000 and 4,096,000; `array-builder-hint`'s `int`
+  series 5–15% slower (0.234–0.254 s at 1,024,000 against 0.207–0.222), its
+  `string` series level. `array-builder-hint` was not run on the second.
+- **Memory.** 1.065 words an element in a tree against 1.0 in a tuple;
+  `array-retain`, sixteen arrays each sliced to an eighth or a half, peaks at
+  388 and 664 MB against 390 and 636. A view keeps a dropped front alive up
+  to four times what it holds, D705's quarter rule, as natively.
+- **`dialyzer`** knew an array's length was never negative from
+  `tuple_size`; with two forms it does not, and `interop/process-remote`'s
+  recorded dead branch (§TT18) is no longer seen. Its `case.json` would drop
+  the line.
+
+**The gates on the prototype**: `beam` holds its 270 runtime rules, the
+link on 179 of 191 programs, and `dialyzer` over `prim-coverage` with its 10
+dead clauses, and fails only on `process-remote`'s line above; `run -t
+geng-beam` passes 224, diverges on the 3 recorded, skips 45; `suites` passes
+the seven BEAM suites with their counts, in 56 s against 64 s on HEAD. The
+other gates were not run: nothing native or JavaScript changed.
+
+### PL20.6 · What it leaves
+
+- **The targets, after it.** On the BEAM every row of
+  `docs/user/performance.md` §1's table would be linear but `insert` and
+  `remove` in the middle, which copy on every target, and `set`, which is
+  O(log n) here and a copy natively and on JavaScript. Natively and on
+  JavaScript forks and drop-then-push stay quadratic (D708). The BEAM would be
+  the target with fewest quadratic shapes, still several times slower than
+  native and node on what all three do in linear time.
+- **`arraytr`.** Rules A, B and C buy nothing the tree does not (§PL20.4);
+  `arraypop` still buys the glue loop natively and on JavaScript. Either the
+  BEAM's defaults drop `arraytr` or keep it as a constant factor; its corpus
+  case and `geng-hs-arraytr` hold it on node either way.
+- **`Builder`** is still stdlib's `array`, a push 2.5 times the tree's in
+  plain Erlang. Making C7's transient the tree is a second step; its
+  `tr_set` past the live length (`Array.sort`'s merge) is the one thing the
+  tree does not do.
+- **D605.** An `Array` past 2^24 − 1 elements cannot be a tuple, and D605
+  decided it would be held in chunks past that and stay a tuple below. The
+  tree is that form. With this patch a grown array of any length is a tree;
+  what is still a tuple at any length is what is made whole
+  (`tr_to_array`, the externs' `list_to_tuple`), which would answer a tree
+  past the limit.
+- **The warnings.** §PL19's question narrows again: with the BEAM linear on
+  every shape, the fork is the one shape left quadratic anywhere, natively and
+  on JavaScript, with nothing in today's code that has it (§PL18.2).
+
+### PL20.7 · For Gilbert
+
+1. **Land the tree on the BEAM?** *Leaning: yes, as the patch has it, with
+   `array-slice` and `array-retain` gaining the BEAM as a target,
+   `array-read` and `array-forked`'s expectation on the BEAM held, and
+   `process-remote`'s dead branch dropped.*
+2. **`arraytr` on the BEAM.** *Leaning: take it out of the BEAM's defaults
+   when the tree lands, so one mechanism covers the BEAM, and keep the pass
+   and its target for `arraypop`.*
+3. **`Builder` as the tree, and D605 with it.** *Leaning: a second step
+   after 1, measured on `array-builder-hint` and `array-sort`, whose
+   transients are `Builder`s.*
+4. **A view over a tuple**, for the one-off slice. *Leaning: no, until a
+   program is found paying for it; register it with the two figures above.*
