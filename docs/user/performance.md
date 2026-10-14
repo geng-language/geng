@@ -1,7 +1,9 @@
 # Keeping Geng programs linear
 
 *First draft, 2026-10-11; section 1 rewritten 2026-10-13, when `Array`
-became a slice natively and on JavaScript. For people writing Geng. The examples are real ones,
+became a slice natively and on JavaScript, and brought up to date
+2026-10-14 with the BEAM's pass, the glue rewrite and `String`. For people
+writing Geng. The examples are real ones,
 from `geng fmt`'s formatter (`gilramir/gren-format-lib`) and from the Geng
 compiler, and every number in this document was measured; the design documents
 named in brackets say how.*
@@ -18,7 +20,8 @@ The short version:
 1. Growing an `Array` one element at a time is linear natively and on
    JavaScript as long as no array is extended twice, and quadratic on the
    BEAM unless the compiler rewrote the loop. Build it whole, or use
-   `Array.Builder`, to be linear everywhere.
+   `Array.Builder`, to be linear everywhere. A `String` grown at either end
+   is linear on every target.
 2. Every binding in a `let` is computed, whether it is used or not.
 3. Do not look at everything before an item, for every item.
 4. Do not recompute a summary of a whole collection after changing one part
@@ -53,6 +56,24 @@ place where Geng's targets differ most.
 
 `Array.Builder` is linear on all three, and it is the only way of growing an
 array that is.
+
+Shape by shape, for a loop of n steps over an array as long as its input
+(the growth rows measured by the sweep's `array-build`, `array-slice` and
+`array-forked` probes; [`m3-pushlast.md` §PL15–§PL17]):
+
+| what the loop does | native | JavaScript | BEAM |
+|---|---|---|---|
+| pushes at the end onto what the step before answered: `pushLast`, `acc ++ [ x ]` | linear | linear | linear if `arraytr` takes the loop, else quadratic |
+| pushes at the front: `pushFirst`, `[ x ] ++ acc` | linear | linear | quadratic |
+| walks by `popFirst` or `dropFirst 1` | linear | linear | quadratic |
+| pops the last element, changes it and pushes it back, in one `when` | linear if the compiler rewrites the loop, else quadratic | the same | linear if `arraytr` takes the loop, else quadratic |
+| drops the last element in one step and pushes in the next | quadratic | quadratic | quadratic |
+| pushes twice onto one version and keeps one (a *fork*) | quadratic | quadratic | linear if `arraytr` takes the loop, else quadratic |
+| sets, inserts or removes one element at a time | quadratic | quadratic | quadratic |
+| `Array.Builder`, each builder used once | linear | linear | linear |
+| `Array.map`, `keepIf`, `foldl` and the other whole-array functions | linear | linear | linear |
+
+The sections below say why each row is what it is.
 
 ### Native and JavaScript: a slice
 
@@ -93,9 +114,9 @@ The same rule covers the other ways of growing:
 
 **What is still quadratic: extending one version twice.** Only the first
 push onto a version can write past its end; a second push onto the same
-version finds the room taken and copies. So a loop is quadratic, on these
-targets as on the BEAM, when each step makes two arrays from one and keeps
-the wrong one:
+version finds the room taken and copies. So a loop is quadratic on these
+targets when each step makes two arrays from one and keeps the wrong one
+(on the BEAM too, unless `arraytr` takes the loop, below):
 
 ```gren
 -- Each step pushes onto acc twice and keeps one. Quadratic.
@@ -127,7 +148,8 @@ item acc))` in two alternatives pushes onto `acc` twice whichever matches
 
 **Pop and push again** is the other case. `Array.popLast acc` answers a view
 that ends before the buffer's written part does, so a push onto it copies.
-One form of it the compiler rewrites, on every target: a `when` on
+One form of it the compiler rewrites, on every target, in a loop of the
+kind its pass looks at ("The loops it takes", under the BEAM below): a `when` on
 `Array.popLast` whose `Just` branch pushes onto `initial`. The push is then a
 write of the last slot, in place ([`m3-pushlast.md` §PL17]):
 
@@ -145,6 +167,10 @@ step line acc =
         Nothing ->
             [ line ]
 ```
+
+It is linear on every target: 1,024,000 lines glued in 0.066 s natively,
+0.18 s on node and 1.05 s on the BEAM, where a glue step is a read and a
+write of the transient and a push one write.
 
 The write changes a slot `acc` still holds, so the rewrite needs one thing
 the rest of this section does not: nothing after a push onto `initial`, and
@@ -386,6 +412,25 @@ is *built*, on every pass of the loop, not when that branch matches.
 On the BEAM a `Parser.loop` step is never rewritten by the pass, so a parser
 that collects into an array there wants a `Builder`.
 
+### A `String`
+
+A `String` grown a piece at a time is linear on every target, at either end:
+`acc ++ piece`, `piece ++ acc`, `String.pushLast` and `String.pushFirst`.
+Natively a string is bytes in a buffer with room at the front and at the
+back, and an append writes into whichever room the operand borders ([`m3-sweep.md`
+§SW16], D607). On node a string is V8's, and a concatenation makes a rope. On
+the BEAM a string is a binary, which the VM extends in place at the end; a
+string grown at the front is kept in two parts, the front reversed, which
+are read in place, and joined only by what reads the whole string, a fold or a conversion to bytes ([`m3-sweep.md`
+§SW18], D608). 4,096,000 one-character appends take 0.08–0.09 s natively,
+about 0.33 s on node and 1.35–2.0 s on the BEAM, at either end.
+
+The rule natively and on the BEAM is the slice's: an append writes in place
+only onto the latest string grown from a buffer, so appending twice to one
+version copies the second time, and a loop that does it every step is
+quadratic. `String.join ""` of an array of pieces is linear everywhere and
+is the plainest way to build a string from many.
+
 ## 2. A `let` computes every binding
 
 Geng is strict: everything in a `let` is computed before the body runs,
@@ -625,7 +670,8 @@ you ship, at the sizes you expect.
 
 - A fold whose accumulator is an `Array` that grows: `pushLast`, `pushFirst`,
   `++`. Natively and on JavaScript, check that each step extends one array
-  once, and that nothing pops the last element to push it back. On the BEAM,
+  once, and that nothing pops the last element to push it back outside the
+  `when` shape the compiler rewrites. On the BEAM,
   check that the loop is one `arraytr` takes (section 1), or use an
   `Array.Builder`. For code that runs on every target, a whole-array function
   or an `Array.Builder`, used once, is linear everywhere.
@@ -655,11 +701,14 @@ one of them was wrong until it was.
 [`m3-pushlast.md` §PL2]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL2, §PL15]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL15]: ../m3-pushlast.md
+[`m3-pushlast.md` §PL15–§PL17]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL16]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL17]: ../m3-pushlast.md
 [`m3-sweep.md` §SW33]: ../m3-sweep.md
 [`m3-sweep.md` §SW34]: ../m3-sweep.md
 [`m3-sweep.md` §SW35]: ../m3-sweep.md
 [`m3-sweep.md` §SW35, §SW36]: ../m3-sweep.md
+[`m3-sweep.md` §SW16]: ../m3-sweep.md
+[`m3-sweep.md` §SW18]: ../m3-sweep.md
 [`m3-sweep.md` §SW36]: ../m3-sweep.md
 [`m3-sweep.md` §SW37]: ../m3-sweep.md

@@ -1,6 +1,6 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the whole line of inquiry summarized for Gilbert, with what could do a warning's job instead (§PL19, 2026-10-14); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
@@ -1736,3 +1736,209 @@ approaches of §PL10, re-read:
 3. **The refused-loop warning.** *Leaning: not by default. If wanted, opt-in
    for BEAM builds, once `attempt` carries its reason.*
 4. **The step warning.** *Leaning: no.*
+
+## PL19 · The line of inquiry, summarized, for Gilbert
+
+*2026-10-14, at Gilbert's request after §PL18. He is not happy with warnings
+from the compiler, since warnings are usually ignored and this is not an
+error, and he is not satisfied with native and JavaScript doing so much better
+than the BEAM on the same code. This section gathers §PL1–§PL18 and the
+sweeps behind them in one place, says plainly what each warning would have
+looked for, and sets out what else could do a warning's job. Nothing here is
+newly measured or decided; every figure is from the section it cites, and
+what is not measured says so. `docs/user/performance.md` §1 was brought up
+to date the same day.*
+
+### PL19.1 · How it got here
+
+1. **The mistake.** Nine sweeps found the same shape, an
+   `Array` grown one element at a time in a loop, quadratic, in Geng's own
+   code, and fixed it by hand each time: about 89 loops in four
+   repositories (§PL4). Gilbert asked what would stop it happening so easily,
+   and set an order (`m3-sweep.md` §SW41.7): a pass that rewrites such a
+   loop into an `Array.Builder` (D656), a scaling gate counted in work, a
+   `let` float-in **and a warning where an accumulator grows in a loop the
+   pass did not rewrite** (step 4), and a cost audit of `core` with a scaling
+   assertion for users in `gren-unit-node` (step 5).
+2. **The survey (D696, §PL1–§PL10).** Every growth shape was quadratic on
+   every target, stock Gren's too. A pass could reach 8 of the 89 fixed loops
+   with rule A, 18 with B and 26 with C. 43 were in loops no Core pass sees:
+   23 `Parser.loop` steps and 20 folders of `gren-format-lib`'s
+   `resultFoldl`. That half is §PL8.2, still open.
+3. **The slice (§PL11–§PL15, D703–D711).** Instead of proving loops, make the
+   push itself cheap: natively and on JavaScript an `Array` became a view over
+   a buffer with room past its end, and a push writes in place when the array
+   it is given ends where the buffer's written part ends. It reaches 80 of the
+   89 by their shape, with no change to any source, at 0% on the self-compile
+   and +1–5% on `geng fmt`. It cannot be built on the BEAM, where a tuple is
+   written once (D518).
+4. **The pass, for the BEAM (§PL16, §PL17).** D697's rules A and B, then rule
+   C and D699, built as `arraytr`, in the BEAM's defaults. The loops it takes
+   grow 1,024,000 elements in 0.5 s, as a hand-written `Builder` does. Its
+   popping half, `arraypop`, runs on every target, since the slice leaves a
+   pop pushed back quadratic.
+5. **The warning, surveyed (§PL18).** A census of three kinds of warning over
+   28 programs, below.
+
+### PL19.2 · Where each target stands
+
+Of the 89 loops fixed by hand, by the shape of each before its fix (§PL4,
+§PL12.2, §PL17; read, not re-run, since the code is fixed):
+
+| | native and JavaScript | the BEAM |
+|---|---|---|
+| what makes a growth cheap | the runtime, at each push, whatever the loop looks like | the compiler, when it can prove a whole loop |
+| fixed loops it would have kept linear | 85: the slice's 80 and D699's 5 glue loops | about 31: rules A–C's 26 and the 5 glue loops |
+| what is left | 1 fork (`recordInnerLoop`'s eager push in two `oneOf` alternatives), 3 not read | the 23 `Parser.loop` steps, the 20 folders, front pushes, `popFirst` walks, loops in a `let`, arrays handed to a function each step, `String.foldl` |
+| `array-build`'s growth series at 1,024,000 | all linear: 0.06–0.07 s natively (`dict` 0.27), 0.13–0.18 s on node (`dict` 0.58) | 10 of 14 linear (0.5–1.05 s); `local`, `string`, `front`, `escape` time out at 256,000 |
+
+**Why the BEAM is behind.** The slice is a runtime trick: whether a push may
+write in place is decided when it happens, by looking at the buffer, and it
+needs memory that can be written after it is made. The BEAM has neither: a
+tuple is immutable, so the only cover is what the compiler can see in
+advance, and the compiler sees one top-level function's loop at a time. A
+loop whose push is in a closure (`Parser.loop`), in another function (a
+folder), at the front, or behind a function call it cannot see into, is out
+of its reach. That is not a gap in the pass that more work on the pass closes;
+§PL10's compiler routes (summaries of a function's parameters, a float-in and
+an inliner for `Parser.loop`) would reach some of it, at the most cost of
+anything here, for the BEAM alone.
+
+### PL19.3 · The warnings that were considered, plainly
+
+Three, each a different question about the code. The counts are §PL18.2's,
+over the self-compile, `geng fmt` and 26 ported suites.
+
+**1. A fork: one array extended twice.**
+
+```gren
+let
+    withX = Array.pushLast x acc
+    withMarker = Array.pushLast marker acc
+in
+if isMarked x then withMarker else withX
+```
+
+or, in a parser, `succeed (Loop (Array.pushLast item acc))` in two `oneOf`
+alternatives, both built before either runs. Only one of the two pushes can
+write in place; the other copies all of `acc`. In a loop that is quadratic on
+every target, and which push wins depends on the order the compiler puts the
+bindings in, by name. A warning would say: *`acc` is extended at line a and at
+line b; one of them copies it.* **Found today: none.** Every fork the sweeps
+found had already been fixed. Even this one is not always a problem: a fork
+outside a loop, or over a short array, costs one copy.
+
+**2. A refused loop: the BEAM's pass could not take it.** A loop that grows an
+array parameter in a way `arraytr` refuses: it is handed to a function each
+step (`Array.pushLast (f acc) acc`), grown at the front, popped first, or the
+loop is in a `let`. A warning would say: *on the BEAM this loop copies `acc`
+at every step, because line n hands it to `f`.* **Found today: 40.** Some are
+as long as their input (`Geng.Core.Link.walkFinish`, as long as the program's
+definitions; `BigInt.chunks`, as long as the number); others are bounded by
+something small that the compiler cannot see is small (`Toml.Table`'s path,
+as deep as a table's nesting; `Json.Decode.oneOfHelp`'s errors, as many as a
+`oneOf`'s alternatives). The pass does not yet say why it refused, so neither
+could the warning.
+
+**3. A growing step: a function that grows its own array parameter.** The
+`Parser.loop` step and the folder of §PL10, which are not loops themselves
+and are called by one. **Found today: 49,** of which the `Parser.loop` steps
+in `Toml.Parse` and `Compiler.Parse.Variable` are real and the rest push once
+in a function nothing calls in a loop (`FileSystem.Path.prepend`, a log's
+fields). A function cannot know whether its caller loops.
+
+And a warning needs machinery the compiler lacks (§PL18.3): the front end's
+`Warning` type is never printed, a Core pass runs after the front end has
+reported, and someone would have to decide whose modules a warning covers and
+how to silence one.
+
+So the only warning with no noise today is the fork, and it has nothing to
+find; the one that would matter on the BEAM is noisy and cannot tell a
+bounded loop from an unbounded one. That agrees with Gilbert's objection from
+the other side: what a compiler can see statically is either rare or vague.
+
+### PL19.4 · What could do a warning's job instead
+
+Four kinds of answer, which are not exclusive. None is built.
+
+**A. Make the shape not matter on the BEAM: a different `Array` there.**
+D706 decided to survey an `Array` backed by something growable on the BEAM
+only if a BEAM program were found quadratic in a shape the slice makes linear
+elsewhere. Gilbert's dissatisfaction is a reason to look at it now. There is
+a precedent: on 2026-10-07 the BEAM was the one target where a `String` grown
+at the front was quadratic, and D608 gave it a second form, two parts with the
+front reversed, beside the plain binary; the front-building series went from a
+timeout to 1.7–2.0 s at 4,096,000, within five times of node
+(`m3-sweep.md` §SW17, §SW18). The same move for `Array` would be a mixed
+form, as JavaScript's already is (§PL14): a tuple for an array made whole, so
+that `get` stays `element/2`, and a persistent tree once an array is grown,
+either Erlang's `array` (a 10-way tree; what `arraytr`'s transient already is)
+or a 32-way trie with a tail, as Elm's `Array` and Clojure's vector are.
+
+- **What it would cover**, read and not measured: every push at the end,
+  in any loop shape, the closure and the folder included, since nothing has
+  to prove the loop; and the fork and the pop, since a persistent tree shares
+  its old versions, where the slice cannot. Front pushes and `popFirst` walks
+  would need an offset in the form as well.
+- **What is known**: a push into Erlang's `array` costs what a `Builder`
+  push costs on the BEAM (`result` 0.501 s at 1,024,000 against `builder`'s
+  0.497, §PL17.4), since that is what the pass's transient is.
+- **What is not known**: what reads cost on a grown array (a tree walk of
+  three to six levels at a million, against `element/2`), what every reader's
+  test for the form costs (D608's cost 20% on one string decoder's reads), the
+  memory, and the self-compile on the BEAM. The emitted `-spec`s and the
+  boundary with Erlang code would need what D610 did for strings: an array
+  leaving Geng is flattened to a tuple.
+- **What it changes about the targets**: the BEAM would be linear on the
+  fork, which native and JavaScript are not. The `arraytr` pass would become
+  a constant-factor speedup there, as it is elsewhere, or be retired.
+
+**B. Make the right code the easy code: the library.** Most of §PL8.2's 43
+were written that way because the documentation and the library made it the
+obvious way. `String.Parser.loop`'s own documentation shows the push in
+`succeed`; it would show a `Builder` with the push behind the token. `core`
+could gain a collecting parser (`many`, or a `loop` whose step answers the
+item to add) and a fold that collects what a failing step answers (D679's
+`traverseResult`), so that no library writes its own `resultFoldl`. Cheap,
+every target, and offered upstream, since stock Gren has the same
+documentation and the same quadratics.
+
+**C. Answer when asked: a report, not a warning.** The census already exists
+inside the pass (`GENG_ARRAYTR_CENSUS`). Made a command or a flag that a
+person runs when they are looking at performance, it would list, for the
+project's own modules, each loop the pass refused with the reason, and each
+fork, per target. Nobody is told who did not ask, so there is nothing to
+ignore; it is a profiler's kind of tool rather than a compiler's. It needs the
+pass to carry its refusal's reason (`attempt` answers `Nothing` today), and
+nothing from §PL18.3's channel.
+
+**D. Catch it where it happens: measure.** §SW41.7's steps 3 and 5 are
+already in the order: a scaling gate counted in work (each probe and ported
+suite at n and 4n, natively, failing when allocation and copying grow well
+past four times), and a scaling assertion users can write in a
+`gren-unit-node` test. Run on the BEAM, either finds a refused loop that
+matters and passes over one bounded by a small number, which is the
+distinction §PL19.3's second warning could not make. It catches every
+quadratic, not only arrays, and its failure is a test the user chose to write.
+A runtime counter is a cheaper relative (natively, or on the BEAM, report the
+call sites that copied a large array many times, under an environment
+variable); it is an idea, not surveyed.
+
+### PL19.5 · What is left to decide
+
+Nothing has been taken from §PL18.5. If warnings are out, these are the
+questions instead; each leaning is a suggestion, not a decision.
+
+1. **Withdraw the warnings**, all three, and amend D708 (which said the step-4
+   warning would name a fork) and §SW41.7's step 4 (which keeps its float-in).
+   *Leaning: yes.*
+2. **Reopen D706: survey an `Array` for the BEAM that grows**, a mixed form
+   after D608, measured on reads, the BEAM's suites and the self-compile
+   before anything is decided. It is the only answer here to the BEAM being
+   behind, rather than to finding where it is. *Leaning: survey it next.*
+3. **The library (B)**: `String.Parser.loop`'s documentation, a collecting
+   parser and a collecting `Result` fold in `core`, offered upstream.
+   *Leaning: yes, whatever is decided about the BEAM.*
+4. **A report on request (C)** or **measurement (D)**, as the way a user
+   finds a quadratic. D is already in the order; C would wait for a refusal's
+   reason. *Leaning: D as ordered; C only if 2 is not taken.*
