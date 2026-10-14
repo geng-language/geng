@@ -1,6 +1,6 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
@@ -1612,3 +1612,127 @@ dependency of any case has a loop it takes, so every other digest is
 unchanged, and the BEAM's link golden for the case follows its new rows.
 `core-golden`, `fmt` and `beam` first failed on that golden, recorded before
 the rows were added, and pass with it re-recorded.
+
+## PL18 · The step-4 warning, surveyed, and §PL8.2 after the slice
+
+*2026-10-13, at Gilbert's request after §PL17. Nothing here is decided. The
+census is `Core.Pass.ArrayTransient`'s own, switched on by
+`GENG_ARRAYTR_CENSUS` and read by `bench/pushlast/warn.py`, which builds
+§PL3's 28 programs (the self-compile, `geng fmt` and every ported suite; 26
+suites built, all passing) with the BEAM's whole pass named, so that it sees
+what the BEAM would. It writes the Core it was handed unchanged.*
+
+### PL18.1 · What a warning could look for
+
+D708 and §SW41.7's step 4 name two warnings, and §PL10 a third:
+
+| warning | the shape | where it is quadratic |
+|---|---|---|
+| **a fork** (D708) | a `let` whose bindings, or an array literal whose elements, grow one array twice: two pushes from one version, or a `Parser.oneOf` pushing eagerly in two alternatives | every target: the slice claims the room for one of them (§PL13.4) and the BEAM's pass takes it only on the BEAM |
+| **a refused loop** (step 4) | a loop D583 sees, one of whose parameters holds an `Array` that something in the loop grows, which the pass did not take | the BEAM; natively and on JavaScript the slice makes most of them linear |
+| **a growing step** (§PL10.1.3, §PL10.2.2) | a function that does not call itself and grows its own `Array` parameter: a `Parser.loop` step, a fold's named step, a library helper's folder | the BEAM, and every target when two such pushes fork |
+
+The census follows the array itself, not what is computed from it: the
+parameter, a `let` bound to it or its field, what a `when` on it binds, and
+the parameter of a lambda handed it as `Result.map`'s is. Its first version
+followed anything computed from the array, its elements among them, and
+counted 175 steps, most of them a function reading its input; that is the
+first false-positive lesson. Checked on `corpus/accept/array-transient`,
+whose twins it classes right but for one: `Result.map (Array.pushLast x)
+acc`, a partial application, is not seen as a growth.
+
+### PL18.2 · What it found in today's code
+
+| | count | what they are |
+|---|---:|---|
+| loops whose `Array` the pass takes | 76 | 57 bare, 15 a record's field, 4 inside `Result` |
+| loops that only read their `Array` | 668 | a fold's input, mostly |
+| **refused loops that grow it** | **40** | 30 bare, 7 a field, 3 inside `Result` |
+| **growing steps** | **49** | in 27 modules |
+| **forks** | **0** | |
+
+**Forks: none.** Every fork the sweeps found has been fixed by hand, and
+nothing in the 28 programs extends one array twice in a `let` or a literal.
+The corpus's `forkFirst` and `forkSecond`, and the `two` shape, are found;
+`forkMapped`'s partial applications are not.
+
+**Refused loops: some real, some bounded.** By reading a sample:
+`Geng.Core.Link.walkFinish` grows its output by `pushFirst` and its explicit
+stack by a pop, a push and a prepend, all as long as the program's
+definitions (§PL7 registered it); `BigInt.chunks` grows its digits by
+`pushFirst`, as long as the number. But `Toml.Table`'s `seen` and `path` are
+as deep as a table's nesting, `Json.Decode.oneOfHelp`'s errors as many as a
+`oneOf`'s alternatives, `Test.Runner`'s labels as deep as a test tree: a
+quadratic in a number a compiler cannot see is small. The pass does not say
+why it refused, so the census cannot either; a warning would have to (the
+register's "keep error reasons").
+
+**Steps: mostly noise.** Of the 49, the `Parser.loop` steps are the real
+ones: `Toml.Parse`'s five `…Step`/`…Tail` functions and
+`Compiler.Parse.Variable`'s two, the shape of §PL10.1. The rest push once in
+a function nothing calls in a loop: `Array.append` itself,
+`FileSystem.Path.prepend`, `Log.logWith`'s fields, a CLI's arguments. A
+function cannot tell whether its caller loops.
+
+### PL18.3 · What a warning needs that the compiler does not have
+
+- **A channel.** The front end has a `Warning` type (unused imports and
+  variables, missing annotations), but nothing prints it; a Core pass runs at
+  generation, over every package's Core, after the front end has reported.
+  A warning from a pass needs a place in `geng make`'s output, a rule for
+  whose code it covers (the project's modules, not its dependencies'), a way
+  to silence one, and to stay out of the corpus's expected output.
+- **A source place.** Core keeps spans (D514), so a loop or a `let` can
+  be pointed at; a fold copy's span is its call's.
+- **A reason**, for the refused loop: which use of the array the rule
+  refused. `attempt` answers `Nothing`; it would carry the first refusal.
+
+### PL18.4 · §PL8.2 again, after the slice, rule C and D699
+
+§PL8.2 asked what covers the 43 loops no Core pass sees (23 `Parser.loop`
+steps, 20 `resultFoldl` folders) and §PL4's group D (4 in `String.foldl`).
+Since then:
+
+- **Natively and on JavaScript**, by their shape (§PL12.2, not run, the code
+  being fixed), the slice makes 22 of the 23 parser loops, all 20 folders and
+  all of D linear, and D699 (§PL17) the 5 glue loops. Left: one parser loop,
+  `Pattern.recordInnerLoop`'s eager push in two `oneOf` alternatives, a fork,
+  which the fork warning would name.
+- **On the BEAM** all 47 stay quadratic. Rule C does not reach them: a
+  `Parser.loop` step's array is in a closure `core`'s `loopHelp` applies, and
+  a folder is a function of its own (§PL10.1, §PL10.2).
+
+So §PL8.2 is now a question about the BEAM, plus one shape everywhere. The
+approaches of §PL10, re-read:
+
+1. **The library.** `String.Parser.loop`'s documentation shows the push in
+   `succeed` (§PL7); it would show a `Builder` behind the token, as
+   `docs/user/performance.md` §1 does. A `core` helper that collects a
+   step's results into a `Builder` (D679's `traverseResult`) means a library
+   has no reason to write its own `resultFoldl`. Cheap, all targets, and
+   stock Gren has the same documentation.
+2. **The fork warning**, every target. Zero hits today, so it costs no one
+   noise, and it names the one shape the slice leaves.
+3. **The refused-loop warning**, the BEAM's. 40 hits in our own code, an
+   unknown share of them small; useful only with a reason and only for the
+   project's own modules, perhaps opt-in.
+4. **The step warning.** Noise without knowing the caller; it would be
+   right only for `Parser.loop` steps, which approach 1 addresses.
+5. **A compiler route** (summaries of a step's parameter, a float-in and an
+   inliner for `Parser.loop`, §PL10.1.4, §PL10.2.3). The most work, for the
+   BEAM alone.
+6. **D706's clause**, an `Array` on the BEAM backed by Erlang's `array`,
+   surveyed if a BEAM program is found quadratic in a shape the slice makes
+   linear elsewhere. These are those shapes, but in our own history, found on
+   node and natively; no BEAM program has been found so.
+
+### PL18.5 · For Gilbert
+
+1. **§PL8.2.** *Leaning: the library (1) and the fork warning (2); no
+   compiler route; D706's clause left as it stands.*
+2. **The fork warning.** *Leaning: build it, every target, the project's own
+   modules, with the partial application followed, and with the channel of
+   §PL18.3 designed first as its own short section.*
+3. **The refused-loop warning.** *Leaning: not by default. If wanted, opt-in
+   for BEAM builds, once `attempt` carries its reason.*
+4. **The step warning.** *Leaning: no.*

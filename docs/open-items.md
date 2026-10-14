@@ -7663,6 +7663,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `glue`, linear on all three (1,024,000: 0.066 s natively, 0.18 on
       node, 1.05 on the BEAM). Still open: the step-4 warning (D708) and
       §PL8.2.*
+      *Surveyed 2026-10-13 (§PL18): a census in the pass
+      (`GENG_ARRAYTR_CENSUS`, `bench/pushlast/warn.py`) over the 28
+      programs finds no fork, 40 refused loops that grow an array (some as
+      long as the input, some bounded by a nesting depth), and 49 growing
+      steps, mostly single pushes outside any loop. Natively and on
+      JavaScript the slice and D699 leave one of §PL8.2's 47 loops, a fork;
+      on the BEAM all 47 remain. Four questions for Gilbert, §PL18.5,
+      leaning to the library fix and a fork warning on every target.*
 
 - [ ] **A version dropped from in one step and pushed onto in the next stays
       quadratic** (`m3-pushlast.md` §PL17.4): `array-forked`'s `poppush`,
