@@ -7653,6 +7653,40 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and `escape` stay quadratic. Held by `corpus/accept/array-transient`
       and a new `geng-hs-arraytr` target. Still open: rule C (`Ok`, `Just`),
       D699, the step-4 warning (D708), §PL8.2.*
+      *Built 2026-10-13 (§PL17): rule C, the array or record inside `Ok` or
+      `Just`, through `when`, `Ok`, `Result.map` and `andThen` (and
+      `Maybe`'s), the BEAM's with A and B; `result` grows 1,024,000 in 0.50 s
+      on the BEAM where it timed out at 256,000. D699 as D712, a pop pushed
+      back written into the popped slot by C7's `tr_set` under a safety
+      check, no new primitive; D713, every target's, as `arraypop` natively
+      and on JavaScript, taking only popping loops. `array-build` gains
+      `glue`, linear on all three (1,024,000: 0.066 s natively, 0.18 on
+      node, 1.05 on the BEAM). Still open: the step-4 warning (D708) and
+      §PL8.2.*
+
+- [ ] **A version dropped from in one step and pushed onto in the next stays
+      quadratic** (`m3-pushlast.md` §PL17.4): `array-forked`'s `poppush`,
+      `Array.dropLast 1` of a pushed array handed back to the loop, copies
+      at every push on every target (80,000: 1.49 s natively, 29.5 s on
+      node, 81 s on the BEAM). D699's rewrite (D712) needs the pop's
+      `initial` and the push that refills its slot in one `when`; this
+      shape needs a shrinking transient, `tr_pop`, on three backends, and
+      the safety rule carried across the loop's call. None of §PL4's 89
+      fixed loops has the shape. Not scheduled.
+
+- [ ] **A `List` as a library type, beside `Array`** (Gilbert, 2026-10-13:
+      to look into later, not now). A persistent stack, `type List a = Nil |
+      Cons a (List a)`, with no syntax: `[ ]` stays `Array`'s, and D707
+      stands. It would make the shapes nothing else covers linear on every
+      target (two pushes from one version, a pop then a push, a
+      `Parser.loop` step's eager pushes, `array-forked`), and on the BEAM it
+      could be an Erlang list, the natural type at the extern boundary.
+      Known from §PL13.3 and §PL14.3: 24 bytes a cell against 4 for an
+      `Int` in an `Array`, +38% to sum natively; a recursion as deep as the
+      list overflows node's stack, so its API would have to be tail
+      recursive or guarded as Elm's `List.foldr` is. To survey when taken
+      up: the BEAM representation (an Erlang list or a tagged chain), the
+      extern boundary, and the API.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

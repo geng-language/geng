@@ -144,10 +144,11 @@ FORK_NODE_NAME = "github.com/geng-language/node"
 # they pin is what the inliner makes for the BEAM.
 ALL_PASSES = "specialize,foldspec,inline,float,mutual,case,tailcall"
 
-# Native's list (D491): every pass, with `mono` after `specialize`. There is no
+# Native's list (D491): every pass, with `mono` after `specialize` and `arraypop`
+# (D713). There is no
 # native backend yet, so `geng-hs-mono` runs it on node, and `core-golden.py`
 # pins what it makes (`docs/m3-native.md` §NA19).
-NATIVE_PASSES = "specialize,foldspec,transient,mono,inline,float,mutual,case,tailcall"
+NATIVE_PASSES = "specialize,foldspec,transient,arraypop,mono,inline,float,mutual,case,tailcall"
 
 BEAM_PLATFORM = REPO / "packages" / "beam"
 BEAM_PLATFORM_NAME = "github.com/geng-language/beam"

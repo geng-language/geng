@@ -96,6 +96,23 @@ build op size =
         "escape" ->
             [ escape 1 size 0 [] ]
 
+        "glue" ->
+            Array.foldl
+                (\i acc ->
+                    if modBy 2 i == 0 then
+                        Array.pushLast (next i) acc
+
+                    else
+                        when Array.popLast acc is
+                            Just { last, initial } ->
+                                Array.pushLast (modBy 1000003 (last * 7 + i)) initial
+
+                            Nothing ->
+                                [ i ]
+                )
+                []
+                (Array.range 1 (size * 2))
+
         _ ->
             []
 

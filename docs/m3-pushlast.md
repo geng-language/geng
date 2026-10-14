@@ -1,6 +1,6 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
@@ -1459,3 +1459,156 @@ Built and measured in the course of it: the first version left a self call
 that is handed no version calling the entry. It answered the same and was
 taken, and a loop that started again from a literal every time round would
 have kept a frame each time. The restart-often row is there for it.
+
+## PL17 · Rule C and D699, built
+
+*2026-10-13, at Gilbert's request after §PL16.* Two more steps of
+`Core.Pass.ArrayTransient`: rule C, the version inside `Ok` or `Just`, which
+D697 put after A and B; and D699, a pop that is pushed back, which §PL9
+registered under D583's safety rule rather than the cost rule. Rule C is the
+BEAM's, with A and B. D699 is every target's (D713): the slice leaves the
+shape quadratic natively and on JavaScript (D708).
+
+### PL17.1 · Rule C
+
+The version may be an `Array`, or a closed record with an `Array` field,
+inside `Result e` or `Maybe`, when the loop answers the same type. It may be
+used, besides A's and B's ways:
+
+- matched by a `when` whose `Ok` or `Just` binds the array (or record)
+  inside, which A's or B's rule then follows; `Err`, `Nothing`, a wildcard,
+  or a name for the whole version in the other branches;
+- built as `Ok` of a growth, or entered as `Ok` of a literal, as rule A
+  enters a literal;
+- handed to `Result.map` or `Result.andThen` (or `Maybe`'s) with a lambda,
+  whose parameter is then the array or record inside; `Result.map
+  (Array.pushLast x) acc` too, the partial application read as a lambda with
+  `x` bound first, where it was evaluated;
+- grown inside a lambda handed to `Result.map` or `andThen` over some other
+  `Result`, which may name what a `when` bound: `check item |> Result.map
+  (\value -> Array.pushLast value built)`, `Wire.each`'s shape before D647.
+  The lambda is applied once, there and then, so it is the `let` it would
+  be in a loop without the `Result`.
+
+The entry enters and leaves the copy through a `when` that rebuilds `Ok` and
+passes `Err` or `Nothing` through, so the copy's type is
+`Result e (Transient a)` and nothing new is called. On `array-build` it takes
+`result` (§PL2), the one series rule C was for.
+
+What it does not take: a step written in a function of its own that the loop
+calls each time round (a folder of `resultFoldl`'s kind, §PL10.2), which
+needs a summary of that function, and `Result.mapError`, `Maybe.withDefault`
+or anything else that would hand the version to a function the rule does not
+know.
+
+### PL17.2 · D699: a pop pushed back
+
+All five pop-then-push loops §PL4 found glue a comment onto the last
+element: take it off, change it, push it back. That is a write of the last
+slot, which C7's `tr_set` already is on every backend, so D699 needs no new
+primitive (D712). The pass rewrites
+
+```
+when Array.popLast s is
+    Just { last, initial } -> b1
+    Nothing -> b2
+```
+
+where `s` is the version's array, to
+
+```
+let n = tr_length s in
+case n of
+    0 -> b2
+    _ -> let last = tr_get s (n - 1) in b1
+```
+
+and in `b1` a push onto `initial` is `tr_set s (n - 1) x` (more than one
+element: the rest pushed after it), and `Array.length initial` is `n - 1`.
+Anything else done with `initial` refuses the loop.
+
+**A safety rule.** The write lands in a slot `s` itself still reads, so this
+is §PL5's `tr_set` case and not the push's. A version made from `s` by a push
+has written through `s`, so the write through `s` copies first (natively
+`geng_transient_writable`, on JavaScript `_ArrayPrim_trOwn`); a version made
+before `s` is shorter and never reads the slot; on the BEAM the transient is
+persistent. What must not happen is a read of `s`, or of a name that may be
+`s`, after the write. So on a path through `b1` that pushes onto `initial`,
+and in whatever a `let` evaluates after the `when`, the version may be named
+only under `Array.length`, whose answer the write does not change, and under
+rule B as the record whose other fields are read, or which is updated with
+the popped field replaced. A branch of `b1` that does not push onto `initial`
+writes nothing and may use the version as A, B and C allow: the glue loop
+that tests inside `Just`, and pushes onto the version itself in its `else`,
+is taken. A record update whose base pops is refused, since its fields are
+evaluated after it.
+
+### PL17.3 · Every target's, for popping loops alone (D713)
+
+Natively and on JavaScript the slice already makes A's, B's and C's loops
+linear (D703), and the pass would save only a view and a check per push
+(§PL13.5). A pop pushed back it leaves quadratic (D708). So `Core.Pass`
+runs the same pass there as `arraypop`, which takes a loop only if its copy
+writes a popped slot; the BEAM keeps `arraytr`, which takes every loop the
+rules pass. `GENG_CORE_PASSES=arraytr` still runs the whole pass anywhere,
+which is `geng-hs-arraytr`'s list.
+
+### PL17.4 · Measured
+
+`./sweep.py run --probe array-build,array-forked --targets native,node,beam`
+(`bench/sweep/results/2026-10-13-pl17.tsv`), with `array-build` gaining
+`glue`: §PL4's comment glue in a fold, every other step popping the last
+element and pushing it back changed, `size` elements at the end. Seconds:
+
+| series | native 1,024,000 | node 1,024,000 | BEAM 64,000 | BEAM 256,000 | BEAM 1,024,000 |
+|---|---:|---:|---:|---:|---:|
+| `builder` | 0.059 | 0.125 | 0.166 | 0.234 | 0.497 |
+| `result` | 0.059 | 0.143 | 0.172 | 0.234 | 0.501 |
+| `glue` | 0.066 | 0.176 | 0.195 | 0.334 | 1.050 |
+
+`result` on the BEAM, 13.0 s at 64,000 and a timeout at 256,000 before
+(§PL2, §PL16), now grows as the hand-written `Builder` does. `glue` is linear
+on all three; on the BEAM a glue step is an `array:get` and an `array:set`
+where a push is one `array:set`, which is its 1.05 s against 0.50.
+The rest of `array-build` is as §PL16 measured it. The run's ten flags are
+the four series no rule takes on the BEAM (`local`, `string`, `front`,
+`escape`), each a timeout at 256,000 and a slope, and `array-forked` on node,
+slope 2.45 and 2.48 from 20,000 to 40,000, as §PL15 found.
+
+`array-forked`'s `poppush` is not D699's shape and stays quadratic on every
+target (natively 1.49 s at 80,000, node 29.5 s, the BEAM 81.3 s): it pushes
+twice and then `dropLast 1`s, and the next step pushes onto what the drop
+left. No `when` binds the pop's `initial`, so the push that refills the slot
+is a step later, in another call. Taking it needs a transient that shrinks,
+`tr_pop`, a new primitive on three backends, and the safety rule across the
+loop's call rather than inside one `when`. None of the 89 fixed loops has
+that shape; it is registered.
+
+### PL17.5 · How it is held
+
+`corpus/accept/array-transient` gains 17 rows, each beside a loop the pass
+refuses doing the same work. Rule C's: `Result.map` over the version in a
+fold; a `when` whose `Ok` branch maps another `Result`, once to the end and
+once stopping at an `Err` part way; `Result.andThen` growing by a literal of
+two; a loop that matches and builds `Ok` itself, restarting from a literal;
+`Maybe.map` over a record's field; two `Result.map`s of one version, the
+first kept and then the second; and a `when` that names the whole version in
+a branch of its own. D699's: the glue shape bare, as a record's field, and
+under `Ok` through `andThen`; two pushed onto what the pop left; a pop of what
+a push just made, with the old version's length read after; a push onto the
+old version on the branch that does not write; and three the pass must
+refuse and does, where the old version is read after the write (its first
+element, the rest of a `let`, its length and a push onto it on the path that
+wrote).
+Every target passes it, stock Gren's included, and natively it passes with
+the whole `arraytr` named as well as with the defaults.
+
+**The gates.** All eleven pass (`fmt-fuzz` not run: no syntax changed).
+`run` has 3,264 case-runs, 2,822 pass, 47 diverge as recorded and 395 skip;
+`suites` 31 of 31 with the give-up lists unmoved; `embed` 129 pass and 7
+skip; `cache` 182. `core-golden` moves `array-transient` alone: with
+`arraypop` in JavaScript's and native's defaults, no other case and no
+dependency of any case has a loop it takes, so every other digest is
+unchanged, and the BEAM's link golden for the case follows its new rows.
+`core-golden`, `fmt` and `beam` first failed on that golden, recorded before
+the rows were added, and pass with it re-recorded.

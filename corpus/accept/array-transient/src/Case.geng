@@ -24,6 +24,22 @@ tail call and not a call to the entry that keeps a stack frame; `Dict.foldl` gro
 handed to two loops, which must each copy before they write and leave it as it
 was.
 
+The rule C rows (D712) grow an array inside `Ok` or `Just`: `Result.map` over
+the version in `Array.foldl`; a `when` on it whose `Ok` branch maps another
+`Result` with a lambda that pushes onto what the `when` bound, once to the end
+and once stopping at an `Err` part way; `Result.andThen`; a hand-written loop
+that matches and builds `Ok` itself; `Maybe.map` over a record's field; two
+`Result.map`s of one version, the first kept and then the second; and a `when`
+that names the whole version in a branch of its own.
+
+The D699 rows take the last element off, change it and push it back, which
+writes the slot the version itself still reads: bare, as a record's field,
+and inside `Ok`; pushing two onto what the pop left; popping what a push just
+made; a push onto the old version on the branch that does not push onto
+`initial`, which writes nothing; and three the pass must refuse, since the old
+version is read after the write: its first element, in the rest of a `let`,
+and its length and a push onto it on the path that wrote.
+
 -}
 results : Array { name : String, value : String }
 results =
@@ -40,6 +56,23 @@ results =
     , { name = "start again from a literal every other time round", value = both (restartOften 0 300000 []) [ 299998, 299998 ] }
     , { name = "Dict.foldl growing an array", value = both (Dict.foldl (\k v acc -> Array.pushLast (k + v) acc) [] squares) (Array.map (\k -> k + k * k) (Array.range 0 999)) }
     , { name = "one Array handed to two loops", value = shared }
+    , { name = "Result.map over the version", value = bothR (mapped (Array.range 1 2000)) (mappedKept 0 2000 (Ok [])) }
+    , { name = "a when, and Result.map of another Result", value = bothR (checked (Array.range 1 2000)) (checkedKept (Array.range 1 2000)) }
+    , { name = "a when, and an Err part way", value = bothR (checked (Array.range (0 - 1000) 1000)) (checkedKept (Array.range (0 - 1000) 1000)) }
+    , { name = "Result.andThen", value = bothR (chained 0 2000 (Ok [])) (chainedKept 0 2000 (Ok [])) }
+    , { name = "a loop that matches and builds Ok", value = bothR (matching 0 2000 (Ok [ 5 ])) (matchingKept 0 2000 (Ok [ 5 ])) }
+    , { name = "Maybe.map over a record's field", value = bothM (justs 0 2500 (Just { count = 0, out = [] })) (justsKept 0 2500 (Just { count = 0, out = [] })) }
+    , { name = "two Result.maps of one version, the first kept", value = bothR (forkMapped 0 1500 (Ok [])) (forkMappedKept 0 1500 (Ok [])) }
+    , { name = "a when that names the whole version", value = bothR (named 0 2000 (Ok [])) (namedKept 0 2000 (Ok [])) }
+    , { name = "pop, change the last, push it back", value = both (glued 0 3000 []) (gluedKept 0 3000 []) }
+    , { name = "pop and push back a record's field", value = both (gluedField 0 3000 { count = 0, out = [] }).out (gluedFieldKept 0 3000 { count = 0, out = [] }).out }
+    , { name = "pop and push back inside Ok", value = bothR (Result.map .out (gluedOk 0 3000 (Ok { count = 0, out = [] }))) (Result.map .out (gluedOkKept 0 3000 (Ok { count = 0, out = [] }))) }
+    , { name = "pop and push two", value = both (gluedTwo 0 2000 []) (gluedTwoKept 0 2000 []) }
+    , { name = "pop what a push made", value = both (pushPop 0 2000 []) (pushPopKept 0 2000 []) }
+    , { name = "pop, then read the old version's first", value = both (popRead 0 2000 []) (popReadKept 0 2000 []) }
+    , { name = "pop in a let, the old version read after", value = both (popLet 0 2000 []) (popLetKept 0 2000 []) }
+    , { name = "pop, and push onto the old version where nothing was written", value = both (popOld 0 2000 []) (popOldKept 0 2000 []) }
+    , { name = "pop, write, then push onto the old version", value = both (popWrite 0 2000 []) (popWriteKept 0 2000 []) }
     ]
 
 
@@ -47,6 +80,23 @@ both : Array Int -> Array Int -> String
 both a b =
     digest a
         ++ (if digest a == digest b then " (agrees)" else " (DISAGREES: " ++ digest b ++ ")")
+
+
+bothR : Result String (Array Int) -> Result String (Array Int) -> String
+bothR a b =
+    both (Result.withDefault [ -1 ] a) (Result.withDefault [ -1 ] b)
+        ++ (when a is
+                Ok _ ->
+                    ""
+
+                Err e ->
+                    " " ++ e
+           )
+
+
+bothM : Maybe { count : Int, out : Array Int } -> Maybe { count : Int, out : Array Int } -> String
+bothM a b =
+    both (Maybe.withDefault [ -2 ] (Maybe.map .out a)) (Maybe.withDefault [ -2 ] (Maybe.map .out b))
 
 
 digest : Array Int -> String
@@ -295,3 +345,562 @@ shared =
         ++ digest a
         ++ ", b "
         ++ digest b
+
+
+mapped : Array Int -> Result String (Array Int)
+mapped range =
+    Array.foldl (\i acc -> Result.map (\a -> Array.pushLast (next i) a) acc) (Ok []) range
+
+
+mappedKept : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+mappedKept i n acc =
+    if i >= n || keepR acc < 0 then
+        acc
+
+    else
+        mappedKept (i + 1) n (Result.map (\a -> Array.pushLast (next (i + 1)) a) acc)
+
+
+keepR : Result String (Array Int) -> Int
+keepR r =
+    keep (Result.withDefault [] r)
+
+
+check : Int -> Result String Int
+check i =
+    if i == 0 then
+        Err "stopped at 0"
+
+    else
+        Ok (next (md 1009 (i * i)))
+
+
+checked : Array Int -> Result String (Array Int)
+checked items =
+    Array.foldl
+        (\item acc ->
+            when acc is
+                Ok built ->
+                    check item
+                        |> Result.map (\value -> Array.pushLast value built)
+
+                Err e ->
+                    Err e
+        )
+        (Ok [])
+        items
+
+
+checkedKept : Array Int -> Result String (Array Int)
+checkedKept items =
+    Array.foldl
+        (\item acc ->
+            when acc is
+                Ok built ->
+                    if keep built < 0 then
+                        acc
+
+                    else
+                        check item
+                            |> Result.map (\value -> Array.pushLast value built)
+
+                Err e ->
+                    Err e
+        )
+        (Ok [])
+        items
+
+
+chained : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+chained i n acc =
+    if i >= n then
+        acc
+
+    else
+        chained (i + 1)
+            n
+            (acc
+                |> Result.andThen
+                    (\a ->
+                        if Array.length a > 5000 then
+                            Err "too long"
+
+                        else
+                            Ok (a ++ [ next i, i ])
+                    )
+            )
+
+
+chainedKept : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+chainedKept i n acc =
+    if i >= n || keepR acc < 0 then
+        acc
+
+    else
+        chainedKept (i + 1)
+            n
+            (acc
+                |> Result.andThen
+                    (\a ->
+                        if Array.length a > 5000 then
+                            Err "too long"
+
+                        else
+                            Ok (a ++ [ next i, i ])
+                    )
+            )
+
+
+matching : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+matching i n acc =
+    when acc is
+        Err e ->
+            Err e
+
+        Ok a ->
+            if i >= n then
+                Ok a
+
+            else if i == n // 2 then
+                matching (i + 1) n (Ok [ i ])
+
+            else
+                matching (i + 1) n (Ok (Array.pushLast (next (i + Array.length a)) a))
+
+
+matchingKept : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+matchingKept i n acc =
+    when acc is
+        Err e ->
+            Err e
+
+        Ok a ->
+            if i >= n || keep a < 0 then
+                Ok a
+
+            else if i == n // 2 then
+                matchingKept (i + 1) n (Ok [ i ])
+
+            else
+                matchingKept (i + 1) n (Ok (Array.pushLast (next (i + Array.length a)) a))
+
+
+justs : Int -> Int -> Maybe { count : Int, out : Array Int } -> Maybe { count : Int, out : Array Int }
+justs i n acc =
+    if i >= n then
+        acc
+
+    else
+        justs (i + 1) n (Maybe.map (\r -> { r | count = r.count + 1, out = Array.pushLast (next (i + r.count)) r.out }) acc)
+
+
+justsKept : Int -> Int -> Maybe { count : Int, out : Array Int } -> Maybe { count : Int, out : Array Int }
+justsKept i n acc =
+    if i >= n || keep (Maybe.withDefault [] (Maybe.map .out acc)) < 0 then
+        acc
+
+    else
+        justsKept (i + 1) n (Maybe.map (\r -> { r | count = r.count + 1, out = Array.pushLast (next (i + r.count)) r.out }) acc)
+
+
+{-| As `forkFirst`: `a` is evaluated before `b`, and `b`'s write must copy. -}
+forkMapped : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+forkMapped i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            a =
+                Result.map (Array.pushLast (next i)) acc
+
+            b =
+                Result.map (Array.pushLast (i * 5)) acc
+        in
+        forkMapped (i + 1) n (if md 2 i == 0 then b else a)
+
+
+forkMappedKept : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+forkMappedKept i n acc =
+    if i >= n || keepR acc < 0 then
+        acc
+
+    else if md 2 i == 0 then
+        forkMappedKept (i + 1) n (Result.map (Array.pushLast (i * 5)) acc)
+
+    else
+        forkMappedKept (i + 1) n (Result.map (Array.pushLast (next i)) acc)
+
+
+named : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+named i n acc =
+    if i >= n then
+        acc
+
+    else
+        when acc is
+            Ok a ->
+                named (i + 1) n (Ok (Array.pushLast (next i) a))
+
+            other ->
+                other
+
+
+namedKept : Int -> Int -> Result String (Array Int) -> Result String (Array Int)
+namedKept i n acc =
+    if i >= n || keepR acc < 0 then
+        acc
+
+    else
+        when acc is
+            Ok a ->
+                namedKept (i + 1) n (Ok (Array.pushLast (next i) a))
+
+            other ->
+                other
+
+
+glueStep : Int -> Array Int -> Array Int
+glueStep i acc =
+    if md 3 i == 0 then
+        Array.pushLast i acc
+
+    else
+        when Array.popLast acc is
+            Just { last, initial } ->
+                Array.pushLast (md 1000003 (last * 7 + i)) initial
+
+            Nothing ->
+                [ i ]
+
+
+glued : Int -> Int -> Array Int -> Array Int
+glued i n acc =
+    if i >= n then
+        acc
+
+    else if md 3 i == 0 then
+        glued (i + 1) n (Array.pushLast i acc)
+
+    else
+        glued (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    Array.pushLast (md 1000003 (last * 7 + i)) initial
+
+                Nothing ->
+                    [ i ]
+            )
+
+
+gluedKept : Int -> Int -> Array Int -> Array Int
+gluedKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        gluedKept (i + 1) n (glueStep i acc)
+
+
+gluedField : Int -> Int -> { count : Int, out : Array Int } -> { count : Int, out : Array Int }
+gluedField i n acc =
+    if i >= n then
+        acc
+
+    else if md 3 i == 0 then
+        gluedField (i + 1) n { acc | out = Array.pushLast i acc.out }
+
+    else
+        gluedField (i + 1)
+            n
+            (when Array.popLast acc.out is
+                Just { last, initial } ->
+                    { acc | count = acc.count + 1, out = Array.pushLast (md 1000003 (last * 7 + i + acc.count)) initial }
+
+                Nothing ->
+                    { acc | out = [ i ] }
+            )
+
+
+gluedFieldKept : Int -> Int -> { count : Int, out : Array Int } -> { count : Int, out : Array Int }
+gluedFieldKept i n acc =
+    if i >= n || keep acc.out < 0 then
+        acc
+
+    else if md 3 i == 0 then
+        gluedFieldKept (i + 1) n { acc | out = Array.pushLast i acc.out }
+
+    else
+        when Array.popLast acc.out is
+            Just { last, initial } ->
+                gluedFieldKept (i + 1) n { acc | count = acc.count + 1, out = Array.pushLast (md 1000003 (last * 7 + i + acc.count)) initial }
+
+            Nothing ->
+                gluedFieldKept (i + 1) n { acc | out = [ i ] }
+
+
+gluedOk : Int -> Int -> Result String { count : Int, out : Array Int } -> Result String { count : Int, out : Array Int }
+gluedOk i n acc =
+    if i >= n then
+        acc
+
+    else
+        gluedOk (i + 1)
+            n
+            (acc
+                |> Result.andThen
+                    (\r ->
+                        if md 3 i == 0 then
+                            Ok { r | out = Array.pushLast i r.out }
+
+                        else
+                            when Array.popLast r.out is
+                                Just { last, initial } ->
+                                    Ok { count = r.count + 1, out = Array.pushLast (md 1000003 (last * 7 + i)) initial }
+
+                                Nothing ->
+                                    Err "nothing to glue onto"
+                    )
+            )
+
+
+gluedOkKept : Int -> Int -> Result String { count : Int, out : Array Int } -> Result String { count : Int, out : Array Int }
+gluedOkKept i n acc =
+    if i >= n || keep (Result.withDefault [] (Result.map .out acc)) < 0 then
+        acc
+
+    else
+        gluedOkKept (i + 1)
+            n
+            (acc
+                |> Result.andThen
+                    (\r ->
+                        if md 3 i == 0 then
+                            Ok { r | out = Array.pushLast i r.out }
+
+                        else
+                            when Array.popLast r.out is
+                                Just { last, initial } ->
+                                    Ok { count = r.count + 1, out = Array.pushLast (md 1000003 (last * 7 + i)) initial }
+
+                                Nothing ->
+                                    Err "nothing to glue onto"
+                    )
+            )
+
+
+gluedTwo : Int -> Int -> Array Int -> Array Int
+gluedTwo i n acc =
+    if i >= n then
+        acc
+
+    else
+        gluedTwo (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    initial ++ [ md 1000003 (last + i), i ]
+
+                Nothing ->
+                    [ i ]
+            )
+
+
+gluedTwoKept : Int -> Int -> Array Int -> Array Int
+gluedTwoKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        when Array.popLast acc is
+            Just { last, initial } ->
+                gluedTwoKept (i + 1) n (initial ++ [ md 1000003 (last + i), i ])
+
+            Nothing ->
+                gluedTwoKept (i + 1) n [ i ]
+
+
+pushPop : Int -> Int -> Array Int -> Array Int
+pushPop i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            grown =
+                Array.pushLast (next i) acc
+        in
+        pushPop (i + 1)
+            n
+            (when Array.popLast grown is
+                Just { last, initial } ->
+                    if md 2 i == 0 then
+                        Array.pushLast (last + Array.length acc) initial
+
+                    else
+                        Array.pushLast last (Array.pushLast i initial)
+
+                Nothing ->
+                    []
+            )
+
+
+pushPopKept : Int -> Int -> Array Int -> Array Int
+pushPopKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else if md 2 i == 0 then
+        pushPopKept (i + 1) n (Array.pushLast (next i + Array.length acc) acc)
+
+    else
+        pushPopKept (i + 1) n (Array.pushLast (next i) (Array.pushLast i acc))
+
+
+popRead : Int -> Int -> Array Int -> Array Int
+popRead i n acc =
+    if i >= n then
+        acc
+
+    else
+        popRead (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    Array.pushLast (md 1000003 (last + Maybe.withDefault 0 (Array.first acc))) initial
+
+                Nothing ->
+                    [ i, i ]
+            )
+
+
+popReadKept : Int -> Int -> Array Int -> Array Int
+popReadKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        when Array.popLast acc is
+            Just { last, initial } ->
+                popReadKept (i + 1) n (Array.pushLast (md 1000003 (last + Maybe.withDefault 0 (Array.first acc))) initial)
+
+            Nothing ->
+                popReadKept (i + 1) n [ i, i ]
+
+
+popLet : Int -> Int -> Array Int -> Array Int
+popLet i n acc =
+    if i >= n then
+        acc
+
+    else
+        let
+            glue =
+                when Array.popLast acc is
+                    Just { last, initial } ->
+                        Array.pushLast (last + i) initial
+
+                    Nothing ->
+                        [ i ]
+        in
+        popLet (i + 1) n (if md 2 i == 0 then glue else Array.pushLast i acc)
+
+
+popLetKept : Int -> Int -> Array Int -> Array Int
+popLetKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else if md 2 i == 0 then
+        when Array.popLast acc is
+            Just { last, initial } ->
+                popLetKept (i + 1) n (Array.pushLast (last + i) initial)
+
+            Nothing ->
+                popLetKept (i + 1) n [ i ]
+
+    else
+        popLetKept (i + 1) n (Array.pushLast i acc)
+
+
+popOld : Int -> Int -> Array Int -> Array Int
+popOld i n acc =
+    if i >= n then
+        acc
+
+    else
+        popOld (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    if md 2 last == 0 then
+                        Array.pushLast (last + 1) initial
+
+                    else
+                        Array.pushLast (last + i) acc
+
+                Nothing ->
+                    [ i ]
+            )
+
+
+popOldKept : Int -> Int -> Array Int -> Array Int
+popOldKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        when Array.popLast acc is
+            Just { last, initial } ->
+                if md 2 last == 0 then
+                    popOldKept (i + 1) n (Array.pushLast (last + 1) initial)
+
+                else
+                    popOldKept (i + 1) n (Array.pushLast (last + i) acc)
+
+            Nothing ->
+                popOldKept (i + 1) n [ i ]
+
+
+popWrite : Int -> Int -> Array Int -> Array Int
+popWrite i n acc =
+    if i >= n then
+        acc
+
+    else
+        popWrite (i + 1)
+            n
+            (when Array.popLast acc is
+                Just { last, initial } ->
+                    let
+                        written =
+                            Array.pushLast (last + 1) initial
+                    in
+                    if md 3 i == 0 then
+                        Array.pushLast (Array.length written) acc
+
+                    else
+                        written
+
+                Nothing ->
+                    [ i ]
+            )
+
+
+popWriteKept : Int -> Int -> Array Int -> Array Int
+popWriteKept i n acc =
+    if i >= n || keep acc < 0 then
+        acc
+
+    else
+        when Array.popLast acc is
+            Just { last, initial } ->
+                if md 3 i == 0 then
+                    popWriteKept (i + 1) n (Array.pushLast (Array.length acc) acc)
+
+                else
+                    popWriteKept (i + 1) n (Array.pushLast (last + 1) initial)
+
+            Nothing ->
+                popWriteKept (i + 1) n [ i ]

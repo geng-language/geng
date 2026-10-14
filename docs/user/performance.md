@@ -126,12 +126,13 @@ item acc))` in two alternatives pushes onto `acc` twice whichever matches
 (see "A parser that builds an array", below).
 
 **Pop and push again** is the other case. `Array.popLast acc` answers a view
-that ends before the buffer's written part does, so the push after it
-copies: a loop that takes the last element off, changes it and puts it back
-copies at every step.
+that ends before the buffer's written part does, so a push onto it copies.
+One form of it the compiler rewrites, on every target: a `when` on
+`Array.popLast` whose `Just` branch pushes onto `initial`. The push is then a
+write of the last slot, in place ([`m3-pushlast.md` §PL17]):
 
 ```gren
--- Glue each comment to the line before it. Quadratic.
+-- Glue each comment to the line before it. Linear: rewritten.
 step line acc =
     when Array.popLast acc is
         Just { last, initial } ->
@@ -145,8 +146,17 @@ step line acc =
             [ line ]
 ```
 
-Keep the element under construction out of the array — carry it beside the
-array in the accumulator, and push it once it is finished:
+The write changes a slot `acc` still holds, so the rewrite needs one thing
+the rest of this section does not: nothing after a push onto `initial`, and
+nothing after the `when`, may read `acc`, except its `Array.length` (or, for
+a record, its other fields). The `else` branch above may use `acc`, because
+it never pushes onto `initial`. Where that does not hold, the loop is not
+rewritten and copies at each step.
+
+Nor is a loop that drops the last element in one step and pushes in the
+next. For either, keep the element under construction out of the array
+— carry it beside the array in the accumulator, and push it once it is
+finished:
 
 ```gren
 step line acc =
@@ -157,9 +167,9 @@ step line acc =
         { done = Array.pushLast acc.current acc.done, current = line }
 ```
 
-These two shapes cost about what they cost before the slice natively, and
-on node up to three times as much below 16,000 elements (0.68 s against
-0.18–0.24 at 16,000; [`m3-pushlast.md` §PL15]).
+Where they are not rewritten, these shapes cost about what they cost before
+the slice natively, and on node up to three times as much below 16,000
+elements (0.68 s against 0.18–0.24 at 16,000; [`m3-pushlast.md` §PL15]).
 
 **What a slice costs.**
 
@@ -200,7 +210,8 @@ function answers that same type. Inside it, that array may only be
   `Array.append [ x ] acc` or `Array.prepend acc [ x ]` (what is added has to
   be an array literal, unless it is `pushLast`'s one element);
 - read by `Array.length`;
-- handed back to the loop in its own place, or answered.
+- handed back to the loop in its own place, or answered;
+- popped and pushed back, as in the glue loop above.
 
 For a record, its other fields may be read and changed freely, and the
 record rebuilt or updated with the grown array in its field:
@@ -211,16 +222,39 @@ step n acc =
     { total = acc.total + n, out = Array.pushLast (acc.total + n) acc.out }
 ```
 
+The array, or the record, may also be inside `Ok` or `Just`, when the loop
+answers that same `Result` or `Maybe`. Then the loop may match it with a
+`when`, build `Ok` of a growth, or hand it to `Result.map` or
+`Result.andThen` (or `Maybe`'s):
+
+```gren
+-- Taken: the array inside the Result, grown through Result.map.
+collect : Array Int -> Result String (Array Int)
+collect items =
+    Array.foldl
+        (\item acc ->
+            when acc is
+                Ok built ->
+                    check item
+                        |> Result.map (\value -> Array.pushLast value built)
+
+                Err e ->
+                    Err e
+        )
+        (Ok [])
+        items
+```
+
 **The loops it does not take**, each still quadratic on the BEAM:
 
 | the loop | why | instead |
 |---|---|---|
 | the array is handed to a function each step: `Array.pushLast (f acc) acc`, `Array.get i acc`, a `when` on it | the pass cannot see what the function does with it | read what you need into the accumulator beside the array; or a `Builder` |
-| the array is inside `Ok` or `Just`: `Result.map (Array.pushLast x) acc` | not yet built (rule C) | `Array.Builder`, or carry the error beside the array |
+| the step is a function of its own that answers `Result.map (Array.pushLast x) acc`, called by a fold or a helper such as a `resultFoldl` | the pass does not look inside the functions a loop calls | have the step answer only what it adds, and collect it once ("A step that only adds to the end", below) |
 | a loop defined in a `let` | the pass looks at top-level functions | make the loop a top-level function |
 | `String.foldl` | it is not one of the folds the compiler copies | `String.toArray` and an `Array` fold, or a `Builder` |
 | `Array.pushFirst`, or `[ x ] ++ acc` | a front push is not a growth at the end | push at the end and `Array.reverse` once |
-| `popLast` then a push | as on native and JavaScript, and more so | carry the last element beside the array, as above |
+| `popLast` then a push in a form other than the glue loop above | as on native and JavaScript | carry the last element beside the array, as above |
 | a lambda that captures the array | a version in a closure may be read later | pass it as an argument |
 | a `Parser.loop` step | the step is a closure `core`'s parser calls | a `Builder`, with the push behind the token that ends the step |
 
@@ -317,9 +351,9 @@ folderInsertField field acc =
 insertField : Field -> Result String Node
 ```
 
-This is the shape the BEAM's pass does not take — the array is inside a
-`Result` — and natively and on JavaScript it is linear only because each
-version is pushed onto once. `geng fmt` has two collectors for steps that can
+This is a shape the BEAM's pass does not take — the push is in a function
+the loop calls, not in the loop — and natively and on JavaScript it is linear
+only because each version is pushed onto once. `geng fmt` has two collectors for steps that can
 fail: one for a step that adds one node, and one for a step that adds an
 array of them, which goes into a `Builder` with `Builder.append`. Moving
 fifteen of the formatter's folds onto them took a call of 64,000 arguments on
@@ -622,6 +656,7 @@ one of them was wrong until it was.
 [`m3-pushlast.md` §PL2, §PL15]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL15]: ../m3-pushlast.md
 [`m3-pushlast.md` §PL16]: ../m3-pushlast.md
+[`m3-pushlast.md` §PL17]: ../m3-pushlast.md
 [`m3-sweep.md` §SW33]: ../m3-sweep.md
 [`m3-sweep.md` §SW34]: ../m3-sweep.md
 [`m3-sweep.md` §SW35]: ../m3-sweep.md
