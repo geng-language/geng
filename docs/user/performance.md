@@ -1,6 +1,7 @@
 # Keeping Geng programs linear
 
-*First draft, 2026-10-11. For people writing Geng. The examples are real ones,
+*First draft, 2026-10-11; section 1 rewritten 2026-10-13, when `Array`
+became a slice natively and on JavaScript. For people writing Geng. The examples are real ones,
 from `geng fmt`'s formatter (`gilramir/gren-format-lib`) and from the Geng
 compiler, and every number in this document was measured; the design documents
 named in brackets say how.*
@@ -14,8 +15,10 @@ mistakes, what they cost, and what to write instead.
 
 The short version:
 
-1. Do not grow an `Array` one element at a time. Build it whole, or use
-   `Array.Builder`.
+1. Growing an `Array` one element at a time is linear natively and on
+   JavaScript as long as no array is extended twice, and quadratic on the
+   BEAM unless the compiler rewrote the loop. Build it whole, or use
+   `Array.Builder`, to be linear everywhere.
 2. Every binding in a `let` is computed, whether it is used or not.
 3. Do not look at everything before an item, for every item.
 4. Do not recompute a summary of a whole collection after changing one part
@@ -32,15 +35,33 @@ difference.
 Then profile it. On the JavaScript target, `node --cpu-prof` writes a profile
 any Chromium-based browser's dev tools can open. The signature of the first
 mistake below is unmistakable: `Array.pushLast`, `Array.pushFirst` or
-`Array.append` near the top, called from a function named like `foldlHelp`, and
-a large share of the time in the garbage collector.
+`Array.append` near the top (natively and on JavaScript, the helper
+`_Arr_append`), called from a function named like `foldlHelp`, and a large
+share of the time in the garbage collector.
 
 ## 1. Growing an array one element at a time
 
-`Array` is immutable, so `Array.pushLast x array` makes a new array: it copies
-every element of the old one and adds `x`. In a fold, that copy happens once
-per element, and building an array of `n` elements copies about `n * n / 2`
-of them.
+`Array` is immutable: `Array.pushLast x array` answers a new array, and
+`array` is unchanged. What that costs depends on the target, and this is the
+place where Geng's targets differ most.
+
+| target | what an `Array` is | a push in a loop |
+|---|---|---|
+| native | a slice: a view over a buffer that can have room past its end | linear, if each version is pushed onto once |
+| JavaScript | a JS array, or a slice over one | linear, if each version is pushed onto once |
+| BEAM | an Erlang tuple | a copy of the whole array, unless the compiler rewrote the loop |
+
+`Array.Builder` is linear on all three, and it is the only way of growing an
+array that is.
+
+### Native and JavaScript: a slice
+
+An array made whole — a literal, `Array.map`, `Builder.toArray`,
+`Array.set` — has exactly its elements. The first push onto it copies them
+into a buffer with room for about as many again, and answers a view of the
+buffer. The buffer remembers how far it has been written, and a later push
+writes in place when the array it is given **ends where the buffer's written
+part ends**. Otherwise it copies, as the first push did.
 
 ```gren
 squares : Array Int -> Array Int
@@ -48,19 +69,172 @@ squares numbers =
     Array.foldl (\n acc -> Array.pushLast (n * n) acc) [] numbers
 ```
 
-Building 20,000,000 elements in arrays of 10,000, each array built by a fold
-like this one ([`m3-array.md` §AR6]):
+Each step pushes onto the array the step before answered, which ends where
+the buffer does, so all but a logarithm's worth of the pushes write in
+place. 1,024,000 pushes take 0.06 s natively and 0.13 s on node, about what
+an `Array.Builder` takes. Before `Array` became a slice they were quadratic:
+256,000 took 7.6 s natively, and two minutes on node ([`m3-pushlast.md`
+§PL2, §PL15]).
 
-| | `Array.pushLast` | `Array.Builder` |
-|---|---:|---:|
-| native | 59.0 s | 0.28 s |
-| node | 41.0 s | 0.31 s |
+Nothing can see the change. `acc` is still there with its own length, and
+an older version of the array never sees an element pushed after it was
+made: the rule only writes past the end of every version that exists.
 
-At ten elements a push costs three times a builder's on node; at a thousand it
-costs sixteen times; at ten thousand, 130 times.
+The same rule covers the other ways of growing:
 
-**What to write instead.** If each element depends only on the input element,
-the result is a whole-array operation, and those are linear:
+- `Array.pushFirst x acc` writes in place at the buffer's front, so a loop
+  that prepends is linear as well.
+- `a ++ b`, `Array.append` and `Array.prepend` write `b` past `a`'s end when
+  `a` ends where its buffer's written part ends, or `a` before `b`'s start
+  when `b` starts at its buffer's front. `acc ++ [ x ]` in a loop is a push.
+- `Array.slice`, `takeFirst`, `takeLast`, `dropFirst`, `dropLast`,
+  `popFirst` and `popLast` answer a view without copying, so a loop that
+  walks an array by `popFirst` is linear too.
+
+**What is still quadratic: extending one version twice.** Only the first
+push onto a version can write past its end; a second push onto the same
+version finds the room taken and copies. So a loop is quadratic, on these
+targets as on the BEAM, when each step makes two arrays from one and keeps
+the wrong one:
+
+```gren
+-- Each step pushes onto acc twice and keeps one. Quadratic.
+step x acc =
+    let
+        withX =
+            Array.pushLast x acc
+
+        withMarker =
+            Array.pushLast marker acc
+    in
+    if isMarked x then withMarker else withX
+```
+
+Which of the two pushes claims the room is not the one written first:
+the compiler orders a `let`'s bindings by what they depend on, and then by
+name. Renaming a binding can change whether the loop is linear. Write the
+step so that it decides first and pushes once:
+
+```gren
+step x acc =
+    Array.pushLast (if isMarked x then marker else x) acc
+```
+
+A parser's `oneOf` is the common place for this: each alternative is built
+before the parser runs, so a `Parser.succeed (Parser.Loop (Array.pushLast
+item acc))` in two alternatives pushes onto `acc` twice whichever matches
+(see "A parser that builds an array", below).
+
+**Pop and push again** is the other case. `Array.popLast acc` answers a view
+that ends before the buffer's written part does, so the push after it
+copies: a loop that takes the last element off, changes it and puts it back
+copies at every step.
+
+```gren
+-- Glue each comment to the line before it. Quadratic.
+step line acc =
+    when Array.popLast acc is
+        Just { last, initial } ->
+            if isComment line then
+                Array.pushLast (last ++ line) initial
+
+            else
+                Array.pushLast line acc
+
+        Nothing ->
+            [ line ]
+```
+
+Keep the element under construction out of the array — carry it beside the
+array in the accumulator, and push it once it is finished:
+
+```gren
+step line acc =
+    if isComment line then
+        { acc | current = acc.current ++ line }
+
+    else
+        { done = Array.pushLast acc.current acc.done, current = line }
+```
+
+These two shapes cost about what they cost before the slice natively, and
+on node up to three times as much below 16,000 elements (0.68 s against
+0.18–0.24 at 16,000; [`m3-pushlast.md` §PL15]).
+
+**What a slice costs.**
+
+- **Memory.** A buffer grown by pushing has up to as much room again as it
+  has elements, until it is collected.
+- **A view keeps its whole buffer alive.** Three elements sliced off a
+  million keep the million in memory while the three are. Geng copies
+  instead of making a view when the view would hold less than a quarter of
+  the buffer, or only a few elements, so a view keeps at most about four
+  times what it holds alive. That copy is also what keeps a `dropFirst`
+  walk linear: the copies shrink by a quarter each time.
+- **`Array.set`, `insert` and `remove` copy**, as before. A slot inside an
+  array may be read by another version, so a slice cannot write there. A
+  loop that sets elements one at a time is quadratic on every target; build
+  the result with `Array.map`, `Array.indexedMap` or a `Builder` instead.
+
+### The BEAM: a tuple, and a pass
+
+On the BEAM an `Array` is a tuple, which cannot be written after it is made,
+so every push, slice and `set` copies the array. 64,000 pushes take about
+13 s, and 256,000 do not finish in two minutes ([`m3-pushlast.md` §PL2]).
+
+The compiler covers the commonest shape for you. A pass, `arraytr`, finds a
+loop that only appends to an array and rewrites it to grow an
+`Array.Builder` instead ([`m3-pushlast.md` §PL16]); the loops it takes grow
+1,024,000 elements in 0.5–0.6 s, what a `Builder` written by hand takes. It
+is an optimisation, not a promise: a loop it does not take gives the same
+answer and stays quadratic, and nothing tells you which happened. So on the
+BEAM, either write the loop in a shape the pass takes, or use a `Builder`.
+
+**The loops it takes.** A top-level function that calls itself — or one of
+`Array.foldl`, `Array.foldr`, `Array.indexedFoldl`, `Array.indexedFoldr`,
+`Dict.foldl` and `Dict.foldr`, given a lambda or a function — where one
+parameter is an `Array`, or a record with an `Array` field, and the
+function answers that same type. Inside it, that array may only be
+
+- grown at the end: `Array.pushLast x acc`, `acc ++ [ x, y ]`,
+  `Array.append [ x ] acc` or `Array.prepend acc [ x ]` (what is added has to
+  be an array literal, unless it is `pushLast`'s one element);
+- read by `Array.length`;
+- handed back to the loop in its own place, or answered.
+
+For a record, its other fields may be read and changed freely, and the
+record rebuilt or updated with the grown array in its field:
+
+```gren
+-- Taken: the loop answers its own record, and out is only pushed onto.
+step n acc =
+    { total = acc.total + n, out = Array.pushLast (acc.total + n) acc.out }
+```
+
+**The loops it does not take**, each still quadratic on the BEAM:
+
+| the loop | why | instead |
+|---|---|---|
+| the array is handed to a function each step: `Array.pushLast (f acc) acc`, `Array.get i acc`, a `when` on it | the pass cannot see what the function does with it | read what you need into the accumulator beside the array; or a `Builder` |
+| the array is inside `Ok` or `Just`: `Result.map (Array.pushLast x) acc` | not yet built (rule C) | `Array.Builder`, or carry the error beside the array |
+| a loop defined in a `let` | the pass looks at top-level functions | make the loop a top-level function |
+| `String.foldl` | it is not one of the folds the compiler copies | `String.toArray` and an `Array` fold, or a `Builder` |
+| `Array.pushFirst`, or `[ x ] ++ acc` | a front push is not a growth at the end | push at the end and `Array.reverse` once |
+| `popLast` then a push | as on native and JavaScript, and more so | carry the last element beside the array, as above |
+| a lambda that captures the array | a version in a closure may be read later | pass it as an argument |
+| a `Parser.loop` step | the step is a closure `core`'s parser calls | a `Builder`, with the push behind the token that ends the step |
+
+**Walking an array** by `popFirst` or `dropFirst 1` copies the rest at each
+step on the BEAM, where natively and on JavaScript it is a view. Walk by
+index with `Array.get`, or fold.
+
+### What to write, on any target
+
+If code is meant to run on every target, or you want it linear whatever the
+compiler does, the advice is what it was before `Array` became a slice.
+
+**A whole-array function**, when each element depends only on the input
+element:
 
 ```gren
 squares numbers =
@@ -70,10 +244,10 @@ squares numbers =
 `Array.map`, `Array.indexedMap`, `Array.map2`, `Array.keepIf`,
 `Array.mapAndKeepJust` (map and drop the `Nothing`s), `Array.flatten`,
 `Array.slice`, `Array.takeFirst` and `Array.dropFirst` each go over the array
-once.
+once, on every target.
 
-If the loop really is sequential — each step depends on what came before —
-build into an `Array.Builder` and turn it into an `Array` once, at the end:
+**An `Array.Builder`**, when the loop really is sequential — each step
+depends on what came before:
 
 ```gren
 import Array.Builder as Builder
@@ -91,49 +265,41 @@ runningTotals numbers =
         |> Builder.toArray
 ```
 
-A `Builder` is fast because it is changed in place, so **use each one once**:
-pass it on to the next step and do not read the old one again. Code that keeps
-an old builder and pushes onto it a second time still gives the right answer,
-but that push copies, and nothing warns you. `Builder.empty`'s `Int` is a hint
-of the final length; it is not a limit.
+A `Builder` is changed in place, so **use each one once**: pass it on to the
+next step and do not read the old one again. Code that keeps an old builder
+and pushes onto it a second time still gives the right answer, but that push
+copies, and nothing warns you. `Builder.empty`'s `Int` is a hint of the final
+length; it is not a limit.
 
-The same mistake comes in other spellings, and all of them were in `geng fmt`:
-
-- `acc ++ [ x ]`, or `acc ++ more`, in a fold. Same cost as `pushLast`;
-  `Builder.append more acc` is the builder's version.
-- `Array.pushFirst x acc` in an `Array.foldr`. The trailing-comment pass split
-  a node's children this way, and with 64,000 children it was a quarter of the
-  run. A search and two slices replaced it:
-
-  ```gren
-  trailingStart =
-      when Array.findLast (\c -> not (isCommentNode c)) children is
-          Just found ->
-              found.index + 1
-
-          Nothing ->
-              0
-
-  front =
-      Array.takeFirst trailingStart children
-
-  trailing =
-      Array.dropFirst trailingStart children
-  ```
-
-- A loop that takes `Array.popFirst` of what is left, or `Array.dropFirst 1`,
-  at every step. Each step copies the rest. Walk by index with `Array.get`
-  instead; that took 141 MB of allocation out of `geng fmt`
-  ([`m3-array.md` §AR5]).
-
-**Examples from `geng fmt`.** A chain of 64,000 `+` operators, one a line, took
+**Examples from `geng fmt`.** These were measured before `Array` was a slice,
+when a push copied on every target, as it still does on the BEAM outside the
+loops `arraytr` takes. A chain of 64,000 `+` operators, one a line, took
 28.0 s to format once. Three folds pushed onto an array: the precedence groups
 of the chain, once while reading it and once while laying it out, and the
-trailing-comment split above. With a `Builder` in the first two and slices in
-the third it takes 2.4 s. A chain of 32,000 terms on one line took 4.9 s, from
-two more such folds in laying it out on one row; it takes 1.3 s. A `let` of
-16,000 definitions took 7.5 s, 41% of it in pushing each finished output row
-onto an array; with a `Builder` it takes 3.8 s ([`m3-sweep.md` §SW35, §SW36]).
+trailing-comment split below. With a `Builder` in the first two and slices in
+the third it took 2.4 s. A `let` of 16,000 definitions took 7.5 s, 41% of it
+in pushing each finished output row onto an array; with a `Builder` it took
+3.8 s ([`m3-sweep.md` §SW35, §SW36]).
+
+The trailing-comment split pushed onto the front of an array in an
+`Array.foldr`. A search and two slices replaced it, which is linear on every
+target:
+
+```gren
+trailingStart =
+    when Array.findLast (\c -> not (isCommentNode c)) children is
+        Just found ->
+            found.index + 1
+
+        Nothing ->
+            0
+
+front =
+    Array.takeFirst trailingStart children
+
+trailing =
+    Array.dropFirst trailingStart children
+```
 
 **A step that only adds to the end.** Many folds take each input item and push
 what it becomes, and nothing else: the step never reads the accumulator. Then
@@ -141,7 +307,7 @@ the step does not need the accumulator at all. Write a function from one item
 to what it adds, and let one function do the collecting, once:
 
 ```gren
--- Before: each step is handed every node so far, and copies it.
+-- Before: each step is handed every node so far, and pushes onto it.
 folderInsertField : Field -> Array Node -> Result String (Array Node)
 folderInsertField field acc =
     insertField field
@@ -151,11 +317,14 @@ folderInsertField field acc =
 insertField : Field -> Result String Node
 ```
 
-`geng fmt` has two such collectors, for steps that can fail: one for a step that
-adds one node, and one for a step that adds an array of them, which goes into a
-`Builder` with `Builder.append`. Moving fifteen of the formatter's folds onto
-them took a call of 64,000 arguments on one line from 72 s to 3.7 s, and a
-record of 64,000 fields from 24 s to 6.6 s ([`m3-sweep.md` §SW37]).
+This is the shape the BEAM's pass does not take — the array is inside a
+`Result` — and natively and on JavaScript it is linear only because each
+version is pushed onto once. `geng fmt` has two collectors for steps that can
+fail: one for a step that adds one node, and one for a step that adds an
+array of them, which goes into a `Builder` with `Builder.append`. Moving
+fifteen of the formatter's folds onto them took a call of 64,000 arguments on
+one line from 72 s to 3.7 s, and a record of 64,000 fields from 24 s to
+6.6 s, when every push copied ([`m3-sweep.md` §SW37]).
 
 **Linear is not the end of it.** The first version of the one-node collector
 made three passes: `Array.map` of the step over the input, `Array.findFirst` for
@@ -165,13 +334,23 @@ quadratic fold had taken 3.9 s and 400 MB. One `Array.foldl` into a `Builder`
 sized to the input takes 3.8 s and 383 MB. Measure a rewrite against what it
 replaces, at the sizes that matter, and not only for its growth.
 
-**A parser that builds an array.** The same rules hold inside a
-`Parser.loop`, with one more catch: the parser's combinators are values,
-built before they run. `Parser.succeed (Parser.Done (Builder.toArray b))`
-converts the builder when the `oneOf` holding it is *built*, on every pass of
-the loop, not when that branch matches, and the next push then has to copy the
-builder. Measured on 40,000 declarations: 9.7 s written that way, 0.9 s with
-the conversion behind the token that ends the loop ([`m3-array.md` D594]).
+**A parser that builds an array.** Inside a `Parser.loop` there is one more
+catch: the parser's combinators are values, built before they run, so
+whatever a `Parser.succeed` is handed is computed when the `oneOf` holding it
+is *built*, on every pass of the loop, not when that branch matches.
+
+- An array pushed in two alternatives is pushed twice per step, which is the
+  forked version above, quadratic on every target. Put each push behind the
+  token that picks its branch: `Parser.chompChar ',' … |> Parser.map (\_ ->
+  Parser.Loop (Array.pushLast item acc))`.
+- `Parser.succeed (Parser.Done (Builder.toArray b))` turns the builder into
+  an array whichever branch matches, and the next push then has to copy the
+  builder. Measured on 40,000 declarations, when a push copied: 9.7 s
+  written that way, 0.9 s with the conversion behind the token that ends the
+  loop ([`m3-array.md` D594]).
+
+On the BEAM a `Parser.loop` step is never rewritten by the pass, so a parser
+that collects into an array there wants a `Builder`.
 
 ## 2. A `let` computes every binding
 
@@ -392,18 +571,32 @@ D586).
 
 ## The same code on different targets
 
-A quadratic costs differently on each target, and not always in the order you
-would guess. Copying a long array is slower natively than on node: an array of
-10,000 32-bit `Int`s is 40 KB, too large for the native collector's young
-generation, so each copy is allocated old and paid for by full collections —
-65% of that run was the collector marking ([`m3-array.md` §AR11]). Measure on
-the target you ship.
+The targets do not even agree on which code is quadratic. Growing an `Array`
+is the large case (section 1): a loop that pushes onto its accumulator is
+linear natively and on JavaScript, where `Array` is a slice, and on the BEAM
+only when the compiler's `arraytr` pass takes the loop; a walk by
+`popFirst` is linear natively and on JavaScript and quadratic on the BEAM.
+Code tested only on one of them can hide a quadratic on another.
+
+Where all three are quadratic, they still pay differently, and not always in
+the order you would guess. Before `Array` was a slice, a pushed loop of
+64,000 took 0.5 s natively, 7.8 s on node and 13 s on the BEAM
+([`m3-pushlast.md` §PL2]); node's time was mostly the kernel, since V8 maps
+every array over 128 KB afresh and each copy faults its pages in. The forked
+shapes of section 1 are still quadratic everywhere, and at 80,000 take 1.6 s
+natively and 32 s on node ([`m3-pushlast.md` §PL15]). Measure on the target
+you ship, at the sizes you expect.
 
 ## A checklist for review
 
 - A fold whose accumulator is an `Array` that grows: `pushLast`, `pushFirst`,
-  `++`. Use a whole-array function or an `Array.Builder`, and use the builder
-  once.
+  `++`. Natively and on JavaScript, check that each step extends one array
+  once, and that nothing pops the last element to push it back. On the BEAM,
+  check that the loop is one `arraytr` takes (section 1), or use an
+  `Array.Builder`. For code that runs on every target, a whole-array function
+  or an `Array.Builder`, used once, is linear everywhere.
+- A walk that takes `popFirst` or `dropFirst 1` of what is left: linear
+  natively and on JavaScript, quadratic on the BEAM. Walk by index.
 - A `let` binding that does real work but is read by only some branches. Make
   it a function of `{}`.
 - Inside a loop over items, a fold, search or slice over the items before or
@@ -423,9 +616,12 @@ inputs before you trust it. Every fix on this page was checked that way, and
 one of them was wrong until it was.
 
 [`m3-array.md` §AR5]: ../m3-array.md
-[`m3-array.md` §AR6]: ../m3-array.md
 [`m3-array.md` §AR11]: ../m3-array.md
 [`m3-array.md` D594]: ../m3-array.md
+[`m3-pushlast.md` §PL2]: ../m3-pushlast.md
+[`m3-pushlast.md` §PL2, §PL15]: ../m3-pushlast.md
+[`m3-pushlast.md` §PL15]: ../m3-pushlast.md
+[`m3-pushlast.md` §PL16]: ../m3-pushlast.md
 [`m3-sweep.md` §SW33]: ../m3-sweep.md
 [`m3-sweep.md` §SW34]: ../m3-sweep.md
 [`m3-sweep.md` §SW35]: ../m3-sweep.md

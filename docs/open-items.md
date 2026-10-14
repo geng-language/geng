@@ -7891,6 +7891,20 @@ platforms as they are by then.
         43.4 s to 20.1 s, and peak RSS from 1.0 to 1.3 GB. Below a gigabyte
         it gains nothing and costs memory, so built programs leave it off
         (D599, `m3-sweep.md` §SW12.4).
+      - *The BEAM:* an `Array` is a tuple, so a push, a slice and a `set`
+        each copy it. A loop that grows an array is linear only where the
+        `arraytr` pass takes it (D697, D706, `m3-pushlast.md` §PL16), and a
+        `popFirst` walk is quadratic, where natively and on JavaScript both
+        are linear (D703, D709): the same source can be linear on two targets
+        and quadratic on the third. `docs/user/performance.md` §1 lists the
+        loops the pass takes and what to write instead.
+      - *Native and JavaScript:* a slice or a pushed array keeps its whole
+        buffer alive, up to four times what it holds (D705) and twice its
+        length while it grows (`m3-pushlast.md` §PL13.1): a leak, not a
+        crash.
+      - *JavaScript:* an `Array` reaches an extern as a JavaScript array only
+        where the extern's type says `Array`; through a type variable it may
+        be a `_Slice` (D711, `ffi.md`).
       - *JavaScript:* `Debug.log` writes on standard error, where stock
         Gren's `console.log` wrote on standard output, as the BEAM and
         native do (D640, `m3-sweep.md` §SW24).
