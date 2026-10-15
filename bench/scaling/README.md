@@ -1,0 +1,27 @@
+# Counting work: step 3's survey
+
+`docs/m3-scaling.md` (D725): what a scaling gate counted in work rather than
+time would measure, and how steady each count is. Nothing here is a gate.
+
+    ./survey.py run [--family F,...] [--probe P,...] [--targets native,node,beam] [--reps 3] [--stop 4.0] [--out F.tsv]
+    ./survey.py compile [--probe P,...] [--reps 3] [--stop 8.0] [--out F.tsv]
+    ./survey.py report F.tsv
+    ./analyze.py native.tsv node.tsv beam.tsv
+
+`run` builds a `kind = "program"` sweep probe the way `bench/sweep/sweep.py`
+does and runs each series at each declared size `--reps` times, in a capped
+scope under `perf stat -e instructions:u`, natively with `GENG_NURSERY_STATS`
+set, until a point is slower than `--stop` seconds. `compile` builds a
+`source` probe's generated program at size 2 (the baseline) and at each size,
+the front end and the passes as the sweep's stages, a native `geng make`, and
+the formatter's two drivers, counting the Haskell binary's bytes allocated
+through a `GENG_BIN` wrapper that runs it with `GHCRTS=-t`. Each repetition
+builds from nothing: the project's `.gren` is removed first. Results go to
+`.harness-work/scaling/` by default.
+
+The native bytes count needs `alloc-count.patch` in the runtime: apply it to
+`packages/c-backend/runtime/geng.c`, run `./harness/native.py --embed`, and
+build the fork. Without it the `allocated` column is empty. With it,
+`canary/nursery-record`'s `d592.patch` does not come back out (§SG8.3).
+
+`results/` holds the survey's own runs, which §SG3–§SG6 are read from.

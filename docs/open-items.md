@@ -6740,6 +6740,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       mismatch. Seven findings, each with its own entry below, and two
       upstream reports waiting for review. It is run on demand and is not a
       gate. D595's gate waits for a second run to measure noise against.*
+      *2026-10-15, D725 (`m3-scaling.md` §SG3): the noise is measured. A
+      time ratio is too noisy for a gate at affordable sizes; §SG9.1 asks
+      whether D595's gate counts instructions and bytes instead.*
 - [x] **Native: the nursery rescans large old objects whole** (§SW12.2 item
       1). A Boehm-allocated pointer array stays on the remembered list, and
       is rescanned in full at every minor, while a pinned element is young;
@@ -7436,6 +7439,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       3. A scaling gate counted in work, not time: each sweep probe and
          ported suite at n and 4n, the native runtime's bytes allocated and
          copied, failing when the ratio is well past 4.
+         *Surveyed 2026-10-15, D725 (`m3-scaling.md`): bytes allocated
+         natively repeat to the byte and instructions to a median 0.13–2.2%,
+         where time spreads 3–5% and up to 85%; at sizes whose largest point
+         takes 0.5 s, one run each, two steps past a bound of 6 flag no
+         linear series of about 890 on three targets and both quadratic
+         canaries, in 2–4 minutes a target. Bytes cannot see a quadratic
+         that allocates nothing (`canary/member-scan`); the suites take no
+         size. Six questions wait on Gilbert (§SG9).*
       4. A `let` binding read by one branch moved into it (pure, so the
          meaning is the same but for where a crash happens), and a warning
          where an `Array` accumulator grows in a loop D656's pass did not
@@ -7448,6 +7459,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 
       *2026-10-14, D721 (`m3-pushlast.md` §PL21): steps 3 and 5 are how a
       user finds a quadratic; there is no report on request.*
+- [ ] **The `pushlast` canary is linear on every target** (`m3-scaling.md`
+      §SG8.1, 2026-10-15): since D703 and D715, `canary/pushlast` grows
+      linearly natively, on node and on the BEAM, and its three
+      `must_flag` rows cannot hold, so `./sweep.py canaries` fails on it.
+      Leaning (§SG9.5): it becomes a control (`must_not_flag`), and
+      `canary/member-scan`, added with the survey, holds a quadratic on
+      every target with `set-union` `acc-first`.
+- [ ] **Four sweep probes' keys are sorted below 132,107** (`m3-scaling.md`
+      §SG8.2, 2026-10-15): `dict-class-key`, `dict-ops`, `set-ops` and
+      `dict-build`'s `random` order take `modBy 16777213 (i * 127)`, which does not wrap below
+      i = 132,107, so their points to 64,000 are over ascending keys and
+      from 256,000 over interleaved ones; `remove-asc` allocates 116 bytes
+      an element at 64,000 and 700 at 256,000. Leaning (§SG9.6): a
+      permutation shuffled at every size, and those probes swept again.
+- [ ] **A native build grows on `nesting` `lambda` and `if-chain` where the
+      front end and the passes do not** (`m3-scaling.md` §SG6, 2026-10-15):
+      the Haskell binary's bytes in a native `geng make` step ×7.5 then
+      ×11.9 on `nesting` `lambda` from 16, and ×9.2 on `if-chain` from
+      1,000, while the same programs' front end and passes stay under ×6.
+      Which of the native target's passes grows was not looked into.
 - [x] **Both Geng backends are quadratic in a string literal's length**
       (§SW30.2 item 7): *done, D648 (§SW31).* `Print.utf8`'s `acc ++ encode …` natively (a
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per

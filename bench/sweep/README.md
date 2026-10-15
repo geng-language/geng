@@ -104,6 +104,7 @@ fails keeps the head and tail of what it printed.
 | `fmt-wide` | the formatter's packages from before D591 and D594: quadratic on both drivers |
 | `fmt-wide-control` | the formatter as it is: linear, native not slower |
 | `partition` | open: the register says `Array.partition` is quadratic, and nobody has measured it |
+| `member-scan` | `Array.member` inside a fold: quadratic on every target, allocating nothing (`m3-scaling.md` §SG4) |
 
 Nothing here is a gate: timing is not a pass or a fail (§NA32.6), and the
 library family alone takes about two and a half hours (§SW12), and the

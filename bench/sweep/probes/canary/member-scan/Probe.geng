@@ -1,0 +1,15 @@
+module Probe exposing (run)
+
+{-| `docs/m3-scaling.md` §SG4: for each of `size` elements, whether it is in
+the array, by `Array.member`, which scans: quadratic, and allocating nothing
+past the array.
+-}
+
+
+run : Array String -> Int -> String
+run _ size =
+    let
+        items =
+            Array.range 1 size
+    in
+    String.fromInt (Array.foldl (\i n -> if Array.member (size + 1 - i) items then n + 1 else n) 0 items)
