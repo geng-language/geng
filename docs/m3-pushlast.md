@@ -1,6 +1,6 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the whole line of inquiry summarized for Gilbert, with what could do a warning's job instead (§PL19, 2026-10-14); a growable `Array` on the BEAM surveyed and prototyped, D714 (§PL20, 2026-10-14); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the whole line of inquiry summarized for Gilbert, with what could do a warning's job instead (§PL19, 2026-10-14); a growable `Array` on the BEAM surveyed and prototyped, D714 (§PL20, 2026-10-14), and landed with Gilbert's answers, D715–D721 (§PL21, the same day); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
@@ -1093,6 +1093,7 @@ Given 2026-10-13: §PL13.6's six leanings, all taken.
 - **D708** (§PL13.6.6): the forked shapes stay quadratic under the slice:
   D699's transient `popLast` covers the pop-then-push loops, and §SW41.7's
   step-4 warning names a version a `let` extends twice.
+  *Amended by D719 (§PL21, 2026-10-14): no warning names one.*
 
 ## PL14 · The slice on JavaScript, built in the backend (D704)
 
@@ -2182,3 +2183,96 @@ other gates were not run: nothing native or JavaScript changed.
    transients are `Builder`s.*
 4. **A view over a tuple**, for the one-off slice. *Leaning: no, until a
    program is found paying for it; register it with the two figures above.*
+
+## PL21 · Landed: the tree on the BEAM, and Gilbert's answers (D715–D721)
+
+*2026-10-14. Gilbert took every leaning of §PL19.5 and §PL20.7 ("I accept
+your leanings"). §PL20's patch landed as it was measured, with `arraytr` out
+of the BEAM's defaults. Figures are from the machine §PL1 names, with the
+fork at the commit this section lands with.*
+
+### PL21.1 · The decisions
+
+- **D715** (§PL20.7.1): on the BEAM an `Array` is a tuple, or, once it is at
+  least `geng_limits:arr_tree_from()` long (64, or one more than the longest
+  array pattern in the program) and has been grown, sliced or set, the
+  persistent 32-way tree of §PL20.2. `beam-tree.patch` landed unchanged;
+  `array-slice` gains the BEAM as a target (`array-retain` does not, §PL21.2),
+  and `interop/process-remote` drops its `dialyzer` line (§PL20.5). D706's
+  clause is spent.
+- **D716** (§PL20.7.2): `arraytr` leaves the BEAM's defaults, which now run no
+  `Array` pass; `Core.Pass` keeps it, `GENG_CORE_PASSES` names it, and
+  `corpus/accept/array-transient` and `geng-hs-arraytr` hold it on node.
+  Natively and on JavaScript `arraypop` stays (D713).
+- **D717** (§PL20.7.3): `Builder`, C7's transient, becomes the tree on the
+  BEAM next, with D605's item, measured on `array-builder-hint` and
+  `array-sort` (register).
+- **D718** (§PL20.7.4): no view over a tuple until a program is found paying
+  for the one-off slice; registered with §PL20.5's two figures.
+- **D719** (§PL19.5.1): no warnings, of the three §PL18 surveyed or any
+  other kind about cost. D708 is amended: the forked shapes stay quadratic
+  natively and on JavaScript, D699 (D712) covers the pop-then-push in one
+  `when`, and nothing names a fork. §SW41.7's step 4 keeps the `let`
+  float-in and drops its warning. The census `GENG_ARRAYTR_CENSUS` stays in
+  the pass as a report a developer of Geng runs.
+- **D720** (§PL19.5.3): the library fix, B of §PL19.4: `String.Parser.loop`'s
+  documentation, a collecting parser and a collecting `Result` fold in
+  `core`, offered upstream (register).
+- **D721** (§PL19.5.4): a user finds a quadratic by measuring, as §SW41.7's
+  steps 3 (a scaling gate counted in work) and 5 (each `core` function's
+  cost in its documentation, a scaling assertion in `gren-unit-node`) have
+  it; no report on request, C of §PL19.4.
+
+### PL21.2 · What the landed build measures
+
+`./sweep.py run --probe array-build,array-forked,array-slice,array-retain,array-read,array-builder-hint
+--targets beam` on the landed build (`bench/sweep/results/2026-10-14-pl21.tsv`),
+against §PL17's (`2026-10-13-pl17.tsv`, `arraytr` in the defaults) and
+§PL20's runs. Net seconds:
+
+| series | before the tree | landed, 1,024,000 |
+|---|---:|---:|
+| `array-build`'s `escape`, `front`, `local`, `string`, which `arraytr` refused | timeout at 256,000 | 0.28–0.47 |
+| `array-build`'s nine others `arraytr` took, now without it | 0.35–0.84 | 0.31–0.79 |
+| `array-build` `builder` | 0.35 | 0.37 |
+| `array-build` `glue` (D712's shape) | 0.91–1.05 | 0.87 |
+| `array-forked` `poppush`, `two`, 80,000 | 81.2, 0.024 | 0.024, 0.031 |
+| `array-slice` `walk`, `drop` | 17.8 at 64,000 | 0.48 (2.19–2.24 at 4,096,000) |
+| `array-read` `pushed`, `whole` | 13.0–13.3 at 64,000, 0.27–0.32 | 0.28–0.35, 0.28–0.31 |
+| `array-builder-hint` `int` | 0.207–0.222 | 0.217–0.229 |
+| `array-builder-hint` `string` (not `repeat`) | 1.86 | 1.86–1.90 |
+
+With `arraytr` out of the BEAM's defaults every growth shape is linear on
+the tree alone, as §PL20.4 found with the pass named away. `array-slice`'s
+step to 4,096,000 is slope 1.1 here, where §PL20.4's run was 1.4.
+`array-builder-hint`'s `int` series are within 5% of HEAD's, where the first
+version of the patch was 5–15% slower; nothing in `Builder` changed (D717 is
+next). Its four `string` series other than `repeat` reach the sweep's 4 GB
+cap at 16,384,000 on the BEAM, as they did at HEAD before the tree
+(`2026-10-14-pl20-before-reads.tsv`).
+
+**`array-retain` stays native and node's.** On the BEAM `eighth` is linear,
+but `half` grows at slope 1.52 to 1,024,000 (9.2 s, 658 MB), as it did on
+tuples (9.1 s): the collector copying a heap that holds sixteen halves
+(register M7's BEAM heap item, D599), not the slice. Taking the BEAM as a
+target, as §PL20.7.1 leaned, would flag it on every run, so its `probe.toml`
+says why it does not.
+
+**Past D605's limit.** A copy of `array-read` run at 17,000,000, past the
+BEAM's largest tuple (2^24 − 1), pushes them in a `let` loop and folds them:
+10.8 s net and 685 MB, beside the gates, where a tuple would have raised
+`badarg`. Not kept as a probe: its point is one size.
+
+**The model.** `bench/pushlast/beam-tree/arrmodel.erl` holds the landed
+`geng_prim` to a list, as it held the patch.
+
+### PL21.3 · The gates
+
+All eleven a non-syntax change needs pass, in 2,948 s: `suites` 31 of 31;
+`run`'s 3,264 case-runs have 47 diverges, every one recorded, 2,822 pass and
+395 skip; `core-golden` checks 182 items with no Core moved, since its
+goldens are not the BEAM's passes; `cache` 182; `fmt` changes no Core;
+`wire`; `native` 11 programs; `embed` 129 pass and 7 skip; `proto` 31;
+`resolve` 10; and `beam` holds its runtime rules and the link, with
+`interop/process-remote`'s `dialyzer` line dropped (§PL20.5). `fmt-fuzz`
+did not run: the syntax Geng takes is unchanged.

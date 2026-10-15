@@ -3,14 +3,9 @@
 `beam-tree.patch`, against this repository at `c6876cd2`, makes a Geng `Array`
 on the BEAM a tuple or, once it is at least `geng_limits:arr_tree_from()` long
 and has been grown, sliced or set, a persistent 32-way vector with a start
-offset. It is not applied to the tree: §PL20 is a survey, as §PL13's native
-slice was before D703.
-
-To build with it:
-
-    git apply bench/pushlast/beam-tree/beam-tree.patch
-    ./harness/beam.py --embed               # Geng.Beam.Runtime from the runtime
-    (cd vendor/gren-lang/compiler && devbox run build)
+offset. It was surveyed as a patch, as §PL13's native slice was before D703,
+and landed as it is on 2026-10-14 as D715 (§PL21); the patch is kept as the
+record of what §PL20 measured, and no longer applies.
 
 The patch touches `geng_prim.erl`'s array section (and the five places it
 turned an array into a list), `geng_in.erl`'s two checks on the upgrade path,

@@ -364,7 +364,7 @@ the design space has this property; it is not specific to this one.
 |---|---|---|
 | JS | dense JS array | unchanged; since D709 also a `_Slice` over a growable one (`m3-pushlast.md` §PL14) |
 | native | flat heap block, header + elements | monomorphized element type, so unboxed where the element is; since D703 a slice: the block, or a view into a growable buffer (`m3-pushlast.md` §PL13) |
-| BEAM | **plain tuple** | `element/2` O(1), `setelement/3` O(n) |
+| BEAM | **plain tuple** | `element/2` O(1), `setelement/3` O(n); since D715 a tuple, or a persistent 32-way tree once one at least 64 long is grown, sliced or set (`m3-pushlast.md` §PL20, §PL21) |
 
 `gren-beam/docs/openQuestions.md` §1.1 calls the BEAM representation "the single
 biggest open question", on the grounds that a tuple cannot be told apart from a
@@ -376,7 +376,9 @@ needed. `DESIGN.md` §3.3 predicted this and it holds.
 
 A flat `Array` also means BEAM `Array` **is** an Erlang tuple, readable by OTP
 code with no marshalling — which matters more under `portable-core.md` §P3,
-where FFI is how every BEAM capability is reached.
+where FFI is how every BEAM capability is reached. *Since D715 a tree is
+flattened to a tuple on its way to Erlang, as D610 flattens a `String`
+(`ffi.md` F2), so OTP code still reads a tuple.*
 
 ### Rejected
 
@@ -385,6 +387,10 @@ where FFI is how every BEAM capability is reached.
   tree-walk constants on *every* traversal on *every* backend, reverses Gren's
   deliberate move off Elm's tree, and makes BEAM `Array` a Geng-private
   structure no Erlang library can read.
+  *D715 (`m3-pushlast.md` §PL21, 2026-10-14) took one on the BEAM alone, for
+  arrays that grow, beside the tuple: reads there cost within 3% of a
+  tuple's, and the extern boundary flattens it, so no Erlang library sees
+  it.*
 - **Refcount reuse analysis** (Roc, Lean, Perceus): the most elegant surface —
   `Array.set` is simply O(1) when uniquely owned, with no transient type and no
   new API. Reopens D5 (Boehm → refcounting, `DESIGN.md` §4.3c's most-work row)

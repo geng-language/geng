@@ -249,6 +249,15 @@ not a JS array: an implementation must not look inside a value it was handed
 at a variable. Natively an `Array` is opaque to a host already (`m3-embed.md`
 §EM18), and the BEAM's is a tuple as the row says.
 
+*Amended by D715 (`m3-pushlast.md` §PL21, 2026-10-14).* On the BEAM an
+`Array` at least 64 elements long that has been grown, sliced or set is a
+persistent tree, `[{Cnt, Start, Shift, Root, Tail}]`, rather than a tuple. The
+boundary flattens it into a tuple wherever the extern's type says `Array`,
+however deep, as D610 flattens a `String`, and the upgrade path's checks
+(`geng_in`) take either form. At a type variable a value is passed as it is
+(D200), so, as on JavaScript, an implementation must not look inside a value
+it was handed at a variable.
+
 *Amended by D367 and D402 (`m2-beam.md` §BM5.2 and §BM19.4, `m2-interop.md`
 §EI3 and §EI10), for the BEAM, where the promise runs the other way.* D192's
 narrowing is JavaScript's, and its reason is `--optimize`, which renames every

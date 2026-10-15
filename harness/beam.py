@@ -403,8 +403,9 @@ def compile_runtime(verbose: bool) -> None:
     # has.
     limits = WORK / "geng_limits.erl"
     limits.write_text(
-        "-module(geng_limits).\n-export([str_parts_from/0]).\n"
+        "-module(geng_limits).\n-export([str_parts_from/0, arr_tree_from/0]).\n"
         "-spec str_parts_from() -> pos_integer().\nstr_parts_from() -> 64.\n"
+        "-spec arr_tree_from() -> pos_integer().\narr_tree_from() -> 64.\n"
     )
     sources.append(limits)
     cmd = [tool("erlc"), *ERLC, "-o", str(WORK), *[str(s) for s in sources]]

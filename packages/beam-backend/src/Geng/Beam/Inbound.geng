@@ -1294,13 +1294,14 @@ holdsCollection =
 
 
 {-| Whether a value of the type goes out converted: whether it holds a `Dict`,
-a `Set` or a `String` (D610). A `String` changes no `-spec`, since what it is
-made into is the binary the spec already says, so `holdsCollection` is what
-decides a spec.
+a `Set`, a `String` (D610) or an `Array` (`m3-pushlast.md` §PL20, which may be
+a tree). A `String` or an `Array` changes no `-spec`, since what it is made
+into is the binary or the tuple the spec already says, so `holdsCollection` is
+what decides a spec.
 -}
 convertedOut : Types -> Set String -> Core.Type -> Bool
 convertedOut =
-    holdsWhere (\name -> isDict name || isSet name || isString name)
+    holdsWhere (\name -> isDict name || isSet name || isString name || isArray name)
 
 
 holdsWhere : (Core.QualName -> Bool) -> Types -> Set String -> Core.Type -> Bool
@@ -1425,7 +1426,7 @@ outBody types type_ state =
                 outMany types c.args state
                     |> Result.map
                         (\got ->
-                            { body = "erlang:list_to_tuple([" ++ applyOut (Maybe.withDefault Kept (Array.first got.outs)) "X" ++ " || X <- erlang:tuple_to_list(V)])"
+                            { body = "erlang:list_to_tuple([" ++ applyOut (Maybe.withDefault Kept (Array.first got.outs)) "X" ++ " || X <- geng_prim:arr_to_list(V)])"
                             , state = got.state
                             }
                         )

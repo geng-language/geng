@@ -6844,6 +6844,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *2026-10-14: `m3-pushlast.md` §PL20 (D714) prototyped an `Array` on
       the BEAM that is a tuple or a persistent 32-way tree; a tree has no
       length limit, so this item would ride with it if it lands (§PL20.6).*
+      *Landed 2026-10-14 as D715 (§PL21): an `Array` grown past the limit
+      is a tree and no longer crashes. What is made whole is still a tuple
+      (`tr_to_array`, which `Builder.toArray` and the whole-array functions
+      answer, and the externs' `list_to_tuple`), so those still raise
+      `badarg` past it; D717 takes `Builder` to the tree next, and with it
+      the rest of this item.*
 - [x] **Native: an `Array.Builder` capacity hint is allocated whole**
       (§SW22). `Builder.empty n` makes a buffer of `n` with no element size,
       and the first `pushLast` gives it the element's size at the full
@@ -7416,16 +7422,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
          D698, D655 withdrawn; D699, D700, D701. §PL8.2, the
          `Parser.loop` and library-fold cases, is open: their shapes and
          the approaches that could cover them are to be gone over first.*
+         *Landed 2026-10-13 and 2026-10-14 (`m3-pushlast.md` §PL15–§PL17,
+         §PL21): the slice natively and on JavaScript, D699's popped slot
+         on every target, and the BEAM's `Array` a tree once it grows
+         (D715), which leaves only a fork and a drop-then-push quadratic,
+         natively and on JavaScript (D708).*
       3. A scaling gate counted in work, not time: each sweep probe and
          ported suite at n and 4n, the native runtime's bytes allocated and
          copied, failing when the ratio is well past 4.
       4. A `let` binding read by one branch moved into it (pure, so the
          meaning is the same but for where a crash happens), and a warning
          where an `Array` accumulator grows in a loop D656's pass did not
-         rewrite.
+         rewrite. *The warning is withdrawn, D719 (`m3-pushlast.md`
+         §PL21): Gilbert wants no compiler warnings about cost. The
+         float-in stays.*
       5. An audit of `core` for operations dearer than they look, with each
          function's cost in its documentation (C7 promises none), and a
          scaling assertion for users in `gren-unit-node`.
+
+      *2026-10-14, D721 (`m3-pushlast.md` §PL21): steps 3 and 5 are how a
+      user finds a quadratic; there is no report on request.*
 - [x] **Both Geng backends are quadratic in a string literal's length**
       (§SW30.2 item 7): *done, D648 (§SW31).* `Print.utf8`'s `acc ++ encode …` natively (a
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per
@@ -7674,6 +7690,43 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       JavaScript the slice and D699 leave one of §PL8.2's 47 loops, a fork;
       on the BEAM all 47 remain. Four questions for Gilbert, §PL18.5,
       leaning to the library fix and a fork warning on every target.*
+      *Summarized 2026-10-14 for Gilbert (§PL19), who does not want
+      warnings; surveyed the same day (§PL20, D714): an `Array` on the BEAM
+      that is a tuple or, once grown, a persistent 32-way tree.*
+      *Decided and landed 2026-10-14 (§PL21), Gilbert taking every leaning
+      of §PL19.5 and §PL20.7: D715, the tree on the BEAM; D716, `arraytr`
+      out of the BEAM's defaults; D717, `Builder` as the tree with D605,
+      next; D718, no view over a tuple until a program pays for one; D719,
+      no warnings, D708 and §SW41.7's step 4 amended; D720, the library fix;
+      D721, a user finds a quadratic by measurement, §SW41.7's steps 3 and
+      5. Every growth shape is linear on the BEAM; natively and on
+      JavaScript a fork and a drop-then-push stay quadratic (D708). What is
+      left is registered below.*
+
+- [ ] **`Array.Builder` on the BEAM as D715's tree, and D605 with it**
+      (`m3-pushlast.md` §PL21, D717). C7's transient on the BEAM is still
+      stdlib's `array`, whose push is 2.5 times the tree's in plain Erlang
+      (§PL20.2). Make it the tree, with `tr_set` past the live length
+      (`Array.sort`'s merge) the one thing the tree must learn, and make
+      `tr_to_array` answer a tree past 2^24 − 1 elements, which with the
+      externs' `list_to_tuple` is what is left of D605's item. Measured on
+      `array-builder-hint` and `array-sort`, whose transients are
+      `Builder`s, and the seven BEAM suites. Next.
+
+- [ ] **A view over a tuple, on the BEAM** (`m3-pushlast.md` §PL20.5,
+      D718): a third form beside the tuple and the tree, which would make a
+      one-off slice of a long tuple O(1) and leave reads on the tuple. Under
+      D715 a slice dropping at most 32 elements of a long tuple makes it a
+      tree, `slice 1 (n − 1)` +37% at 4,096,000 (1.34 s against 0.98), and
+      `Array.intersperse` +32% (5.71 s against 4.34). Not built until a real
+      program is found paying for it.
+
+- [ ] **The library half of keeping arrays linear** (`m3-pushlast.md`
+      §PL18.5, §PL19.4 B, D720): `String.Parser.loop`'s documentation says
+      that a `oneOf` builds every alternative's `succeed` each step, so a
+      push in two alternatives is a fork; `core` gains a collecting parser
+      and a collecting `Result` fold, the shapes `geng fmt`'s two collectors
+      are (`m3-sweep.md` §SW37), each offered upstream. Not started.
 
 - [ ] **A version dropped from in one step and pushed onto in the next stays
       quadratic** (`m3-pushlast.md` §PL17.4): `array-forked`'s `poppush`,
@@ -7684,6 +7737,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       shape needs a shrinking transient, `tr_pop`, on three backends, and
       the safety rule carried across the loop's call. None of §PL4's 89
       fixed loops has the shape. Not scheduled.
+      *2026-10-14: linear on the BEAM since D715 (§PL21), a tree's every
+      version being kept; native and JavaScript as above.*
 
 - [ ] **A `List` as a library type, beside `Array`** (Gilbert, 2026-10-13:
       to look into later, not now). A persistent stack, `type List a = Nil |

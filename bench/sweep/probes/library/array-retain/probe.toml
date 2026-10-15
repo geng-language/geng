@@ -6,8 +6,10 @@
 # results does, as the memory `eighth` holds against `half`.
 expect = "1"
 sizes = [1000, 1024000]
-# Not the BEAM: its `Array.slice` copies a tuple (D706), so there is no rule
-# to guard, and its time at 1,024,000 grows at slope 1.56 holding sixteen
-# copied halves (m3-pushlast.md §PL16).
+# Not the BEAM. Its slice of a tree keeps the same quarter rule (m3-pushlast.md
+# §PL20, D715), and `eighth` there is linear, but `half` grows at slope 1.52
+# to 1,024,000 (9.2 s), as it did on tuples (9.1 s): the collector copying a
+# heap that holds sixteen halves (D599), which would flag on every run
+# (§PL21.2).
 targets = ["native", "node"]
 variants = { KEEP = ["eighth", "half"] }

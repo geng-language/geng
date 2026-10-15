@@ -388,6 +388,54 @@ longestLiteralOf pat longest =
             longest
 
 
+-- HOW LONG AN ARRAY STAYS A TUPLE
+
+
+{-| `m3-pushlast.md` §PL20: the length from which `geng_prim` may answer an
+`Array` as a tree rather than a tuple. An array pattern is emitted as a tuple
+pattern, which a tree never matches; that is right only while every tree is
+longer than every array pattern, so it is 64, or one more than the most items
+an array pattern in the program has, as `partsFrom` is for strings.
+-}
+treeFrom : Link.Program -> Int
+treeFrom program =
+    program.bindings
+        |> Array.foldl (\b acc -> longestArrayIn b.bind.value acc) 63
+        |> (\longest -> longest + 1)
+
+
+longestArrayIn : Core.Expr -> Int -> Int
+longestArrayIn e longest =
+    Array.foldl longestArrayIn
+        (when e.node is
+            Core.ECase c ->
+                Array.foldl (\alt acc -> longestArrayOf alt.pattern acc) longest c.alts
+
+            _ ->
+                longest
+        )
+        (children e)
+
+
+longestArrayOf : Core.Pattern -> Int -> Int
+longestArrayOf pat longest =
+    when pat is
+        Core.PArray a ->
+            Array.foldl longestArrayOf (max longest (Array.length a.items)) a.items
+
+        Core.PCtor c ->
+            Array.foldl longestArrayOf longest c.args
+
+        Core.PRecord r ->
+            Array.foldl (\f acc -> longestArrayOf f.pattern acc) longest r.fields
+
+        Core.PAs a ->
+            longestArrayOf a.pattern longest
+
+        _ ->
+            longest
+
+
 {-| `geng_limits`, which every build has, a library as well as a program,
 since `geng_prim` calls it in both.
 -}
@@ -395,10 +443,14 @@ limitsFile : Link.Program -> File
 limitsFile program =
     { name = "geng_limits"
     , text =
-        preamble "geng_limits" [ "str_parts_from/0" ] { types = [], exports = [] }
+        preamble "geng_limits" [ "str_parts_from/0", "arr_tree_from/0" ] { types = [], exports = [] }
             ++ "-spec str_parts_from() -> pos_integer().\n"
             ++ "str_parts_from() ->\n    "
             ++ String.fromInt (partsFrom program)
+            ++ ".\n"
+            ++ "-spec arr_tree_from() -> pos_integer().\n"
+            ++ "arr_tree_from() ->\n    "
+            ++ String.fromInt (treeFrom program)
             ++ ".\n"
     }
 

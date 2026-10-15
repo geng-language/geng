@@ -1,9 +1,10 @@
 # The shapes a slice leaves quadratic (m3-pushlast.md §PL13.3, D708): a push
 # after a pop, and two pushes onto one version of which the second is kept.
 # Each copies every step natively and on node, so the expected growth is 2,
-# and steeper growth is a flag. On the BEAM D697's pass takes `two`, whose
-# second push Erlang's persistent transient makes without a copy, so it is
-# linear there; the sweep does not flag growth below what is expected. The sizes start past 16,380, where
+# and steeper growth is a flag. On the BEAM both are linear, a long `Array`
+# being a persistent tree whose every version a push leaves intact
+# (m3-pushlast.md §PL20, D715); the sweep does not flag growth below what is
+# expected. The sizes start past 16,380, where
 # V8 moves an array into its large-object space (m3-pushlast.md §PL2), so no
 # step straddles it: node's control steps 16,000 to 64,000 at slope 3.4.
 expect = "2"
