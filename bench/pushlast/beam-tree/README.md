@@ -15,3 +15,8 @@ turned an array into a list), `geng_in.erl`'s two checks on the upgrade path,
 
 `arrmodel.erl` holds the primitives to a list by random operations. The
 stand-alone measurements of the forms are in `bench/beam-array/`.
+
+`trmodel.erl` holds C7's transient as D722 makes it (§PL22), the tree with a
+focus, to a model by random operations, and pushes, appends and inserts past
+the largest tuple (D723). `sortb.erl` times `Array.sort`'s merge passes over
+the transient, on the tree and on stdlib's `array` it replaced.

@@ -137,21 +137,21 @@ never(W, V) ->
     crash(W, V, <<"Never, so nothing may be handed in">>).
 
 %% An `Array` is a flat tuple, and each element is checked by `Element`.
--spec array(binary(), term(), fun((binary(), term()) -> term())) -> tuple().
+-spec array(binary(), term(), fun((binary(), term()) -> term())) -> geng_prim:arr().
 array(W, V, Element) when erlang:is_tuple(V) ->
     erlang:list_to_tuple([Element(W, X) || X <- erlang:tuple_to_list(V)]);
 %% A tree (m3-pushlast.md §PL20), which only Geng's own state can hold: what an
-%% upgrade migrates (D458).
+%% upgrade migrates (D458). It may be past the largest tuple (D717).
 array(W, [{N, _, _, _, _}] = V, Element) when erlang:is_integer(N) ->
-    erlang:list_to_tuple([Element(W, X) || X <- geng_prim:arr_to_list(V)]);
+    geng_prim:arr_from_list([Element(W, X) || X <- geng_prim:arr_to_list(V)]);
 array(W, V, _) ->
     crash(W, V, <<"Array, which is a tuple">>).
 
 %% An `Array` whose element type is a type variable: its elements are believed
 %% (D200), and only the tuple is checked.
--spec tuple(binary(), term()) -> tuple().
+-spec tuple(binary(), term()) -> geng_prim:arr().
 tuple(_, V) when erlang:is_tuple(V) -> V;
-tuple(_, [{N, _, _, _, _}] = V) when erlang:is_integer(N) -> erlang:list_to_tuple(geng_prim:arr_to_list(V));
+tuple(_, [{N, _, _, _, _}] = V) when erlang:is_integer(N) -> V;
 tuple(W, V) -> crash(W, V, <<"Array, which is a tuple">>).
 
 %% A function Erlang hands in where the type says one of `Arity` arguments.

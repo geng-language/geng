@@ -266,6 +266,12 @@ over 1,024,000 takes 0.48 s; and 80,000 steps of either forked shape take
   more than 32 copies its range, as it always did. `Array.intersperse` is
   about a third slower for the same reason.
 - **Inserting or removing in the middle copies**, as on every target.
+- **`Array.Builder` is the same tree**, and so is what `Array.map`,
+  `Array.sort` and the other whole-array functions build into, with the leaf
+  being written held apart so that a run of writes in order copies one path
+  per 32 of them. Since D717 those functions take 5–20% less time than they
+  did on Erlang's `array` module, and a sort half as long: 4,096,000 random
+  elements in 21 s where it took 40 ([`m3-pushlast.md` §PL22]).
 - **An array that leaves Geng is a tuple.** Erlang code an extern calls
   gets a tuple, flattened from the tree if need be, as a `String` is
   flattened to a binary — except at a type variable, where a value is
@@ -360,7 +366,11 @@ insertField : Field -> Result String Node
 ```
 
 Natively and on JavaScript the shape before is linear only because each
-version is pushed onto once, and it hands an array to every step. `geng fmt` has two collectors for steps that can
+version is pushed onto once, and it hands an array to every step. `core`'s
+`Result.sequenceMap` is the collector for a step that can fail and adds one
+element: it applies the step to each item, stops at the first `Err`, and
+collects the rest in a `Builder`. For a step that adds several, answer an
+`Array` and `Array.flatten` what it collects. `geng fmt` has two collectors of its own for steps that can
 fail: one for a step that adds one node, and one for a step that adds an
 array of them, which goes into a `Builder` with `Builder.append`. Moving
 fifteen of the formatter's folds onto them took a call of 64,000 arguments on
@@ -392,6 +402,11 @@ is *built*, on every pass of the loop, not when that branch matches.
 
 On the BEAM both are linear, since a push onto an old version leaves it
 intact, but the second still costs a conversion at every step.
+
+A plain run of items needs no loop: `String.Parser.many item` collects every
+item until one fails without chomping, in a `Builder`, and
+`String.Parser.sequence` does the same between a start, separators and an
+end.
 
 ### A `String`
 

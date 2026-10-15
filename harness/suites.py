@@ -122,7 +122,9 @@ SUITES = [
     # runs it over many keys against `get` with `set` and `remove`
     # (m2-beam-toptier.md §TT15.2). 851 since 2026-10-12: core 7.6.0's three
     # `Bytes.toHexString` tests and its `indices` that does not overlap (§SW39).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 851, "failed": 0})], beam=True),
+    # 863 since 2026-10-14: D720's `String.Parser.many` and `Result.sequenceMap`
+    # (m3-pushlast.md §PL22).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 863, "failed": 0})], beam=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

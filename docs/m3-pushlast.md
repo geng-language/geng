@@ -1,6 +1,6 @@
 # M3 · An `Array` a loop only appends to, made a `Builder` by the compiler: a survey (D696)
 
-Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the whole line of inquiry summarized for Gilbert, with what could do a warning's job instead (§PL19, 2026-10-14); a growable `Array` on the BEAM surveyed and prototyped, D714 (§PL20, 2026-10-14), and landed with Gilbert's answers, D715–D721 (§PL21, the same day); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
+Status: **landed 2026-10-13 as `Array` as a slice, natively and on JavaScript (§PL15, D703, D709–D711), with D697's pass for the BEAM (§PL16) and rule C and D699 built (§PL17, D712, D713); the step-4 warning surveyed and §PL8.2 revisited, for Gilbert (§PL18); the whole line of inquiry summarized for Gilbert, with what could do a warning's job instead (§PL19, 2026-10-14); a growable `Array` on the BEAM surveyed and prototyped, D714 (§PL20, 2026-10-14), and landed with Gilbert's answers, D715–D721 (§PL21, the same day); `Builder` as the tree with a focus, D605's rest and the library fix, D722–D724 (§PL22, the same day); the survey, written 2026-10-12, before anything is built; §PL11 (Elm's
 `List`) and §PL12 (`Array` as a slice) added 2026-10-13; §PL13, the slice
 built natively and the three choices compared (D702), the same day, with
 Gilbert's answers D703–D708; §PL14, the slice in the JavaScript backend (D704),
@@ -2276,3 +2276,140 @@ goldens are not the BEAM's passes; `cache` 182; `fmt` changes no Core;
 `resolve` 10; and `beam` holds its runtime rules and the link, with
 `interop/process-remote`'s `dialyzer` line dropped (§PL20.5). `fmt-fuzz`
 did not run: the syntax Geng takes is unchanged.
+
+## PL22 · `Builder` as the tree, D605's rest, and the library (D722–D724)
+
+*2026-10-14. D717 and D720 built, as §PL21 registered them. Figures are from
+the machine §PL1 names, with the fork at the commit this section lands with,
+on the BEAM the sweep pins; sweep times are net of the BEAM's start.*
+
+### PL22.1 · What was done, and what was found
+
+| asked | found | § |
+|---|---|---|
+| D717: `Builder`, C7's transient, as the tree | **Built, with a focus.** The plain tree made every `Builder` and whole-array function 10–50% faster and `Array.sort` 35–66% slower at its largest sizes; holding the leaf being written apart (the *focus*) makes a merge pass copy one path per 32 writes, and the sort half as long as on stdlib's `array` | PL22.2 |
+| D605's rest: what is made whole past 2^24 − 1 | **A tree.** `tr_to_array`, the task primitives, `geng_table`'s rows and an upgrade's arrays answer a tree past the largest tuple, and an append of two long tuples or an insert at the limit makes one; below it, what is made whole is a tuple as before | PL22.3 |
+| D720: the library | **`String.Parser.many`, `Result.sequenceMap`, and `loop`'s documentation**, in `core`, with 12 tests; on stock Gren the documented loop takes 12.9 s for 80,000 statements, and the report offering all three upstream waits for review | PL22.4 |
+
+### PL22.2 · The transient (D722)
+
+**D722: on the BEAM C7's transient is the `Array`'s own tree (D715),
+`{geng_tr, Live, Tree, Focus}`, where it was stdlib's `array`.** `Tree` is
+`empty` or a tree of at least `Live` slots (`tr_set` past `Live` pads with
+`undefined`, as JavaScript's `trSet` may write past its length), and `Focus`
+is `none` or `{Base, Leaf}`, a leaf of the root being written. `tr_from_array`
+of a tree is the tree, of a tuple one pass over it; `tr_to_array` answers a
+tuple below the largest tuple (§PL22.3). Nothing in `core` writes past
+`Live`: §PL20.6 named `Array.sort`'s merge as doing so, but both its
+transients are the whole array.
+
+**The plain tree, measured first** (`bench/sweep/results/2026-10-14-pl22-after.tsv`
+against `2026-10-14-pl22-before.tsv`, HEAD the same day): `array-bulk`'s 22
+series 5–43% faster at 4,096,000, `flatten` most; `array-builder-hint`'s int
+series 26–27% at 16,384,000 and `repeat` 51%. `array-sort` was level at
+1,024,000 and 35–66% slower at 4,096,000 (`sort` random 65.7 s against 40.4),
+`sortBy` from 1,024,000 (13.3 s against 8.2). In plain Erlang
+(`bench/pushlast/beam-tree/sortb.erl`, `Array.sort`'s merge passes over the
+primitives), 4,096,000 random elements took 67.8 s on the tree, 31.2 s user
+and 40.9 s system, against 43.6 s on `array`, 23.1 and 24.0. A set copies a
+path of 32-wide tuples, about 165 words, where `array`'s 10-wide path is
+about 66, and the merge's n log n sets make the heap §SW12.2 item 5 (D599)
+found faulting its pages again.
+
+**The focus.** A write to a leaf of the root is a `setelement` of the leaf,
+kept beside the tree; the leaf goes back, one path copied, only when a write
+lands in another leaf or the transient is read whole, and `tr_get` reads the
+focus first. A merge pass writes its slots in order, so 32 writes cost one
+path and 32 leaf copies, about 40 words each. Every version keeps its own
+leaf, so the transient stays persistent. The sort above takes 22.8 s,
+15.0 user and 10.6 system. `trmodel.erl` holds the transient to a model by
+random pushes, sets, writes past the end and runs of consecutive writes, from
+`tr_new`, a tuple and a tree, every old version checked after what was made
+from it; `arrmodel.erl` holds the array primitives as before.
+
+**Measured with the focus** (`2026-10-14-pl22-focus.tsv`):
+
+| series | before | D722 |
+|---|---:|---:|
+| `array-sort` `sort`, `sortWith`, four orders that do work, 4,096,000 | 37.5–40.4 | 20.1–22.2 |
+| `array-sort` `sortBy`, the same orders, 1,024,000 / 4,096,000 | 8.1–9.3 / 42.1–45.0 | 3.5–3.9 / 22.2–24.2 |
+| `array-sort`, already in order or all equal, 4,096,000 | 0.99–4.0 | 0.95–2.8 |
+| `array-bulk`, 22 series, 4,096,000 | | 1–40% faster, `flatten` 5.72 → 3.41 |
+| `array-builder-hint` int, 16,384,000 | 3.97–5.88 | 3.16–3.22 |
+| `array-builder-hint` string, 4,096,000 | 7.99–8.20 | 6.94–7.03 |
+| `array-build`'s fifteen series, 1,024,000 (against §PL21) | 0.31–0.87 | 0.26–0.82 |
+
+`array-bulk` and `array-builder-hint` are a few points short of the plain
+tree's gain, the focus test on every push. The sorts still flag their growth
+at slope 1.6–1.7 to 4,096,000, as they did on `array` (1.5–1.7): user time
+grows as n log n and system time with the heap, D599's item. `array-bulk`'s
+`intersperse` now flags at 1.26: its 4,096,000 point is unchanged (4.03 s
+against 4.06, D718's one-off slice), and its 1,024,000 point is 15% faster.
+Memory is within a few percent but for the int series at 16,384,000, 2.18 GB
+against 1.58: the tree's 1.065 words an element, and its interior tuples
+freed later than `array`'s.
+
+### PL22.3 · Past the largest tuple (D723)
+
+**D723: an array the runtime makes whole is a tuple if a tuple can hold it,
+and a tree past 2^24 − 1 elements (`?TUPLE_MAX`).** `geng_prim:arr_from_list`
+is the one place that decides, used by `tr_to_array`, the results of
+`task_concurrent` and `task_parallel`, `geng_table`'s rows, and `geng_in`'s
+check of a tree an upgrade migrates, which flattened it to a tuple; where the
+elements are believed (`geng_in:tuple`) the tree is kept as it is. An append of two long tuples whose sum is past the limit
+pushes onto a tree, an insert into a tuple at the limit makes it one, and
+`ga_from_list` builds a tree from a list in one pass, where it built a tuple
+first. `trmodel.erl`'s last case pushes 16,777,255 elements onto a transient
+and holds the answer to a tree, appends two tuples past the limit, inserts
+into one at it, and makes a list past it an array. D605's item is closed:
+what an Erlang extern hands in is a tuple, which cannot be past the limit,
+and what leaves Geng for Erlang is flattened to a tuple (F2), which past the
+limit raises `badarg`, as Erlang code could not hold it either.
+
+### PL22.4 · The library (D724)
+
+**D724: `core` gains `String.Parser.many` (and `String.Parser.Advanced.many`)
+and `Result.sequenceMap`, and `String.Parser.loop`'s documentation says what
+a push costs.**
+
+- **`many : Parser a -> Parser (Array a)`**: zero or more items, collected in
+  a `Builder`. It stops at the first item that fails without chomping, as
+  `oneOf` moves on, and at one that succeeds without chomping, whose answer is
+  not kept, so `many (succeed 1)` answers `[]` rather than looping; an item
+  that fails after chomping fails it. Written on `Advanced`'s `PStep`
+  directly, one call of the item per element.
+- **`Result.sequenceMap : (a -> Result err ok) -> Array a -> Result err (Array ok)`**,
+  beside `sequence`: D679's `traverseResult`, which stops at the first `Err`.
+  For a step that adds several elements, answer an `Array` and flatten it;
+  `resultConcatMap` is not added.
+- **`loop`'s documentation** keeps its example, whose push runs in the
+  function `keep` applies and is linear on every Geng target, and says why:
+  a push written into `succeed` runs when `oneOf` builds its alternatives,
+  so two such alternatives fork the array each step. It points at `many`,
+  `sequence` and `Array.Builder`.
+
+The names are this section's; nothing upstream has them. `core`'s suite
+gains 12 tests (`Test.Result`, `Test.String.ParserCombinators`), 863 in all.
+The performance guide's fold and parser sections name both.
+
+**Upstream.** Stock Gren's `Array.pushLast` copies, so the documented example
+itself is quadratic there: 192 ms for 10,000 statements and 12.9 s for 80,000,
+against 157 ms and 1.3 s with a `Builder`; a `resultFoldl` that pushes, 21 ms
+and 11.9 s, against 1 ms into a `Builder`
+(`~/prj/gren-bug-reports/2026-10-14-parser-loop-example-quadratic`, `gren`
+0.6.6, `core` 7.6.0). `docs/upstream/core-parser-loop-example-quadratic.md`
+proposes the documentation, `many` and `sequenceMap` together, and waits for
+review; nothing like it is open on `gren-lang/core`.
+
+### PL22.5 · The gates
+
+All eleven a non-syntax change needs pass. `suites` 31 of 31, `core` at its
+new 863; `run`'s 3,264 case-runs have 47 diverges, every one recorded, 2,822
+pass and 395 skip; `beam` holds its runtime rules and the link; `embed` 129
+pass and 7 skip; `native` 11 programs; `cache` 182; `proto` 31; `resolve` 10;
+`wire`, whose coverage and size reports count the new `core` code.
+`core-golden` and `fmt` moved only the dependency digests of the three
+`core` modules D724 changes, `Result`, `String.Parser` and
+`String.Parser.Advanced` (16, 8 and 124 per-case rows of
+`passed/deps.sha256` and `mono/deps.sha256`), re-recorded; no case's Core
+moved. `fmt-fuzz` did not run: the syntax Geng takes is unchanged.

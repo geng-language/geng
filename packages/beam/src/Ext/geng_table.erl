@@ -73,8 +73,9 @@ count({table, T}, Succeed, _Fail) ->
     end),
     none.
 
-%% Every row as `#{key, value}`, in an `Array`, which is a tuple; the fold's
-%% own order, so nothing a program may rely on.
+%% Every row as `#{key, value}`, in an `Array`, which is a tuple, or past the
+%% largest tuple a tree (D717); the fold's own order, so nothing a program may
+%% rely on.
 rows({table, T}, Succeed, _Fail) ->
     Rows = try
         ets:foldl(
@@ -86,7 +87,7 @@ rows({table, T}, Succeed, _Fail) ->
     catch
         error:badarg:St -> misuse(T, <<"foldl">>, St)
     end,
-    Succeed(erlang:list_to_tuple(Rows)),
+    Succeed(geng_prim:arr_from_list(Rows)),
     none.
 
 set(Key, Value, {table, T}, Succeed, _Fail) ->

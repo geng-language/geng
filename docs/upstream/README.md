@@ -78,6 +78,7 @@ corpus entry changes colour on its own.
 | `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | not yet filed — waiting for review (2026-10-12) |
 | `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
 | `compiler-addlocals-rebuilds-the-environment.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-12) |
+| `core-parser-loop-example-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-14); the fork's `many` and `Result.sequenceMap` are D720 (`m3-pushlast.md` §PL22) |
 
 Sixty-three of the sixty-four were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against

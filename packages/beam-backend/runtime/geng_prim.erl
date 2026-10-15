@@ -94,8 +94,9 @@
 %% `bytes_to_array` and `bytes_from_array` keep their codes with no type.
 -export([arr_length/1, arr_get/2, arr_set/3, arr_slice/3, arr_append/2,
          arr_insert/3, arr_remove/2]).
-%% §PL20: an `Array` as a list, for the runtime and `Outbound`'s walk.
--export([arr_to_list/1]).
+%% §PL20: an `Array` as a list, for the runtime and `Outbound`'s walk, and a
+%% list as an `Array`, for the runtime and the externs (D717).
+-export([arr_to_list/1, arr_from_list/1]).
 -export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2,
          bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1]).
 
@@ -1222,6 +1223,9 @@ rev_chunks(C, Acc) -> [rev(C) | Acc].
 -define(W, 32).
 %% What `arr_tree_from()` is at the least, so a short append need not ask.
 -define(TREE_FROM_LEAST, 64).
+%% The largest tuple the BEAM makes, 2^24 - 1. An array longer than it is a
+%% tree whatever made it (D605, D717).
+-define(TUPLE_MAX, 16#FFFFFF).
 
 tree_from() -> geng_limits:arr_tree_from().
 
@@ -1265,7 +1269,8 @@ arr_slice(A, From, To) ->
 %% a time: `acc ++ [ x ]` and `[ x ] ++ acc` on a long array, or anything
 %% joined to a tree.
 arr_append(A, B) when erlang:is_tuple(A), erlang:is_tuple(B),
-                      erlang:tuple_size(A) > ?W, erlang:tuple_size(B) > ?W ->
+                      erlang:tuple_size(A) > ?W, erlang:tuple_size(B) > ?W,
+                      erlang:tuple_size(A) + erlang:tuple_size(B) =< ?TUPLE_MAX ->
     erlang:list_to_tuple(erlang:tuple_to_list(A) ++ erlang:tuple_to_list(B));
 arr_append(A, B) ->
     LA = arr_length(A),
@@ -1285,7 +1290,9 @@ arr_append(A, B) ->
 %% `toSpliced(i, 0, v)` and `toSpliced(i, 1)`, which the BEAM has as BIFs of
 %% its own for a tuple; a tree is copied, as a tuple is, unless the change is
 %% at an end.
-arr_insert(A, I, V) when erlang:is_tuple(A) -> erlang:insert_element(I + 1, A, V);
+arr_insert(A, I, V) when erlang:is_tuple(A), erlang:tuple_size(A) < ?TUPLE_MAX ->
+    erlang:insert_element(I + 1, A, V);
+arr_insert(A, I, V) when erlang:is_tuple(A) -> arr_insert(ga_from_tuple(A), I, V);
 arr_insert([{Cnt, _, _, _, _}] = G, Cnt, V) -> ga_push(G, V);
 arr_insert(G, 0, V) -> ga_push_first(G, V);
 arr_insert(G, I, V) ->
@@ -1304,6 +1311,15 @@ arr_slice_remove(G, I, _Cnt) ->
 %% The runtime's own reads of a whole array.
 arr_to_list(A) when erlang:is_tuple(A) -> erlang:tuple_to_list(A);
 arr_to_list([{Cnt, _, _, _, _}] = G) -> range_list(G, 0, Cnt).
+
+%% An array of a list's elements: a tuple if one can hold them, and a tree
+%% past the largest tuple (D605), so that what the runtime and the externs hand
+%% Geng has no limit either.
+arr_from_list(L) ->
+    case erlang:length(L) > ?TUPLE_MAX of
+        true -> ga_from_list(L);
+        false -> erlang:list_to_tuple(L)
+    end.
 
 range_list(A, From, To) when erlang:is_tuple(A) -> tuple_range(A, From + 1, To, []);
 range_list(G, From, To) -> lists:reverse(ga_fold(fun(X, L) -> [X | L] end, [], G, From, To)).
@@ -1485,7 +1501,24 @@ ga_from_tuple(T) ->
     {Shift, Root} = ga_build(Leaves, 5),
     [{N, 0, Shift, Root, Tail}].
 
-ga_from_list(L) -> ga_from_tuple(erlang:list_to_tuple(L)).
+%% A list of at least one element made a tree in one pass, without a tuple of
+%% the whole of it between, which past `?TUPLE_MAX` there could not be.
+ga_from_list(L) ->
+    {Leaves, Tail, N} = ga_chunks(L, 0, []),
+    {Shift, Root} = ga_build(Leaves, 5),
+    [{N, 0, Shift, Root, Tail}].
+
+%% The 32-element leaves in order, and the last chunk, 1 to 32 elements, as
+%% the tail.
+ga_chunks(L, N, Acc) ->
+    case ga_take(L, 0, []) of
+        {Chunk, K, []} -> {lists:reverse(Acc), erlang:list_to_tuple(Chunk), N + K};
+        {Chunk, _, Rest} -> ga_chunks(Rest, N + ?W, [erlang:list_to_tuple(Chunk) | Acc])
+    end.
+
+ga_take(Rest, ?W, Acc) -> {lists:reverse(Acc), ?W, Rest};
+ga_take([], K, Acc) -> {lists:reverse(Acc), K, []};
+ga_take([X | Rest], K, Acc) -> ga_take(Rest, K + 1, [X | Acc]).
 
 ga_build([], Shift) -> {Shift, {}};
 ga_build(Nodes, Shift) when erlang:length(Nodes) =< ?W -> {Shift, erlang:list_to_tuple(Nodes)};
@@ -1585,35 +1618,105 @@ poke(Filled, I, Chunk) ->
 %% An immutable structure is that contract for nothing, and the question is
 %% only which one. A flat tuple is wrong: `setelement/3` copies, so
 %% `Array.sort`'s merge passes, which are `tr_get` and `tr_set` over the whole
-%% array log n times, would be O(n^2 log n). `array` is stdlib's 10-ary tree
-%% and is O(log n) for both, so this is
+%% array log n times, would be O(n^2 log n). It is the `Array`'s own tree
+%% (m3-pushlast.md §PL21, D717), where it was stdlib's `array` until then,
+%% whose push costs 2.5 times a push onto the tree (§PL20.2):
 %%
-%%     {geng_tr, Live, array()}
+%%     {geng_tr, Live, G, Focus}
 %%
-%% with `Live` beside the tree because `tr_set` may write past it and must not
-%% move it -- which is exactly what `Array.sort` does, writing a merge pass into
-%% a transient whose `live` JavaScript also leaves alone.
+%% `G` is `empty` or a tree of at least `Live` slots, and `Focus` the leaf
+%% being written (THE FOCUS, below) or `none`. `Live` is beside it
+%% because `tr_set` may write past it and must not move it, as JavaScript's
+%% `trSet` does not; the slots it skips hold `undefined`, and `tr_to_array`
+%% leaves the slots past `Live` out. Nothing in `core` writes past `Live`
+%% today: `Array.sort`'s two transients are each the whole array.
 %%
-%% The array is extensible rather than sized to `tr_new`'s argument, because
-%% that argument is a capacity hint on JavaScript and `Array.flatten` passes 0
-%% and then pushes.
+%% `tr_from_array` of a tree is the tree itself, persistence being what makes
+%% the copy unnecessary, and of a long tuple one pass over it. `tr_to_array`
+%% answers a tuple if the array is short, and otherwise a tuple too, as
+%% an array made whole is (§PL20.3), unless it is past `?TUPLE_MAX`.
+%%
+%% `tr_new`'s argument is a capacity hint on JavaScript, and `Array.flatten`
+%% passes 0 and then pushes; a tree needs no capacity.
 
-tr_new(_Capacity) -> {geng_tr, 0, array:new()}.
+tr_new(_Capacity) -> {geng_tr, 0, empty, none}.
 
-tr_from_array(A) ->
-    {geng_tr, arr_length(A), array:from_list(arr_to_list(A))}.
+tr_from_array(A) when A =:= {} -> {geng_tr, 0, empty, none};
+tr_from_array(A) when erlang:is_tuple(A) -> {geng_tr, erlang:tuple_size(A), ga_from_tuple(A), none};
+tr_from_array([{Cnt, _, _, _, _}] = G) -> {geng_tr, Cnt, G, none}.
 
-tr_push({geng_tr, Live, A}, V) -> {geng_tr, Live + 1, array:set(Live, V, A)}.
+tr_push({geng_tr, Live, G, F}, V) -> tr_write(Live + 1, G, F, Live, V).
 
 %% `Live` is unchanged, as JavaScript's `trSet` leaves it.
-tr_set({geng_tr, Live, A}, I, V) -> {geng_tr, Live, array:set(I, V, A)}.
+tr_set({geng_tr, Live, G, F}, I, V) -> tr_write(Live, G, F, I, V).
 
-tr_get({geng_tr, _Live, A}, I) -> array:get(I, A).
+tr_get({geng_tr, _Live, [{_, Start, _, _, _}], {Base, Leaf}}, I)
+  when Start + I >= Base, Start + I < Base + ?W ->
+    erlang:element(Start + I - Base + 1, Leaf);
+tr_get({geng_tr, _Live, G, _F}, I) -> ga_get(G, I).
 
-tr_length({geng_tr, Live, _A}) -> Live.
+tr_length({geng_tr, Live, _G, _F}) -> Live.
 
-tr_to_array({geng_tr, Live, A}) ->
-    erlang:list_to_tuple(array:to_list(array:resize(Live, A))).
+tr_to_array({geng_tr, 0, _, _}) -> {};
+tr_to_array({geng_tr, Live, G0, F}) ->
+    case tr_flush(G0, F) of
+        [{Live, _, _, _, _}] = G -> tr_whole(G);
+        G -> arr_from_list(range_list(G, 0, Live))
+    end.
+
+%% THE FOCUS. A write to a leaf in the root is a `setelement` of the leaf,
+%% held beside the tree as `{Base, Leaf}`, Base its first slot; the leaf goes
+%% back into the tree, one path copied, only when a write lands in another
+%% leaf, or the transient is read whole. A merge pass writes its slots in
+%% order, so 32 writes copy one path, where a write straight into the tree
+%% copies a path each: `Array.sort` on the tree was half as slow again as on
+%% stdlib's `array` until the focus (m3-pushlast.md §PL22). Every version
+%% keeps its own leaf, so the transient stays persistent.
+tr_write(Live, [{_, Start, _, _, _}] = G, {Base, Leaf}, I, V)
+  when Start + I >= Base, Start + I < Base + ?W ->
+    {geng_tr, Live, G, {Base, erlang:setelement(Start + I - Base + 1, Leaf, V)}};
+tr_write(Live, G, F, I, V) ->
+    G1 = tr_flush(G, F),
+    case tr_in_root(G1, I) of
+        {true, Base, Leaf} ->
+            [{_, Start, _, _, _}] = G1,
+            {geng_tr, Live, G1, {Base, erlang:setelement(Start + I - Base + 1, Leaf, V)}};
+        false ->
+            {geng_tr, Live, tr_slot(G1, I, V), none}
+    end.
+
+%% Slot I's leaf, if it is a leaf of the root rather than the tail or past
+%% the end.
+tr_in_root(empty, _I) -> false;
+tr_in_root([{Cnt, Start, Shift, Root, _Tail}], I) when I < Cnt ->
+    J = Start + I,
+    case J < ga_tailoff(Start + Cnt) of
+        true -> {true, J band (bnot 31), ga_leaf_for(Root, Shift, J)};
+        false -> false
+    end;
+tr_in_root(_, _) -> false.
+
+tr_flush(G, none) -> G;
+tr_flush([{Cnt, Start, Shift, Root, Tail}], {Base, Leaf}) ->
+    [{Cnt, Start, Shift, ga_put_leaf(Root, Shift, Base, Leaf), Tail}].
+
+ga_put_leaf(_Node, 0, _J, Leaf) -> Leaf;
+ga_put_leaf(Node, Level, J, Leaf) ->
+    S = ((J bsr Level) band 31) + 1,
+    erlang:setelement(S, Node, ga_put_leaf(erlang:element(S, Node), Level - 5, J, Leaf)).
+
+%% Slot I written in the tree itself: the one past the end is a push, and one
+%% further pads.
+tr_slot(empty, 0, V) -> [{1, 0, 5, {}, {V}}];
+tr_slot(empty, I, V) -> tr_slot([{1, 0, 5, {}, {undefined}}], I, V);
+tr_slot([{Cnt, _, _, _, _}] = G, I, V) when I < Cnt -> ga_set(G, I, V);
+tr_slot([{Cnt, _, _, _, _}] = G, Cnt, V) -> ga_push(G, V);
+tr_slot(G, I, V) -> tr_slot(ga_push(G, undefined), I, V).
+
+%% The whole of a tree whose slots are all live, as an array.
+tr_whole([{Cnt, 0, _, {}, Tail}]) when Cnt =< ?W -> Tail;
+tr_whole([{Cnt, _, _, _, _}] = G) when Cnt > ?TUPLE_MAX -> G;
+tr_whole([{Cnt, _, _, _, _}] = G) -> erlang:list_to_tuple(range_list(G, 0, Cnt)).
 
 %% -- TaskOp ------------------------------------------------------------------
 %%
@@ -1640,7 +1743,7 @@ task_on_error(K, T) -> geng_rt:task_on_error(K, T).
 %% to happen when the scope settles and not when the node is built.
 task_concurrent(Tasks) ->
     geng_rt:task_and_then(
-      fun(Results) -> geng_rt:task_succeed(erlang:list_to_tuple(Results)) end,
+      fun(Results) -> geng_rt:task_succeed(arr_from_list(Results)) end,
       geng_rt:task_concurrent(arr_to_list(Tasks))).
 
 %% The first task is apart from the rest, as `Task.race` is, so a race can
@@ -1652,7 +1755,7 @@ task_race(First, Rest) -> geng_rt:task_race(First, arr_to_list(Rest)).
 %% process of its own, and the same conversion on both sides.
 task_parallel(Tasks) ->
     geng_rt:task_and_then(
-      fun(Results) -> geng_rt:task_succeed(erlang:list_to_tuple(Results)) end,
+      fun(Results) -> geng_rt:task_succeed(arr_from_list(Results)) end,
       geng_rt:parallel(arr_to_list(Tasks))).
 
 task_bracket(Acquire, Release, Use) -> geng_rt:task_bracket(Acquire, Release, Use).

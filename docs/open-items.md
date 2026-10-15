@@ -6828,7 +6828,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       gives (`localtime_r` or the TZif file `getZoneName` already finds),
       and on JavaScript core#124's scan of `getTimezoneOffset`. Not reported
       again: core#124 is the same defect.
-- [ ] **BEAM: an `Array` holds at most 16,777,215 elements** (§SW14). An
+- [x] **BEAM: an `Array` holds at most 16,777,215 elements** (§SW14). An
       `Array` is a flat tuple (§BM17.3), and the BEAM makes no tuple larger
       than 2^24 − 1, so building a longer one raises `badarg`, and the
       program crashes where native and node go on.
@@ -6850,6 +6850,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       answer, and the externs' `list_to_tuple`), so those still raise
       `badarg` past it; D717 takes `Builder` to the tree next, and with it
       the rest of this item.*
+      *Closed 2026-10-14 by D723 (`m3-pushlast.md` §PL22): what the runtime
+      makes whole is a tree past the limit, `Builder.toArray` and the
+      whole-array functions among it, and so are the arrays the task
+      primitives, `geng_table` and an upgrade hand Geng. Only an array
+      leaving Geng for Erlang is a tuple, which past the limit Erlang could
+      not hold either.*
 - [x] **Native: an `Array.Builder` capacity hint is allocated whole**
       (§SW22). `Builder.empty n` makes a buffer of `n` with no element size,
       and the first `pushLast` gives it the element's size at the full
@@ -7703,7 +7709,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       JavaScript a fork and a drop-then-push stay quadratic (D708). What is
       left is registered below.*
 
-- [ ] **`Array.Builder` on the BEAM as D715's tree, and D605 with it**
+- [x] **`Array.Builder` on the BEAM as D715's tree, and D605 with it**
       (`m3-pushlast.md` §PL21, D717). C7's transient on the BEAM is still
       stdlib's `array`, whose push is 2.5 times the tree's in plain Erlang
       (§PL20.2). Make it the tree, with `tr_set` past the live length
@@ -7712,6 +7718,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       externs' `list_to_tuple` is what is left of D605's item. Measured on
       `array-builder-hint` and `array-sort`, whose transients are
       `Builder`s, and the seven BEAM suites. Next.
+      *Done 2026-10-14 as D722 and D723 (§PL22): the transient is the tree
+      with the leaf being written held apart (a focus), since the plain tree
+      made `Array.sort` 35–66% slower at 4,096,000; with it a sort takes
+      about half as long as on `array` (21 s against 40), and every
+      whole-array function and `Builder` 5–40% less. What the runtime makes
+      whole is a tree past 2^24 − 1 elements.*
 
 - [ ] **A view over a tuple, on the BEAM** (`m3-pushlast.md` §PL20.5,
       D718): a third form beside the tuple and the tree, which would make a
@@ -7721,12 +7733,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Array.intersperse` +32% (5.71 s against 4.34). Not built until a real
       program is found paying for it.
 
-- [ ] **The library half of keeping arrays linear** (`m3-pushlast.md`
+- [x] **The library half of keeping arrays linear** (`m3-pushlast.md`
       §PL18.5, §PL19.4 B, D720): `String.Parser.loop`'s documentation says
       that a `oneOf` builds every alternative's `succeed` each step, so a
       push in two alternatives is a fork; `core` gains a collecting parser
       and a collecting `Result` fold, the shapes `geng fmt`'s two collectors
       are (`m3-sweep.md` §SW37), each offered upstream. Not started.
+      *Done 2026-10-14 as D724 (§PL22): `String.Parser.many`,
+      `Result.sequenceMap` and `loop`'s documentation, in `core`;
+      `docs/upstream/core-parser-loop-example-quadratic.md` offers them
+      upstream and waits for review.*
 
 - [ ] **A version dropped from in one step and pushed onto in the next stays
       quadratic** (`m3-pushlast.md` §PL17.4): `array-forked`'s `poppush`,

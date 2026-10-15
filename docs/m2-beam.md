@@ -2068,6 +2068,13 @@ contract for nothing; the question was which one.
   `array`**, and the merge-pass shape is **893 µs an element, 400×**. Both are
   quadratic and both are what `Array.map` and `Array.sort` do.
 
+  *Amended by D717 and D722 (`m3-pushlast.md` §PL22, 2026-10-14).* The array
+  transient is now the `Array`'s own persistent 32-way tree (D715),
+  `{geng_tr, Live, Tree, Focus}`, with the leaf being written held apart as
+  the focus. A push costs 2.5 times less than `array:set`, and the focus
+  makes a merge pass copy one path per 32 writes: `Array.sort` of 4,096,000
+  random elements takes 21 s where it took 40 on `array`.
+
 The differential grew the containers, and two of its names are **compositions
 and say so**: a transient is a `DataView` on one backend and a tagged tuple on
 the other, so what travels is the pipeline each exists for — `bt_build` is
