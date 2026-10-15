@@ -3,7 +3,8 @@
 Status: **decided 2026-10-15 as the leanings, D726–D731 (§SG9.1), and built
 the same day (§SG10): `harness/scaling.py` is the twelfth gate; the survey,
 written before anything was built. §SG11 surveys a fix for what the gate
-found in §SG10.3, D732, with four questions for Gilbert.** §SW41.7's third step: "a scaling gate counted in work rather
+found in §SG10.3, D732, decided as its leanings, D733–D736, and built
+(§SG11.7, D737).** §SW41.7's third step: "a scaling gate counted in work rather
 than time: each probe and ported suite at n and 4n, the native runtime's bytes
 allocated and copied, failing when the ratio is well past 4." It is also
 D595's gate (§SW9.1), which was to hold the fixed defects' probes at N and 16N
@@ -798,3 +799,75 @@ The steps, if all four are taken: land the three patches as one runtime
 change, embedded with `./harness/native.py --embed` and built into the fork;
 take §SG10.3's five rows off `expected.tsv` and choose their sizes again;
 all twelve gates but `fmt-fuzz`.
+
+## SG11.6.1 · The decisions, 2026-10-15
+
+Gilbert took all four leanings.
+
+- **D733**: `merge` and `bitmap` land: a run of unpinned objects and
+  fillers in a kept chunk is one filler, and the candidates are a bit per
+  word of the reservation, each chunk with one walked once, to its last
+  marked word, in address order, which `neutralize` takes in order.
+- **D734**: Boehm's tables are cut out of the statics a minor scans, their
+  bounds exported by `geng_gc.c`, Boehm's own translation unit, as
+  `geng_gc_tables_low` and `geng_gc_tables_high` (`&GC_arrays` and its
+  `sizeof`), in an executable's Boehm and a library's alike.
+- **D735**: the budget counts the bytes of the objects a minor pinned with
+  the roots it scanned, at one times; no multiplier.
+- **D736**: `exprAlwaysBreaks`'s d² is `gren-format-lib`'s and is registered
+  on its own.
+
+## SG11.7 · Built, 2026-10-15
+
+D733–D735 are one change to `geng.c`, with `geng_gc.c`'s two bounds,
+embedded by `./harness/native.py --embed` and built into the fork. The
+formatter's driver built fresh counts what `statics-pinned` counted:
+`nesting` `parens` at 4,096 2,247,927,710 instructions, `comments` `nested`
+at 16,000 1,071,336,464. The patches in `bench/scaling/stackscan/` are to
+`geng.c` as at `1f0f630e` and no longer apply; `stackscan.py build` fails on
+them.
+
+§SG10.3's five rows are off `expected.tsv`. `choose` moved two sizes, both
+the formatter's: `nesting` `parens` from 64 to 256 and `record` from 16 to
+64. At the gate's sizes the five steps are now:
+
+| series | sizes | steps |
+|---|---|---|
+| `nesting` `array` | 64, 256, 1,024 | 5.92, 5.98 |
+| `nesting` `lambda` | 16, 64, 256 | 5.75, 5.15 |
+| `nesting` `parens` | 256, 1,024, 4,096 | 4.93, 7.30 |
+| `type-depth` | 64, 256, 1,024 | 6.75, 5.47 |
+| `comments` `nested` | 1,000, 4,000, 16,000 | 18.81, 3.78 |
+
+**One new flag, D737.** `depth/alloc-recursion` `array` flagged at 7.76 and
+7.78 against 6. That probe keeps a young array alive on every frame, so every
+one of them is pinned. Under D735 the budget grows with the pinned bytes, so
+the minors fall about ×3 apart in depth, and each walks every pinned frame.
+The total is linear, but the instructions per frame saw up and down with
+where the last minor fell. They were measured at each size, on the new
+runtime and on `1f0f630e`'s:
+
+| frames | 1M | 1.25M | 2M | 3.2M | 4M | 8M | 10M | 12.8M | 16M |
+|---|---|---|---|---|---|---|---|---|---|
+| instructions a frame, D733–D735 | 208 | 416 | 289 | 210 | 403 | 240 | 208 | 385 | 323 |
+| instructions a frame, `1f0f630e` | 835 | 684 | 944 | 1,256 | 1,020 | 1,076 | 877 | 1,382 | 1,121 |
+
+The new runtime is 2.7–4× faster at every size (16M: 5.18 billion
+instructions against 17.94). The probe's sizes were 1M, 2M and 16M, so the
+gate stepped it by 2×, and its points fell on a trough, a middle and a peak:
+×2.78 a doubling, 7.76 scaled to a step of 4. **D737**: the probe steps by
+4×, sizes 1M, 4M and 16M, and every series of the probe is chosen again at
+1M (`none` was at 4M). It steps 7.77 and 3.22 and passes. A step is then
+twice as long as the saw's ×2 swing, but a later change could still line up
+two peaks. What would end the saw, a minor that does not walk pinned objects
+with no young pointer, is registered.
+
+The gates, all but `fmt-fuzz` (no syntax changed), beside each other before
+D737: eleven of twelve pass in 3,136 s, `run`'s 3,264 case-runs with 47
+recorded diverges, `suites` 31 of 31, `core-golden`'s 182 items unmoved,
+`fmt` changing no Core, `embed` 129 pass and 7 skip, `native` 11 programs
+under clang, gcc and UBSan, and `beam`, `cache`, `wire`, `proto` and
+`resolve`. `scaling` failed on `alloc-recursion` and on `type-depth`'s
+`passes` at 1,024, a timeout. That point takes 61 s alone against the
+120 s limit and passes alone. After D737, `scaling` alone passes: 937 series,
+1,379 counts judged, its 12 expected flags, in 521 s.

@@ -31,4 +31,7 @@ collection's cost on a deep stack: six patches to the runtime's `geng.c`,
 none applied, and `stackscan.py`, which builds the native formatter driver
 and a variant of it for each patch and runs §SG10.3's five series, two deeper
 points and `bench/native-fmt`'s sources through them
-(`results/2026-10-15-stackscan-*.tsv`).
+(`results/2026-10-15-stackscan-*.tsv`). The patches are to `geng.c` as it
+was at `1f0f630e`; `statics-pinned` landed as D733–D735 (§SG11.6.1, with
+`GC_arrays`' bounds from `geng_gc.c` in place of `-DGENG_GC_ARRAYS_SIZE`),
+so they no longer apply, and `stackscan.py build` fails on them by design.

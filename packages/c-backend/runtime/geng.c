@@ -199,12 +199,13 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
  *
  * A collection that frees no chunk because pinned objects fill them is not
  * starved: the budget is of free chunks, and more of the reservation is
- * taken. A collection scans the whole stack, so the budget is at least as
- * large as the stack it scanned last, which keeps a deep recursion from
- * making every collection the depth of the stack. One that frees none
- * because pinned objects fill the whole reservation leaves the nursery full:
- * everything is allocated old, and a collection runs after a budget's worth
- * of it, as D592's does, until one frees a chunk (D643). */
+ * taken. A collection scans the whole stack and every pinned object, so
+ * the budget is at least as large as the roots it scanned last and the
+ * objects it pinned, which keeps a deep recursion from making every
+ * collection the depth of the stack (D735, m3-scaling.md §SG11). One that
+ * frees none because pinned objects fill the whole reservation leaves the
+ * nursery full: everything is allocated old, and a collection runs after a
+ * budget's worth of it, as D592's does, until one frees a chunk (D643). */
 
 #include <gc/gc_mark.h>
 #include <link.h>
@@ -272,6 +273,11 @@ static struct {
     uint8_t *state;
     /* Whether a chunk holds an object pinned by this collection. */
     uint8_t *pins;
+    /* A bit for each word of the reservation a candidate points at, and the
+     * chunks with one, each once. */
+    uint64_t *marks;
+    uint8_t *marked;
+    VECTOR(uint32_t) touched;
     /* The free chunks, the lowest last, so that they are taken in order. */
     uint32_t *free;
     size_t free_count;
@@ -280,7 +286,6 @@ static struct {
     size_t budget, taken, least;
     char *stack_high;
     VECTOR(uintptr_t) statics;
-    VECTOR(uintptr_t) candidates;
     VECTOR(char *) pinned;
     /* What the barrier remembered, and old objects to scan whole. Each has
      * the next collection's twin, kept for what still points at a pinned
@@ -461,8 +466,14 @@ void geng_array_shrink(geng_array *array, int32_t length) {
 
 static inline void consider(uintptr_t word) {
     if (word - geng_nursery_base >= geng_nursery_span) return;
-    if (N.state[chunk_of((void *) word)] == CHUNK_FREE) return;
-    PUSH(N.candidates, word);
+    size_t k = chunk_of((void *) word);
+    if (N.state[k] == CHUNK_FREE) return;
+    size_t w = (word - geng_nursery_base) >> 3;
+    N.marks[w >> 6] |= (uint64_t) 1 << (w & 63);
+    if (!N.marked[k]) {
+        N.marked[k] = 1;
+        PUSH(N.touched, (uint32_t) k);
+    }
 }
 
 static void consider_range(const void *low, const void *high) {
@@ -471,37 +482,57 @@ static void consider_range(const void *low, const void *high) {
     N.scanned_roots += (uintptr_t) high - (uintptr_t) low;
 }
 
-static int by_address(const void *a, const void *b) {
-    uintptr_t x = *(const uintptr_t *) a, y = *(const uintptr_t *) b;
+static int by_chunk(const void *a, const void *b) {
+    uint32_t x = *(const uint32_t *) a, y = *(const uint32_t *) b;
     return x < y ? -1 : x > y;
 }
 
-/* Every chunk with a candidate in it walked once, and each object one falls
- * in, its header included, pinned. A filler is no object. */
+/* Whether a bit is set for a word in [from, to), offsets into the nursery. */
+static int marked_between(uintptr_t from, uintptr_t to) {
+    size_t a = from >> 3, b = to >> 3;
+    if (a >= b) return 0;
+    size_t wa = a >> 6, wb = (b - 1) >> 6;
+    uint64_t lo = ~(uint64_t) 0 << (a & 63), hi = ~(uint64_t) 0 >> (63 - ((b - 1) & 63));
+    if (wa == wb) return (N.marks[wa] & lo & hi) != 0;
+    if (N.marks[wa] & lo) return 1;
+    for (size_t i = wa + 1; i < wb; i++)
+        if (N.marks[i]) return 1;
+    return (N.marks[wb] & hi) != 0;
+}
+
+/* Every chunk with a candidate in it walked once, to its last marked word,
+ * and each object one falls in, its header included, pinned, in address
+ * order, which `pinned` and `neutralize` rely on. A filler is no object.
+ * Sorting the chunks and not the candidates, and walking a kept chunk past
+ * one filler for each run of dead objects, keeps a deep recursion's pins
+ * from costing their depth at every collection (D733, m3-scaling.md §SG11). */
 static void pin_candidates(void) {
-    uintptr_t *c = N.candidates.items;
-    size_t n = N.candidates.count, i = 0;
-    /* A collection may find no candidate, and the list is NULL until its first
-     * push, which qsort may not be handed even to sort nothing (§EM19). */
-    if (n > 1) qsort(c, n, sizeof *c, by_address);
-    while (i < n) {
-        size_t k = chunk_of((void *) c[i]);
+    if (N.touched.count > 1) qsort(N.touched.items, N.touched.count, sizeof *N.touched.items, by_chunk);
+    const size_t words = CHUNK / 8 / 64;
+    for (size_t t = 0; t < N.touched.count; t++) {
+        size_t k = N.touched.items[t];
+        N.marked[k] = 0;
+        uint64_t *m = N.marks + k * words;
+        size_t last = words;
+        while (last > 0 && m[last - 1] == 0) last--;
+        uintptr_t base = geng_nursery_base;
         char *at = chunk_at(k), *end = at + CHUNK;
-        while (i < n && chunk_of((void *) c[i]) == k && at < end) {
+        /* One past the last marked word. */
+        char *stop = at + ((last - 1) * 64 + 64 - __builtin_clzll(m[last - 1])) * 8;
+        while (at < stop) {
             geng_header h = *(geng_header *) at;
             char *next = at + 8 + body_of(h, at + 8);
             if (next > end) geng_crash("the nursery: a chunk's objects overran it");
-            if (c[i] < (uintptr_t) next) {
-                if (GENG_HEADER_KIND(h) != GENG_KIND_FILLER && GENG_HEADER_KIND(h) != GENG_KIND_FORWARDED) {
-                    PUSH(N.pinned, at + 8);
-                    N.pins[k] = 1;
-                }
-                while (i < n && c[i] < (uintptr_t) next) i++;
+            if (GENG_HEADER_KIND(h) != GENG_KIND_FILLER && GENG_HEADER_KIND(h) != GENG_KIND_FORWARDED &&
+                marked_between((uintptr_t) at - base, (uintptr_t) next - base)) {
+                PUSH(N.pinned, at + 8);
+                N.pins[k] = 1;
             }
             at = next;
         }
-        while (i < n && chunk_of((void *) c[i]) == k) i++;
+        memset(m, 0, words * 8);
     }
+    N.touched.count = 0;
 }
 
 static int pinned(const char *object) {
@@ -797,14 +828,25 @@ static int scan(char *object, geng_header h, int old) {
 
 /* THE COLLECTION */
 
-static void neutralize(size_t k) {
+static void neutralize(size_t k, size_t *cursor) {
     char *at = chunk_at(k), *end = at + CHUNK;
+    /* A run of what is not pinned, fillers among it, made one filler, so
+     * that a chunk kept for a few pinned objects walks in as many steps. */
+    char *run = NULL;
     while (at < end) {
         geng_header h = *(geng_header *) at;
         char *next = at + 8 + body_of(h, at + 8);
-        if (GENG_HEADER_KIND(h) != GENG_KIND_FILLER && !pinned(at + 8)) fill(at, next);
+        while (*cursor < N.pinned.count && N.pinned.items[*cursor] < at + 8) ++*cursor;
+        int kept = *cursor < N.pinned.count && N.pinned.items[*cursor] == at + 8;
+        if (GENG_HEADER_KIND(h) == GENG_KIND_FILLER || !kept) {
+            if (run == NULL) run = at;
+        } else if (run != NULL) {
+            fill(run, at);
+            run = NULL;
+        }
         at = next;
     }
+    if (run != NULL) fill(run, end);
 }
 
 /* The nursery's budget, in chunks, and Boehm's floor with it (D590,
@@ -836,7 +878,6 @@ static __attribute__((noinline)) void minor_scan(void) {
     N.minors++;
     N.old_since_minor = 0;
     N.scanned_roots = 0;
-    N.candidates.count = 0;
     N.pinned.count = 0;
 
     /* 1. What may point into the nursery, and so pins. The registers were
@@ -864,8 +905,10 @@ static __attribute__((noinline)) void minor_scan(void) {
 
     /* 2. The roots precise: the pinned objects, the remembered slots and old
      * objects; then what was copied, until nothing is left. */
+    size_t pinned_bytes = 0;
     for (size_t i = 0; i < N.pinned.count; i++) {
         char *object = N.pinned.items[i];
+        pinned_bytes += 8 + body_of(((geng_header *) object)[-1], object);
 #ifdef GENG_GC_STRESS
         scanning_from = "pinned";
 #endif
@@ -911,10 +954,11 @@ static __attribute__((noinline)) void minor_scan(void) {
 
     /* 3. The chunks: one with a pinned object kept, the rest of it a filler,
      * and every other free. */
+    size_t cursor = 0;
     for (size_t k = 0; k < N.active; k++) {
         if (N.state[k] == CHUNK_FREE) continue;
         if (N.pins[k]) {
-            neutralize(k);
+            neutralize(k, &cursor);
             N.state[k] = CHUNK_PINNED;
         } else {
             N.state[k] = CHUNK_FREE;
@@ -940,7 +984,9 @@ static __attribute__((noinline)) void minor_scan(void) {
     N.slots_next.count = 0;
     N.remembered_next.count = 0;
 
-    size_t roots = N.scanned_roots / CHUNK + 1;
+    /* What a collection scans whatever it frees, the roots and the pinned
+     * objects, is at most what the program allocates before the next one. */
+    size_t roots = (N.scanned_roots + pinned_bytes) / CHUNK + 1;
     set_budget(roots > N.least ? roots : N.least);
     take_stock();
 }
@@ -983,7 +1029,11 @@ static void push_nursery(void) {
 /* The writable segments of the object this runtime is in, which `data`, an
  * address in it, finds: the program's executable, or a library's `.so`, whose
  * static slots hold its top-level values (m3-embed.md §EM3). The other
- * objects hold none of the program's values. */
+ * objects hold none of the program's values, and neither do Boehm's own
+ * tables, linked into the same object: 1.17 MB of its 1.36 MB, scanned at
+ * every minor collection for nothing until they were cut out (D734, §SG11).
+ * Boehm's `geng_gc.c` says where they are. */
+extern char *const geng_gc_tables_low, *const geng_gc_tables_high;
 static int program_statics(struct dl_phdr_info *info, size_t size, void *data) {
     (void) size;
     int ours = 0;
@@ -996,8 +1046,17 @@ static int program_statics(struct dl_phdr_info *info, size_t size, void *data) {
     for (int i = 0; i < info->dlpi_phnum; i++) {
         const ElfW(Phdr) *ph = &info->dlpi_phdr[i];
         if (ph->p_type != PT_LOAD || !(ph->p_flags & PF_W)) continue;
-        PUSH(N.statics, (uintptr_t) (info->dlpi_addr + ph->p_vaddr));
-        PUSH(N.statics, (uintptr_t) (info->dlpi_addr + ph->p_vaddr + ph->p_memsz));
+        uintptr_t low = info->dlpi_addr + ph->p_vaddr, high = low + ph->p_memsz;
+        uintptr_t gl = (uintptr_t) geng_gc_tables_low, gh = (uintptr_t) geng_gc_tables_high;
+        if (gl >= low && gh <= high) {
+            PUSH(N.statics, low);
+            PUSH(N.statics, gl);
+            PUSH(N.statics, gh);
+            PUSH(N.statics, high);
+        } else {
+            PUSH(N.statics, low);
+            PUSH(N.statics, high);
+        }
     }
     return 1;
 }
@@ -1022,6 +1081,9 @@ static void nursery_start(void) {
     if (reserve == MAP_FAILED) geng_crash("the nursery: no reservation");
     N.state = calloc(CHUNKS, 1);
     N.pins = calloc(CHUNKS, 1);
+    N.marked = calloc(CHUNKS, 1);
+    N.marks = mmap(NULL, RESERVE / 64, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (N.marks == MAP_FAILED) geng_crash("the nursery: no reservation");
     N.free = calloc(CHUNKS, sizeof *N.free);
     if (N.state == NULL || N.pins == NULL || N.free == NULL) geng_crash("out of memory");
     dl_iterate_phdr(program_statics, (void *) &geng_nursery_next);

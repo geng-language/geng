@@ -7485,7 +7485,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       slopes 1.40–1.51, where the instructions grow ×4.19 a step and the
       time ×6.0: a random walk of a large tree misses the caches. Stock
       times out at 256,000 on `keys`, `values` and `toArray`.*
-- [ ] **Native: every minor collection scans the whole C stack**
+- [x] **Native: every minor collection scans the whole C stack**
       (`m3-scaling.md` §SG10.3, 2026-10-15): a recursion of depth d that
       allocates in proportion to d costs d² in instructions. The native
       formatter on `nesting` `parens` at 4,096 runs 217 minors and 9.74
@@ -7506,6 +7506,21 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       counting pinned bytes in the budget keeps `comments` `nested` under
       the bound. Patches in `bench/scaling/stackscan/`, none applied; four
       questions for Gilbert (§SG11.6).*
+      *Done 2026-10-15, D733–D735 (§SG11.7): merging the fillers, the bit
+      set, `GC_arrays` out of the statics and pinned bytes in the budget,
+      in one runtime change. §SG10.3's five series pass the gate and are off
+      its known-open list; `parens` at 4,096 takes 2.25 billion instructions.*
+- [ ] **Native: a minor collection walks every pinned object again**
+      (`m3-scaling.md` §SG11.7, D737, 2026-10-15): a recursion that keeps a
+      young object on every frame pins them all, and since D735 the minors
+      fall about ×3 apart in depth, each walking every pinned frame. The
+      total is linear, but `depth/alloc-recursion` `array` costs 208–416
+      instructions a frame depending on where the last minor fell (684–1,382
+      before D733), and the gate stepped by 2× read the saw as 7.76 and
+      7.78. D737 steps the probe by 4×, where it passes at 7.77 and 3.22. A
+      fix would be a minor that skips pinned objects holding no young
+      pointer, which needs the write barrier to remember stores into pinned
+      chunks. Unsurveyed and unmeasured.
 - [ ] **The formatter's `exprAlwaysBreaks` is d² on nesting**
       (`m3-scaling.md` §SG11.1, 2026-10-15): `gren-format-lib`'s
       `InsertExpressions.exprAlwaysBreaks` recurses over the whole subtree

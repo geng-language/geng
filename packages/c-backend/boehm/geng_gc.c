@@ -100,3 +100,9 @@
 #   include "gc_pthread_redirects.h"
 # endif
 #endif
+
+/* Not the release's: where Boehm's own tables are, which hold no pointer the
+ * program made and which the runtime's minor collection leaves out of the
+ * statics it scans (geng-lang m3-scaling.md §SG11). */
+char *const geng_gc_tables_low = (char *) &GC_arrays;
+char *const geng_gc_tables_high = (char *) &GC_arrays + sizeof GC_arrays;

@@ -18,7 +18,7 @@ less what a build for Linux does not compile.
 | `*.c` | the 28 files `extra/gc.c` includes that compile to something on Linux, unmodified |
 | `include/gc/*.h`, `include/gc/private/*.h` | the 22 headers those include, unmodified, under `gc/` so that the runtime's `<gc/gc_mark.h>` finds them |
 | `README.QUICK` | the release's, for its copyright and permission notice |
-| `geng_gc.c` | **not the release's**: `extra/gc.c` less the three files that compile to nothing on Linux, which are not carried; with `GC_THREADS`, the release's configure's defines and, for both, `LOG_PHT_ENTRIES` |
+| `geng_gc.c` | **not the release's**: `extra/gc.c` less the three files that compile to nothing on Linux, which are not carried; with `GC_THREADS`, the release's configure's defines and, for both, `LOG_PHT_ENTRIES`; it ends with `geng_gc_tables_low` and `geng_gc_tables_high`, the bounds of Boehm's `GC_arrays`, which the runtime's minor collection leaves out of the statics it scans (`docs/m3-scaling.md` §SG11, D734) |
 
 The three are `darwin_stop_world.c`, `win32_threads.c` and `checksums.c`.
 Without `GC_THREADS` six more compile to nothing and `geng_gc.c` leaves them

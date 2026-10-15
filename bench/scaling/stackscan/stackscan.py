@@ -14,6 +14,9 @@ The patches are cumulative: `bitmap` holds `merge`, `statics` and `budget4`
 hold `bitmap`, and `statics-budget4` holds `statics` and `budget4`'s line. Every run is in a capped scope under `perf stat -e
 instructions:u` with `GENG_NURSERY_STATS` set; `--nursery B` sets
 `GENG_NURSERY`. Results go to `.harness-work/scaling/stackscan/`.
+
+The patches are to `geng.c` as at `1f0f630e`. `statics-pinned` landed as
+D733–D735 (§SG11.6.1), so they no longer apply to the runtime.
 """
 
 import argparse
