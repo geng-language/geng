@@ -1,7 +1,7 @@
 # M3 · A scaling gate counted in work: a survey (D725)
 
-Status: **the survey, written 2026-10-15, before anything is built, for
-Gilbert (§SG9).** §SW41.7's third step: "a scaling gate counted in work rather
+Status: **decided 2026-10-15 as the leanings, D726–D731 (§SG9.1), not yet
+built; the survey, written the same day, before anything is built.** §SW41.7's third step: "a scaling gate counted in work rather
 than time: each probe and ported suite at n and 4n, the native runtime's bytes
 allocated and copied, failing when the ratio is well past 4." It is also
 D595's gate (§SW9.1), which was to hold the fixed defects' probes at N and 16N
@@ -387,3 +387,26 @@ over it.
 6. **The probes' keys (§SG8.2):** leaning that the four probes take keys from
    a permutation that is shuffled at every size, with the sweep's results for
    those probes measured again once it changes.
+
+## SG9.1 · The decisions, 2026-10-15
+
+Gilbert took all six leanings.
+
+- **D726**: the gate counts work. `harness/scaling.py`, the twelfth gate,
+  replaces D595's times and RSS with instructions on every target and bytes
+  allocated natively, over every program probe, each series at three sizes
+  recorded beside it and failing when both steps break the bound (6, 7, 24),
+  against a recorded list of known-open steps.
+- **D727**: the bytes counter lands in the runtime, as `alloc-count.patch`'s
+  `allocated_bytes` in `GENG_NURSERY_STATS`, with `d592.patch` made again over
+  it (§SG8.3).
+- **D728**: the gate covers the `source` family's front end and passes, by
+  GHC's bytes, and the formatter's two drivers; the backends wait for their
+  phase to be split from clang's and `erlc`'s.
+- **D729**: the suites stay out of the gate; step 3's "each ported suite at n
+  and 4n" is withdrawn.
+- **D730**: `canary/pushlast` becomes a control (`must_not_flag`), and
+  `canary/member-scan` with `set-union` `acc-first` hold a quadratic on every
+  target.
+- **D731**: the four probes of §SG8.2 take keys from a permutation shuffled at
+  every size, and are swept again once they do.

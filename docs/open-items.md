@@ -7447,6 +7447,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
          canaries, in 2–4 minutes a target. Bytes cannot see a quadratic
          that allocates nothing (`canary/member-scan`); the suites take no
          size. Six questions wait on Gilbert (§SG9).*
+         *Decided 2026-10-15 (§SG9.1) as the leanings: D726 the gate on
+         instructions and bytes, D727 the counter lands, D728 the `source`
+         family's front end, passes and formatter, D729 the suites out, D730
+         the canaries, D731 the probes' keys. Not built.*
       4. A `let` binding read by one branch moved into it (pure, so the
          meaning is the same but for where a crash happens), and a warning
          where an `Array` accumulator grows in a loop D656's pass did not
@@ -7463,7 +7467,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       §SG8.1, 2026-10-15): since D703 and D715, `canary/pushlast` grows
       linearly natively, on node and on the BEAM, and its three
       `must_flag` rows cannot hold, so `./sweep.py canaries` fails on it.
-      Leaning (§SG9.5): it becomes a control (`must_not_flag`), and
+      Decided, D730 (§SG9.1): it becomes a control (`must_not_flag`), and
       `canary/member-scan`, added with the survey, holds a quadratic on
       every target with `set-union` `acc-first`.
 - [ ] **Four sweep probes' keys are sorted below 132,107** (`m3-scaling.md`
@@ -7471,7 +7475,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `dict-build`'s `random` order take `modBy 16777213 (i * 127)`, which does not wrap below
       i = 132,107, so their points to 64,000 are over ascending keys and
       from 256,000 over interleaved ones; `remove-asc` allocates 116 bytes
-      an element at 64,000 and 700 at 256,000. Leaning (§SG9.6): a
+      an element at 64,000 and 700 at 256,000. Decided, D731 (§SG9.1): a
       permutation shuffled at every size, and those probes swept again.
 - [ ] **A native build grows on `nesting` `lambda` and `if-chain` where the
       front end and the passes do not** (`m3-scaling.md` §SG6, 2026-10-15):
