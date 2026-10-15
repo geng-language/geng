@@ -2,7 +2,8 @@
 
 Status: **decided 2026-10-15 as the leanings, D726–D731 (§SG9.1), and built
 the same day (§SG10): `harness/scaling.py` is the twelfth gate; the survey,
-written before anything was built.** §SW41.7's third step: "a scaling gate counted in work rather
+written before anything was built. §SG11 surveys a fix for what the gate
+found in §SG10.3, D732, with four questions for Gilbert.** §SW41.7's third step: "a scaling gate counted in work rather
 than time: each probe and ported suite at n and 4n, the native runtime's bytes
 allocated and copied, failing when the ratio is well past 4." It is also
 D595's gate (§SW9.1), which was to hold the fixed defects' probes at N and 16N
@@ -575,3 +576,225 @@ node's instructions at the same sizes, 1,000 to 16,000, the largest 2.4 s.
 Why node's driver does not grow was not looked into; it is registered.
 
 D729: the suites are not in it.
+
+## SG11 · A fix for the stack scan: a survey, 2026-10-15 (D732)
+
+§SG10.3 registered that the native formatter costs d² on nesting of depth d,
+since every minor collection scans the whole C stack, and named two fixes: a
+scan that stops where the last one did, as a stack barrier does, or roots kept
+off the C stack. Gilbert asked for a fix to be surveyed. This section
+measures where a minor collection's instructions go on a deep stack, and four
+changes to the runtime that remove the d², each a patch to
+`packages/c-backend/runtime/geng.c` in `bench/scaling/stackscan/`, none
+applied. `bench/scaling/stackscan/stackscan.py` builds the native formatter
+driver once and compiles its C again with each patch, as `sweep.py`'s
+`repatch_runtime` does, and runs it under `perf stat -e instructions:u` with
+`GENG_NURSERY_STATS`; its runs are `bench/scaling/results/2026-10-15-
+stackscan-*.tsv`. Measured on the machine of §SG1, with the fork at
+`5b8de21e`, `core` at `b1a8cfc`, `gren-format-lib` at `84173ea` and this
+repository at `1f0f630e`. D732 is this survey; nothing in it is decided.
+
+### SG11.1 · What was asked, and what was found
+
+1. **The stack scan is not the cost.** On `nesting` `parens` at 4,096, with
+   the default nursery, `consider_range`, the scan of the stack and of every
+   live `ANY` object, is 2.5% of the run's instructions. A minor's stack is at
+   most 2.66 MB there, and D561's nursery already makes its budget at least as
+   large as the roots it scanned last (§MM12, "the budget is at least as large
+   as the stack it scanned last"), so the scan alone is bounded by what the
+   program allocates. The register's two fixes are aimed at the 2.5%.
+2. **The cost is the pinned objects, done again at every minor.** A frame's
+   pointer pins the young object it falls in; its chunk is kept with every
+   other object in it made a filler, one filler for each; and the next minor
+   walks every kept chunk from its start, header by header, twice (pinning,
+   then `neutralize`), with a binary search for each object in the second
+   walk, and sorts every candidate word with `qsort`. A recursion d deep holds
+   pointers into d's worth of chunks, so each minor walks more of them, and
+   the minors grow with what is allocated: d², which the budget's rule does
+   not bound, since it counts only the words scanned. At 4,096 a minor walks 760,000 headers over 367 kept chunks and
+   sorts 31,500 candidates to pin 8,400 objects; `minor_scan` is 60.8% of the
+   instructions and the sort 25.4%.
+3. **Two changes take most of it** (§SG11.3). `merge.patch` makes a run of
+   unpinned objects and fillers one filler, so a kept chunk walks in as many
+   steps as it has pinned objects: 9.74 billion instructions become 5.77.
+   `bitmap.patch` replaces the sort with a bit per word of the reservation, a
+   chunk walked only to its last marked word, and `neutralize` taking the
+   pinned list in order instead of searching it: 2.63 billion, a quarter of
+   today's, at 16,384 29.5 billion where today's runtime takes 159.5 (3.3 s
+   where 13.5). The GC's instructions per byte allocated grow by ×1.4–3.2
+   over each series' last 4× step today, and by ×1.1–1.8 with it.
+4. **A minor scans 1.17 MB of Boehm's own tables.** The program's statics
+   are every writable segment of the executable, and Boehm is linked into it:
+   `GC_arrays` is 1,165,824 of the 1,356,336 bytes, scanned at every minor
+   for pointers into the nursery it never holds. `statics.patch` cuts it out.
+   On ordinary work this is the largest of the changes (§SG11.4).
+5. **What is left of the growth past the gate's sizes is the formatter's
+   own.** With a 400 MB nursery, at most four minors, `nesting` `array`
+   steps ×8.8 from 1,024 to 4,096 and `type-depth` ×8.2: `exprAlwaysBreaks`
+   (`gren-format-lib`'s `InsertExpressions`, a full-tree recursion called at
+   every level) goes from 51 to 799 million instructions and
+   `Array.findFirst`'s helper from 28 to 469. It is the library's d², not the
+   runtime's, and is registered.
+6. **A budget that counts the pinned objects makes the bound the runtime
+   promises true.** With Boehm's tables cut out, a minor's fixed cost falls,
+   and `comments` `nested` flags again on the gate's steps (18.82, 6.14): its
+   minors pin 247,000 objects each on average at 64,000, scanned at every
+   minor, and the budget's rule does not count them. `statics-pinned.patch`
+   counts the bytes of the pinned objects with the roots in the budget, and
+   the five series pass, `nesting` `array` closest to the bound at 5.91 and
+   5.98.
+
+### SG11.2 · Where a minor's instructions go
+
+`nesting` `parens`, the native formatter with today's runtime. The counts
+per minor are from a build of it with counters added to `GENG_NURSERY_STATS`
+for the survey (walked headers, candidates, kept chunks, the stack's depth),
+which are in none of the patches; the shares from `perf record` of
+user-space instructions.
+
+| | 1,024 | 4,096 |
+|---|---|---|
+| instructions | 773 million | 9,736 million |
+| minors | 30 | 217 |
+| largest stack scanned | 0.67 MB | 2.66 MB |
+| statics scanned at each minor | 1.36 MB | 1.36 MB |
+| headers walked, per minor | 302,000 | 760,000 |
+| candidates sorted, per minor | 12,700 | 31,500 |
+| objects pinned, per minor | 3,300 | 8,400 |
+| kept chunks, per minor | 143 | 367 |
+
+At 4,096: `minor_scan` 60.8% (the chunk walks inlined in it), the sort
+25.4% (`by_address` 11.8%, glibc's merge sort 8.2%, its `memmove` 5.4%),
+`consider_range` 2.5%, the formatter's own code the rest. Inside
+`minor_scan` the hottest lines are `body_of` in the pinning walk (16% of it)
+and in `neutralize` (15%), and the binary search `neutralize` makes for each
+object (10%). Every object pinned is also scanned again, though its
+children were promoted at the minor that first pinned it, since a write
+into a young object is not remembered and a pinned object is young.
+
+### SG11.3 · The patches
+
+Each patch holds the one above it: `merge`, then `bitmap` (merge and the
+bit set), then `statics` (`bitmap` and Boehm's tables cut out, their size
+given by `-DGENG_GC_ARRAYS_SIZE`, which `stackscan.py` reads from `nm`), and
+`statics-pinned` (`statics`, with the pinned objects' bytes counted with the
+roots in the budget). `budget4` (`bitmap`, budget four times the roots) and
+`statics-budget4` were measured as the blunt form of the last. The
+formatter's report is the same from every variant at every point, and the
+bytes allocated differ by at most 31,258 of 854 million (`budget4`,
+`lambda` at 1,024).
+
+The gate's steps, at the sizes `harness/scaling/sizes.tsv` records (n, 4n,
+16n; work above size 2), with the bound 6 that both must break:
+
+| series (sizes) | today | `merge` | `bitmap` | `statics` | `statics-pinned` |
+|---|---|---|---|---|---|
+| `nesting` `array` (64) | 7.21, 8.45 | 6.40, 6.47 | 5.51, 5.62 | 5.91, 5.98 | 5.91, 5.98 |
+| `nesting` `lambda` (16) | 6.61, 6.96 | 6.23, 5.58 | 5.49, 4.99 | 5.73, 5.14 | 5.75, 5.15 |
+| `nesting` `parens` (64) | 8.52, 7.05 | 8.00, 5.77 | 6.43, 4.92 | 6.52, 4.91 | 6.51, 4.92 |
+| `type-depth` (64) | 8.21, 7.78 | 7.62, 5.95 | 6.35, 5.34 | 6.74, 5.44 | 6.75, 5.47 |
+| `comments` `nested` (1,000) | 17.50, 7.96 | 17.52, 7.50 | 17.26, 5.70 | 18.82, 6.14 | 18.79, 3.78 |
+
+`budget4` flags `comments` `nested` (11.00, 7.12) and `statics-budget4` does
+not (19.51, 4.34). `comments` `nested`'s first step is a minor collection
+starting: one at 1,000, five at 4,000; with a 400 MB nursery the series is
+4.00 a step.
+
+The instructions at the largest size measured, one 4× past the gate's:
+
+| series, size | today | `merge` | `bitmap` | `statics` | `statics-pinned` |
+|---|---|---|---|---|---|
+| `nesting` `array`, 4,096 | 15,442 M | 7,877 M | 4,114 M | 3,887 M | 3,928 M |
+| `nesting` `lambda`, 1,024 | 10,633 M | 5,627 M | 3,514 M | 3,144 M | 3,131 M |
+| `nesting` `parens`, 4,096 | 9,736 M | 5,772 M | 2,630 M | 2,215 M | 2,248 M |
+| `type-depth`, 4,096 | 44,696 M | 25,746 M | 14,535 M | 13,555 M | 13,362 M |
+| `comments` `nested`, 64,000 | 16,643 M | 15,369 M | 7,960 M | 8,522 M | 5,685 M |
+| `nesting` `parens`, 16,384 | 159,470 M | 82,570 M | 29,450 M | 25,710 M | 25,250 M |
+
+The GC's instructions per byte allocated, the run less the same run with a
+400 MB nursery, from the smallest of each series' four sizes to the largest:
+today 0.73 → 9.75 (`parens`) to 2.29 → 48.98 (`comments` `nested`); with
+`bitmap` 0.56 → 1.95 and 1.49 → 22.68; with `statics-pinned` 0.31 → 1.53 and
+1.21 → 15.79. Over the last 4× step alone it grows ×1.4–3.2 today, ×1.1–1.8
+with `bitmap` and ×1.2–1.8 with `statics-pinned`; the first steps grow
+everywhere, since at the smallest sizes there are one or two minors. What
+still grows is the roots scanned while the stack is smaller than
+the budget, and Boehm's major collections over a heap that grows with the
+input (`type-depth` keeps 300 MB at 4,096).
+
+Not built: a stack barrier or roots off the C stack, since after `bitmap`
+`consider_range`, the scan of the stack and of `ANY` objects, is 5.5–7.8% of
+the instructions at the largest sizes; and leaving out a pinned object whose children are all
+old, which needs the barrier to remember writes into a pinned chunk, since
+a pinned object is young and a write into it is not remembered.
+
+### SG11.4 · On ordinary work
+
+`bench/native-fmt`'s input, `core`'s and the compiler's sources (76 files,
+1.43 MB), five runs of each, median:
+
+| runtime | instructions | seconds | minors |
+|---|---|---|---|
+| today | 21.11 billion | 1.50 | 1,836 |
+| `merge` | 18.98 billion | 1.33 | 1,836 |
+| `bitmap` | 17.87 billion | 1.30 | 1,836 |
+| `statics` | 14.41 billion | 1.13 | 1,836 |
+| `statics-pinned` | 14.41 billion | 1.13 | 1,836 |
+| `budget4` | 16.60 billion | 1.24 | 1,399 |
+| `statics-budget4` | 14.39 billion | 1.13 | 1,836 |
+
+Every variant prints the same report, and Boehm's heap ends at 50 or 59 MB in
+every one of them, from run to run. The stack is shallow here, so the budget
+rules change nothing once Boehm's tables are out of the roots (`budget4`
+alone is four times roots that are mostly those tables). So the formatter
+over real sources runs 32% fewer instructions and 25% less time with the
+three changes, and cutting Boehm's tables out is half of that.
+
+### SG11.5 · What is not known
+
+- **Correctness beyond the formatter.** The variants print the formatter's
+  report on every input here, and `statics` built with
+  `-DGENG_GC_STRESS=1000` formats `core`'s 50 files to the same report as
+  today's runtime built the same way, exit 0, in 1,233 s against 1,216; with
+  `nesting` `parens` at 64, `type-depth` at 64 and `nesting` `lambda` at 16
+  too. None has been through `./harness/native.py`, `./harness/embed.py` or
+  `run.py`'s `geng-c-gc`. Leaving `GC_arrays` out rests on Boehm holding no
+  pointer into the nursery in it: its free lists and heap tables point into
+  Boehm's heap, its root table at address ranges, and the nursery's chunks
+  reach Boehm only through `push_nursery`, onto the mark stack, which is not
+  in `GC_arrays`. The objects pinned with and without it are the same in
+  number on every input below 4,096 where the minors are; at 4,096 they
+  differ by 110 of 2.26 million (`array`) and 1 of 1.83 million (`parens`),
+  as two builds of `bitmap` itself differ, 2,260,261 against 2,260,371, from
+  what the stack holds.
+- **The size of `GC_arrays` in a build.** The prototype takes it from `nm`.
+  The runtime would take it from Boehm's own header: a line compiled with
+  `private/gc_priv.h` beside `gc.o`, `size_t geng_gc_arrays_size = sizeof
+  GC_arrays`, in the executable's runtime and in a library's (§EM16), whose
+  statics are its `.so`'s.
+- **Any other program.** Only the formatter was measured. The sweep's
+  program probes and the self-compile were not.
+
+### SG11.6 · For Gilbert
+
+1. **Land `merge` and `bitmap`?** They are the defect's fix: the five series
+   pass the gate's bound and come off `expected.tsv`, the GC's instructions
+   per byte stop growing with the depth, and ordinary work loses 15% of its
+   instructions. Leaning: yes, through every gate.
+2. **Cut Boehm's tables out of the statics?** 1.17 MB scanned at every
+   minor for nothing, 32% of ordinary work's instructions with the others.
+   Leaning: yes, the size from Boehm's header, with `GENG_GC_STRESS`, the
+   embed gate and `geng-c-gc` as its test.
+3. **Count the pinned objects in the budget?** It is what makes the
+   promise in §MM12's comment, that a collection scans no more than the
+   program allocates before the next, hold for pinned objects too; without
+   it the third change flags `comments` `nested` again. A larger multiplier
+   (`budget4`) trades the nursery's memory for fewer minors and is not
+   needed for the bound. Leaning: yes, at one times; no multiplier.
+4. **`exprAlwaysBreaks`'s d²** is `gren-format-lib`'s, registered on its
+   own; nothing here waits on it.
+
+The steps, if all four are taken: land the three patches as one runtime
+change, embedded with `./harness/native.py --embed` and built into the fork;
+take §SG10.3's five rows off `expected.tsv` and choose their sizes again;
+all twelve gates but `fmt-fuzz`.

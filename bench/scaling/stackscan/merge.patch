@@ -1,0 +1,25 @@
+--- geng.c
++++ geng.c
+@@ -799,12 +799,21 @@
+ 
+ static void neutralize(size_t k) {
+     char *at = chunk_at(k), *end = at + CHUNK;
++    /* A run of what is not pinned, fillers among it, made one filler, so
++     * that a chunk kept for a few pinned objects walks in as many steps. */
++    char *run = NULL;
+     while (at < end) {
+         geng_header h = *(geng_header *) at;
+         char *next = at + 8 + body_of(h, at + 8);
+-        if (GENG_HEADER_KIND(h) != GENG_KIND_FILLER && !pinned(at + 8)) fill(at, next);
++        if (GENG_HEADER_KIND(h) == GENG_KIND_FILLER || !pinned(at + 8)) {
++            if (run == NULL) run = at;
++        } else if (run != NULL) {
++            fill(run, at);
++            run = NULL;
++        }
+         at = next;
+     }
++    if (run != NULL) fill(run, end);
+ }
+ 
+ /* The nursery's budget, in chunks, and Boehm's floor with it (D590,

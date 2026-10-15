@@ -25,3 +25,10 @@ the survey applied and took out, is gone. The gate built from this survey is
 `harness/scaling.py`.
 
 `results/` holds the survey's own runs, which §SG3–§SG6 are read from.
+
+`stackscan/` is §SG11's survey of a fix for §SG10.3, the native minor
+collection's cost on a deep stack: six patches to the runtime's `geng.c`,
+none applied, and `stackscan.py`, which builds the native formatter driver
+and a variant of it for each patch and runs §SG10.3's five series, two deeper
+points and `bench/native-fmt`'s sources through them
+(`results/2026-10-15-stackscan-*.tsv`).

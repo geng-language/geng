@@ -7494,6 +7494,26 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       else grows too. Five `source` series are on the scaling gate's
       known-open list for it. Fix: a scan that stops where the last one
       did (a stack barrier), or roots off the C stack.
+      *Surveyed 2026-10-15, D732 (`m3-scaling.md` §SG11): the premise is
+      spent. The stack scan is 2.5% of that run, and D561 already sizes the
+      budget to it; the d² is the pinned objects, whose kept chunks are
+      walked header by header twice at every minor, one filler for each
+      dead object, and every candidate word sorted. Merging the fillers and
+      a bit set for the candidates take `parens` at 4,096 from 9.74 to 2.63
+      billion instructions and at 16,384 from 159.5 to 29.5; cutting
+      Boehm's `GC_arrays`, 1.17 MB, out of the statics every minor scans
+      takes ordinary formatting from 21.1 to 14.4 billion (1.50 s to 1.13);
+      counting pinned bytes in the budget keeps `comments` `nested` under
+      the bound. Patches in `bench/scaling/stackscan/`, none applied; four
+      questions for Gilbert (§SG11.6).*
+- [ ] **The formatter's `exprAlwaysBreaks` is d² on nesting**
+      (`m3-scaling.md` §SG11.1, 2026-10-15): `gren-format-lib`'s
+      `InsertExpressions.exprAlwaysBreaks` recurses over the whole subtree
+      and is called at every level, so with no minor collection at all (a
+      400 MB nursery) the native formatter on `nesting` `array` steps ×8.8
+      from 1,024 to 4,096, `exprAlwaysBreaks` going from 51 to 799 million
+      instructions and `Array.findFirst`'s helper from 28 to 469. Past the
+      scaling gate's sizes; node's driver was not measured at these sizes.
 - [ ] **Two canaries no longer show their defect** (`m3-scaling.md`
       §SG10.2, 2026-10-15): since D703, `nursery-record` with `d592.patch`
       out is 7.7 MB natively against node's 54–58, and `fmt-wide`'s
