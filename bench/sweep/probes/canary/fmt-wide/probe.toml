@@ -1,12 +1,12 @@
 # §AR13: the formatter with compiler-common and gren-format-lib from before
-# D594 and D591, on a module of N declarations: quadratic, on both drivers.
+# D594 and D591, on a module of N declarations: quadratic on both drivers
+# while Array.pushLast copied. Since D703 it does not, and both drivers are
+# linear on these packages too (m3-scaling.md §SG10.2), so the formatter's
+# quadratic is held by the scaling gate's known-open steps instead.
 kind = "fmt"
 generator = "wide"
 expect = "1"
 sizes = [1000, 64000]
 targets = ["native", "node"]
 packages = { compiler-common = "93e6954", gren-format-lib = "f5f596f" }
-must_flag = [
-    { flag = "growth-time", target = "native" },
-    { flag = "growth-time", target = "node" },
-]
+open_question = "the formatter's packages before D591 and D594: still quadratic anywhere since D703"

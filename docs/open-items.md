@@ -7450,7 +7450,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
          *Decided 2026-10-15 (§SG9.1) as the leanings: D726 the gate on
          instructions and bytes, D727 the counter lands, D728 the `source`
          family's front end, passes and formatter, D729 the suites out, D730
-         the canaries, D731 the probes' keys. Not built.*
+         the canaries, D731 the probes' keys.*
+         *Built 2026-10-15 (§SG10): `harness/scaling.py`, the twelfth gate,
+         judges 1,377 counts over 936 series in 411 s alone and 1,279 s
+         beside the other gates, and raises its 17 expected flags; the
+         counter is in the runtime.*
       4. A `let` binding read by one branch moved into it (pure, so the
          meaning is the same but for where a crash happens), and a warning
          where an `Array` accumulator grows in a loop D656's pass did not
@@ -7463,20 +7467,44 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 
       *2026-10-14, D721 (`m3-pushlast.md` §PL21): steps 3 and 5 are how a
       user finds a quadratic; there is no report on request.*
-- [ ] **The `pushlast` canary is linear on every target** (`m3-scaling.md`
+- [x] **The `pushlast` canary is linear on every target** (`m3-scaling.md`
       §SG8.1, 2026-10-15): since D703 and D715, `canary/pushlast` grows
       linearly natively, on node and on the BEAM, and its three
       `must_flag` rows cannot hold, so `./sweep.py canaries` fails on it.
       Decided, D730 (§SG9.1): it becomes a control (`must_not_flag`), and
       `canary/member-scan`, added with the survey, holds a quadratic on
-      every target with `set-union` `acc-first`.
-- [ ] **Four sweep probes' keys are sorted below 132,107** (`m3-scaling.md`
+      every target with `set-union` `acc-first`. *Done (§SG10.1).*
+- [x] **Four sweep probes' keys are sorted below 132,107** (`m3-scaling.md`
       §SG8.2, 2026-10-15): `dict-class-key`, `dict-ops`, `set-ops` and
       `dict-build`'s `random` order take `modBy 16777213 (i * 127)`, which does not wrap below
       i = 132,107, so their points to 64,000 are over ascending keys and
       from 256,000 over interleaved ones; `remove-asc` allocates 116 bytes
       an element at 64,000 and 700 at 256,000. Decided, D731 (§SG9.1): a
       permutation shuffled at every size, and those probes swept again.
+      *Done (§SG10.1): 27 `growth-time` flags past n log n, natively at
+      slopes 1.40–1.51, where the instructions grow ×4.19 a step and the
+      time ×6.0: a random walk of a large tree misses the caches. Stock
+      times out at 256,000 on `keys`, `values` and `toArray`.*
+- [ ] **Native: every minor collection scans the whole C stack**
+      (`m3-scaling.md` §SG10.3, 2026-10-15): a recursion of depth d that
+      allocates in proportion to d costs d² in instructions. The native
+      formatter on `nesting` `parens` at 4,096 runs 217 minors and 9.74
+      billion instructions with the default nursery, 13 and 1.72 billion with
+      64 MB, the same bytes; the step to it is ×12.6 and ×10.5, so something
+      else grows too. Five `source` series are on the scaling gate's
+      known-open list for it. Fix: a scan that stops where the last one
+      did (a stack barrier), or roots off the C stack.
+- [ ] **Two canaries no longer show their defect** (`m3-scaling.md`
+      §SG10.2, 2026-10-15): since D703, `nursery-record` with `d592.patch`
+      out is 7.7 MB natively against node's 54–58, and `fmt-wide`'s
+      formatter from before D591 and D594 is linear; both are
+      `open_question` until a program shows D592 and an old quadratic of
+      the formatter again.
+- [ ] **The node formatter driver cannot see `comments` `line`'s
+      quadratic** (`m3-scaling.md` §SG10.4, 2026-10-15): natively the
+      series steps [14.01, 17.7] in instructions, on node [2.6, 1.9] at
+      16,000 in 2.4 s. Why node's driver does not grow was not looked into;
+      the gate holds the quadratic on the native driver alone.
 - [ ] **A native build grows on `nesting` `lambda` and `if-chain` where the
       front end and the passes do not** (`m3-scaling.md` §SG6, 2026-10-15):
       the Haskell binary's bytes in a native `geng make` step ×7.5 then

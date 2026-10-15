@@ -1,7 +1,8 @@
 # M3 · A scaling gate counted in work: a survey (D725)
 
-Status: **decided 2026-10-15 as the leanings, D726–D731 (§SG9.1), not yet
-built; the survey, written the same day, before anything is built.** §SW41.7's third step: "a scaling gate counted in work rather
+Status: **decided 2026-10-15 as the leanings, D726–D731 (§SG9.1), and built
+the same day (§SG10): `harness/scaling.py` is the twelfth gate; the survey,
+written before anything was built.** §SW41.7's third step: "a scaling gate counted in work rather
 than time: each probe and ported suite at n and 4n, the native runtime's bytes
 allocated and copied, failing when the ratio is well past 4." It is also
 D595's gate (§SW9.1), which was to hold the fixed defects' probes at N and 16N
@@ -410,3 +411,167 @@ Gilbert took all six leanings.
   target.
 - **D731**: the four probes of §SG8.2 take keys from a permutation shuffled at
   every size, and are swept again once they do.
+
+## SG10 · Built, 2026-10-15
+
+D726–D731 are built, with the runtime, the fork, `core` and the sweep's
+probes as at §SG9.1 but for what this section names, measured on the same
+machine.
+
+### SG10.1 · The counter, the canaries, the keys
+
+**D727.** `alloc-count.patch` is in `packages/c-backend/runtime/geng.c` as the
+survey measured it, embedded into `Geng.C.Runtime`: `GENG_NURSERY_STATS`
+writes `young_bytes`, `old_bytes` and their sum with the large and `any`
+allocations, `allocated_bytes`. `bench/scaling/alloc-count.patch` is gone.
+`bench/sweep/canaries/d592.patch` is made again over the counter: its hunks
+are D592's alone, and `nursery-record`'s native build takes it out of `geng.c`
+again.
+
+**D730.** `canary/pushlast` expects linear growth and must not be flagged
+`growth-time`, holding D703's slice and D715's tree; `member-scan` and
+`set-union` `acc-first` are the quadratics the scaling gate must flag, on
+every target, by instructions (and `set-union` natively by bytes too).
+
+**D731.** `dict-build`, `dict-class-key`, `dict-ops` and `set-ops` take their
+keys from `shuffle`, a permutation of 0 … n − 1 at every size n: an LCG and an
+xorshift mixer masked to the next power of two, cycle-walked until the value
+falls below n. Geng's `Int` multiplication wraps at 32 bits on every target
+(`Math.imul` on JavaScript), so the keys are the same everywhere. The sweep
+ran the four probes again
+(`bench/sweep/results/2026-10-15-shuffled-keys.tsv`, `./sweep.py run --probe
+dict-build,dict-class-key,dict-ops,set-ops`): 30 flags, of which 3 are
+failures, all on stock Gren, which times out at 256,000 on `dict-ops` `keys`
+and `values` and `set-ops` `toArray`, where the fork runs all three in 4.1–5.4
+s natively at 4,096,000. The other 27 are `growth-time` past n log n: natively
+on 17 series at slopes 1.40–1.51 from 1,024,000 to 4,096,000, on the BEAM on
+`dict-build` `string,random` and `dict-ops` `remove-asc`, and on stock on
+eight, the three that time out among them. Against the old keys, which above 132,107 still came in 31 rising
+runs, `set-random` natively takes 4.05 s at 4,096,000 where it took 0.645:
+
+| `set-ops` `set-random` | 1,024,000 | 4,096,000 | instructions, 4,096,000 ÷ 1,024,000 |
+|---|---|---|---|
+| native | 0.58 s (old keys 0.200) | 4.05 s (old 0.645) | ×4.19 |
+| node | 1.36 s (old 0.835) | 7.99 s (old 2.99) | |
+| stock | 3.52 s (old 2.20) | 22.0 s (old 7.89) | |
+
+The instructions natively grow ×4.19 a step where the time grows ×6.0, so the
+work is n log n and the rest is the memory a random walk of a tree that size
+misses in: the slopes the sweep flags are of time, and the scaling gate, which
+counts instructions, passes every one of these series. The old keys measured
+the trees on input the caches favoured; these are what a user's unsorted keys
+cost.
+
+### SG10.2 · What D703 spent
+
+The program a canary runs has to show its defect, and D703 (`Array.pushLast` a
+slice, no copy) took the copy out from under three of them.
+
+- `pushlast` (§SG8.1), now the control D730 made it.
+- `nursery-record`: with `d592.patch` taken out its native memory is 7.7–7.8
+  MB at 1,000 to 16,000, against node's 54–58, so `native-larger` is not
+  flagged. Its records were large because the fold copied the array into each,
+  and the copies were what D592's old-allocation budget collected. A version
+  copying with `Array.reverse (Array.pushLast …)` was tried and flagged
+  nothing either: the probe and its control both take 0.52 s and 22 MB at
+  16,000. The canary is `open_question` until a program that shows D592 is
+  found.
+- `fmt-wide`: the formatter's packages from before D591 and D594, quadratic on
+  both drivers while `pushLast` copied, are linear on both since D703. The
+  formatter's quadratic that is still open, §SW35.3's comment placement, is
+  held by the scaling gate's known-open list instead. The canary is
+  `open_question` too.
+
+`./sweep.py canaries` passes, with these two reported as open.
+
+### SG10.3 · Every minor collection scans the whole stack
+
+The gate found five series of the `source` family whose native formatter
+grows in instructions past the bound while its bytes grow linearly: `nesting`
+`array`, `lambda` and `parens`, `type-depth`, and `comments` `nested`. All five
+nest, and the formatter recurses as deep as the nesting. A minor collection
+scans the C stack for roots, all of it, so a recursion of depth d that
+allocates in proportion to d runs d / (nursery size) minors over a stack of
+depth d, d² in all, however little each frame holds. With a nursery of 64 MB
+(`GENG_NURSERY=67108864`) on `nesting` `parens`, the bytes are the same to the
+byte and the instructions fall to a fifth:
+
+| `nesting` `parens`, native formatter | instructions | bytes | minors |
+|---|---|---|---|
+| 1,024, default nursery | 773,186,569 | 128,459,912 | 30 |
+| 1,024, 64 MB | 163,952,165 | 128,459,944 | 1 |
+| 4,096, default nursery | 9,738,097,175 | 911,031,376 | 217 |
+| 4,096, 64 MB | 1,721,282,450 | 911,031,320 | 13 |
+
+The step from 1,024 to 4,096 is ×12.6 in instructions with the default
+nursery and ×10.5 with 64 MB, so the stack scan is most of the cost but not
+all of it; the rest was not looked into, nor were the other four series run
+with the large nursery. Their steps past the bound, as the gate judges them:
+`array` [7.21, 8.44], `lambda` [6.6, 6.96], `parens` [8.62, 7.03],
+`type-depth` [8.21, 7.77], `comments` `nested` [17.53, 7.94] (bytes [3.99,
+4.0]). A fix is the runtime's: a scan that stops at the stack it scanned last
+time, as a generational stack barrier does, or roots kept off the C stack.
+It is registered, and the five are on the gate's known-open list until then.
+
+### SG10.4 · The gate
+
+`harness/scaling.py` (`harness/README.md`, "How work grows") is the twelfth
+gate. It builds every program probe as the sweep does, and its three empty
+baselines, and runs each series once at the three sizes `harness/scaling/
+sizes.tsv` records, n, 4n and 16n, under `perf stat -e instructions:u`. The
+count it judges is a point's work above the baseline (the empty probe; for
+the `source` family the build of size 2; for a `fmt` probe its size-1 input).
+A step's ratio is scaled to a step of 4, and the series is flagged when both
+steps break 6, 7 or 24 for linear, n log n and quadratic. Natively it judges
+bytes allocated as well as instructions. The `source` family is built as the
+sweep's `compile` kind builds it, the front end with `GENG_STAGE_WRITE` and
+the passes reading that stage back, each counted by the Haskell binary's own
+bytes (`GHCRTS=-t` through a `GENG_BIN` wrapper), and the formatter's native
+and node drivers counted on the generated tree, natively by instructions and
+bytes, on node by instructions.
+
+`harness/scaling/expected.tsv` lists the flags the gate must raise, each with
+its reason: the two canaries' seven rows (D730), D692's three, §SW35.3's two,
+and §SG10.3's five. A flag not on the list fails the gate as too steep; a
+listed flag not raised fails it too, asking for the row to come down; so does
+a series with no recorded sizes, and any failed point or build.
+
+`./harness/scaling.py measure` runs every series at every declared size until
+a point passes `--stop` seconds, and `choose` picks the sizes from that run
+into `sizes.tsv`: the largest three declared sizes in a row whose largest
+point takes 0.5 s (2 s for the front end and the passes), where for the
+front end and the passes the smallest point's bytes also stand 1% above the
+baseline's. A series with no such three sizes is recorded `-` and is not
+judged. 30 are: 24 of the `source` family's front-end and passes series,
+which do not have three sizes inside both conditions, four of its formatter
+drivers' (`comments` `nested` and `nesting` `lambda` on node, `let`
+`sequence` on both), and `array-forked`'s two `node` series.
+
+Run alone with `-j 4` it took 411 s, judging 1,377 counts over 936 series and
+raising the 17 expected flags. The first run failed on one series,
+`nursery-record` natively, which had no recorded sizes: the run that chose
+them had built it before `d592.patch` was made again. Measured and recorded,
+it passes. Beside the other eleven gates (`./harness/gates.py`, 2,896 s in
+all, `run` the longest at 2,841 s) it took 1,279 s and judged the same counts
+to the same verdicts but one: `type-depth`'s front end at 4,096 was killed by
+the probe's 4G memory cap. Its `GHCRTS=-t` line says 4,039 MB in use, a
+copying collector over 2.0 GB of residency, so it had passed alone by a few
+megabytes; the probe's cap is 8G now. And `member-scan` on node, which must
+be flagged, stepped [7.63, 8.49] alone and [6.53, 8.67] in a later run from
+1,000: node's instructions there still carry the JIT's constant (×7.4 from
+1,000, ×8.4 from 4,000, ×12.4 from 16,000). Its sizes start at 4,000 now,
+where the chooser takes 4,000 to 64,000 on node (64,000 takes 2.5 s, past
+the 0.5 s point, so it is the smallest three) and the steps are [8.42,
+12.42]. The closest a judged series came to its bound without being on the list
+were two linear ones with one step past 6, which is not a flag: `arity`
+`annotated` on the native formatter [5.29, 6.47] and `nesting` `record` on the
+native formatter [5.25, 7.73]. They are where a noisier machine would first
+fail. No other linear or n log n series has both steps above 5.17 but
+`set-union` `acc-second` natively, [6.23, 5.33] against 7.
+
+Only the native formatter shows §SW35.3: `comments` `line` steps [14.01,
+17.7] in its instructions and [7.34, 11.19] in its bytes, and [2.6, 1.9] in
+node's instructions at the same sizes, 1,000 to 16,000, the largest 2.4 s.
+Why node's driver does not grow was not looked into; it is registered.
+
+D729: the suites are not in it.

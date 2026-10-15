@@ -1,9 +1,7 @@
-# §AR6: a fold that grows an array with Array.pushLast copies it at every
-# step. Declared linear, so the sweep must call it too steep everywhere.
+# §AR6: a fold that grows an array with Array.pushLast copied it at every
+# step. Since D703 (the slice, natively and on JavaScript) and D715 (the
+# BEAM's tree) it does not, so it is a control: linear on every target, and
+# must not be flagged (D730, m3-scaling.md §SG8.1).
 expect = "1"
 sizes = [1000, 256000]
-must_flag = [
-    { flag = "growth-time", target = "native" },
-    { flag = "growth-time", target = "node" },
-    { flag = "growth-time", target = "beam" },
-]
+must_not_flag = [{ flag = "growth-time" }]

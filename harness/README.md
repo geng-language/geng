@@ -541,6 +541,35 @@ about eight minutes; beside the other ten gates at `-j 3` it took 35 minutes on
 ./harness/fmt-fuzz.py -j 10
 ```
 
+## How work grows: `scaling.py`
+
+`./harness/scaling.py` holds every sweep probe to how its work grows, counted
+rather than timed (`docs/m3-scaling.md` §SG10, D726). Each series is run once
+at three sizes, n, 4n and 16n, recorded in `harness/scaling/sizes.tsv`; a
+step's ratio of work above the baseline is held to 6 for a probe that expects
+linear growth, 7 for n log n and 24 for quadratic, and a series is flagged
+when both steps break it. What is counted is user-space instructions under
+`perf stat` on every target, the bytes the native runtime allocated
+(`GENG_NURSERY_STATS`, D727), and for the `source` family the Haskell binary's
+own bytes in the front end and the passes (`GHCRTS=-t`, D728) with the
+formatter's two drivers. `harness/scaling/expected.tsv` lists every flag the
+gate must raise, the quadratic canaries and the register's known-open steps;
+any other flag fails it, and so does a listed one that is not raised.
+
+```bash
+./harness/scaling.py -j 4                  # the gate
+./harness/scaling.py -v --probe set-union  # one probe, every judged count printed
+./harness/scaling.py -j 4 --family source measure --out F.tsv
+./harness/scaling.py choose F.tsv --merge  # sizes.tsv again from a measured run
+```
+
+It needs `kernel.perf_event_paranoid` at 2 or less, and says so when it is
+not. Counts do not count waiting, so `-j` runs points side by side, and the gate
+runs beside the others rather than alone. Program builds are the sweep's own,
+under `.harness-work/sweep/`, so it collides with a `bench/sweep` run started
+at the same time, as two runs of one gate do; its own work is under
+`.harness-work/scaling/`.
+
 ## What the tests run: `coverage.py`
 
 `./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It

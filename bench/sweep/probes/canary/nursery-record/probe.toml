@@ -1,6 +1,9 @@
-# D592 taken back out of geng.c: natively, memory far above node's.
+# D592 taken back out of geng.c: natively, memory far above node's. Since D703
+# Array.pushLast no longer copies, so the fold makes no large copies for dead
+# records to keep, and the canary no longer shows D592 (m3-scaling.md
+# §SG10.2): open until a program that does is found.
 expect = "2"
 sizes = [1000, 32000]
 targets = ["native", "node"]
 runtime_patch = "canaries/d592.patch"
-must_flag = [{ flag = "native-larger" }]
+open_question = "which program shows D592 now that pushLast does not copy"

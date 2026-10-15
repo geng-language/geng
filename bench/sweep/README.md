@@ -97,14 +97,14 @@ fails keeps the head and tail of what it printed.
 
 | canary | holds |
 |---|---|
-| `pushlast` | §AR6's fold of `Array.pushLast`: quadratic on every target |
+| `pushlast` | §AR6's fold of `Array.pushLast`: linear on every target since D703 and D715, a control (D730) |
 | `set-union` | D577: `Set.union acc x` in a fold is quadratic, `Set.union x acc` is not |
-| `nursery-record` | `canaries/d592.patch` taken out of the runtime: native larger than node |
+| `nursery-record` | open: `canaries/d592.patch` taken out of the runtime made native larger than node while `pushLast` copied; since D703 it does not (`m3-scaling.md` §SG10.2) |
 | `nursery-record-control` | the runtime as it is: native not larger |
-| `fmt-wide` | the formatter's packages from before D591 and D594: quadratic on both drivers |
+| `fmt-wide` | open: the formatter's packages from before D591 and D594, quadratic on both drivers while `pushLast` copied; linear since D703 (§SG10.2) |
 | `fmt-wide-control` | the formatter as it is: linear, native not slower |
 | `partition` | open: the register says `Array.partition` is quadratic, and nobody has measured it |
-| `member-scan` | `Array.member` inside a fold: quadratic on every target, allocating nothing (`m3-scaling.md` §SG4) |
+| `member-scan` | `Array.member` inside a fold: quadratic on every target, allocating nothing (`m3-scaling.md` §SG4); with `set-union` `acc-first`, the canary that holds a quadratic everywhere (D730) |
 
 Nothing here is a gate: timing is not a pass or a fail (§NA32.6), and the
 library family alone takes about two and a half hours (§SW12), and the

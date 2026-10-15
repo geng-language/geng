@@ -109,10 +109,13 @@ and the emitted Erlang to the `-spec`s derived from its Core types under
 `dialyzer` (`m2-beam.md` §BM19, §BM21, §BM26), `./harness/embed.py` builds
 every pure accept case as a `runtime = "host"` library and holds it to its
 expected output from C and Go hosts, threads, `fork` and `GENG_GC_STRESS`
-(`m3-embed.md` §EM19), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
+(`m3-embed.md` §EM19), `./harness/scaling.py` holds every sweep probe's
+instructions, native bytes and the compiler's own bytes to how they grow over three sizes,
+against a recorded list of the flags it must raise (`m3-scaling.md` §SG10, D726),
+and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
 over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
 runs all of them at once, each into
-`.harness-work/gates/<gate>.log`, all twelve (the eleven a non-syntax change
+`.harness-work/gates/<gate>.log`, all thirteen (the twelve a non-syntax change
 needs, and `fmt-fuzz`, 35 minutes on top), `suites` alone first because
 some suites measure wall-clock time and the others together after it, instead
 of run one after another

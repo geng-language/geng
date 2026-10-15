@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all twelve, at the same time
+    ./harness/gates.py                    # all thirteen, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -58,7 +58,8 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 # then compiles every accept case to a stage directory and holds the Geng
 # linker to the compiler's own link; `-j` is how many cases at once. `fmt-fuzz.py` builds the formatter's CLI and runs its
 # fuzzers over Geng's syntax, and `-j` is each fuzzer's workers
-# (`m1a-fmt.md` §F18); it builds the CLI's `app` that `suites`' `format-cli`
+# (`m1a-fmt.md` §F18); `scaling.py` counts each sweep probe's work at three
+# sizes, and `-j` is how many points run at once (`m3-scaling.md` §SG10); it builds the CLI's `app` that `suites`' `format-cli`
 # also builds, which is safe because `suites` runs alone, first.
 GATES = {
     "run": ["run.py"],
@@ -72,9 +73,10 @@ GATES = {
     "suites": ["suites.py"],
     "beam": ["beam.py"],
     "embed": ["embed.py"],
+    "scaling": ["scaling.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
 }
-TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "fmt-fuzz"}
+TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "fmt-fuzz"}
 
 
 # Gates that measure wall-clock time, and so run alone before the rest.

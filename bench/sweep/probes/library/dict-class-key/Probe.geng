@@ -5,6 +5,7 @@ custom type, or by a custom type over a record, each ordered as classes.md
 §2.2 derives it (`KEY`).
 -}
 
+import Bitwise
 import Dict exposing (Dict)
 
 
@@ -16,16 +17,52 @@ type Pair
     = Pair { high : Int, low : Int }
 
 
-random : Int -> Int
-random i =
-    modBy 16777213 (i * 127)
+{-| A permutation of 0 .. size − 1, shuffled at every size (D731,
+m3-scaling.md §SG8.2): a bijection on the smallest power of two that holds
+`size`, walked until it lands below `size`. `mask` is `maskFor size 1`.
+-}
+shuffle : Int -> Int -> Int -> Int
+shuffle mask size i =
+    let
+        y =
+            mix mask i
+    in
+    if y < size then
+        y
+
+    else
+        shuffle mask size y
+
+
+mix : Int -> Int -> Int
+mix mask x =
+    let
+        a =
+            Bitwise.and mask (x * 1664525 + 1013904223)
+
+        b =
+            Bitwise.xor a (Bitwise.shiftRightZfBy 7 a)
+
+        c =
+            Bitwise.and mask (b * 69069)
+    in
+    Bitwise.xor c (Bitwise.shiftRightZfBy 11 c)
+
+
+maskFor : Int -> Int -> Int
+maskFor size m =
+    if m >= size - 1 then
+        m
+
+    else
+        maskFor size (m * 2 + 1)
 
 
 run : Array String -> Int -> String
 run given size =
     let
         keys =
-            Array.initialize size 0 random
+            Array.initialize size 0 (shuffle (maskFor size 1) size)
     in
     when Array.first given |> Maybe.withDefault "" is
         "derived" ->

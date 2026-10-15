@@ -19,9 +19,9 @@ through a `GENG_BIN` wrapper that runs it with `GHCRTS=-t`. Each repetition
 builds from nothing: the project's `.gren` is removed first. Results go to
 `.harness-work/scaling/` by default.
 
-The native bytes count needs `alloc-count.patch` in the runtime: apply it to
-`packages/c-backend/runtime/geng.c`, run `./harness/native.py --embed`, and
-build the fork. Without it the `allocated` column is empty. With it,
-`canary/nursery-record`'s `d592.patch` does not come back out (§SG8.3).
+The native bytes count is the runtime's own since D727 (§SG10):
+`GENG_NURSERY_STATS` writes `allocated_bytes`, and `alloc-count.patch`, which
+the survey applied and took out, is gone. The gate built from this survey is
+`harness/scaling.py`.
 
 `results/` holds the survey's own runs, which §SG3–§SG6 are read from.

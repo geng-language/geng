@@ -8,8 +8,8 @@ would measure, and how steady it is.
 
 Each probe is built as `bench/sweep/sweep.py` builds it, and each point is run
 `--reps` times in a capped scope under `perf stat -e instructions:u`, natively
-with `GENG_NURSERY_STATS` too, which `alloc-count.patch` makes count the bytes
-allocated. A series stops growing past a point slower than `--stop` seconds.
+with `GENG_NURSERY_STATS` too, which counts the bytes allocated (D727). A series
+stops growing past a point slower than `--stop` seconds.
 `compile` builds a `source` probe's generated program the way the sweep's
 `compile` kind does, and counts each build's instructions, the GHC runtime's
 bytes allocated where the Haskell binary runs (`GHCRTS=-t`), and the

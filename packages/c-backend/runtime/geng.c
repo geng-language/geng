@@ -300,6 +300,9 @@ static struct {
     int full;
     /* For GENG_NURSERY_STATS. */
     unsigned long long minors, old_minors, promoted, pinned_total, scanned_roots, large, any_bytes;
+    /* Bytes allocated in the nursery's chunks, counted as each closes, and
+     * old from the start by the runtime's choice (geng_alloc_old). */
+    unsigned long long young_bytes, old_bytes;
 } N;
 
 #define ANY_CHUNK 4096
@@ -358,6 +361,7 @@ static int take_chunk(void) {
 }
 
 static void close_chunk(void) {
+    if (geng_nursery_next != NULL) N.young_bytes += (unsigned long long) (geng_nursery_next - (geng_nursery_limit - CHUNK));
     if (geng_nursery_next != NULL && geng_nursery_next < geng_nursery_limit) fill(geng_nursery_next, geng_nursery_limit);
     geng_nursery_next = geng_nursery_limit = NULL;
 }
@@ -433,6 +437,7 @@ static void *alloc_slow(size_t bytes, geng_header header, int atomic) {
  * collection, as a large object is, since it is written after this. */
 void *geng_alloc_old(size_t bytes, geng_header header) {
     void *it = old_alloc(bytes, header, 0);
+    N.old_bytes += bytes;
     if (GENG_HEADER_KIND(header) == GENG_KIND_ANY) any_register(it);
     else if (GENG_HEADER_KIND(header) != GENG_KIND_RAW) PUSH(N.remembered, ((old_object) {it, header}));
     return it;
@@ -1001,8 +1006,10 @@ static void write_stats(void) {
     const char *file = getenv("GENG_NURSERY_STATS");
     FILE *out = file ? fopen(file, "w") : NULL;
     if (out == NULL) return;
+    unsigned long long young = N.young_bytes + (geng_nursery_next != NULL ? (unsigned long long) (geng_nursery_next - (geng_nursery_limit - CHUNK)) : 0);
     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
+    fprintf(out, "young_bytes %llu\nold_bytes %llu\nallocated_bytes %llu\nboehm_total_bytes %lu\n", young, N.old_bytes, young + N.large + N.any_bytes + N.old_bytes, (unsigned long) GC_get_total_bytes());
     fclose(out);
 }
 

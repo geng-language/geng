@@ -4,11 +4,53 @@ module Probe exposing (run)
 series' `ORDER`, of type `KEY`.
 -}
 
+import Bitwise
 import Dict exposing (Dict)
 
 
-key : String -> Int -> Int -> Int
-key order size i =
+{-| A permutation of 0 .. size − 1, shuffled at every size (D731,
+m3-scaling.md §SG8.2): a bijection on the smallest power of two that holds
+`size`, walked until it lands below `size`. `mask` is `maskFor size 1`.
+-}
+shuffle : Int -> Int -> Int -> Int
+shuffle mask size i =
+    let
+        y =
+            mix mask i
+    in
+    if y < size then
+        y
+
+    else
+        shuffle mask size y
+
+
+mix : Int -> Int -> Int
+mix mask x =
+    let
+        a =
+            Bitwise.and mask (x * 1664525 + 1013904223)
+
+        b =
+            Bitwise.xor a (Bitwise.shiftRightZfBy 7 a)
+
+        c =
+            Bitwise.and mask (b * 69069)
+    in
+    Bitwise.xor c (Bitwise.shiftRightZfBy 11 c)
+
+
+maskFor : Int -> Int -> Int
+maskFor size m =
+    if m >= size - 1 then
+        m
+
+    else
+        maskFor size (m * 2 + 1)
+
+
+key : Int -> String -> Int -> Int -> Int
+key mask order size i =
     when order is
         "asc" ->
             i
@@ -17,7 +59,7 @@ key order size i =
             size - i
 
         "random" ->
-            modBy 16777213 (i * 127)
+            shuffle mask size i
 
         "equal" ->
             7
@@ -36,7 +78,7 @@ run given size =
             Array.get 1 given |> Maybe.withDefault ""
 
         keys =
-            Array.initialize size 0 (key order size)
+            Array.initialize size 0 (key (maskFor size 1) order size)
     in
     if kind == "string" then
         let
