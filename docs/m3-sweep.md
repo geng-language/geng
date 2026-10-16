@@ -4796,3 +4796,150 @@ with no measurement behind it, in five files the fork has rewritten, so a
 hand port; Geng's `Builder` is D240's transient and would take it, but no
 probe of the sweep points at the parser's loops. It is in
 `upstream-seen.tsv` saying so.
+
+## SW44 · D692's design: a type built once, compared once, 2026-10-16
+
+Gilbert: "Do it", of D692 (§SW41.1): Core types interned into a table at the
+lowering and carried as indices, which starts as a design section. This is
+that section. It measures where the copies cost now, after §SW40's encoder
+fixes and §SW41, and proposes how to share them. Nothing is built.
+
+### SW44.1 · Where it costs now
+
+The fork's `-O2` binary, `geng make` staged as the scaling gate stages it
+(`front` writes the front end's Core, `passes` reads it and writes the
+passed Core), on an otherwise idle machine. Seconds, bytes allocated and
+the largest residency, from `GHCRTS=-t`:
+
+| probe | size | `front` | `passes` |
+|---|---|---|---|
+| `type-depth` | 256 | 0.65 s | 1.65 s, 3.0 GB |
+| `type-depth` | 1,024 | 1.86 s, 2.3 GB, 158 MB | 60.4 s, 34.5 GB, 188 MB |
+| `type-depth` | 4,096 | 25.4 s, 23.4 GB, 2.0 GB | (not run) |
+| `records` `update` | 1,000 | 1.20 s, 1.7 GB, 141 MB | 1.00 s |
+| `records` `update` | 4,000 | 10.5 s, 10.7 GB, 2.8 GB | 2.10 s |
+| `records` `update` | 16,000 | past the 12 GB cap | |
+| `nesting` `record` | 1,024 | 1.38 s, 1.9 GB, 165 MB | 1.04 s |
+| `nesting` `record` | 4,096 | 19.6 s, 16.0 GB, 2.7 GB | 3.18 s |
+
+Stock takes 0.30 s on `type-depth` at 4,096 and 0.35 s on `records`
+`update` at 4,000 (§SW40.6). The front end costs n·s, and so do
+`type-depth`'s passes, about ×17.6 in bytes for ×4 in depth.
+
+Profiled as §SW40.1 did (`-O2`, late cost centres, built outside the
+checkout), with one profile kept per run of the binary:
+
+- **`records` `update` at 2,000, `front`:** the derived `Ord` on Core types
+  26.4% and `typeHeight` 7.9%, the encoder's type set comparing and
+  measuring equal types at every occurrence; `toNodeTypes` about 17%
+  (`variableToCanType`, `varNames`, `UF.get`); the lowering of types about
+  11%. Three-fifths of the run's 4.75 s is collection, since 0.9 GB is
+  live.
+- **`type-depth` at 512, `passes`:** `Specialize`'s `Ord Wit` 73.1%, and the
+  derived `Ord` on qualified names and types under it another 7.7%. The
+  probe's `x == x` asks for the derived `Eq` of `Maybe` 512 deep, so
+  `Specialize` makes a copy for each depth, keyed by a witness tree as deep
+  as the type, and every lookup in its maps compares two such trees.
+
+So the copies cost in four places: `toNodeTypes` builds a `Can.Type` for
+each node by walking its variable; `Core.Lower.Type` lowers each one; the
+encoder measures and compares each occurrence; and `Specialize` compares
+witnesses, which are types under another name. The last is not a node type
+at all, and D692 as written would not reach it.
+
+### SW44.2 · What a design has to keep
+
+- **The bytes.** D94's table order is by height and then content, every
+  module's Core is pinned by `core-golden`, and `cache` builds every case
+  twice and demands the same bytes. A sharing that changes no output is
+  checked by three gates as it lands.
+- **Determinism under `-N`.** The binary builds modules on several threads.
+  Any number handed out in the order types are first met depends on
+  scheduling, so it may decide equality and look-ups but never an order that
+  reaches output: a `Map` or `Set` iterated into Core, a sort, a copy's name.
+- **What reads a type.** Twenty modules match on Core's type constructors:
+  the lowering's three, eight passes, the encoder and decoder,
+  `Core.Extern`, `Core.Pretty`, the JS generator's three, `builder`'s
+  `Generate` and one error report in `Reporting.Error.Canonicalize`. The native and
+  BEAM backends are Geng programs that read the wire, where the table
+  already exists.
+
+### SW44.3 · Two ways to intern
+
+**A: indices in the AST, as D692 says.** `Expr`'s and `Binder`'s type
+becomes a `TypeId` into a table the module carries, and every site that
+reads a type looks it up. Every pass that makes a type (`Specialize`'s
+`substituteT`, `Mono`, `FoldSpec`, `ArrayTransient`, the inliner) threads the
+table to intern what it makes. The ids can be D94's order, so they are
+deterministic. It touches every one of the twenty modules at every site,
+and a type stops being a value that can be read without its table.
+
+**B: interned in place.** `Core.Type` stays the type every module matches
+on, but becomes a node carrying its id and height:
+
+    data Type = Type { _typeId :: !Int, _typeHeight :: !Int, _typeNode :: !TypeNode }
+    data TypeNode = TVar_ !Name | TCon_ !QualName ![Type] | ...
+
+`TVar`, `TCon`, `TFun`, `TRecord` and `TForall` become bidirectional pattern
+synonyms with a `COMPLETE` pragma: matching reads `_typeNode`, and
+building interns the node in one process-wide table keyed on the node with
+its children's ids, so two equal types are the same value and building one
+costs its arity, not its size. Then:
+
+- `==` is the ids'. `compare` is the derived order it is now, the same
+  order in every run, but answering `EQ` at once when two subtrees' ids
+  agree. `Show` writes what it writes now.
+- The encoder's set and table key on the id, and `typeHeight` is a field;
+  D94's sort key is unchanged, so the bytes are.
+- The decoder builds through the same constructors, so a type read from a
+  stage or the cache is interned once per table entry.
+- `toNodeTypes` keeps a result per union-find variable, and the result is
+  the lowered Core type: `Core.Lower.Type`'s three rules (n-ary arrows,
+  aliases expanded, fields alphabetical) applied once per variable, so the
+  lowering's `typeOf` is a look-up. Sharing `Can.Type`s alone would not do,
+  since lowering each node's would walk it whole again. It walks variables,
+  so its cost is the solver's graph and not the n·s of its copies.
+  Collecting the names is already linear: `varNames` marks what it visited.
+- `Specialize`'s `Wit` is interned the same way, and its look-up tables key
+  on the id; where a set of keys is iterated into output it keeps today's
+  order.
+
+The table is never emptied; a build's distinct types are its modules'
+types, which is the size of what the wire format writes. It is a
+`HashMap` behind an `IORef` updated with `atomicModifyIORef'`, built under
+`unsafePerformIO`, the one place in the compiler a pure constructor has an
+effect. The `hashable` and `unordered-containers` packages would be new
+dependencies of the cabal file, or the table is a `Data.Map` on the
+children's ids, a log factor slower.
+
+**The lean is B.** It gives what A gives: each type built once and compared
+by id, with the encoder's table falling out of it. Its change is `Core.AST`,
+`toNodeTypes` and the lowering's `typeOf`, and the keys of `Specialize` and
+the encoder, where A's is every site that reads a type. It
+keeps a type readable without a table. What it costs is a global table and
+an `unsafePerformIO`, which A does not need, and ids that differ between
+runs, which the rule above keeps out of every order. It is D692's interning
+at the lowering, with the index carried inside the value rather than beside
+it, so it would amend D692 and not reverse it.
+
+### SW44.4 · What it would be measured against
+
+The rows above at the same sizes, before and after, and the scaling gate:
+`type-depth`'s `front` and `passes` allocated are on `expected.tsv` as D692's
+(§SW40.6). They come off when the gate says the flag is gone. The gates
+that hold the bytes, `core-golden`, `cache` and `wire`, are the check that
+nothing moved.
+
+### SW44.5 · Questions for Gilbert
+
+1. **B, interned in place, rather than A, indices in the AST?** The lean is
+   B, as an amendment to D692.
+2. **A global table under `unsafePerformIO`**, never emptied, for the life
+   of a `geng make`? The alternative is a table threaded through the
+   lowering, the decoder and every pass that makes a type, which is most of
+   A's cost again.
+3. **`hashable` and `unordered-containers` as new dependencies**, or a
+   `Data.Map` on the children's ids at a log factor?
+4. **`Specialize`'s witnesses in the same change?** They are where
+   `type-depth`'s passes spend 80%, and without them the passes stay n·s
+   however the node types are shared.

@@ -7400,6 +7400,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Decided 2026-10-12 (§SW41.1): D692, the leaning — Core types interned
       into a table at the lowering and carried as indices. Not built; it
       starts as a design section.*
+      *Designed 2026-10-16 (`m3-sweep.md` §SW44): measured again after
+      §SW40 and §SW41, the front end costs n·s in `toNodeTypes`, the
+      lowering and the encoder, and `type-depth`'s passes in `Specialize`'s
+      witness keys (60.4 s at 1,024). The lean is to intern in place, a
+      `Core.Type` carrying its id and height behind pattern synonyms,
+      rather than indices in the AST. Four questions wait on Gilbert
+      (§SW44.5).*
 - [x] **The `geng` binary every build runs is `-O0`** (§SW40.1, §SW40.6):
       *done, D691 (§SW41.1): `devbox run build` builds `-O2`, as a release
       is built, and `devbox run build-dev` the `-O0` one; the non-dev build
