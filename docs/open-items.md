@@ -7407,6 +7407,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Core.Type` carrying its id and height behind pattern synonyms,
       rather than indices in the AST. Four questions wait on Gilbert
       (§SW44.5).*
+      *Built 2026-10-16, D743–D746 (§SW44.6–§SW44.8): interned in place,
+      one process-wide table, a `Data.Map`, `Specialize`'s witnesses with
+      it. `type-depth`'s and `nesting`'s front ends are linear and off
+      `expected.tsv`; what is left is the two items below.*
 - [x] **The `geng` binary every build runs is `-O0`** (§SW40.1, §SW40.6):
       *done, D691 (§SW41.1): `devbox run build` builds `-O2`, as a release
       is built, and `devbox run build-dev` the `-O0` one; the non-dev build
@@ -7560,6 +7564,24 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       from 1,024 to 4,096, `exprAlwaysBreaks` going from 51 to 799 million
       instructions and `Array.findFirst`'s helper from 28 to 469. Past the
       scaling gate's sizes; node's driver was not measured at these sizes.
+- [ ] **A record's access keeps its row alive** (`m3-sweep.md` §SW44.7,
+      2026-10-16): each `x.f` on an n-field record records its subject's
+      type as `{ row | f : a }`, and the row, the other n-1 fields, is a
+      solver variable of its own, so the node types hold n rows of n-1
+      fields until the lowering is done. After D743 `records` `update` at
+      4,000 still takes several seconds and over a gigabyte, n² in the
+      solver's graph and not in what is built from it. Recording the
+      subject at a variable of its own would let the rows go; it changes
+      constraint generation, which an error message can show. Unmeasured
+      beyond that.
+- [ ] **`Specialize` writes each copy's witness out whole** (`m3-sweep.md`
+      §SW44.7, D746, 2026-10-16): before `rewrite`, a copy's body holds its
+      witness as a chain as deep as its type, every node typed with the
+      generic parameter's type, so `retype` substitutes and interns into
+      each; and a copy's name is a fingerprint of its whole witness, which
+      names in output depend on. `type-depth`'s passes are n², on
+      `expected.tsv` as D746. A body could hold its nested witnesses by
+      their copies' names from the start.
 - [ ] **The formatter's access chain copies its text at every link**
       (`m3-sweep.md` §SW43, 2026-10-16): `InsertExpressions.insertAccess`
       maps `.a` onto the base's last leaf, so `x.a.a.…` n links long is n

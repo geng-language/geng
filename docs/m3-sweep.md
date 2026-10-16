@@ -4943,3 +4943,111 @@ nothing moved.
 4. **`Specialize`'s witnesses in the same change?** They are where
    `type-depth`'s passes spend 80%, and without them the passes stay n·s
    however the node types are shared.
+
+### SW44.6 · Gilbert's answers: D743–D746
+
+Gilbert, 2026-10-16: "I agree with 1, 2, and 4. I don't know about 3, so
+I'll let you decide."
+
+- **D743 · Core types are interned in place.** `Core.Type` carries its id,
+  its height and whether it has a variable in it, behind five pattern
+  synonyms with the constructors' names; equal types are one value, `==` is
+  the ids', and `compare` is the derived order it was. It amends D692: the
+  interning is at the lowering, and the index is inside the value.
+- **D744 · One table for the life of the process**, under `unsafePerformIO`
+  and never emptied, for the types and, the same way, for `Specialize`'s
+  witnesses.
+- **D745 · The table is a `Data.Map`**, keyed on a node with its children's
+  ids, the ids first. `hashable` is already in the build's plan as a
+  dependency's dependency, and `unordered-containers` is not, so no new
+  dependency. A look-up compares integers before a name. On the deepest
+  probes the look-ups are up to a third of what is left (§SW44.7), the log
+  factor a hash table would take away; that is where to start if it is
+  ever worth a dependency.
+- **D746 · `Specialize`'s witnesses are in the same change.** A witness has an
+  id the same way, and the sets and maps the pass only asks have their keys
+  by ids; the ones whose order names a copy keep the structural order.
+
+### SW44.7 · What was built
+
+The design held, but the first build of it was slower than what it
+replaced, and each profile after that found a cost the design had not
+counted. In the order they were found:
+
+- **The memo's key.** Kept per union-find class by a `StableName` of the
+  class's descriptor, `type-depth`'s front end at 1,024 went from 1.86 s to
+  6.21 s, 6.8 s of it collection: the runtime scans its table of stable
+  names at every collection, minor ones too, and the memo made one per
+  variable. A point now carries a number from an atomic counter, and the
+  memo is an `IntMap` on its representative's.
+- **The `<<loop>>`.** `atomicModifyIORef'` leaves the update's thunk in the
+  reference while it runs, and a node whose children were still thunks
+  interned them against it. The key, and every child with it, is forced
+  before the table is touched.
+- **The records' rows.** `x.f` on an n-field record leaves a row of the other
+  n-1 fields, a variable of its own for each access, and a node of type
+  `{ row | f : a }` for each. Building a Core type per variable built and
+  interned n rows of n-1 fields, which the table keeps. A variable now keeps
+  its record's fields as a list beside its Core type, a record on a row
+  merges the row's list, and the Core type is a thunk interned only if a node
+  has it. The `Can.Type`s are thunks too, since `Type.Resolve` reads only
+  the nodes it elaborates.
+- **The arrows.** An unannotated definition of n arguments has a variable for
+  each suffix of its arrow, and the lowering's `lowerType` built each suffix
+  as its own type. Each costs its arity once interned: `arity`
+  `unannotated`'s front end stepped ×10 and ×15.7 in bytes above its
+  baseline, failing the scaling gate. A function keeps its arguments as a
+  list sharing its result's tail, and `lowerType` gathers an arrow chain and
+  builds it once.
+- **The witness tree.** `Core.Lower.Expression.witness` lowered each
+  table's type in the tree, and a witness for `Eq` at a type n deep holds
+  one at each depth: 16.8 million `lowerType` calls at 4,096. A tree is
+  lowered through `sharedLowering`, which lowers a `Can.Type` it has seen,
+  the same heap value, once. Its memo is keyed by stable names, which is
+  cheap here: it lives for one tree.
+- **`Specialize`.** Ids on witnesses took equal keys to one comparison and
+  left unequal ones descending. `demand`'s set of keys seen is asked by
+  the witnesses' ids; a site reports its key, and a key's nested keys come
+  after it when it is taken, at the chain it came with, so each is taken
+  once (a repeat takes them again only once `grows` has stopped one, which
+  is polymorphic recursion). `rewrite` looks a copy's name up by ids;
+  `witType` keeps its answers per witness id for the run; `substituteT`
+  answers a type with no variable, or an empty substitution, at once.
+
+### SW44.8 · What it measures, and the gates
+
+§SW44.1's rows again, on the finished `-O2` binary, alone on the machine:
+
+| probe | size | `front`, before | `front`, D743–D746 | `passes`, before | `passes`, D743–D746 |
+|---|---|---|---|---|---|
+| `type-depth` | 256 | 0.65 s | 0.53 s | 1.65 s | 1.08 s |
+| `type-depth` | 1,024 | 1.86 s, 158 MB | 0.55 s, 38 MB | 60.4 s, 34.5 GB | 9.11 s, 15.5 GB |
+| `type-depth` | 4,096 | 25.4 s, 2.0 GB | 0.75 s, 54 MB | (not run) | 169 s, 230 GB |
+| `records` `update` | 1,000 | 1.20 s, 141 MB | 0.79 s, 111 MB | 1.00 s | 0.79 s |
+| `records` `update` | 4,000 | 10.5 s, 2.8 GB | 5.02 s, 1.28 GB | 2.10 s | 0.91 s |
+| `nesting` `record` | 1,024 | 1.38 s, 165 MB | 0.52 s, 37 MB | 1.04 s | 0.79 s |
+| `nesting` `record` | 4,096 | 19.6 s, 2.7 GB | 0.65 s, 48 MB | 3.18 s | 0.83 s |
+| `arity` `unannotated` | 4,096 | | 0.69 s, 45 MB | | |
+
+The front ends of `type-depth` and `nesting` are linear; `type-depth` at
+4,096 takes 0.75 s where stock takes 0.30 s. `records` `update` halves, and what is left is the rows
+§SW44.7 found: the solver's, kept alive by the node types, registered.
+`type-depth`'s passes are 6.6 times cheaper at 1,024 and still n², in
+`Specialize`'s copies (the witness each copy writes out whole, and the
+fingerprint that names it), registered; in the last profile, at 1,024,
+interning the copies' retyped bodies is a third of the time.
+
+**The scaling gate's rows.** `nesting` `array`'s and `type-depth`'s front-end
+rows, D692's, no longer flag and are off `expected.tsv`; `type-depth`'s
+passes row stays, its reason now D746's. Ten expected flags.
+
+**The gates.** The compiler's unit tests pass, 423 of them, with
+`LowerExpressionSpec`'s environment given its new field. The twelve gates a
+non-syntax change needs, beside each other on the final code, all pass in
+3,111 s: `core-golden`'s 182 items, `cache`'s 182 built twice to the same
+bytes and `wire`'s reports say no Core byte moved; `run`'s 3,264 case-runs
+with its 47 recorded diverges, `suites` 31 of 31, `embed` 129 pass and 7
+skip, `native` 11 programs, `fmt`, `beam`, `proto`, `resolve`, and
+`scaling`, 937 series and its ten expected flags. A run of all twelve on an
+earlier build, before the arrows and the witness tree, failed `scaling` on
+`arity` `unannotated`, which is how that cost was found.

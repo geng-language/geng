@@ -354,3 +354,15 @@ cache is keyed on the sources' **content** rather than on their modification
 times — which it can be, because the frontend hands the builder every byte
 before the build starts. The write-only cache stays as it is upstream and the
 report stays unfiled for the user to send.*
+
+## N11 · A node's type is built once per variable
+
+*2026-10-16, D743–D746 (`m3-sweep.md` §SW44).* N5's choice recorded a type
+per node, and `Type.toNodeTypes` converted each by walking its variable, so a
+module whose nodes share a type of size s paid n·s, and the lowering and the
+encoder paid it again. `toNodeTypes` now keeps what each union-find class
+comes to, its `Can.Type` and the Core type it lowers to, and the lowering
+reads the Core type a node has instead of lowering its `Can.Type`. Core types
+are interned, one value for each type in the process. The `Can.Type`s are
+left lazy: only the nodes `Type.Resolve` elaborates are ever read, and a
+record access's row would otherwise be built at every access.
