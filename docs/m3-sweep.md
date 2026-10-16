@@ -4676,3 +4676,123 @@ not parse, since a declaration starts at column 1. The gate last passed on
 2026-10-11 (`0f6a4635`), before D685 made that rule (§SW39), which is the
 likely cause; it is registered and not fixed here. Its other three fuzzers
 pass.
+
+## SW43 · The formatter's two registered findings, 2026-10-16
+
+Gilbert: "Fix the two formatter findings", the two §SW42 and §SG11.1 left in
+the register: `fmt-fuzz`'s comment written before `@extern(`, and
+`exprAlwaysBreaks`'s d² on nesting.
+
+**The comment before `@extern(`.** `./repro.py ExternDeclaration.dirty.geng
+multi 143` splices a block comment of two rows after `@extern(`, before the
+language. A comment of one row, of either kind, is placed `LeadsLine` and
+rendered on its own row above the attribute, as `AttributeComments` has it.
+The comment of two rows was placed `LeadsInline`, the role of a comment glued
+to the front of a declaration's first token, and written `{- ¤` ⏎ `second row
+-} @extern(js, …)`. `MakeLogical.processExternDecl` put each row's leaf at
+`{ row = impl.language.start.row, col = 1 }`, the language's row, since
+`ExternImpl` held no position for its `@`. The comment ended on that row, so
+`tryLeadingGluedAttach` read it as glued in front of the declaration's first
+token. The leaf was always there; since D685 a declaration starts at column 1
+(§SW39), so the glued output no longer parses, which is why the gate last
+passed on 2026-10-11.
+
+**D740 (2026-10-16): an `@extern` row carries where its `@` is.** In
+`compiler-common`, `ExternImpl` has `at : Position`, the `@`'s, which both
+places that read an `@extern` or `@externPure` row set from the column before
+the attribute's name. `processExternDecl` puts each row's leaf there, and
+`gren-format`'s `ShiftPositions` and the library's AST dump carry the field.
+The first row's `@` is the declaration's start, as `@prim` and `@derive` use;
+a later row's is known only to the parser. `ExternImpl` is Geng's syntax, not
+upstream's, so nothing is reported. The `AttributeComments` fixture gains a
+comment of two rows inside `@prim(`, inside a first `@extern(` and before a
+second row's language. With the leaf put back at the language's row the
+fixture fails as the finding did, `two rows -} @extern(js, "C", "multi")`.
+
+**`exprAlwaysBreaks`.** It says whether an expression breaks whatever rows
+its author wrote: an `if`, `when` or `let` anywhere under parentheses,
+annotations, negations, operators, calls, accesses, lambdas, arrays, records
+and updates. An array, a record and an update ask it of their items, a
+parenthesis and an annotation of their content, a lambda of its body and a
+record field of its lambda's body, each by walking the whole subtree, so it
+ran again at every level of a nesting. The native driver on the `nesting`
+probe, through the scaling gate's `count`, before and after, instructions in
+millions:
+
+| series | 1,024 before | 4,096 before | step | 1,024 after | 4,096 after | step |
+|---|---|---|---|---|---|---|
+| `array` | 516.7 | 3,939.6 | 7.62 | 547.3 | 2,632.7 | 4.81 |
+| `record` | 1,369.1 | 12,281.1 | 8.97 | 1,247.8 | 9,879.8 | 7.92 |
+| `parens` | 313.2 | 2,225.8 | 7.11 | 266.8 | 1,651.2 | 6.19 |
+| `array`, 4 GB nursery | 233.4 | 1,877.5 | 8.05 | 154.4 | 605.3 | 3.92 |
+| `record`, 4 GB nursery | 442.7 | 3,119.2 | 7.05 | 357.6 | 1,775.3 | 4.96 |
+| `parens`, 4 GB nursery | 141.1 | 960.5 | 6.81 | 118.0 | 461.9 | 3.91 |
+
+**D741 (2026-10-16): the insertion answers whether an expression always
+breaks.** `InsertExpressions.insertExpressionWith` answers an expression's
+nodes with `breaks`, its `exprAlwaysBreaks`, each construct's from its
+children's: false at a leaf, true at an `if`, `when` and `let`, and otherwise
+whether any child's is. Each case already inserted the children the walk
+visited, so `breaks` costs nothing more. The binop chain and the pipeline
+flatten the same tree the walk descended, so their operands' bits cover
+it. A lambda's body is inserted before its shape is chosen, which needs the
+bit. `insertExpression` keeps its type for its 26 callers. `exprAlwaysBreaks`
+stays as the definition, and an update's base is the one thing it is still
+asked of: the base is a name or an access `simpleExprText` writes as one
+token, inserted as no expression, and each base is walked once.
+`itemsAlwaysBreak` and `fieldValuesAlwaysBreak` are gone. The library's 391
+tests pass, and the output is unchanged for every fixture.
+
+With no minor collection, `array` and `parens` now step ×3.9, which is
+linear. With the default nursery `parens` still steps 6.19 and `array` 4.81:
+that is §SG11.7's saw, the minors falling at other depths of the recursion and
+each walking every pinned frame under it, registered. `record` steps ×4.96
+even with no minor. A profile at 4,096 puts a fifth of its samples in
+`insertAccess`, which maps `.a` onto the base's last leaf at every link of the
+probe's `x.a.a.…`, so the chain's text is copied once for each link, d² in
+characters. Collecting the chain and writing it once would change the `Glue`
+nesting a bracketed base gets, which comment placement reads, so it is
+registered, not fixed.
+
+**D742 (2026-10-16): D739's row is off `expected.tsv`.** Beside the other
+gates, `scaling` no longer raised D739's flag on `source/type-depth`'s
+`fmt-native` instructions. The probe's value nests as its type does, `Just (Just
+(…))`, a parenthesis at every level, so D741 took the same walk out from
+under it. The native driver on the gate's
+inputs, instructions in millions, against §SW42's D738 row:
+
+| size | 64 | 256 | 1,024 | 4,096 |
+|---|---|---|---|---|
+| D738 | 37.8 | 212.2 | 1,510.8 | 12,958 |
+| D741 | 38.2 | 227.0 | 1,237.5 | 9,885 |
+| D738, 4 GB nursery | 25.5 | 98.5 | 487.0 | 4,646 |
+| D741, 4 GB nursery | 25.1 | 90.1 | 350.5 | 1,790 |
+
+With no minor it now steps 3.59, 3.89 and 5.11, and with the default nursery
+5.94 and 5.45 over the gate's sizes. The saw is still there, so a later
+change can line up two peaks again; the registered fix is still what ends it.
+
+**The output is unchanged.** `gen-random.py --diff-against`, the library's
+differential oracle, formatted seeds 1–20,000 with the CLI and with one
+built from the same trees but with `InsertExpressions` as it was before D741:
+every module came out byte for byte the same. The run's 15 other findings are
+all `break-ignored`, and both binaries format each one's two inputs the same;
+the same seeds gave 18 on 2026-10-11.
+
+**The gates.** All thirteen beside each other, `fmt-fuzz` among them for D740:
+twelve pass in 3,427 s, `fmt-fuzz`'s four fuzzers with them, `run`'s 3,264
+case-runs with 47 recorded diverges, `suites` 31 of 31, `core-golden`'s 182
+items unmoved, `fmt` changing no Core, `embed` 129 pass and 7 skip, `native`
+11 programs, and `beam`, `cache`, `wire`, `proto` and `resolve`. `scaling`
+failed on D739's flag not raised, D742 above, and on `type-depth`'s `passes`
+at 1,024, the timeout under load of §SG11.7 and §SW42. Alone, with D739's row
+gone, it passes: 937 series, 1,379 counts judged, its 12 expected flags, in
+434 s.
+
+**Upstream drift.** `compiler-common`'s `fbb5972`, "Use Array.Builder in
+loops", landed upstream the same day: the parser's loops accumulate into an
+`Array.Builder` instead of an `Array`. It is not taken. It is a speed change
+with no measurement behind it, in five files the fork has rewritten, so a
+hand port; Geng's `Builder` is D240's transient and would take it, but no
+probe of the sweep points at the parser's loops. It is in
+`upstream-seen.tsv` saying so.

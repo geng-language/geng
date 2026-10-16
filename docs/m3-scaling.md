@@ -874,4 +874,6 @@ under clang, gcc and UBSan, and `beam`, `cache`, `wire`, `proto` and
 
 The saw lined up two peaks on 2026-10-16, on `type-depth`'s `fmt-native`
 instructions after compiler-common's parser fixes: D739 puts that series on
-`expected.tsv` (`m3-sweep.md` §SW42), the gate's thirteenth expected flag.
+`expected.tsv` (`m3-sweep.md` §SW42), the gate's thirteenth expected flag. D742
+took it off the same day, once D741 took `exprAlwaysBreaks`'s d² out from under
+it (§SW43).

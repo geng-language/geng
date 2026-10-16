@@ -7524,10 +7524,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       §SW42): it lined up again on `source/type-depth`'s `fmt-native`
       instructions, 6.13 and 6.79, after D738's parser, which with a 4 GB
       nursery is 2–3% cheaper at every size. That series is on
-      `expected.tsv` until this is fixed.*
-- [ ] **The formatter writes a comment from inside `@extern(` before the
+      `expected.tsv` until this is fixed.* *2026-10-16, D742 (§SW43): it is
+      off again. D741 took the d² out under it, and with the default nursery
+      it steps 5.94 and 5.45; the saw is still there.*
+- [x] **The formatter writes a comment from inside `@extern(` before the
       attribute, where it does not parse** (`m3-sweep.md` §SW42,
-      2026-10-16): `fmt-fuzz`'s `fuzz-idempotency`, splicing `{- ¤` ⏎
+      2026-10-16): *done, D740 (§SW43): an `@extern` row's leaf was at its
+      language's row, so a comment of two rows written before the language
+      ended on the leaf's row and glued in front of it; `compiler-common`'s
+      `ExternImpl` now carries where its `@` is, and the leaf is there.*
+      `fmt-fuzz`'s `fuzz-idempotency`, splicing `{- ¤` ⏎
       `second row -}` after `@extern(` on `ExternDeclaration.dirty.geng`'s
       line 8 (`./repro.py ExternDeclaration.dirty.geng multi 143`), gets
       `{- ¤` ⏎ `second row -} @extern(js, "Console", "write")` from the
@@ -7535,14 +7541,29 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       It is the same without D738. The gate last passed on 2026-10-11, before
       D685 (§SW39), the likely cause; not bisected. Until it is fixed,
       `fmt-fuzz` fails on this one finding.
-- [ ] **The formatter's `exprAlwaysBreaks` is d² on nesting**
-      (`m3-scaling.md` §SG11.1, 2026-10-15): `gren-format-lib`'s
+- [x] **The formatter's `exprAlwaysBreaks` is d² on nesting**
+      (`m3-scaling.md` §SG11.1, 2026-10-15): *done, D741 (§SW43): the
+      insertion answers it as it recurses, each construct from its
+      children's; with no minor collection `nesting` `array` steps ×3.92 from
+      1,024 to 4,096 and `parens` ×3.91, and at 4,096 take 0.61 and 0.46
+      billion instructions where they took 1.88 and 0.96.* `gren-format-lib`'s
       `InsertExpressions.exprAlwaysBreaks` recurses over the whole subtree
       and is called at every level, so with no minor collection at all (a
       400 MB nursery) the native formatter on `nesting` `array` steps ×8.8
       from 1,024 to 4,096, `exprAlwaysBreaks` going from 51 to 799 million
       instructions and `Array.findFirst`'s helper from 28 to 469. Past the
       scaling gate's sizes; node's driver was not measured at these sizes.
+- [ ] **The formatter's access chain copies its text at every link**
+      (`m3-sweep.md` §SW43, 2026-10-16): `InsertExpressions.insertAccess`
+      maps `.a` onto the base's last leaf, so `x.a.a.…` n links long is n
+      strings of growing length, d² in characters. On `nesting` `record` at
+      4,096, whose probe reads `x` back through 4,096 accessors, it is a
+      fifth of the native formatter's samples, and with no minor the series
+      steps ×4.96 from 1,024 to 4,096 where `array` and `parens` step ×3.9.
+      Collecting the chain's accessors and writing them once would fix it,
+      but a bracketed base glues each link as its own `Glue` node, which
+      comment placement reads, so the shape is not the fix's to change
+      unasked. The scaling gate does not flag it at the sizes it runs.
 - [ ] **Two canaries no longer show their defect** (`m3-scaling.md`
       §SG10.2, 2026-10-15): since D703, `nursery-record` with `d592.patch`
       out is 7.7 MB natively against node's 54–58, and `fmt-wide`'s
