@@ -4638,9 +4638,9 @@ fixes.
 Beside the other gates `scaling` flagged `source/type-depth` `fmt-native`
 instructions at 6.13 and 6.79 against 6, where it stepped 6.75 and 5.47
 before (§SG11.7's table). The parser is not slower. The driver built on
-`compiler-common` with and without D738 (stashed and built again; the build's
-cache key does not cover the packages' sources, so each cache was cleared),
-on the gate's inputs:
+`compiler-common` with and without D738 (stashed and built again, the
+build's key taking each package's head and dirty state), on the gate's
+inputs:
 
 | size | 64 | 256 | 1,024 | 4,096 |
 |---|---|---|---|---|
