@@ -151,10 +151,14 @@ SUITES = [
     # 452 the same day: an import starts at column 1 and a definition in its
     # annotation's column, which seven tests pin, upstream 4d2d37f's fifth
     # among them, with two beside them that still parse (D685, §SW39).
+    # 469 since 2026-10-16: upstream's parser fixes of 10-09 to 10-15 are
+    # carried, each with its tests, and a type's arguments are terms, a
+    # body is to the right of its definition and a function's arguments take
+    # no bare `as` (D738, m3-sweep.md §SW42).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 452, "failed": 0})],
+        [Run("Main", {"passed": 469, "failed": 0})],
         beam=True,
     ),
     Suite(

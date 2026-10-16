@@ -79,8 +79,10 @@ corpus entry changes colour on its own.
 | `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
 | `compiler-addlocals-rebuilds-the-environment.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-12) |
 | `core-parser-loop-example-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-14); the fork's `many` and `Result.sequenceMap` are D720 (`m3-pushlast.md` §PL22) |
+| `compiler-common-indentation-fix-incomplete.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#14`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
+| `compiler-common-type-arguments-are-whole-types.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#32`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
 
-Sixty-three of the sixty-four were found against **stock `gren` 0.6.6**, with
+Sixty-six of the sixty-seven were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
 the latest core 7.5.0's fix for #136, which stops a program the second time it

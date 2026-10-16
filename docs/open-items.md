@@ -7520,7 +7520,21 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       7.78. D737 steps the probe by 4×, where it passes at 7.77 and 3.22. A
       fix would be a minor that skips pinned objects holding no young
       pointer, which needs the write barrier to remember stores into pinned
-      chunks. Unsurveyed and unmeasured.
+      chunks. Unsurveyed and unmeasured. *2026-10-16, D739 (`m3-sweep.md`
+      §SW42): it lined up again on `source/type-depth`'s `fmt-native`
+      instructions, 6.13 and 6.79, after D738's parser, which with a 4 GB
+      nursery is 2–3% cheaper at every size. That series is on
+      `expected.tsv` until this is fixed.*
+- [ ] **The formatter writes a comment from inside `@extern(` before the
+      attribute, where it does not parse** (`m3-sweep.md` §SW42,
+      2026-10-16): `fmt-fuzz`'s `fuzz-idempotency`, splicing `{- ¤` ⏎
+      `second row -}` after `@extern(` on `ExternDeclaration.dirty.geng`'s
+      line 8 (`./repro.py ExternDeclaration.dirty.geng multi 143`), gets
+      `{- ¤` ⏎ `second row -} @extern(js, "Console", "write")` from the
+      first pass, which the second refuses: a declaration starts at column 1.
+      It is the same without D738. The gate last passed on 2026-10-11, before
+      D685 (§SW39), the likely cause; not bisected. Until it is fixed,
+      `fmt-fuzz` fails on this one finding.
 - [ ] **The formatter's `exprAlwaysBreaks` is d² on nesting**
       (`m3-scaling.md` §SG11.1, 2026-10-15): `gren-format-lib`'s
       `InsertExpressions.exprAlwaysBreaks` recurses over the whole subtree

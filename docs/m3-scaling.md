@@ -871,3 +871,7 @@ under clang, gcc and UBSan, and `beam`, `cache`, `wire`, `proto` and
 `passes` at 1,024, a timeout. That point takes 61 s alone against the
 120 s limit and passes alone. After D737, `scaling` alone passes: 937 series,
 1,379 counts judged, its 12 expected flags, in 521 s.
+
+The saw lined up two peaks on 2026-10-16, on `type-depth`'s `fmt-native`
+instructions after compiler-common's parser fixes: D739 puts that series on
+`expected.tsv` (`m3-sweep.md` §SW42), the gate's thirteenth expected flag.

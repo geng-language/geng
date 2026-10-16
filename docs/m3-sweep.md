@@ -4553,3 +4553,126 @@ module, `run`'s 2,981 case-runs have §SW39's 45 diverges, `suites` 31 of 31,
 `embed` 128 pass and 7 skip, and `beam`'s every row holds. `fmt-fuzz` did not
 run: the syntax Geng takes is unchanged. `scripts/upstream-drift.sh` lists
 nothing undecided.
+
+
+## SW42 · compiler-common's parser fixes: the upstream drift, 2026-10-16
+
+`scripts/upstream-drift.sh` lists six `compiler-common` commits nobody has
+decided on, all to the parser, of 2026-10-09 to 10-15. Each fixes an issue
+filed upstream, five of them Gilbert's. Each touches files the fork has
+rewritten, so each was read against the fork's code, and each issue's
+reproduction and each commit's new tests were run on the fork's parser in a
+scratch copy of its suite, 13 failing of 27. Every disagreement was put to
+stock `gren` 0.6.6 and `geng make`, which agree on all of them.
+
+**What the fork had.** `d8dedc6` (#31, `Just y as whole` in a branch) and the
+`as_` half of `8548e21` (#30) were in the fork already, `withAlias` and
+`Variable.keyword "as"`, each with a test. `37df278`'s half that accepts an
+argument at its function's column (#14) is D352 (`m1b-test.md` §TS8.4).
+
+**What it did not, and what `geng fmt` did with it.** Measured with the
+binary before this change:
+
+| source | `geng make` | the fork's parser, and `geng fmt` |
+|---|---|---|
+| `10 -` ⏎ `␣␣␣␣␣␣␣␣3` (#35) | compiles, 7 | `10 (-3)`; **`geng fmt` writes `10 -3`**, which is TOO MANY ARGS |
+| `type Person = Person String Int` (#32) | TOO MANY PARAMETERS | parses; left as it is |
+| a let's body left of its name | UNFINISHED DEFINITION | parses; indented to make it compile |
+| a branch's body at the branches' column | UNFINISHED WHEN | parses; indented |
+| `f x as y =` | RESERVED WORD | parses; written `f (x as y) =`, which compiles |
+| a let's end (#13) | — | the position after the space past its body |
+
+The first is the one a user meets: `geng fmt` turned a module that compiles
+into one that does not. `fmt.py`'s fixtures had no `-` ending a row, and
+gren-format-lib's fuzzers had labelled 38 findings `[known:
+compiler-common#35]` (`m1a-fmt.md` §F19) and left them.
+
+**D738 (2026-10-16): the five are carried, and two past upstream.** In
+`compiler-common`'s parser:
+
+- `c0dc2ea`: a `-` with its term tight against it is a negation only on the
+  same row. `geng fmt` now writes the example as `10` ⏎ `- 3`.
+- `0b478c7`: a let ends at its body's end.
+- `e149122`: a variant's argument is one `Type.term`, which keeps a
+  parenthesized argument as its `TParens` where upstream's drops the
+  parentheses. **Past upstream**, `typeArgsParser` reads each argument as a
+  term too, as `chompArgs` in the Haskell `Parse/Type.hs` does: read as a whole
+  type, `Dict String Int -> Int` was `Dict (String (Int -> Int))`, an annotation
+  with no arrow at its top, and `Maybe Maybe Int` was `Maybe (Maybe Int)`.
+  Upstream's commit fixed the variant and left the cause, so it is reported
+  (`docs/upstream/compiler-common-type-arguments-are-whole-types.md`).
+- `37df278`'s refusals: a definition's body begins to the right of the
+  definition's name, and a branch's body to the right of the branches'
+  column. Upstream checks a definition's body against the start of its row,
+  which lets `let a =` ⏎ `1` put the `1` at or left of the `a`, and does not
+  check a destructuring's body; the fork checks against the name's column and
+  the pattern's, a new `rightOf`, and `gren make` refuses all four. Its
+  argument rule is not taken: it scopes a body to its own column, and refuses
+  an argument on a later row left of its function and right of the
+  definition, at the top level, in a let and in a branch, all of which `gren
+  make` compiles and the fork's D352 parser reads. Both halves are reported
+  (`docs/upstream/compiler-common-indentation-fix-incomplete.md`).
+- `8548e21`'s other half: a function's arguments, a lambda's first among
+  them, take no unparenthesized `as`, `Pattern.parserNoAlias`, now exposed.
+
+The suite gains 17 tests, upstream's for each commit and the cases past
+it, and passes 469 where `suites.py` held 452. Upstream's `main` at `d8dedc6`,
+built with stock `gren`, fails 10 of the 26 probes the reports came from; it
+refused the three argument layouts before `37df278` too, so that is #14
+unfinished, not a regression.
+
+**Seven fixtures held invalid programs.** `gren-format-lib`'s
+`TrickyComments`, `UnionLayoutByAuthor`, `TypeUnion`, `MultilineBlockComments`,
+`PageWidth`, `TypeComments` and `UnionVariantTrailingComment` each had a variant
+of two or more arguments, which no Gren has taken since 24w and which only
+parsed through #32. Each now has one parenthesized argument, `Rectangle (Pair
+Float Float)`, and a comment that sat between two arguments sits between the
+same two inside the parentheses, so what each fixture was written for is still
+there. `fmt.py` holds all 384 pairs, and the library's 391 tests pass. Its
+`knownLimitations.md` says the #35 and #32 sections no longer hold on the `geng`
+branch. The library's `main` has the same fixtures; it is built on
+`compiler-common` 3.0.0, and Gilbert takes it up when upstream releases the
+fixes.
+
+**D739 (2026-10-16): `type-depth`'s formatter steps are an expected flag.**
+Beside the other gates `scaling` flagged `source/type-depth` `fmt-native`
+instructions at 6.13 and 6.79 against 6, where it stepped 6.75 and 5.47
+before (§SG11.7's table). The parser is not slower. The driver built on
+`compiler-common` with and without D738 (stashed and built again; the build's
+cache key does not cover the packages' sources, so each cache was cleared),
+on the gate's inputs:
+
+| size | 64 | 256 | 1,024 | 4,096 |
+|---|---|---|---|---|
+| instructions, before D738 | 40.9 M | 253.7 M | 1,369.0 M | 13,544 M |
+| instructions, D738 | 37.8 M | 212.2 M | 1,510.8 M | 12,958 M |
+| minors, before / D738 | 4 / 4 | 18 / 17 | 82 / 81 | 453 / 436 |
+| bytes allocated, before / D738 | 19.98 / 19.50 MB | 76.8 / 75.0 MB | 340.9 / 333.7 MB | 1,987 / 1,958 MB |
+| instructions with a 4 GB nursery, before / D738 | 26.2 / 25.5 M | 100.8 / 98.5 M | 496.3 / 487.0 M | 5,106 / 4,646 M |
+
+D738 allocates 2% less, pins less and runs fewer minors at every size, and with
+no minor it is 2–3% cheaper at every size, stepping 4.40 and 5.12. At 1,024
+alone it takes 10% more instructions with one minor fewer: the minors fall at
+other depths of the formatter's recursion, and each walks every pinned frame
+under it. That is the saw §SG11.7 registered, which "a later change could still
+line up two peaks" foresaw. The row is on `expected.tsv`, citing D739, rather
+than the series moved to sizes that step past it; it comes off when the
+registered fix, a minor that skips pinned objects with no young pointer, lands
+and the gate says the flag is gone.
+
+**The gates.** All thirteen beside each other, `fmt-fuzz` with them since
+the syntax Geng takes narrows: eleven pass in 3,465 s, `run`'s 3,264
+case-runs with 47 recorded diverges, `suites` 31 of 31 with
+`compiler-common` at 469, `core-golden`'s 182 items unmoved, `fmt` changing
+no Core, `embed` 129 pass and 7 skip, `native` 11 programs, and `beam`,
+`cache`, `wire`, `proto` and `resolve`. `scaling` failed on D739's series and
+on `type-depth`'s `passes` at 1,024, a timeout under load, as at §SG11.7; alone,
+with D739's row, the probe passes and raises 13 expected flags. `fmt-fuzz`
+failed on one finding of `fuzz-idempotency`'s, and the formatter built on
+`compiler-common` without D738 makes the same: a multi-line block comment
+spliced after `@extern(` in `ExternDeclaration.dirty.geng` is written on the
+row before the attribute, `{- ¤` ⏎ `second row -} @extern(js, …)`, which does
+not parse, since a declaration starts at column 1. The gate last passed on
+2026-10-11 (`0f6a4635`), before D685 made that rule (§SW39), which is the
+likely cause; it is registered and not fixed here. Its other three fuzzers
+pass.
