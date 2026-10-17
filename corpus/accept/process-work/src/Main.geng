@@ -1,0 +1,75 @@
+module Main exposing (main)
+
+{-| `Process.work` read around a loop (D754).
+
+The count is reductions on the BEAM and CPU microseconds natively and on
+JavaScript, so its values differ by target and by run, and none is printed.
+What is printed is what holds on every target: the count never goes back, and
+a loop of a million and a half steps between two reads adds to it.
+
+How it grows is not judged here. A step of four judged at eight flipped from
+run to run on node, whose CPU time counts its compiler's and collector's
+threads too, and under `GENG_GC_STRESS`, so `Test.Scaling` judges points
+written down instead, and §CO12 measured the counts themselves (m3-cost.md
+§CO13). It is also the case that `Process.work` is built natively through a
+builder of a constructor, not `identity` at `Int64`, which UBSan refused.
+-}
+
+import Console
+import Int64
+import Process
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Process.work
+        |> Task.andThen
+            (\before ->
+                Task.map loop (Task.succeed 1600000)
+                    |> Task.andThen
+                        (\answer ->
+                            Process.work
+                                |> Task.andThen
+                                    (\after ->
+                                        Console.write
+                                            ("never goes back: "
+                                                ++ yes (after >= before)
+                                                ++ "\na loop adds to it: "
+                                                ++ yes (after > before)
+                                                ++ "\nthe loop's answer: "
+                                                ++ String.fromInt answer
+                                                ++ "\n"
+                                            )
+                                    )
+                        )
+            )
+
+
+yes : Bool -> String
+yes b =
+    if b then
+        "yes"
+
+    else
+        "no"
+
+
+{-| A sum over the size, as a fold over 4,000 elements once for each 4,000 of
+it: no loop here is deeper than that, since without the passes every loop is
+a recursion as deep as its count (`geng-hs-nopasses`).
+-}
+loop : Int -> Int
+loop n =
+    let
+        chunk =
+            Array.range 1 4000
+
+        go left sum =
+            if left <= 0 then
+                sum
+
+            else
+                go (left - 4000) (Array.foldl (\i s -> modBy 1000003 (s + i)) sum chunk)
+    in
+    go n 0

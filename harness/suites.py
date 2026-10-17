@@ -132,7 +132,8 @@ SUITES = [
         "test",
         "vendor/gren-lang/test/tests",
         [
-            Run("TestsMain", {"passed": 382, "failed": 0}),
+            # 393 since 2026-10-16: D755's Test.Scaling.expect (m3-cost.md §CO13).
+            Run("TestsMain", {"passed": 393, "failed": 0}),
             Run("SeedTestsMain", {"passed": 1, "failed": 0}),
         ],
         beam=True,
@@ -311,14 +312,16 @@ SUITES += [
     Suite(
         "geng-test-beam",
         "harness/geng-test/beam",
-        [Run("geng test", {"passed": 8, "failed": 0})],
+        # 11 since 2026-10-16: D755's Test.Scaling measured on the BEAM (m3-cost.md §CO13).
+        [Run("geng test", {"passed": 11, "failed": 0})],
         kind="geng-test",
         announced=["the tree is running"],
     ),
     Suite(
         "geng-test-node",
         "harness/geng-test/node",
-        [Run("geng test", {"passed": 6, "failed": 0})],
+        # 9 since 2026-10-16: D755's Test.Scaling measured on node (m3-cost.md §CO13).
+        [Run("geng test", {"passed": 9, "failed": 0})],
         kind="geng-test",
     ),
     Suite(

@@ -195,6 +195,20 @@ offset_minutes() ->
 %% ---- Process (§E18.4's three completions, and §E18.5's cancel) ------------------
 
 process_rows() ->
+    %% D754 · a count that grows with the work done, built by the function it
+    %% was given (geng-lang m3-cost.md).
+    row("Process.work answers the reductions so far, growing with the work done",
+        ok,
+        fun() ->
+            {ok, {work, A}} = call(fun geng_core_process:work/3, [fun(X) -> {work, X} end]),
+            _ = lists:foldl(fun(X, Acc) -> X + Acc end, 0, lists:seq(1, 100000)),
+            {ok, {work, B}} = call(fun geng_core_process:work/3, [fun(X) -> {work, X} end]),
+            case erlang:is_integer(A) andalso B - A >= 100000 of
+                true -> ok;
+                false -> {not_growing, A, B}
+            end
+        end),
+
     row("Process.sleep answers later, not at once",
         {nothing, {ok, {}}},
         fun() ->

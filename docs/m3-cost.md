@@ -541,3 +541,57 @@ past a few milliseconds. On node `array-set` steps ×23 from 16,000 to 32,000,
 So D754 stands as decided: reductions on the BEAM, CPU time natively and on
 node, each steadier than the wall clock where they differ and no worse where
 they do not.
+
+## CO13 · D754 and D755 built, 2026-10-16
+
+**D754.** `core`'s `Process.work : Task x Int64` answers a count of the work
+the program has done so far: on the BEAM `erlang:statistics(reductions)`'s
+total, natively `clock_gettime(CLOCK_PROCESS_CPUTIME_ID)` in microseconds,
+and on JavaScript `process.cpuUsage()`'s user and system time in
+microseconds, or `performance.now()` in microseconds in a browser, which has
+no CPU time. Its documentation says only a difference between two reads on
+one target means anything. It is an extern on all three, built through a
+constructor, `Work`, as `Time.now` builds a `Posix`: the first version
+handed the extern `identity`, and natively the C row calls its builder as a
+function answering a boxed value while `identity` at `Int64` answers the
+integer itself, which UBSan refused. That a builder at an unboxed type is
+called through the wrong function type is registered; nothing shipped meets
+it. `geng_core_ext_rules` gains a row: the count is an integer, and grows by
+at least the 100,000 reductions a fold between two reads costs.
+
+`accept/process-work` reads it around a loop of 1,600,000 steps on every
+fork target and prints that it never goes back and that the loop added to
+it. The first version judged growth instead, a step of four at eight, and
+flipped from run to run on node, whose CPU time counts its compiler's and
+collector's threads too, and under `GENG_GC_STRESS`; a ×16 step with a
+warm-up still flipped on node, at a smallest point of tens of microseconds.
+So the corpus holds what is the same everywhere, and growth is judged where
+the sizes can be chosen for the target: below. Its loops are 4,000 deep at
+most, since without the passes every loop is a recursion as deep as its
+count (`geng-hs-nopasses`).
+
+**D755.** `gren-lang/test` exposes `Test.Scaling`: `measure` runs a task at
+each size between two reads of `Process.work`, `pure` makes a function a task
+that runs between them and not before, and `expect` holds the points to a
+`Growth`, `Linear`, `NLogN` or `Quadratic`. Each step is held to 1.5 times
+the step the growth predicts for its two sizes, which for sizes four apart
+is the scaling gate's 6, 7 and 24, and the expectation fails when two steps
+in a row are past their bounds, the gate's rule; a point whose work is not
+above zero fails as too small to judge, and so do fewer than three points.
+Its failure shows each step with its sizes, works and bound.
+
+The package's suite gains 11 tests of `expect` on points written down, 393
+in all, on node and the BEAM. The `geng test` fixtures gain a `Scaling`
+module each, three tests that measure for real through `Test.Task.await`: a
+loop over the size passes as linear, and a membership scan inside one passes
+as quadratic and fails as linear, on node (9 tests) and the BEAM (11). On
+node the first size is measured twice, so that the JIT has warmed before the
+steps that are judged, and each point is milliseconds of work.
+
+**The gates**, the twelve beside each other, all pass in 3,132 s: `run`'s
+3,276 case-runs with its 47 recorded diverges, `accept/process-work` among
+them on every fork target; `core-golden`'s 183 items, the new case's and
+`core.Process`'s digest re-recorded; `cache`'s 183 twice to the same bytes;
+`suites` 31 of 31, `test` at 393 and the `geng test` fixtures at 9 and 11;
+`beam` with `Process.work`'s row; `embed`, `native`, `wire`, `fmt`, `proto`,
+`resolve`, and `scaling` with its 94 expected flags.

@@ -1,0 +1,152 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+main task
+
+
+loop : (Basics.Int -> Basics.Int)
+loop =
+  \n ->
+    let
+      chunk =
+        app
+          Array.range
+          1i32
+          4000i32
+    in
+      letrec
+        go =
+          \wit $w0, $w1 ->
+            \left, sum ->
+              case
+                app
+                  witapp
+                    Basics.le
+                    $w1
+                  left
+                  app
+                    access .fromInt
+                      $w0
+                    0i32
+              of
+                Basics.True#0 ->
+                  sum
+                Basics.False#1 ->
+                  app
+                    witapp
+                      go
+                      $w0
+                      $w1
+                    app
+                      access .sub
+                        $w0
+                      left
+                      app
+                        access .fromInt
+                          $w0
+                        4000i32
+                    app
+                      Array.foldl
+                      \i, s ->
+                        app
+                          Basics.$i$Integral$Int$modBy
+                          1000003i32
+                          app
+                            Basics.$i$Num$Int$add
+                            s
+                            i
+                      sum
+                      chunk
+
+      in
+        app
+          witapp
+            go
+            Basics.$i$Num$Int
+            Basics.$i$Ord$Int
+          n
+          0i32
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    Process.work
+    app
+      Task.andThen
+      \before ->
+        app
+          Basics.apR
+          app
+            Task.map
+            Main.loop
+            app
+              Task.succeed
+              1600000i32
+          app
+            Task.andThen
+            \answer ->
+              app
+                Basics.apR
+                Process.work
+                app
+                  Task.andThen
+                  \after ->
+                    app
+                      Console.write
+                      app
+                        String.$i$Appendable$String$append
+                        "never goes back: "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Main.yes
+                            app
+                              witapp
+                                Basics.ge
+                                Basics.$i$Ord$Int64
+                              after
+                              before
+                          app
+                            String.$i$Appendable$String$append
+                            "
+a loop adds to it: "
+                            app
+                              String.$i$Appendable$String$append
+                              app
+                                Main.yes
+                                app
+                                  witapp
+                                    Basics.gt
+                                    Basics.$i$Ord$Int64
+                                  after
+                                  before
+                              app
+                                String.$i$Appendable$String$append
+                                "
+the loop's answer: "
+                                app
+                                  String.$i$Appendable$String$append
+                                  app
+                                    String.fromInt
+                                    answer
+                                  "
+"
+

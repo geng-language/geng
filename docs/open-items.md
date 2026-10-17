@@ -7607,6 +7607,18 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       names in output depend on. `type-depth`'s passes are n², on
       `expected.tsv` as D746. A body could hold its nested witnesses by
       their copies' names from the start.
+- [ ] **Natively, an extern's builder at an unboxed type is called through the
+      wrong function type** (`m3-cost.md` §CO13, 2026-10-16): `Process.work`
+      was first `workWith identity`, with `workWith : (Int64 -> a) -> Task x
+      a`, and natively the C row calls its builder as `geng_call_I8`, a
+      function from an `int64_t` to a boxed `void *`, while `identity`
+      specialized at `Int64` answers the integer itself; UBSan refused the
+      call (`call to function g_core__Basics__identity_dkI8 through pointer to
+      incorrect function type`). Every `core` extern's builder makes a
+      constructor, as `Time.now`'s makes a `Posix`, which is boxed, so nothing
+      shipped meets it, and `Process.work` builds a `Work` now. Nothing checks
+      that a builder answers a boxed type; the backend could box at the call,
+      or the type checker could refuse the instantiation. Not looked into.
 - [ ] **`inspect` of a nested value is still super-linear on the BEAM**
       (`m3-cost.md` §CO10, 2026-10-16): after D752's scan, `core-loops`
       `inspect-nested` steps ×4 natively and on node and on the BEAM 2.8,

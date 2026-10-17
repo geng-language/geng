@@ -1,0 +1,284 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+  1 Array
+  2 Basics
+  3 String
+
+main task
+
+
+foldlHelp$q369 : (Basics.Int, Array.Array Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q369 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q372 =
+                    prim arr_get
+                      array
+                      index
+                  $q373 =
+                    acc
+                  $n0 =
+                    prim i32_add
+                      $q373
+                      $q372
+                  $n2 =
+                    prim i32_rem
+                      $n0
+                      1000003i32
+                  $q374 =
+                    let
+                      $m0 =
+                        app
+                          Basics.signsDisagree
+                          $n2
+                          1000003i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          prim i32_add
+                            $n2
+                            1000003i32
+                        Basics.False#1 ->
+                          $n2
+
+                  $q375 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q374
+                    array
+                    $q375
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+loop : (Basics.Int -> Basics.Int)
+loop =
+  \n ->
+    let
+      chunk =
+        app
+          Array.range
+          1i32
+          4000i32
+    in
+      letrec
+        go$s0 =
+          \left, sum ->
+            join
+              $t0 =
+                \left, sum ->
+                  let
+                    $m1 =
+                      prim i32_lt
+                        left
+                        0i32
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        sum
+                      Basics.False#1 ->
+                        let
+                          $m0 =
+                            prim i32_lt
+                              0i32
+                              left
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              jump $t0
+                                prim i32_sub
+                                  left
+                                  4000i32
+                                app
+                                  Main.foldlHelp$q369
+                                  sum
+                                  chunk
+                                  0i32
+                                  prim arr_length
+                                    chunk
+                            Basics.False#1 ->
+                              sum
+
+
+            in
+              jump $t0
+                left
+                sum
+      in
+        app
+          go$s0
+          n
+          0i32
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Task.andThen$kI8UP
+    \before ->
+      app
+        Task.andThen$kI4UP
+        \answer ->
+          app
+            Task.andThen$kI8UP
+            \after ->
+              app
+                Console.write
+                let
+                  $n0 =
+                    let
+                      $m0 =
+                        prim i64_lt
+                          after
+                          before
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          Basics.True#0
+
+                  $n8 =
+                    case
+                      $n0
+                    of
+                      Basics.True#0 ->
+                        "yes"
+                      Basics.False#1 ->
+                        "no"
+
+                  $n1 =
+                    let
+                      $m1 =
+                        prim i64_lt
+                          after
+                          before
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          Basics.False#1
+                        Basics.False#1 ->
+                          prim i64_lt
+                            before
+                            after
+
+                  $n5 =
+                    case
+                      $n1
+                    of
+                      Basics.True#0 ->
+                        "yes"
+                      Basics.False#1 ->
+                        "no"
+
+                  $n3 =
+                    let
+                      $m2 =
+                        prim i32_lt
+                          answer
+                          0i32
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n2 =
+                              app
+                                String.intDigits
+                                answer
+                          in
+                            prim str_append
+                              "-"
+                              $n2
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              answer
+
+                  $n4 =
+                    prim str_append
+                      $n3
+                      "
+"
+                  $n6 =
+                    prim str_append
+                      "
+the loop's answer: "
+                      $n4
+                  $n7 =
+                    prim str_append
+                      $n5
+                      $n6
+                  $n9 =
+                    prim str_append
+                      "
+a loop adds to it: "
+                      $n7
+                  $n10 =
+                    prim str_append
+                      $n8
+                      $n9
+                in
+                  prim str_append
+                    "never goes back: "
+                    $n10
+            Process.work$kP
+        app
+          Task.map$kI4I4P
+          Main.loop
+          app
+            Task.succeed$kI4P
+            1600000i32
+    Process.work$kP
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
+
