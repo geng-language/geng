@@ -313,3 +313,63 @@ width, D519). The rebuild importing 1,024 modules, 1.1 GB where stock takes
    close-out's, M4's question of the Haskell compiler's lifetime, or later?
 6. **Polymorphic recursion natively, D654**: build it now, or an M7 hole
    until a program needs it?
+
+## CL8 · Gilbert's answers: D757–D762
+
+Given 2026-10-17, with two questions explained further first (§CL7's 5 and 6).
+The rebuild was measured again at HEAD to explain question 5: `modules`
+`star`, `js-rebuild`, 509 MB and 0.96 s at 1,024 imports and 1.71 GB and
+2.4 s at 4,096, where 2026-10-10's binary took 1.0 GB at 1,024 and reached the
+4 GB cap at 4,096. D743–D749 halved it, and from 1,024 to 4,096 it steps ×4.4,
+so it is linear now and about 4.8 times stock's memory (356 MB, 0.8 s).
+
+- **D757 · `Time.every` is fixed by boxing at the call.** Every function a `c`
+  row takes is followed by an adapter for the shapes its use calls it at
+  (D507's), and the row calls it with every argument at once as slots and
+  takes a slot back. Not only a function whose declared type has a variable:
+  `geng_call_*` answered a `void *`, so a builder of a concrete unboxed result
+  was as wrong, and those helpers are gone. Built, §CL9.
+- **D758 · Native beating node is a goal, not a close-out bar.** Every place
+  it does not hold gets a written explanation, and where meeting it is
+  difficult the two of us decide what to do, case by case.
+- **D759 · `geng test` natively is the close-out's**, with the suites held on
+  it in `suites.py`, `core`'s first.
+- **D760 · Remembered slots at pinned objects are surveyed now**, inside the
+  close-out.
+- **D761 · The rebuild that imports 1,024 modules is not fixed.** The Haskell
+  compiler is to be replaced by a compiler written in Geng at the end, so its
+  front end's costs are not worth the work; the numbers above are the
+  record. This also says what M4's "the Haskell compiler's lifetime" is
+  heading for.
+- **D762 · Polymorphic recursion natively, D654, is solved soon**, inside the
+  close-out and not left for a later milestone.
+
+## CL9 · D757 built, 2026-10-17
+
+`Low`'s `ExternRow` says which of a row's parameters are functions
+(`adaptedParams`), and `callExtern` follows each with an `XAdapter` for the
+use's shapes, every argument along its result (`adapterSig`), so
+`UInt32 -> UInt32 -> seed` is called with both at once and a lambda answering a
+lambda is applied through `geng_apply_`. An extern used as a value is wrapped
+per use, its wrapper named by the adapters' shapes too, since an adapted
+function's own shape is `P` whatever it answers. `geng.h`'s four
+`geng_call_*` are one `geng_call(f, adapter, args)`, answering a slot, and
+`core`'s six rows (`now`, `here`, `getZoneName`, `every`, `entropy`, `work`)
+take an adapter beside each builder; `every`'s ticker keeps it, unmarked,
+since it is the program's static. No other package's `c` row and no corpus
+case takes a function.
+
+`accept/extern-builder-unboxed` holds it: `Time.every` into a `Float`, an
+`Int64`, a `Bool` and an `Int` source, and the case's own rows calling a builder
+of one argument and of two at a `Float`, an `Int`, a `Bool` and a `String`, by
+a lambda answering a lambda, and an extern used as a value. It passes on node,
+the BEAM, native and native under `GENG_GC_STRESS`, and every `time`,
+`random` and `process-work` case passes natively under both.
+
+**The gates**, the twelve beside each other: ten pass in 3,163 s, `run`'s
+3,288 case-runs with the 47 recorded diverges, `suites` 31 of 31, `scaling`
+with 94 expected flags, `native`, `embed` (129 pass, 7 skip), `beam`, `cache`
+184, `proto`, `resolve` and `wire`, whose reports grow by the new case's
+module. `core-golden` and `fmt` failed on the new case alone, which had no
+golden, and on `deps.sha256`'s rows naming it; no module's digest moved.
+Recorded, the two pass. `scripts/upstream-drift.sh` lists nothing undecided.

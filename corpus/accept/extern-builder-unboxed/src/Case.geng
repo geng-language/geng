@@ -1,0 +1,83 @@
+module Case exposing (run)
+
+{-| A row is handed a Geng function and calls it, and the function answers at
+the type its use gives it, which may be unboxed. Natively a row called such a
+builder as a function answering a pointer, so `Time.every` into a
+`Source Float` delivered `6.8e-310` and UBSan refused every unboxed `msg`
+(`m3-closeout.md` §CL2). Each function a `c` row takes now comes with an
+adapter for the shapes of its use (D757).
+
+Nothing printed depends on the clock: a tick says only that it is after 2001.
+-}
+
+import Int64
+import Source exposing (Source)
+import Task exposing (Task)
+import Time
+
+
+{-| Calls its builder with 7. -}
+@extern(js, "Builders", "seven")
+@extern(erlang, "builders", "seven")
+@extern(c, "builders_seven")
+seven : (Int64 -> a) -> Task x a
+
+
+{-| Calls its builder with 3 and 4, at once. -}
+@extern(js, "Builders", "pair")
+@extern(erlang, "builders", "pair")
+@extern(c, "builders_pair")
+pair : (Int64 -> Int64 -> a) -> Task x a
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ row "every, Float" (tick (\p -> Int64.toFloat (Time.posixToMillis p)) (\t -> t > 1.0e12))
+    , row "every, Int64" (tick Time.posixToMillis (\t -> Int64.toFloat t > 1.0e12))
+    , row "every, Bool" (tick (\p -> Int64.toFloat (Time.posixToMillis p) > 1.0e12) identity)
+    , row "every, Int" (tick (\_ -> 42) (\n -> n == 42))
+    , seven (\n -> Int64.toFloat n * 1.5) |> Task.map (\x -> "seven, Float = " ++ String.fromFloat x)
+    , seven (\n -> Int64.toInt n + 1) |> Task.map (\x -> "seven, Int = " ++ String.fromInt x)
+    , seven (\n -> n == Int64.fromInt 7) |> Task.map (\b -> "seven, Bool = " ++ bool b)
+    , seven (\n -> "seven") |> Task.map (\s -> "seven, String = " ++ s)
+    , pair (\a b -> Int64.toFloat a / Int64.toFloat b) |> Task.map (\x -> "pair, Float = " ++ String.fromFloat x)
+    , pair (\a -> \b -> Int64.toInt a * 10 + Int64.toInt b) |> Task.map (\x -> "pair, a lambda answering a lambda = " ++ String.fromInt x)
+    , [ seven, seven ]
+        |> Array.map (\f -> f (\n -> Int64.toFloat n + 0.25))
+        |> Task.sequence
+        |> Task.map (\xs -> "seven as a value, Float = " ++ String.join ", " (Array.map String.fromFloat xs))
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map (\line -> write line) lines))
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Never Bool -> Task Never String
+row name task =
+    Task.map (\ok -> name ++ " = " ++ (if ok then "a tick after 2001" else "wrong")) task
+
+
+{-| One tick of `Time.every` through `tagger`, judged by `ok`. -}
+tick : (Time.Posix -> a) -> (a -> Bool) -> Task Never Bool
+tick tagger ok =
+    Source.new
+        |> Task.andThen
+            (\ticks ->
+                Time.every 5 ticks tagger
+                    |> Task.andThen
+                        (\timer ->
+                            Source.next ticks
+                                |> Task.andThen (\event -> Time.cancel timer |> Task.map (\_ -> event))
+                        )
+                    |> Task.map (\event -> Maybe.withDefault False (Maybe.map ok event))
+                    |> Task.finally (Source.close ticks)
+            )
+
+
+bool : Bool -> String
+bool b =
+    if b then
+        "True"
+
+    else
+        "False"

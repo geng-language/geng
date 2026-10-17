@@ -432,35 +432,14 @@ void geng_answer(geng_wait *wait, geng_task *task);
 void geng_succeed(geng_wait *wait, geng_slot value);
 void geng_fail(geng_wait *wait, geng_slot error);
 
-/* A Geng function a row is handed, called: `core`'s rows are handed the
- * constructors they build their answers with, which take one argument, or
- * two, at a time or at once. A general way, for any function's shapes, is not
- * built: no row outside `core` is handed a function yet (§NA31). */
+/* A Geng function a row is handed, called: each function parameter of a `c`
+ * row is followed by the adapter for the shapes its use calls it at (D757),
+ * every argument at once and the answer a slot, so a builder answering the
+ * user's `msg` answers a `Float` as a `Float`. */
 _Noreturn void geng_crash(const char *message);
 
-static inline void *geng_call_I8(void *f, int64_t x) {
-    geng_closure *c = f;
-    if (c->info->arity != 1) geng_crash("a row's function of the wrong arity");
-    return ((void *(*)(void *, int64_t)) c->code)(f, x);
-}
-
-static inline void *geng_call_I4(void *f, int32_t x) {
-    geng_closure *c = f;
-    if (c->info->arity != 1) geng_crash("a row's function of the wrong arity");
-    return ((void *(*)(void *, int32_t)) c->code)(f, x);
-}
-
-static inline void *geng_call_P(void *f, void *x) {
-    geng_closure *c = f;
-    if (c->info->arity != 1) geng_crash("a row's function of the wrong arity");
-    return ((void *(*)(void *, void *)) c->code)(f, x);
-}
-
-static inline void *geng_call_I4I4(void *f, int32_t x, int32_t y) {
-    geng_closure *c = f;
-    if (c->info->arity == 2) return ((void *(*)(void *, int32_t, int32_t)) c->code)(f, x, y);
-    if (c->info->arity == 1) return geng_call_I4(((void *(*)(void *, int32_t)) c->code)(f, x), y);
-    geng_crash("a row's function of the wrong arity");
+static inline geng_slot geng_call(void *f, void *adapter, geng_slot *args) {
+    return ((geng_adapter *) adapter)->call(f, args);
 }
 
 /* A source, for a row that emits into one (ffi.md F4): whether it took it. */

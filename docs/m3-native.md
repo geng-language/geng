@@ -2231,7 +2231,9 @@ that keeps its standard error, so it makes node's choice rather than a third. Th
   the constructors `core`'s rows build answers with. The general way is the
   adapters of D507, which the scheduler already calls closures through; no row
   outside `core` takes a function yet, and `ffi-roundtrip` and its siblings,
-  which are about `js`, are where one would.
+  which are about `js`, are where one would. *Built 2026-10-17, D757
+  (`m3-closeout.md` §CL9): every function a row takes comes with its
+  adapter, and `geng_call_*` are gone.*
 - A record or a custom type still does not cross to a row (`ffi.md` F2): a
   row that wants one takes a `Handle` of it, or its fields.
 

@@ -7291,10 +7291,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       natively (D517). `inbound-round-trip`, `outbound-round-trip` and
       `log-lines` pass on `geng-c`, `log-lines`' standard error included, and
       `inbound-native-shape-crash` holds the shape check.*
-- [ ] **A `c` row handed a Geng function** (§NA31) has only `core`'s
+- [x] **A `c` row handed a Geng function** (§NA31) has only `core`'s
       `geng_call_*`, for the constructors `core`'s rows build answers with.
       The general way is D507's adapters. No row outside `core` takes a
       function yet; the first that does builds it.
+      *Built 2026-10-17, D757 (`m3-closeout.md` §CL9): every function a `c`
+      row takes is followed by its adapter, and `geng_call` replaces the
+      four `geng_call_*`.*
 - [x] **Source rows for gdb, perf and gcov on native** (§NA29). Surveyed
       2026-09-28 with a prototype (`bench/line-survey/`). *Built the same day
       (§NA30, D511–D514): `#line` always, `--debug-info` for `-g` and the kept
@@ -7617,7 +7620,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       names in output depend on. `type-depth`'s passes are n², on
       `expected.tsv` as D746. A body could hold its nested witnesses by
       their copies' names from the start.
-- [ ] **Natively, an extern's builder at an unboxed type is called through the
+- [x] **Natively, an extern's builder at an unboxed type is called through the
       wrong function type** (`m3-cost.md` §CO13, 2026-10-16): `Process.work`
       was first `workWith identity`, with `workWith : (Int64 -> a) -> Task x
       a`, and natively the C row calls its builder as `geng_call_I8`, a
@@ -7636,6 +7639,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       refuses every unboxed `msg`, and a user's own row reaches it too. The
       type checker cannot refuse it, since only `Mono` knows the type;
       boxing at the call through D507's adapter is the fix §CL6 leans to.*
+      *Fixed 2026-10-17, D757 (`m3-closeout.md` §CL9), and held by
+      `accept/extern-builder-unboxed`.*
 - [ ] **`inspect` of a nested value is still super-linear on the BEAM**
       (`m3-cost.md` §CO10, 2026-10-16): after D752's scan, `core-loops`
       `inspect-nested` steps ×4 natively and on node and on the BEAM 2.8,
@@ -7842,9 +7847,12 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       15 of its 93 tests fail, `--remove-unused-imports` keeping an unused
       import with a comment above it. Next step: find which of 7.5.0's
       changes it trips on, then a fix in the CLI or a report upstream.
-- [ ] **Rebuilding a module that imports 1,024 modules takes the binary
+- [x] **Rebuilding a module that imports 1,024 modules takes the binary
       1.1 GB** (§SW30.2 item 13), against 231 MB from scratch and stock's
       356 MB at 4,096; at 4,096 it reaches the 4 GB cap. Cause not located.
+      *Not to be fixed, D761 (`m3-closeout.md` §CL8): the Haskell compiler is
+      to be replaced by one written in Geng. Measured at HEAD 2026-10-17: 509
+      MB at 1,024 and 1.71 GB at 4,096, linear since D743–D749.*
 - [x] **`REDUNDANT DERIVE` on a private type says it "exposes its
       constructors"** (§SW30.2 item 14), *done, D653 (§SW31)*, and `classes.md` §2.5 defines
       abstract more loosely than `m1b-classes.md` §G25.2 rules. Fix the
@@ -8051,7 +8059,7 @@ Not scheduled work, but constraints on scheduled work.
 left; this is what stands between it and done. `m3-closeout.md` is the
 survey, every open item read for what bears on native.
 
-- [ ] **The close-out survey's questions** (`m3-closeout.md` §CL7): six wait
+- [x] **The close-out survey's questions** (`m3-closeout.md` §CL7): six wait
       on Gilbert. Found: `Time.every` delivers a wrong value natively at an
       unboxed `msg` (§CL2); `url` does not build natively; `core`'s 908
       tests have never run natively, `geng test` having no native runner;
@@ -8060,6 +8068,28 @@ survey, every open item read for what bears on native.
       zombies and a FIFO's blocking `open` in `os`; D654 not built; no
       `--optimize` gate; `warts.md` §5.2 and `state-of-geng.md` from before
       M3, and no native release notes. §CL6 is the order the leanings give.
+      *Answered 2026-10-17, D757–D762 (§CL8).*
+- [x] **`Time.every` at an unboxed `msg`** (§CL2), D757: every function a
+      `c` row takes comes with its adapter. *Built 2026-10-17 (§CL9).*
+- [ ] **`url`'s `percentEncode` as a Geng body** (§CL3.1), so `url` builds
+      natively and on the next targets.
+- [ ] **`geng test` natively, and `suites.py` holding the suites on it**,
+      `core`'s first (D759, §CL3.2). What it finds is close-out work.
+- [ ] **The coverage cases** (§CL3.2): nested-`Maybe` rows in
+      `case-through-shape-copy`, the ten-million floor natively, `c` test
+      externs for the four portable cases held only on JavaScript, the
+      generalizing `let` as a recorded `geng-c` divergence; and **the
+      `--optimize` gate** D659 decided.
+- [ ] **`os`: a child nobody waits for, and a FIFO's `open`** (§CL3.1).
+- [ ] **Where native is slower than node, explained** (D758, §CL3.3):
+      `decode-string`, `SplitCount`, and native's number rows in `warts.md`
+      §9; each fixed or decided with Gilbert.
+- [ ] **Remembered slots at pinned objects, a survey** (D760, §CL3.3).
+- [ ] **Polymorphic recursion natively, D654** (D762, §CL3.1).
+- [ ] **The re-measures** of §CL3.3's last paragraph.
+- [ ] **The documents** (§CL3.5): `warts.md` §4, §5.2 and §6 for native,
+      `state-of-geng.md` with M3 built, `docs/user/native.md`, the two
+      ordering sentences in `Task`; and §CL4's items ticked.
 
 ### M4 — refinement and dependent types, and the Haskell compiler's lifetime
 
@@ -8193,6 +8223,10 @@ every milestone piece starts (a survey that is meant to find things):
       follows upstream Gren meanwhile; and whether new language features such
       as the types above are built only in the Geng-based compiler, which
       would make them the point at which the two stop being comparable.
+      *D761, 2026-10-17 (`m3-closeout.md` §CL8): Gilbert, "at the end we're
+      going to replace the haskell compiler with a compiler written in geng";
+      meanwhile its front end's costs are recorded, not fixed, as the
+      rebuild importing 1,024 modules is.*
 
 ### M7 — before the public release (D439)
 

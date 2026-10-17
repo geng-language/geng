@@ -1,0 +1,355 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern pair : ((Basics.Int64, Basics.Int64 -> a) -> Task.Internal.Task x a)
+  js "Builders" "pair"
+  erlang "builders" "pair"
+  c "builders_pair"
+
+extern seven : ((Basics.Int64 -> a) -> Task.Internal.Task x a)
+  js "Builders" "seven"
+  erlang "builders" "seven"
+  c "builders_seven"
+
+
+bool : (Basics.Bool -> String.String)
+bool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+row : (String.String, Task.Internal.Task Basics.Never Basics.Bool -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map
+      \ok ->
+        app
+          String.$i$Appendable$String$append
+          name
+          app
+            String.$i$Appendable$String$append
+            " = "
+            case
+              ok
+            of
+              Basics.True#0 ->
+                "a tick after 2001"
+              Basics.False#1 ->
+                "wrong"
+
+      task
+
+tick : ((Time.Posix -> a), (a -> Basics.Bool) -> Task.Internal.Task Basics.Never Basics.Bool)
+tick =
+  \tagger, ok ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \ticks ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Time.every
+                  5.0f64
+                  ticks
+                  tagger
+                app
+                  Task.andThen
+                  \timer ->
+                    app
+                      Basics.apR
+                      app
+                        Source.next
+                        ticks
+                      app
+                        Task.andThen
+                        \event ->
+                          app
+                            Basics.apR
+                            app
+                              Time.cancel
+                              timer
+                            app
+                              Task.map
+                              \$0 ->
+                                event
+              app
+                Task.map
+                \event ->
+                  app
+                    Maybe.withDefault
+                    Basics.False#1
+                    app
+                      Maybe.map
+                      ok
+                      event
+            app
+              Task.finally
+              app
+                Source.close
+                ticks
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          array
+            app
+              Case.row
+              "every, Float"
+              app
+                Case.tick
+                \p ->
+                  app
+                    Int64.toFloat
+                    app
+                      Time.posixToMillis
+                      p
+                \t ->
+                  app
+                    witapp
+                      Basics.gt
+                      Basics.$i$Ord$Float
+                    t
+                    1.0e12f64
+            app
+              Case.row
+              "every, Int64"
+              app
+                Case.tick
+                Time.posixToMillis
+                \t ->
+                  app
+                    witapp
+                      Basics.gt
+                      Basics.$i$Ord$Float
+                    app
+                      Int64.toFloat
+                      t
+                    1.0e12f64
+            app
+              Case.row
+              "every, Bool"
+              app
+                Case.tick
+                \p ->
+                  app
+                    witapp
+                      Basics.gt
+                      Basics.$i$Ord$Float
+                    app
+                      Int64.toFloat
+                      app
+                        Time.posixToMillis
+                        p
+                    1.0e12f64
+                Basics.identity
+            app
+              Case.row
+              "every, Int"
+              app
+                Case.tick
+                \$0 ->
+                  42i32
+                \n ->
+                  app
+                    Basics.$i$Eq$Int$eq
+                    n
+                    42i32
+            app
+              Basics.apR
+              app
+                Case.seven
+                \n ->
+                  app
+                    Basics.$i$Num$Float$mul
+                    app
+                      Int64.toFloat
+                      n
+                    1.5f64
+              app
+                Task.map
+                \x ->
+                  app
+                    String.$i$Appendable$String$append
+                    "seven, Float = "
+                    app
+                      String.fromFloat
+                      x
+            app
+              Basics.apR
+              app
+                Case.seven
+                \n ->
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Int64.toInt
+                      n
+                    1i32
+              app
+                Task.map
+                \x ->
+                  app
+                    String.$i$Appendable$String$append
+                    "seven, Int = "
+                    app
+                      String.fromInt
+                      x
+            app
+              Basics.apR
+              app
+                Case.seven
+                \n ->
+                  app
+                    Basics.$i$Eq$Int64$eq
+                    n
+                    app
+                      Int64.fromInt
+                      7i32
+              app
+                Task.map
+                \b ->
+                  app
+                    String.$i$Appendable$String$append
+                    "seven, Bool = "
+                    app
+                      Case.bool
+                      b
+            app
+              Basics.apR
+              app
+                Case.seven
+                \n ->
+                  "seven"
+              app
+                Task.map
+                \s ->
+                  app
+                    String.$i$Appendable$String$append
+                    "seven, String = "
+                    s
+            app
+              Basics.apR
+              app
+                Case.pair
+                \a, b ->
+                  app
+                    Basics.$i$Fractional$Float$fdiv
+                    app
+                      Int64.toFloat
+                      a
+                    app
+                      Int64.toFloat
+                      b
+              app
+                Task.map
+                \x ->
+                  app
+                    String.$i$Appendable$String$append
+                    "pair, Float = "
+                    app
+                      String.fromFloat
+                      x
+            app
+              Basics.apR
+              app
+                Case.pair
+                \a ->
+                  \b ->
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$mul
+                        app
+                          Int64.toInt
+                          a
+                        10i32
+                      app
+                        Int64.toInt
+                        b
+              app
+                Task.map
+                \x ->
+                  app
+                    String.$i$Appendable$String$append
+                    "pair, a lambda answering a lambda = "
+                    app
+                      String.fromInt
+                      x
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  array
+                    Case.seven
+                    Case.seven
+                  app
+                    Array.map
+                    \f ->
+                      app
+                        f
+                        \n ->
+                          app
+                            Basics.$i$Num$Float$add
+                            app
+                              Int64.toFloat
+                              n
+                            0.25f64
+                Task.sequence
+              app
+                Task.map
+                \xs ->
+                  app
+                    String.$i$Appendable$String$append
+                    "seven as a value, Float = "
+                    app
+                      String.join
+                      ", "
+                      app
+                        Array.map
+                        String.fromFloat
+                        xs
+          Task.sequence
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                \line ->
+                  app
+                    write
+                    line
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

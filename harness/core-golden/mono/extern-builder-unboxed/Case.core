@@ -1,0 +1,1000 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+  1 Array
+  2 Basics
+  3 Int64
+  4 Maybe
+  5 Source
+  6 String
+  7 Time
+
+extern pair : ((Basics.Int64, Basics.Int64 -> a) -> Task.Internal.Task x a)
+  js "Builders" "pair"
+  erlang "builders" "pair"
+  c "builders_pair"
+
+extern seven : ((Basics.Int64 -> a) -> Task.Internal.Task x a)
+  js "Builders" "seven"
+  erlang "builders" "seven"
+  c "builders_seven"
+
+
+bool : (Basics.Bool -> String.String)
+bool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+row : (String.String, Task.Internal.Task Basics.Never Basics.Bool -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map$kI4PP
+      \ok ->
+        let
+          $n0 =
+            case
+              ok
+            of
+              Basics.True#0 ->
+                "a tick after 2001"
+              Basics.False#1 ->
+                "wrong"
+
+          $n1 =
+            prim str_append
+              " = "
+              $n0
+        in
+          prim str_append
+            name
+            $n1
+      task
+
+tick : ((Time.Posix -> a), (a -> Basics.Bool) -> Task.Internal.Task Basics.Never Basics.Bool)
+tick =
+  \tagger, ok ->
+    app
+      Task.andThen
+      \ticks ->
+        let
+          $q57 =
+            app
+              Task.map
+              \event ->
+                let
+                  $n1 =
+                    case
+                      event
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          event
+                        of
+                          (Maybe.Just#0 $n0) ->
+                            Maybe.Just#0
+                              app
+                                ok
+                                $n0
+
+                      Maybe.Nothing#1 ->
+                        Maybe.Nothing#1
+
+                in
+                  case
+                    $n1
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $n1
+                      of
+                        (Maybe.Just#0 $n2) ->
+                          $n2
+
+                    Maybe.Nothing#1 ->
+                      Basics.False#1
+
+              app
+                Task.andThen
+                \timer ->
+                  app
+                    Task.andThen
+                    \event ->
+                      app
+                        Task.map
+                        \$0 ->
+                          event
+                        app
+                          Time.cancel
+                          timer
+                    app
+                      Task.map
+                      Array.first
+                      app
+                        Source.nextPrim
+                        ticks
+                app
+                  Time.every
+                  5.0f64
+                  ticks
+                  tagger
+        in
+          app
+            Task.finally
+            app
+              Source.close
+              ticks
+            $q57
+      Source.new
+
+tick$kF8 : ((Time.Posix -> Basics.$F8), (Basics.$F8 -> Basics.Bool) -> Task.Internal.Task Basics.Never Basics.Bool)
+tick$kF8 =
+  \tagger, ok ->
+    app
+      Task.andThen$kPI4P
+      \ticks ->
+        let
+          $q57 =
+            app
+              Task.map$kPI4P
+              \event ->
+                let
+                  $n1 =
+                    case
+                      event
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          event
+                        of
+                          (Maybe.Just#0 $n0) ->
+                            Maybe.Just#0
+                              app
+                                ok
+                                $n0
+
+                      Maybe.Nothing#1 ->
+                        Maybe.Nothing#1
+
+                in
+                  case
+                    $n1
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $n1
+                      of
+                        (Maybe.Just#0 $n2) ->
+                          $n2
+
+                    Maybe.Nothing#1 ->
+                      Basics.False#1
+
+              app
+                Task.andThen$kPPP
+                \timer ->
+                  app
+                    Task.andThen$kPPP
+                    \event ->
+                      app
+                        Task.map$kUPP
+                        \$0 ->
+                          event
+                        app
+                          Time.cancel$kP
+                          timer
+                    app
+                      Task.map$kPPP
+                      Array.first$kF8
+                      app
+                        Source.nextPrim$kF8P
+                        ticks
+                app
+                  Time.every$kF8P
+                  5.0f64
+                  ticks
+                  tagger
+        in
+          app
+            Task.finally$kI4P
+            app
+              Source.close$kF8P
+              ticks
+            $q57
+      Source.new$kF8P
+
+tick$kI4 : ((Time.Posix -> Basics.$I4), (Basics.$I4 -> Basics.Bool) -> Task.Internal.Task Basics.Never Basics.Bool)
+tick$kI4 =
+  \tagger, ok ->
+    app
+      Task.andThen$kPI4P
+      \ticks ->
+        let
+          $q57 =
+            app
+              Task.map$kPI4P
+              \event ->
+                let
+                  $n1 =
+                    case
+                      event
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          event
+                        of
+                          (Maybe.Just#0 $n0) ->
+                            Maybe.Just#0
+                              app
+                                ok
+                                $n0
+
+                      Maybe.Nothing#1 ->
+                        Maybe.Nothing#1
+
+                in
+                  case
+                    $n1
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $n1
+                      of
+                        (Maybe.Just#0 $n2) ->
+                          $n2
+
+                    Maybe.Nothing#1 ->
+                      Basics.False#1
+
+              app
+                Task.andThen$kPPP
+                \timer ->
+                  app
+                    Task.andThen$kPPP
+                    \event ->
+                      app
+                        Task.map$kUPP
+                        \$0 ->
+                          event
+                        app
+                          Time.cancel$kP
+                          timer
+                    app
+                      Task.map$kPPP
+                      Array.first$kI4
+                      app
+                        Source.nextPrim$kI4P
+                        ticks
+                app
+                  Time.every$kI4P
+                  5.0f64
+                  ticks
+                  tagger
+        in
+          app
+            Task.finally$kI4P
+            app
+              Source.close$kI4P
+              ticks
+            $q57
+      Source.new$kI4P
+
+tick$kI8 : ((Time.Posix -> Basics.$I8), (Basics.$I8 -> Basics.Bool) -> Task.Internal.Task Basics.Never Basics.Bool)
+tick$kI8 =
+  \tagger, ok ->
+    app
+      Task.andThen$kPI4P
+      \ticks ->
+        let
+          $q57 =
+            app
+              Task.map$kPI4P
+              \event ->
+                let
+                  $n1 =
+                    case
+                      event
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          event
+                        of
+                          (Maybe.Just#0 $n0) ->
+                            Maybe.Just#0
+                              app
+                                ok
+                                $n0
+
+                      Maybe.Nothing#1 ->
+                        Maybe.Nothing#1
+
+                in
+                  case
+                    $n1
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $n1
+                      of
+                        (Maybe.Just#0 $n2) ->
+                          $n2
+
+                    Maybe.Nothing#1 ->
+                      Basics.False#1
+
+              app
+                Task.andThen$kPPP
+                \timer ->
+                  app
+                    Task.andThen$kPPP
+                    \event ->
+                      app
+                        Task.map$kUPP
+                        \$0 ->
+                          event
+                        app
+                          Time.cancel$kP
+                          timer
+                    app
+                      Task.map$kPPP
+                      Array.first$kI8
+                      app
+                        Source.nextPrim$kI8P
+                        ticks
+                app
+                  Time.every$kI8P
+                  5.0f64
+                  ticks
+                  tagger
+        in
+          app
+            Task.finally$kI4P
+            app
+              Source.close$kI8P
+              ticks
+            $q57
+      Source.new$kI8P
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Task.map$kPUP
+      \$0 ->
+        record
+      app
+        Task.andThen$kPPP
+        \lines ->
+          app
+            Task.sequence$kUP
+            let
+              $n0 =
+                prim arr_length
+                  lines
+            in
+              let
+                $n1 =
+                  app
+                    Array.mapHelp$kPP
+                    \line ->
+                      app
+                        write
+                        line
+                    lines
+                    0i32
+                    $n0
+                    prim tr_new
+                      $n0
+              in
+                prim tr_to_array
+                  $n1
+        let
+          $n33 =
+            array
+              app
+                Case.row
+                "every, Float"
+                app
+                  Case.tick$kF8
+                  \p ->
+                    let
+                      $n3 =
+                        case
+                          p
+                        of
+                          (Time.Posix#0 $n2) ->
+                            $n2
+
+                    in
+                      prim i64_to_f64
+                        $n3
+                  \t ->
+                    let
+                      $m3 =
+                        prim f64_isnan
+                          t
+                    in
+                      case
+                        $m3
+                      of
+                        Basics.True#0 ->
+                          let
+                            $m0 =
+                              prim f64_isnan
+                                1.0e12f64
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                Basics.True#0
+
+                        Basics.False#1 ->
+                          let
+                            $m2 =
+                              prim f64_isnan
+                                1.0e12f64
+                          in
+                            case
+                              $m2
+                            of
+                              Basics.True#0 ->
+                                Basics.False#1
+                              Basics.False#1 ->
+                                let
+                                  $m1 =
+                                    prim f64_lt
+                                      t
+                                      1.0e12f64
+                                in
+                                  case
+                                    $m1
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      prim f64_lt
+                                        1.0e12f64
+                                        t
+
+
+
+              app
+                Case.row
+                "every, Int64"
+                app
+                  Case.tick$kI8
+                  Time.posixToMillis
+                  \t ->
+                    let
+                      $n4 =
+                        prim i64_to_f64
+                          t
+                    in
+                      let
+                        $m7 =
+                          prim f64_isnan
+                            $n4
+                      in
+                        case
+                          $m7
+                        of
+                          Basics.True#0 ->
+                            let
+                              $m4 =
+                                prim f64_isnan
+                                  1.0e12f64
+                            in
+                              case
+                                $m4
+                              of
+                                Basics.True#0 ->
+                                  Basics.False#1
+                                Basics.False#1 ->
+                                  Basics.True#0
+
+                          Basics.False#1 ->
+                            let
+                              $m6 =
+                                prim f64_isnan
+                                  1.0e12f64
+                            in
+                              case
+                                $m6
+                              of
+                                Basics.True#0 ->
+                                  Basics.False#1
+                                Basics.False#1 ->
+                                  let
+                                    $m5 =
+                                      prim f64_lt
+                                        $n4
+                                        1.0e12f64
+                                  in
+                                    case
+                                      $m5
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        prim f64_lt
+                                          1.0e12f64
+                                          $n4
+
+
+
+              app
+                Case.row
+                "every, Bool"
+                app
+                  Case.tick$kI4
+                  \p ->
+                    let
+                      $n6 =
+                        case
+                          p
+                        of
+                          (Time.Posix#0 $n5) ->
+                            $n5
+
+                      $n7 =
+                        prim i64_to_f64
+                          $n6
+                    in
+                      let
+                        $m11 =
+                          prim f64_isnan
+                            $n7
+                      in
+                        case
+                          $m11
+                        of
+                          Basics.True#0 ->
+                            let
+                              $m8 =
+                                prim f64_isnan
+                                  1.0e12f64
+                            in
+                              case
+                                $m8
+                              of
+                                Basics.True#0 ->
+                                  Basics.False#1
+                                Basics.False#1 ->
+                                  Basics.True#0
+
+                          Basics.False#1 ->
+                            let
+                              $m10 =
+                                prim f64_isnan
+                                  1.0e12f64
+                            in
+                              case
+                                $m10
+                              of
+                                Basics.True#0 ->
+                                  Basics.False#1
+                                Basics.False#1 ->
+                                  let
+                                    $m9 =
+                                      prim f64_lt
+                                        $n7
+                                        1.0e12f64
+                                  in
+                                    case
+                                      $m9
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.False#1
+                                      Basics.False#1 ->
+                                        prim f64_lt
+                                          1.0e12f64
+                                          $n7
+
+
+
+                  Basics.identity$kI4
+              app
+                Case.row
+                "every, Int"
+                app
+                  Case.tick$kI4
+                  \$0 ->
+                    42i32
+                  \n ->
+                    prim i32_eq
+                      n
+                      42i32
+              app
+                Task.map$kF8PP
+                \x ->
+                  let
+                    $n8 =
+                      app
+                        String.fromFloat
+                        x
+                  in
+                    prim str_append
+                      "seven, Float = "
+                      $n8
+                app
+                  Case.seven
+                  \n ->
+                    let
+                      $n9 =
+                        prim i64_to_f64
+                          n
+                    in
+                      prim f64_mul
+                        $n9
+                        1.5f64
+              app
+                Task.map$kI4PP
+                \x ->
+                  let
+                    $n11 =
+                      let
+                        $m12 =
+                          prim i32_lt
+                            x
+                            0i32
+                      in
+                        case
+                          $m12
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n10 =
+                                app
+                                  String.intDigits
+                                  x
+                            in
+                              prim str_append
+                                "-"
+                                $n10
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                x
+
+                  in
+                    prim str_append
+                      "seven, Int = "
+                      $n11
+                app
+                  Case.seven
+                  \n ->
+                    let
+                      $n12 =
+                        let
+                          $m15 =
+                            let
+                              $m13 =
+                                prim i64_lt
+                                  n
+                                  2147483647i64
+                            in
+                              case
+                                $m13
+                              of
+                                Basics.True#0 ->
+                                  Basics.False#1
+                                Basics.False#1 ->
+                                  prim i64_lt
+                                    2147483647i64
+                                    n
+
+                        in
+                          case
+                            $m15
+                          of
+                            Basics.True#0 ->
+                              2147483647i32
+                            Basics.False#1 ->
+                              let
+                                $m14 =
+                                  prim i64_lt
+                                    n
+                                    -2147483648i64
+                              in
+                                case
+                                  $m14
+                                of
+                                  Basics.True#0 ->
+                                    -2147483648i32
+                                  Basics.False#1 ->
+                                    prim i64_to_i32
+                                      n
+
+
+                    in
+                      prim i32_add
+                        $n12
+                        1i32
+              app
+                Task.map$kI4PP
+                \b ->
+                  let
+                    $n13 =
+                      case
+                        b
+                      of
+                        Basics.True#0 ->
+                          "True"
+                        Basics.False#1 ->
+                          "False"
+
+                  in
+                    prim str_append
+                      "seven, Bool = "
+                      $n13
+                app
+                  Case.seven
+                  \n ->
+                    let
+                      $n14 =
+                        prim i32_to_i64
+                          7i32
+                    in
+                      prim i64_eq
+                        n
+                        $n14
+              app
+                Task.map$kPPP
+                \s ->
+                  prim str_append
+                    "seven, String = "
+                    s
+                app
+                  Case.seven
+                  \n ->
+                    "seven"
+              app
+                Task.map$kF8PP
+                \x ->
+                  let
+                    $n15 =
+                      app
+                        String.fromFloat
+                        x
+                  in
+                    prim str_append
+                      "pair, Float = "
+                      $n15
+                app
+                  Case.pair
+                  \a, b ->
+                    let
+                      $n16 =
+                        prim i64_to_f64
+                          a
+                    in
+                      let
+                        $n17 =
+                          prim i64_to_f64
+                            b
+                      in
+                        prim f64_div
+                          $n16
+                          $n17
+              app
+                Task.map$kI4PP
+                \x ->
+                  let
+                    $n19 =
+                      let
+                        $m16 =
+                          prim i32_lt
+                            x
+                            0i32
+                      in
+                        case
+                          $m16
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n18 =
+                                app
+                                  String.intDigits
+                                  x
+                            in
+                              prim str_append
+                                "-"
+                                $n18
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                x
+
+                  in
+                    prim str_append
+                      "pair, a lambda answering a lambda = "
+                      $n19
+                app
+                  Case.pair
+                  \a ->
+                    \b ->
+                      let
+                        $n20 =
+                          let
+                            $m19 =
+                              let
+                                $m17 =
+                                  prim i64_lt
+                                    a
+                                    2147483647i64
+                              in
+                                case
+                                  $m17
+                                of
+                                  Basics.True#0 ->
+                                    Basics.False#1
+                                  Basics.False#1 ->
+                                    prim i64_lt
+                                      2147483647i64
+                                      a
+
+                          in
+                            case
+                              $m19
+                            of
+                              Basics.True#0 ->
+                                2147483647i32
+                              Basics.False#1 ->
+                                let
+                                  $m18 =
+                                    prim i64_lt
+                                      a
+                                      -2147483648i64
+                                in
+                                  case
+                                    $m18
+                                  of
+                                    Basics.True#0 ->
+                                      -2147483648i32
+                                    Basics.False#1 ->
+                                      prim i64_to_i32
+                                        a
+
+
+                        $n21 =
+                          prim i32_mul
+                            $n20
+                            10i32
+                      in
+                        let
+                          $n22 =
+                            let
+                              $m22 =
+                                let
+                                  $m20 =
+                                    prim i64_lt
+                                      b
+                                      2147483647i64
+                                in
+                                  case
+                                    $m20
+                                  of
+                                    Basics.True#0 ->
+                                      Basics.False#1
+                                    Basics.False#1 ->
+                                      prim i64_lt
+                                        2147483647i64
+                                        b
+
+                            in
+                              case
+                                $m22
+                              of
+                                Basics.True#0 ->
+                                  2147483647i32
+                                Basics.False#1 ->
+                                  let
+                                    $m21 =
+                                      prim i64_lt
+                                        b
+                                        -2147483648i64
+                                  in
+                                    case
+                                      $m21
+                                    of
+                                      Basics.True#0 ->
+                                        -2147483648i32
+                                      Basics.False#1 ->
+                                        prim i64_to_i32
+                                          b
+
+
+                        in
+                          prim i32_add
+                            $n21
+                            $n22
+              app
+                Task.map$kPPP
+                \xs ->
+                  let
+                    $n26 =
+                      app
+                        String.join
+                        ", "
+                        let
+                          $n23 =
+                            String.fromFloat
+                        in
+                          let
+                            $n24 =
+                              prim arr_length
+                                xs
+                          in
+                            let
+                              $n25 =
+                                app
+                                  Array.mapHelp$kF8P
+                                  $n23
+                                  xs
+                                  0i32
+                                  $n24
+                                  prim tr_new
+                                    $n24
+                            in
+                              prim tr_to_array
+                                $n25
+                  in
+                    prim str_append
+                      "seven as a value, Float = "
+                      $n26
+                let
+                  $n28 =
+                    array
+                      Case.seven
+                      Case.seven
+                  $n29 =
+                    prim arr_length
+                      $n28
+                  $n30 =
+                    app
+                      Array.mapHelp$kPP
+                      \f ->
+                        app
+                          f
+                          \n ->
+                            let
+                              $n27 =
+                                prim i64_to_f64
+                                  n
+                            in
+                              prim f64_add
+                                $n27
+                                0.25f64
+                      $n28
+                      0i32
+                      $n29
+                      prim tr_new
+                        $n29
+                  $n31 =
+                    prim tr_to_array
+                      $n30
+                in
+                  app
+                    Task.sequence$kF8P
+                    $n31
+        in
+          app
+            Task.sequence$kPP
+            $n33
+
