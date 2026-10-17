@@ -7486,6 +7486,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
          is stale. `string-scan` and `string-graphemes` had never measured
          their operations (§CO2), repaired. No target exposes a work count
          to a program. Six questions wait on Gilbert (§CO8).*
+         *Decided 2026-10-16 (§CO9), D751–D756: every function's cost in its
+         doc comment, six fixes, `Array.Builder.set` and `get`, a work
+         count per target for the assertion (reductions, CPU time), the
+         assertion in `gren-lang/test`, the sweep's variants by name.*
 
       *2026-10-14, D721 (`m3-pushlast.md` §PL21): steps 3 and 5 are how a
       user finds a quadratic; there is no report on request.*

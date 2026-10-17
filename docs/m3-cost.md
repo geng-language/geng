@@ -341,3 +341,38 @@ node is a 90th percentile of 6.4% and a worst of 150% in instructions.
 6. **The sweep's variants by name**: should `series_args` pass `KEY=VALUE`
    so a probe cannot read them out of order again (§CO2), at the cost of
    touching all seven probes with two keys?
+
+## CO9 · Gilbert's answers: D751–D756
+
+Gilbert, 2026-10-16: "1 yes, 2 yes, 3 yes, 4 i don't know, you decide, 5
+gren-lang/test, 6 yes".
+
+- **D751 · Every exposed function of `core` states its cost** in one sentence
+  of its doc comment, by target where they differ, and module headers the
+  representation those sentences rest on; C7's table is corrected to the
+  same words. It lands after D752 and D753, so that the sentences describe
+  what the code then does.
+- **D752 · The six that need no API change are fixed** (§CO7 item 2), each
+  its own change measured by `core-loops` and taking its rows off
+  `expected.tsv`: `Dict.diff` and `Set.diff`, `String.startsWith` and
+  `endsWith`, `Array.remove` and `insert` at either end, the BEAM's append of
+  two long tuples, derived `Inspect`'s parentheses, and `Dict` and `Set`
+  equality.
+- **D753 · `Array.Builder` publishes `set` and `get`**, C7's transient
+  operations, which D240 built inside `core`.
+- **D754 · The assertion reads a count `core` exposes per target**, decided
+  here since Gilbert left it open: reductions on the BEAM, the process's CPU
+  time natively (`clock_gettime(CLOCK_PROCESS_CPUTIME_ID)`) and on node
+  (`process.cpuUsage()`). The milliseconds of `Time.now` cannot tell a
+  quadratic from a linear function at sizes a test can afford, and bytes
+  allocated cannot see one that allocates nothing (§SG4). Each count's noise
+  is measured before the primitive is built, and a target whose count is no
+  steadier than its wall clock takes the wall clock, written down as such.
+- **D755 · The assertion lives in `gren-lang/test`**, whose runners include
+  the BEAM's (`test-runner-beam`, D459), and not in `gren-unit-node`.
+- **D756 · The sweep hands a probe its variants by name**, `KEY=VALUE`,
+  and each probe with variants reads them by key, so a probe cannot read
+  them out of order again (§CO2).
+
+The order: D756, then D752's six one by one, D753, D751, and D754 with
+D755 last, starting from the noise.
