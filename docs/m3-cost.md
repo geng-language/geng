@@ -500,3 +500,44 @@ flags, `cache` and `wire`, whose reports move with `Builder`'s added code.
 `core-golden` and `fmt` failed on the digests of `core.Array.Builder` alone,
 in the three `deps.sha256`, which the new functions move and nothing else
 does; re-recorded, both pass.
+
+## CO12 · D754's counts, measured
+
+`bench/cost/noise.py` runs `core-loops`' `builder-set` (linear) beside
+`array-set` and `dict-count` (quadratic on some targets) from the sweep's own
+builds, ten times a point, and reads each run's CPU time from
+`getrusage(RUSAGE_CHILDREN)` around it, what `CLOCK_PROCESS_CPUTIME_ID` and
+`process.cpuUsage()` would answer from inside; the BEAM's reductions from an
+`erl` that loads the build and reads `erlang:statistics(reductions)` around
+`geng_main:run/2`; and the wall clock. Read from outside, CPU time includes
+starting the program, which the count read from inside would not. Results
+in `bench/cost/results/2026-10-16-noise*.tsv`.
+
+**The BEAM's reductions** spread 0.0–0.1% from run to run at every point,
+and step 3.9 and 4.0 for `builder-set`, 4.2 and 4.0 for `array-set` (linear
+there) and 15.5 and 15.9 for `dict-count`. The BEAM's CPU time from outside
+is `erl` starting, and steps 1.1–1.8 whatever the series.
+
+**CPU time natively and on node**, at sizes where a point takes 0.1–1 s, on
+an idle machine and beside 16 busy loops (a spread is (max − min) / median
+over eight runs, at each of the three sizes):
+
+| series | idle: CPU | idle: wall | loaded: CPU | loaded: wall |
+|---|---|---|---|---|
+| native `builder-set`, 1,024,000 to 16,384,000 | 12.6 6.0 3.7% | 11.8 6.0 3.7% | 6.0 2.8 4.4% | 12.4 37.0 40.1% |
+| native `array-set`, 16,000 to 128,000 | 13.5 12.8 4.9% | 13.6 13.2 4.8% | 12.3 9.1 4.3% | 58.5 21.6 16.6% |
+| node `builder-set`, 256,000 to 4,096,000 | 5.3 7.0 3.9% | 4.2 6.4 2.9% | 11.3 6.4 4.3% | 21.5 52.1 45.6% |
+| node `array-set`, 8,000 to 32,000 | 7.5 6.1 0.5% | 6.6 5.6 0.6% | 7.9 6.4 2.2% | 32.6 65.6 14.4% |
+
+Idle, the two are the same count; beside other work, CPU time keeps its
+spread and the wall clock's grows to 65%. The steps the loaded CPU time
+gives are the idle ones: native `array-set` 12.4 where idle gave 12.5
+(16,000 to 64,000), `builder-set` 3.4 and 3.8 where idle gave 3.0 and 3.7.
+At the small sizes of the first run, where a point takes milliseconds, both
+spread 20–56% natively, so an assertion's sizes have to put each point well
+past a few milliseconds. On node `array-set` steps ×23 from 16,000 to 32,000,
+§CO4's copy cliff in V8.
+
+So D754 stands as decided: reductions on the BEAM, CPU time natively and on
+node, each steadier than the wall clock where they differ and no worse where
+they do not.
