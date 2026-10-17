@@ -1,0 +1,315 @@
+# M3 · The close-out: what native must fix before it is done (a survey)
+
+Status: **a survey, 2026-10-17. Nothing in the fork, `core` or the runtime is
+changed; questions for Gilbert in §CL7.** §SW41.7's order is finished
+(`m3-cost.md` §CO14) and every step of §NA16 is built, so M3 has no planned
+step left. M4 waits for M3 to be done (`open-items.md`, "M4"). This review
+asks what in the register must be fixed before native counts as done, and
+what can stay registered, for a later milestone or as an accepted hole in the
+native release notes (register M7, `per-target release notes`). It is the
+pre-M2 gap review's shape (`warts.md` §8), one milestone later.
+
+How it was done. Every open item in `open-items.md` was read: the 85 in the
+pre-M3 gate, the native survey, the compile sweep and the M3 constraints, in
+four passes, and the 64 before them and in M7 in a fifth, which kept the 24
+that bear on native. `warts.md` §4, §5.2, §6 and §9 and `state-of-geng.md`
+were read against the later documents. A sixth pass reproduced the two
+register items in the crash class, listed every corpus case native does not
+run, and ran the crash shapes natively against node. Each item was checked at
+HEAD by reading the code, by finding the D-number that built it, or by
+building a scratch program; what is only read is said to be read. The fork
+is at `28554af6`, `core` at `33f50cb`, this repository at `1540f3d0`; node is
+devbox's v22 (`/usr/bin/node` is v18 and fails on `String.isWellFormed`), clang
+21. Every scratch build and run was capped at 8 GB.
+
+## CL1 · What was found
+
+One defect in the crash class, and it is in shipped `core`: **`Time.every`
+gives a wrong value natively, with no error**, at any `msg` type that is not
+boxed (§CL2). The register had it as reachable only by a builder nobody
+ships.
+
+Beside it, natively:
+
+- a program importing `url` does not build, since `percentEncode` has no `c`
+  row and no Geng body (§CL3.1);
+- `core`'s 908 tests have never run, since `geng test` has no native runner
+  (§CL3.2);
+- three workloads are slower than node: JSON's `decode-string`, `SplitCount`,
+  and `comments` `line` through remembered slots, the last also a leak that
+  ends at the memory cap (§CL3.3);
+- a child process nobody waits for stays a zombie, and opening a FIFO with no
+  writer stops every task (§CL3.1);
+- polymorphic recursion, D654's dictionary path, is still refused (§CL3.1).
+
+The documents that describe native predate it: `warts.md` §5.2 is the plan
+from before M3, `state-of-geng.md` says M3 has "§NA16's first step built",
+and no native release-notes document exists (§CL3.5). And one item was found
+fixed and still open: `when Array.get k items is Just (Just v)` compiles since
+D593 (§CL4).
+
+What did not turn up: no other crash. `run.log` (2026-10-17) has `geng-c` with
+no diverge and 34 skips, each by platform, by feature or registered (§CL3.2),
+and no `divergence.txt` names a native target. Deep recursion, `Debug.todo`
+and running out of memory all end natively with exit 1 and a message, as on
+node (§CL3.4). Of the register's performance items with a measured ratio,
+native is ahead of node or level on every one but the three in §CL3.3.
+
+## CL2 · `Time.every` at an unboxed type
+
+`Time.every : Float -> Source msg -> (Posix -> msg) -> Task x Timer` hands its
+row a builder, `\millis -> tagger (Posix millis)` (`core/src/Time.geng`:713),
+which `Mono` specializes at the user's `msg`. The C row calls it as
+`geng_call_I8` (`core/src/Ext/geng_core_time.c`:93), a function from
+`int64_t` to `void *`. When `msg` is unboxed the specialized lambda answers
+the value itself, and the row reads it from the wrong register:
+
+| `msg` | node | native, `-O2` | native, UBSan |
+|---|---|---|---|
+| `Float`, `\p -> Int64.toFloat (Time.posixToMillis p)` | `1792233213579.0` | `6.8e-310`, three runs, exit 0 | refused: `g_core__Time__every_dkF8P__l12 … incorrect function type` |
+| `Int64`, `Time.posixToMillis` | right | right, by luck: the integer is in `rax` | refused |
+| a user's row, `withBuilder : (Int64 -> a) -> Task x a`, at `Float` | `42` | `5.08816456206756e-310` | refused |
+
+A `double` comes back in `xmm0`; the row reads `rax`. At `Int`, `Bool`, `Char`
+and `Int64` the bits happen to be where they are read, and it is still
+undefined behaviour. `accept/time-every` uses boxed types, so the corpus does
+not see it. `core`'s five other builder rows (`nowWith`, `hereWith`,
+`getZoneNameWith`, `workWith`, `Process.work`'s) are each handed a constructor
+and are safe today. A user's own `c` row can be written the same way and builds
+at HEAD.
+
+**Where a fix goes.** The type checker cannot refuse it: the declaration is
+legal, the type is chosen at each use, and only `Mono` knows it, so a rule on
+declarations would refuse `core`'s own six rows. Refusing in `Low`'s `GExtern`
+branch (`packages/c-backend/src/Geng/C/Low.geng`:3053) is about 25 lines, and
+would refuse natively a `Time.every` program that runs on JavaScript and the
+BEAM. **Boxing at the call** is the same size: `callExtern` (`Low.geng`:3233)
+passes a D507 adapter for each function parameter whose declared result is a
+type variable, as `taskExtras` already does for `task_and_then`
+(`Low.geng`:2630–2676, `geng_adapter_fn` at `runtime/geng.h`:385), and the six
+rows call `adapter->call(build, (geng_slot[]){geng_slot_I8(x)})` and take a
+slot back. That is D515's slot rule one level down. Putting the bits in the
+`void *` instead would leave a pointer's tag on a non-pointer, which the
+nursery may follow.
+
+## CL3 · The rest that bears on calling native done
+
+### CL3.1 · Correctness
+
+- **`url` does not build natively** (`open-items.md` "`url.percentEncode`",
+  M2's coverage survey). `packages/url/src/Url.geng`:268 has `js` and
+  `erlang` rows and neither a `c` row nor a Geng body, so D320's gate refuses
+  every native program that imports `url`. A Geng body would serve M5 and M6
+  too. Small.
+- **Polymorphic recursion is refused** (`open-items.md` "Natively,
+  polymorphic recursion is refused", D654). `Low.geng`:2549 still answers "a
+  witness abstraction, which specialization should have erased", and
+  `accept/nested-type-eq` is the one accept case native does not build
+  (`harness/README.md`:852). D654 decided a dictionary path natively; it is
+  not built. A clean compile-time refusal, not a crash; medium to large.
+- **A child nobody waits for stays a zombie** (§OS20). `geng_os_process.c`
+  reaps only in `waitForExit`'s `waitid`; no `SIGCHLD` handling, no
+  finalizer, so the pidfd and the process-table entry stay until exit. node
+  reaps every child. Read, not run; small to medium.
+- **Opening a FIFO with no writer stops every task** (`m3-os.md`, "A
+  regular-file call on `os` holds the scheduler"). `open` is called in place
+  without `O_NONBLOCK`. node's `fs.open` runs on its pool. A write-only open
+  with no reader then fails `ENXIO`, which needs handling of its own. Read,
+  not run; small.
+- **A generalizing `let` of a value is built once per copy** (§NA19). A `let`
+  at `Maybe a` used at `Int` and at `String` prints its `Debug.log` twice
+  natively, once on JavaScript, against `log-lines`' "once per evaluation, on
+  every target" (D640). Reproduced. Only `Debug` sees it, and `--optimize`
+  refuses `Debug` (D346), so a release build cannot.
+
+### CL3.2 · What nothing runs natively
+
+- **`geng test` has no native runner** (§NA28). `Terminal/Test.geng` has the
+  JavaScript and BEAM runners; `suites.py` runs 31 suites on node and five of
+  them on the BEAM (D459), none natively. `core`'s 908 tests, which are the
+  closest thing to a specification each primitive has, have never run on the
+  C kernel. Medium. `warts.md` X17 says the same.
+- **The corpus cases native skips**, 34 in `run.log`: thirteen are `node`'s
+  platform or a D331 limit (`main-crash-exit-status` has the native twin
+  `os-stack-crash`), eleven are about `js` rows, five are `stream` and
+  `crypto`, which have only JavaScript rows, one is `nested-type-eq`
+  (§CL3.1), and **four are portable subjects held only on JavaScript**
+  because their test externs are `.js`: `main-exit-status`, `source-fan-in`,
+  `source-race-give-back` and `task-cancel-stops`. D377's give-back
+  (`geng_rt.c`:472–516) is never run natively by the corpus. `geng-c-gc` also
+  skips `json-deep` by name.
+- **D489's ten-million-deep floor has no case.** Two non-tail recursions to
+  10,000,000 pass natively at UBSan's `-O1` and at `-O2`.
+- **No gate runs `--optimize`** (D659, `m3-sweep.md` §SW32.2). `gates.py` has
+  no such gate, and `run.py --optimize` can drive `geng-c`.
+
+### CL3.3 · Slower than node
+
+- **JSON `decode-string`** (§SW12.2 item 7). At 4,096,000, natively 0.169 s
+  and 112 MB, node 0.096 s and 83 MB: 3.7× slower and 3× the memory net of
+  the empty run, re-measured at HEAD; every other `json` series has native 2
+  to 7× ahead. The cheap fix is one copy of each run between escapes in place
+  of a slice appended per run; simdjson stays registered.
+- **`SplitCount`** in `bench/native-languages`, `--runs 3` at HEAD: 10.3 ms
+  with clang and 9.9 with gcc, node 8.3. Not in the register. `split` and
+  `word_count`'s gcc gap is gone (10.3 against 9.9 ms, 34.5 against 34.6), so
+  the "gcc is 1.5× clang" item is spent but for `fib`, where both are four
+  times node.
+- **Remembered slots at pinned objects pile up** (§SW30.2 item 11, §SW38.3).
+  A remembered slot at a pinned object keeps every dead copy of an array
+  alive. D680 took the formatter's copies out; the runtime is as it was.
+  `comments` `line` reaches it at HEAD (`expected.tsv` holds the flag):
+  natively 5.84 s and 138 MB at 16,000 against node's 3.27 s and 98 MB, and
+  the 4 GB cap at 64,000, where node's driver steps ×2 to ×3. Any program that
+  copies a large array a step does the same. A leak that ends in out of memory,
+  and slower than node: large, and it needs a design (the item's two: promote
+  a pinned object in place, which D600 set aside for its leak, or drop a slot
+  whose array a full collection found dead).
+- **Native's number costs are not measured against node.** `warts.md` §9 has
+  rows for JavaScript and the BEAM and none for native: fdlibm against libm,
+  `String.fromFloat` (Ryu, compiled from Geng) and `String.toInt`. §9.3's
+  prediction that native lands "near fdlibm's own speed" is untested. Small:
+  `bench/fdlibm` natively and a `fromFloat` loop.
+
+Measured before later fixes, and to be measured again before anything is
+decided on them: the native formatter's slopes 1.41 and 1.54 (before
+D733–D735 and D741); a native build on `nesting` `lambda` and `if-chain`
+(§SG6, before D743–D749); `custom-type` and `derive-types`' memory
+(§SW41.8, the same).
+
+### CL3.4 · How native fails
+
+| shape | native | node 22 |
+|---|---|---|
+| deep non-tail recursion, also inside `Task.concurrent` and `inspect` of a 20,000,000-deep value | exit 1, `stack exhausted: the program recursed deeper than its 1 GiB stack`; the line before it kept | exit 1, `RangeError: Maximum call stack size exceeded` |
+| `Debug.todo` | exit 1, `Error: TODO in module \`Main\` on line 37` | exit 1, the same and a JavaScript stack |
+| out of memory: a growing array, `Array.repeat 2e9`, `String.repeat 1.1e9` | exit 1, `out of memory`, after one to ten `GC Warning:` lines | exit 134, V8's `FATAL ERROR … heap out of memory`; or `RangeError: Invalid string length` |
+| a cgroup's limit and no `ulimit -v` | SIGKILL, 137, no message | (the platform's limit) |
+| negative, `minInt` and reversed indices on `Array` and `String`; `//`, `modBy`, `remainderBy` by −1 and 0, `Int` and `Int64`, on run-time values | exit 0 | exit 0, byte-identical output |
+
+Out of memory natively is not stderr's first line, since Boehm's warnings come
+first, and has no corpus case; one would need `os`, since node aborts with
+134.
+
+### CL3.5 · Documents
+
+- **`warts.md` §5.2** is the plan from before M3: N1 is answered by `Mono`
+  (D491–D498), N3 by `c-backend` (D501–D504), N4 by the trampoline and D479,
+  N5 by D489, N7 by §NA7, N8 by `m3-os.md` and `m3-embed.md`, N9 by D337; N6
+  now has a nursery in front of Boehm (D561–D566); N10 stands, `String.length`
+  and codepoint indexes O(n) natively (`geng_prim.h`:325, :474). It wants
+  rewriting as §5.1 was for the BEAM, "built; what it cost". §4's X1, X6, X7,
+  X16 and X18 are stale for native, X8 does not name D489, and §6 has had no
+  M3 pass.
+- **`state-of-geng.md`** is "Geng with M2's BEAM backend built", checked at
+  `ac293ff`, decisions to D428, and says M3 is "under way… §NA16's first step
+  built (D494)" (line 874). Its title, §1's diagram ("M3 (spiked)"), §2.6,
+  §2.7 ("built on JavaScript and the BEAM"), §2.9, §3's platform table (the
+  scheduler as "one-thread interpreter", `c` rows "no backend", no nursery,
+  no `.so`, `Array` a "flat block"), §3's native sections, §4.1–§4.3, §5.2's
+  "hypothetical" `os` program, §5.4 and §6 item 7 all predate M3.
+- **No native release-notes document.** `docs/user/` holds `performance.md`
+  alone. The M7 item has three native lines (D705, D636, D639); scattered
+  entries it does not carry: a C compiler on the machine (D496); an old glibc
+  baseline for a library others load (§EM9, which no register item carries);
+  the 1 GiB stack, and `Bytes.Decode.guard` not catching its exhaustion; Boehm
+  is conservative; `String.length` is O(n); `stream`, `crypto` and `node` have
+  no `c` rows; the drop-then-push quadratic D708 accepts (`poppush` at 80,000,
+  1.49 s natively and 29.5 s on node); and whichever of §CL3 is left.
+- **Two orderings `core` does not document.** P7 and §E18.3 say
+  `Task.concurrent`'s order is unspecified, and its doc comment
+  (`Task.geng`:254–280) says nothing of order, while §E18.3 says
+  `task-combinators` "pins the order answers arrive in". And the
+  cross-process ordering of `core`'s four mandatory effects is unspecified in
+  P7 and in no doc comment, where `Task.parallel` runs on several processes on
+  the BEAM (D373). An audit of the corpus's concurrent cases, and a sentence
+  each. A specification loosened after a release breaks programs; before it,
+  it costs a sentence.
+
+## CL4 · Found done, still open
+
+- **`when Array.get k items is Just (Just v)` natively** (§FL9.1): compiles and
+  answers right at HEAD under UBSan, over the plain `when`, the self-tail loop
+  pushing closures, `Array.first`, `Maybe Float`, a top-level and a literal
+  array. D593 (fork `40edd0b3`, `m3-array.md` §AR13, the day after the item)
+  describes the same mechanism and the same refusal. No case holds it:
+  `accept/case-through-shape-copy` has a custom type, an enum and a `Result`.
+- **The C kernel has no primitive at the three new widths** (M1b, `Int`):
+  `geng_prim.h`:74 has `geng_prim_i64_add` and the rest (§NA22, D505).
+- **A sequential `race` is not a race** (M1b, `Task`): §NA7 built §E18's
+  scheduler natively and `geng-c` runs `task-race`. `warts.md` N7 says it too.
+- **Scaling sweeps** (§AR13): `harness/scaling.py`, D726–D731.
+- **The embedding ABI** (§NA16 step 10): built, §EM15–§EM21, with `embed.py`;
+  its old-glibc line belongs in M7.
+- Spent by later decisions, read but not run: §NA21's `|>` rewrite (no
+  `apR`/`apL` survives in the C, §NA32.5); reference counting with reuse
+  (D557); the nursery (D563, step 4 as D582/D583); the BEAM's abandoned
+  readers (D567, D569, D572, D574); the compiler-inserted array transient
+  (D697, D703, D709); `pushLast` in a loop (D715–D724); the transient's owner
+  (`runtime/geng.h`:313); D18's scheduler and release handlers (D495); the
+  §SW41.8 intermediate binary, which the final one does not reproduce.
+
+## CL5 · Left registered
+
+Of the 85 M3 items and the 24 older ones bearing on native, the rest stay
+where they are, each for a reason its item gives: BEAM-only or JavaScript-only
+items (D480's closure, hibernation, `fib` at 1.4× stock, `Os.Process` on the
+BEAM, the EUC-KR variable); native performance a decision set aside or no
+program has paid for (pretenuring D564, parallel marking D558, update in
+place D518, the transient pass's five next cases, Boehm's inline allocation,
+`module-mesh` at 3× stock, the pinned walk's sawtooth); tooling (gdb, coverage,
+the Boehm build cache, the stream order under load, the two canaries, the
+formatter items); and the same on every target (`Time.here`, the exit code's
+width, D519). The rebuild importing 1,024 modules, 1.1 GB where stock takes
+356 MB at four times the imports, is the compiler's and not native's, and is
+§CL7's question 5.
+
+## CL6 · The leanings
+
+1. **`Time.every` first, by boxing at the call** (§CL2): D507's adapter for a
+   builder whose result is a type variable, the six `core` rows taking a slot,
+   and a case `accept/extern-builder-unboxed` that runs `Time.every` into a
+   `Source Float` and a `Source Int` and a test row at `Float`. Refusing would
+   make a portable program native's error.
+2. **`url`'s `percentEncode` as a Geng body**, the rows kept where they are
+   faster, so it builds natively and on the next targets.
+3. **`geng test` natively, and `suites.py` holding the suites on it** as D459
+   holds five on the BEAM, `core`'s first. Whatever it finds is close-out work.
+4. **The coverage cases**: nested-`Maybe` rows in `case-through-shape-copy`;
+   the ten-million floor natively; the four portable cases given `c` test
+   externs; the generalizing `let` as a recorded `geng-c` divergence. **And
+   the `--optimize` gate** D659 decided.
+5. **The `os` pair**: reap a child when its handle is dropped, through a
+   `SIGCHLD` handler that walks the pidfds; open a FIFO non-blocking and wait
+   on it through the scheduler, as a read does.
+6. **Slower than node, fixed where it is cheap**: `decode-string`'s one copy a
+   run; `SplitCount` profiled first. Native's number rows measured into
+   `warts.md` §9 before anything is decided on them.
+7. **Remembered slots, as a survey** of its own (`m3-memory.md`'s next
+   section): it is a leak, the second of Gilbert's rules, and slower than
+   node, and its two candidates trade a leak against a copy.
+8. **Polymorphic recursion, D654, last**, since it refuses at compile time and
+   one case meets it; or to M7 if the rest runs long.
+9. **The re-measures** of §CL3.3's last paragraph, each ticked or re-recorded.
+10. **The documents**: `warts.md` §4, §5.2 and §6 for native; `state-of-geng.md`
+    rewritten as "with M3 built"; `docs/user/native.md`, the native release
+    notes, gathering §CL3.5's entries and the M7 item's; the two ordering
+    sentences in `Task`. Then M3 is done, and M4's survey is next.
+11. **§CL4's items ticked** with the evidence above, in the commit that
+    records the answers.
+
+## CL7 · Questions for Gilbert
+
+1. **`Time.every`: box at the call** (§CL2), or refuse natively in `Low`?
+2. **Is "native beats node" a close-out bar for every workload** the register
+   and the benches measure, so `decode-string`, `SplitCount` and
+   `comments` `line` are M3's, or a goal held by the release notes for
+   micro-workloads?
+3. **`geng test` natively, and `core`'s suite in `suites.py`**, inside the
+   close-out? It is the largest gap, and what it finds is unbounded.
+4. **Remembered slots: a survey inside the close-out**, or M7's, with the
+   documented way out (no array copied a step)?
+5. **The rebuild that imports 1,024 modules** (§SW30.2 item 13): the
+   close-out's, M4's question of the Haskell compiler's lifetime, or later?
+6. **Polymorphic recursion natively, D654**: build it now, or an M7 hole
+   until a program needs it?

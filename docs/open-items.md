@@ -6620,6 +6620,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the inliner. The inliner's opening of `Array.get`'s body under a nested
       constructor pattern gives the inner `Maybe Int` the wrong shape. No
       corpus case holds it yet.
+      *Does not reproduce at HEAD, 2026-10-17 (`m3-closeout.md` §CL4): D593
+      (§AR13) fixed it the next day. To be ticked with a nested-`Maybe` row
+      in `accept/case-through-shape-copy`.*
 - [x] **A `Set` threaded through a loop is not updated in place**
       (`m3-fold.md` §FL10.4): `Set.set` and `Set.remove` wrap `Dict.set` and
       `Dict.remove` and are not twins, so D583's rule refuses a loop over a
@@ -7626,6 +7629,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       shipped meets it, and `Process.work` builds a `Work` now. Nothing checks
       that a builder answers a boxed type; the backend could box at the call,
       or the type checker could refuse the instantiation. Not looked into.
+      *Wrong, 2026-10-17 (`m3-closeout.md` §CL2): shipped `core` meets it.
+      `Time.every` hands its row `\millis -> tagger (Posix millis)` at the
+      user's `msg`, and into a `Source Float` natively at `-O2` it delivers
+      `6.8e-310` where node gives `1792233213579.0`, with no error; UBSan
+      refuses every unboxed `msg`, and a user's own row reaches it too. The
+      type checker cannot refuse it, since only `Mono` knows the type;
+      boxing at the call through D507's adapter is the fix §CL6 leans to.*
 - [ ] **`inspect` of a nested value is still super-linear on the BEAM**
       (`m3-cost.md` §CO10, 2026-10-16): after D752's scan, `core-loops`
       `inspect-nested` steps ×4 natively and on node and on the BEAM 2.8,
@@ -8034,6 +8044,22 @@ Not scheduled work, but constraints on scheduled work.
 - [ ] **§4.3c's two reversibility conditions hold**: all allocation behind
       `geng_alloc()`, and D6's ban on Cheney-on-the-MTA. These are now what keep
       D5's *successor* trigger — a multi-threaded native runtime — affordable.
+
+### M3 close-out — 2026-10-17
+
+§SW41.7's order and §NA16's steps are all built, so M3 has no planned step
+left; this is what stands between it and done. `m3-closeout.md` is the
+survey, every open item read for what bears on native.
+
+- [ ] **The close-out survey's questions** (`m3-closeout.md` §CL7): six wait
+      on Gilbert. Found: `Time.every` delivers a wrong value natively at an
+      unboxed `msg` (§CL2); `url` does not build natively; `core`'s 908
+      tests have never run natively, `geng test` having no native runner;
+      `decode-string`, `SplitCount` and `comments` `line` slower than node,
+      the last through remembered slots, a leak that ends at the memory cap;
+      zombies and a FIFO's blocking `open` in `os`; D654 not built; no
+      `--optimize` gate; `warts.md` §5.2 and `state-of-geng.md` from before
+      M3, and no native release notes. §CL6 is the order the leanings give.
 
 ### M4 — refinement and dependent types, and the Haskell compiler's lifetime
 
