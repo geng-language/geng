@@ -1,0 +1,66 @@
+module Case exposing (results)
+
+{-| `accept/nested-type-eq`'s nested type at every shape a copy can be made
+at, natively a copy per shape taking its witnesses as arguments (D763).
+
+  - `Nest` at `Int`, `Float` and an enum, whose leaves are `I4`, `F8` and
+    `I4` again unboxed, and whose payload past the first level is a pointer:
+    one copy for the leaf's shape, one for `P`.
+  - `compare` and `inspect`, the two derived classes `nested-type-eq` leaves
+    alone, each as polymorphic-recursive as `Eq`.
+  - `Two`, two variables, only one of which grows, in a record: a copy keyed
+    on both.
+  - `Tree`, whose `Eq` asks for itself at `Tree (Maybe (Array a))`: the
+    witness it passes is a chain of tables, `Maybe`'s over `Array`'s, which
+    the specializer writes out, and each table in it has to carry its own type
+    for its shapes to be right.
+
+-}
+
+
+type Nest a
+    = Leaf a
+    | Deeper (Nest (Array a))
+
+
+type Colour
+    = Red
+    | Green
+    | Blue
+
+
+type Two a b
+    = End { leaf : a, tag : b }
+    | More (Two (Array a) b)
+
+
+type Tree a
+    = Tip a
+    | Fork (Tree (Maybe (Array a)))
+
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, two deep, same", value = inspect (Deeper (Deeper (Leaf [ [ 1 ] ])) == Deeper (Deeper (Leaf [ [ 1 ] ]))) }
+    , { name = "Int, two deep, differing", value = inspect (Deeper (Deeper (Leaf [ [ 1 ] ])) == Deeper (Deeper (Leaf [ [ 2 ] ]))) }
+    , { name = "Float, one deep, same", value = inspect (Deeper (Leaf [ 1.5, 2.5 ]) == Deeper (Leaf [ 1.5, 2.5 ])) }
+    , { name = "Float, one deep, differing", value = inspect (Deeper (Leaf [ 1.5, 2.5 ]) == Deeper (Leaf [ 1.5, 3.5 ])) }
+    , { name = "enum, two deep, same", value = inspect (Deeper (Deeper (Leaf [ [ Red, Blue ] ])) == Deeper (Deeper (Leaf [ [ Red, Blue ] ]))) }
+    , { name = "enum, two deep, differing", value = inspect (Deeper (Deeper (Leaf [ [ Red, Blue ] ])) == Deeper (Deeper (Leaf [ [ Red, Green ] ]))) }
+    , { name = "compare, Int, two deep", value = inspect (compare (Deeper (Deeper (Leaf [ [ 1, 2 ] ]))) (Deeper (Deeper (Leaf [ [ 1, 3 ] ])))) }
+    , { name = "compare, Float, Leaf against Deeper", value = inspect (compare (Leaf 9.5) (Deeper (Leaf [ 0.5 ]))) }
+    , { name = "compare, enum, one deep", value = inspect (compare (Deeper (Leaf [ Blue ])) (Deeper (Leaf [ Green ]))) }
+    , { name = "inspect, Int", value = inspect (Deeper (Deeper (Leaf [ [ 1, 2 ], [ 3 ] ]))) }
+    , { name = "inspect, Float", value = inspect (Deeper (Leaf [ 1.5, -0.25 ])) }
+    , { name = "inspect, enum", value = inspect (Deeper (Deeper (Leaf [ [ Green ] ]))) }
+    , { name = "two variables, same", value = inspect (More (More (End { leaf = [ [ 1.5 ] ], tag = Blue })) == More (More (End { leaf = [ [ 1.5 ] ], tag = Blue }))) }
+    , { name = "two variables, the one that does not grow differs", value = inspect (More (More (End { leaf = [ [ 1.5 ] ], tag = Blue })) == More (More (End { leaf = [ [ 1.5 ] ], tag = Red }))) }
+    , { name = "two variables, inspect", value = inspect (More (End { leaf = [ 7 ], tag = Red })) }
+    , { name = "through Maybe, Int, same", value = inspect (Fork (Fork (Tip (Just [ Just [ 1, 2 ] ]))) == Fork (Fork (Tip (Just [ Just [ 1, 2 ] ])))) }
+    , { name = "through Maybe, Int, differing", value = inspect (Fork (Fork (Tip (Just [ Just [ 1, 2 ] ]))) == Fork (Fork (Tip (Just [ Just [ 1, 3 ] ])))) }
+    , { name = "through Maybe, Int, Nothing inside", value = inspect (Fork (Fork (Tip (Just [ Nothing ]))) == Fork (Fork (Tip (Just [ Just [ 1 ] ])))) }
+    , { name = "through Maybe, Float, same", value = inspect (Fork (Tip (Just [ 0.5, 0.25 ])) == Fork (Tip (Just [ 0.5, 0.25 ]))) }
+    , { name = "through Maybe, Float, differing", value = inspect (Fork (Tip (Just [ 0.5, 0.25 ])) == Fork (Tip (Just [ 0.5, 0.75 ]))) }
+    ]
+

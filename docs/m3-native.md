@@ -167,6 +167,11 @@ its type. The witness path is what makes that true: anything that inspects an
 specializer has already made those copies per type (D126). Go stencils its
 generics by "GC shape" for the same reason.
 
+The argument holds where the specializer gives up, too. A site polymorphic
+recursion keeps (D649) gets its witness at run time instead of compile time.
+A copy per shape still does nothing with an `a` but move it, and takes the
+witness as a parameter (D763, `m3-closeout.md` §CL12).
+
 `mono.py` keys a copy by the shape of each type argument as well: `I1`, `I2`,
 `I4` (`Int`, `UInt32`, `Char`, and an all-nullary datatype, which the spike made
 its tag), `I8` (`Int64`, `UInt64`), `F4`, `F8`, `U` (the empty record) and `P`

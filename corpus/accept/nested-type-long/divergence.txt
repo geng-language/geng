@@ -1,0 +1,13 @@
+# targets: geng-hs-nopasses
+# why: the comparison of a hundred thousand elements is a loop only through
+# `Core.Pass.TailCall` (D763), which this target leaves out on purpose, and
+# `Array.repeat`'s own loop is one too. Without it every element is a
+# JavaScript frame, as in `array-eq-large`. The harness's "without" targets
+# are for differential testing, not for shipping (D169). `geng-hs-spec`, the
+# other, refuses the program for its give-up, by the feature.
+#
+# It prints nothing and exits 1, as every fork target does from a crash since
+# D257.
+# resolved-by: never, by what this target is
+# exit: 1
+# stderr-first-line: RangeError: Maximum call stack size exceeded

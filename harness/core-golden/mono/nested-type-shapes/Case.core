@@ -1,0 +1,3895 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 Inspect
+  3 String
+
+data Case.Colour
+  | 0 Case.Red
+  | 1 Case.Green
+  | 2 Case.Blue
+
+data Case.Nest a
+  | 0 Case.Leaf a
+  | 1 Case.Deeper (Case.Nest (Array.Array a))
+
+data Case.Tree a
+  | 0 Case.Tip a
+  | 1 Case.Fork (Case.Tree (Maybe.Maybe (Array.Array a)))
+
+data Case.Two a b
+  | 0 Case.End { leaf : a, tag : b }
+  | 1 Case.More (Case.Two (Array.Array a) b)
+
+
+derived instance Basics.Eq Case.Colour
+  eq =
+    {(Case.Colour, Case.Colour -> Basics.Bool)} Case.$i$Eq$Colour$eq
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Nest a)
+  eq =
+    {(Case.Nest a, Case.Nest a -> Basics.Bool)} Case.$i$Eq$Nest$eq
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Tree a)
+  eq =
+    {(Case.Tree a, Case.Tree a -> Basics.Bool)} Case.$i$Eq$Tree$eq
+
+derived instance forall a b. (Basics.Eq a, Basics.Eq b) => Basics.Eq (Case.Two a b)
+  eq =
+    {(Case.Two a b, Case.Two a b -> Basics.Bool)} Case.$i$Eq$Two$eq
+
+derived instance Basics.Ord Case.Colour
+  compare =
+    {(Case.Colour, Case.Colour -> Basics.Order)} Case.$i$Ord$Colour$compare
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Nest a)
+  compare =
+    {(Case.Nest a, Case.Nest a -> Basics.Order)} Case.$i$Ord$Nest$compare
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Tree a)
+  compare =
+    {(Case.Tree a, Case.Tree a -> Basics.Order)} Case.$i$Ord$Tree$compare
+
+derived instance forall a b. (Basics.Ord a, Basics.Ord b) => Basics.Ord (Case.Two a b)
+  compare =
+    {(Case.Two a b, Case.Two a b -> Basics.Order)} Case.$i$Ord$Two$compare
+
+derived instance Inspect.Inspect Case.Colour
+  inspect =
+    {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+  inspectAnnotation =
+    {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} Case.$i$Inspect$Colour$inspectAnnotation
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Nest a)
+  inspect =
+    {(Case.Nest a -> String.String)} Case.$i$Inspect$Nest$inspect
+  inspectAnnotation =
+    {(Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String)} Case.$i$Inspect$Nest$inspectAnnotation
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Tree a)
+  inspect =
+    {(Case.Tree a -> String.String)} Case.$i$Inspect$Tree$inspect
+  inspectAnnotation =
+    {(Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String)} Case.$i$Inspect$Tree$inspectAnnotation
+
+derived instance forall a b. (Inspect.Inspect a, Inspect.Inspect b) => Inspect.Inspect (Case.Two a b)
+  inspect =
+    {(Case.Two a b -> String.String)} Case.$i$Inspect$Two$inspect
+  inspectAnnotation =
+    {(Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String)} Case.$i$Inspect$Two$inspectAnnotation
+
+
+$i$Eq$Colour$eq : (Case.Colour, Case.Colour -> Basics.Bool)
+$i$Eq$Colour$eq =
+  {(Case.Colour, Case.Colour -> Basics.Bool)} \$0 : Case.Colour, $1 : Case.Colour ->
+    {Basics.Bool} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Red#0 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+      Case.Green#1 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Green#1 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+      Case.Blue#2 ->
+        {Basics.Bool} case
+          {Case.Colour} $1
+        of
+          Case.Blue#2 ->
+            {Basics.Bool} Basics.True#0
+          _ ->
+            {Basics.Bool} Basics.False#1
+
+
+
+$i$Eq$Colour : { eq : (Case.Colour, Case.Colour -> Basics.Bool) }
+$i$Eq$Colour =
+  {{ eq : (Case.Colour, Case.Colour -> Basics.Bool) }} record
+    .eq =
+      {(Case.Colour, Case.Colour -> Basics.Bool)} Case.$i$Eq$Colour$eq
+
+$i$Eq$Nest$eq : forall a. (Basics.Eq a) => (Case.Nest a, Case.Nest a -> Basics.Bool)
+$i$Eq$Nest$eq =
+  {(Case.Nest a, Case.Nest a -> Basics.Bool)} \wit $w0 : { eq : (a, a -> Basics.Bool) } ->
+    {(Case.Nest a, Case.Nest a -> Basics.Bool)} \$0 : Case.Nest a, $1 : Case.Nest a ->
+      {Basics.Bool} case
+        {Case.Nest a} $0
+      of
+        (Case.Leaf#0 _) ->
+          {Basics.Bool} case
+            {Case.Nest a} $0
+          of
+            (Case.Leaf#0 $l0 : a) ->
+              {Basics.Bool} case
+                {Case.Nest a} $1
+              of
+                (Case.Leaf#0 _) ->
+                  {Basics.Bool} case
+                    {Case.Nest a} $1
+                  of
+                    (Case.Leaf#0 $r0 : a) ->
+                      {Basics.Bool} app
+                        {(a, a -> Basics.Bool)} access .eq
+                          {{ eq : (a, a -> Basics.Bool) }} $w0
+                        {a} $l0
+                        {a} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+        (Case.Deeper#1 _) ->
+          {Basics.Bool} case
+            {Case.Nest a} $0
+          of
+            (Case.Deeper#1 $l0 : Case.Nest (Array.Array a)) ->
+              {Basics.Bool} case
+                {Case.Nest a} $1
+              of
+                (Case.Deeper#1 _) ->
+                  {Basics.Bool} case
+                    {Case.Nest a} $1
+                  of
+                    (Case.Deeper#1 $r0 : Case.Nest (Array.Array a)) ->
+                      {Basics.Bool} app
+                        {(Case.Nest (Array.Array a), Case.Nest (Array.Array a) -> Basics.Bool)} witapp
+                          {(Case.Nest (Array.Array a), Case.Nest (Array.Array a) -> Basics.Bool)} Case.$i$Eq$Nest$eq
+                          {{ eq : (Array.Array a, Array.Array a -> Basics.Bool) }} witapp
+                            {{ eq : (Array.Array a, Array.Array a -> Basics.Bool) }} Array.$i$Eq$Array
+                            {{ eq : (a, a -> Basics.Bool) }} $w0
+                        {Case.Nest (Array.Array a)} $l0
+                        {Case.Nest (Array.Array a)} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Nest : forall a. (Basics.Eq a) => { eq : (Case.Nest a, Case.Nest a -> Basics.Bool) }
+$i$Eq$Nest =
+  {{ eq : (Case.Nest a, Case.Nest a -> Basics.Bool) }} \wit $w0 : { eq : (a, a -> Basics.Bool) } ->
+    {{ eq : (Case.Nest a, Case.Nest a -> Basics.Bool) }} record
+      .eq =
+        {(Case.Nest a, Case.Nest a -> Basics.Bool)} witapp
+          {(Case.Nest a, Case.Nest a -> Basics.Bool)} Case.$i$Eq$Nest$eq
+          {{ eq : (a, a -> Basics.Bool) }} $w0
+
+$i$Eq$Nest$eq$kP : (Case.Nest Basics.$P, Case.Nest Basics.$P -> Basics.Bool)
+$i$Eq$Nest$eq$kP =
+  {(Case.Nest Basics.$P, Case.Nest Basics.$P -> Basics.Bool)} \wit $w0 : { eq : (Basics.$P, Basics.$P -> Basics.Bool) } ->
+    {(Case.Nest Basics.$P, Case.Nest Basics.$P -> Basics.Bool)} \$0 : Case.Nest Basics.$P, $1 : Case.Nest Basics.$P ->
+      {Basics.Bool} case
+        {Case.Nest Basics.$P} $0
+      of
+        (Case.Leaf#0 _) ->
+          {Basics.Bool} case
+            {Case.Nest Basics.$P} $0
+          of
+            (Case.Leaf#0 $l0 : Basics.$P) ->
+              {Basics.Bool} case
+                {Case.Nest Basics.$P} $1
+              of
+                (Case.Leaf#0 _) ->
+                  {Basics.Bool} case
+                    {Case.Nest Basics.$P} $1
+                  of
+                    (Case.Leaf#0 $r0 : Basics.$P) ->
+                      {Basics.Bool} app
+                        {(Basics.$P, Basics.$P -> Basics.Bool)} access .eq
+                          {{ eq : (Basics.$P, Basics.$P -> Basics.Bool) }} $w0
+                        {Basics.$P} $l0
+                        {Basics.$P} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+        (Case.Deeper#1 _) ->
+          {Basics.Bool} case
+            {Case.Nest Basics.$P} $0
+          of
+            (Case.Deeper#1 $l0 : Case.Nest (Array.Array Basics.$P)) ->
+              {Basics.Bool} case
+                {Case.Nest Basics.$P} $1
+              of
+                (Case.Deeper#1 _) ->
+                  {Basics.Bool} case
+                    {Case.Nest Basics.$P} $1
+                  of
+                    (Case.Deeper#1 $r0 : Case.Nest (Array.Array Basics.$P)) ->
+                      {Basics.Bool} app
+                        {(Case.Nest (Array.Array Basics.$P), Case.Nest (Array.Array Basics.$P) -> Basics.Bool)} witapp
+                          {(Case.Nest (Array.Array Basics.$P), Case.Nest (Array.Array Basics.$P) -> Basics.Bool)} Case.$i$Eq$Nest$eq$kP
+                          {{ eq : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Bool) }} witapp
+                            {{ eq : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Bool) }} Array.$i$Eq$Array$kP
+                            {{ eq : (Basics.$P, Basics.$P -> Basics.Bool) }} $w0
+                        {Case.Nest (Array.Array Basics.$P)} $l0
+                        {Case.Nest (Array.Array Basics.$P)} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Nest$eq$s529a48cc : (Case.Nest Case.Colour, Case.Nest Case.Colour -> Basics.Bool)
+$i$Eq$Nest$eq$s529a48cc =
+  {(Case.Nest Case.Colour, Case.Nest Case.Colour -> Basics.Bool)} \$0 : Case.Nest Case.Colour, $1 : Case.Nest Case.Colour ->
+    {Basics.Bool} case
+      {Case.Nest Case.Colour} $0
+    of
+      (Case.Leaf#0 _) ->
+        {Basics.Bool} case
+          {Case.Nest Case.Colour} $0
+        of
+          (Case.Leaf#0 $l0 : Case.Colour) ->
+            {Basics.Bool} case
+              {Case.Nest Case.Colour} $1
+            of
+              (Case.Leaf#0 _) ->
+                {Basics.Bool} case
+                  {Case.Nest Case.Colour} $1
+                of
+                  (Case.Leaf#0 $r0 : Case.Colour) ->
+                    {Basics.Bool} case
+                      {Case.Colour} $l0
+                    of
+                      Case.Red#0 ->
+                        {Basics.Bool} case
+                          {Case.Colour} $r0
+                        of
+                          Case.Red#0 ->
+                            {Basics.Bool} Basics.True#0
+                          _ ->
+                            {Basics.Bool} Basics.False#1
+
+                      Case.Green#1 ->
+                        {Basics.Bool} case
+                          {Case.Colour} $r0
+                        of
+                          Case.Green#1 ->
+                            {Basics.Bool} Basics.True#0
+                          _ ->
+                            {Basics.Bool} Basics.False#1
+
+                      Case.Blue#2 ->
+                        {Basics.Bool} case
+                          {Case.Colour} $r0
+                        of
+                          Case.Blue#2 ->
+                            {Basics.Bool} Basics.True#0
+                          _ ->
+                            {Basics.Bool} Basics.False#1
+
+
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+      (Case.Deeper#1 _) ->
+        {Basics.Bool} case
+          {Case.Nest Case.Colour} $0
+        of
+          (Case.Deeper#1 $l0 : Case.Nest (Array.Array Case.Colour)) ->
+            {Basics.Bool} case
+              {Case.Nest Case.Colour} $1
+            of
+              (Case.Deeper#1 _) ->
+                {Basics.Bool} case
+                  {Case.Nest Case.Colour} $1
+                of
+                  (Case.Deeper#1 $r0 : Case.Nest (Array.Array Case.Colour)) ->
+                    {Basics.Bool} app
+                      {(Case.Nest (Array.Array Case.Colour), Case.Nest (Array.Array Case.Colour) -> Basics.Bool)} witapp
+                        {(Case.Nest (Array.Array Case.Colour), Case.Nest (Array.Array Case.Colour) -> Basics.Bool)} Case.$i$Eq$Nest$eq$kP
+                        {{ eq : (Array.Array Case.Colour, Array.Array Case.Colour -> Basics.Bool) }} Array.$i$Eq$Array$seb2dc6d2
+                      {Case.Nest (Array.Array Case.Colour)} $l0
+                      {Case.Nest (Array.Array Case.Colour)} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Nest$eq$s72768080 : (Case.Nest Basics.Float, Case.Nest Basics.Float -> Basics.Bool)
+$i$Eq$Nest$eq$s72768080 =
+  {(Case.Nest Basics.Float, Case.Nest Basics.Float -> Basics.Bool)} \$0 : Case.Nest Basics.Float, $1 : Case.Nest Basics.Float ->
+    {Basics.Bool} case
+      {Case.Nest Basics.Float} $0
+    of
+      (Case.Leaf#0 _) ->
+        {Basics.Bool} case
+          {Case.Nest Basics.Float} $0
+        of
+          (Case.Leaf#0 $l0 : Basics.Float) ->
+            {Basics.Bool} case
+              {Case.Nest Basics.Float} $1
+            of
+              (Case.Leaf#0 _) ->
+                {Basics.Bool} case
+                  {Case.Nest Basics.Float} $1
+                of
+                  (Case.Leaf#0 $r0 : Basics.Float) ->
+                    {Basics.Bool} let
+                      $n0 : Basics.Bool =
+                        {Basics.Bool} prim f64_eq
+                          {Basics.Float} $l0
+                          {Basics.Float} $r0
+                    in
+                      {Basics.Bool} let
+                        $n1 : Basics.Bool =
+                          {Basics.Bool} prim f64_isnan
+                            {Basics.Float} $l0
+                        $n2 : Basics.Bool =
+                          {Basics.Bool} prim f64_isnan
+                            {Basics.Float} $r0
+                        $n3 : Basics.Bool =
+                          {Basics.Bool} case
+                            {Basics.Bool} $n1
+                          of
+                            Basics.True#0 ->
+                              {Basics.Bool} $n2
+                            Basics.False#1 ->
+                              {Basics.Bool} Basics.False#1
+
+                      in
+                        {Basics.Bool} case
+                          {Basics.Bool} $n0
+                        of
+                          Basics.True#0 ->
+                            {Basics.Bool} Basics.True#0
+                          Basics.False#1 ->
+                            {Basics.Bool} $n3
+
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+      (Case.Deeper#1 _) ->
+        {Basics.Bool} case
+          {Case.Nest Basics.Float} $0
+        of
+          (Case.Deeper#1 $l0 : Case.Nest (Array.Array Basics.Float)) ->
+            {Basics.Bool} case
+              {Case.Nest Basics.Float} $1
+            of
+              (Case.Deeper#1 _) ->
+                {Basics.Bool} case
+                  {Case.Nest Basics.Float} $1
+                of
+                  (Case.Deeper#1 $r0 : Case.Nest (Array.Array Basics.Float)) ->
+                    {Basics.Bool} app
+                      {(Case.Nest (Array.Array Basics.Float), Case.Nest (Array.Array Basics.Float) -> Basics.Bool)} witapp
+                        {(Case.Nest (Array.Array Basics.Float), Case.Nest (Array.Array Basics.Float) -> Basics.Bool)} Case.$i$Eq$Nest$eq$kP
+                        {{ eq : (Array.Array Basics.Float, Array.Array Basics.Float -> Basics.Bool) }} Array.$i$Eq$Array$sdd112522
+                      {Case.Nest (Array.Array Basics.Float)} $l0
+                      {Case.Nest (Array.Array Basics.Float)} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Nest$eq$s91d8ad24 : (Case.Nest Basics.Int, Case.Nest Basics.Int -> Basics.Bool)
+$i$Eq$Nest$eq$s91d8ad24 =
+  {(Case.Nest Basics.Int, Case.Nest Basics.Int -> Basics.Bool)} \$0 : Case.Nest Basics.Int, $1 : Case.Nest Basics.Int ->
+    {Basics.Bool} case
+      {Case.Nest Basics.Int} $0
+    of
+      (Case.Leaf#0 _) ->
+        {Basics.Bool} case
+          {Case.Nest Basics.Int} $0
+        of
+          (Case.Leaf#0 $l0 : Basics.Int) ->
+            {Basics.Bool} case
+              {Case.Nest Basics.Int} $1
+            of
+              (Case.Leaf#0 _) ->
+                {Basics.Bool} case
+                  {Case.Nest Basics.Int} $1
+                of
+                  (Case.Leaf#0 $r0 : Basics.Int) ->
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $l0
+                      {Basics.Int} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+      (Case.Deeper#1 _) ->
+        {Basics.Bool} case
+          {Case.Nest Basics.Int} $0
+        of
+          (Case.Deeper#1 $l0 : Case.Nest (Array.Array Basics.Int)) ->
+            {Basics.Bool} case
+              {Case.Nest Basics.Int} $1
+            of
+              (Case.Deeper#1 _) ->
+                {Basics.Bool} case
+                  {Case.Nest Basics.Int} $1
+                of
+                  (Case.Deeper#1 $r0 : Case.Nest (Array.Array Basics.Int)) ->
+                    {Basics.Bool} app
+                      {(Case.Nest (Array.Array Basics.Int), Case.Nest (Array.Array Basics.Int) -> Basics.Bool)} witapp
+                        {(Case.Nest (Array.Array Basics.Int), Case.Nest (Array.Array Basics.Int) -> Basics.Bool)} Case.$i$Eq$Nest$eq$kP
+                        {{ eq : (Array.Array Basics.Int, Array.Array Basics.Int -> Basics.Bool) }} Array.$i$Eq$Array$s74be1e6c
+                      {Case.Nest (Array.Array Basics.Int)} $l0
+                      {Case.Nest (Array.Array Basics.Int)} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Tree$eq : forall a. (Basics.Eq a) => (Case.Tree a, Case.Tree a -> Basics.Bool)
+$i$Eq$Tree$eq =
+  {(Case.Tree a, Case.Tree a -> Basics.Bool)} \wit $w1 : { eq : (a, a -> Basics.Bool) } ->
+    {(Case.Tree a, Case.Tree a -> Basics.Bool)} \$0 : Case.Tree a, $1 : Case.Tree a ->
+      {Basics.Bool} case
+        {Case.Tree a} $0
+      of
+        (Case.Tip#0 _) ->
+          {Basics.Bool} case
+            {Case.Tree a} $0
+          of
+            (Case.Tip#0 $l0 : a) ->
+              {Basics.Bool} case
+                {Case.Tree a} $1
+              of
+                (Case.Tip#0 _) ->
+                  {Basics.Bool} case
+                    {Case.Tree a} $1
+                  of
+                    (Case.Tip#0 $r0 : a) ->
+                      {Basics.Bool} app
+                        {(a, a -> Basics.Bool)} access .eq
+                          {{ eq : (a, a -> Basics.Bool) }} $w1
+                        {a} $l0
+                        {a} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+        (Case.Fork#1 _) ->
+          {Basics.Bool} case
+            {Case.Tree a} $0
+          of
+            (Case.Fork#1 $l0 : Case.Tree (Maybe.Maybe (Array.Array a))) ->
+              {Basics.Bool} case
+                {Case.Tree a} $1
+              of
+                (Case.Fork#1 _) ->
+                  {Basics.Bool} case
+                    {Case.Tree a} $1
+                  of
+                    (Case.Fork#1 $r0 : Case.Tree (Maybe.Maybe (Array.Array a))) ->
+                      {Basics.Bool} app
+                        {(Case.Tree (Maybe.Maybe (Array.Array a)), Case.Tree (Maybe.Maybe (Array.Array a)) -> Basics.Bool)} witapp
+                          {(Case.Tree (Maybe.Maybe (Array.Array a)), Case.Tree (Maybe.Maybe (Array.Array a)) -> Basics.Bool)} Case.$i$Eq$Tree$eq
+                          {{ eq : (Maybe.Maybe (Array.Array a), Maybe.Maybe (Array.Array a) -> Basics.Bool) }} witapp
+                            {{ eq : (Maybe.Maybe (Array.Array a), Maybe.Maybe (Array.Array a) -> Basics.Bool) }} Maybe.$i$Eq$Maybe
+                            {{ eq : (Array.Array a, Array.Array a -> Basics.Bool) }} witapp
+                              {{ eq : (Array.Array a, Array.Array a -> Basics.Bool) }} Array.$i$Eq$Array
+                              {{ eq : (a, a -> Basics.Bool) }} $w1
+                        {Case.Tree (Maybe.Maybe (Array.Array a))} $l0
+                        {Case.Tree (Maybe.Maybe (Array.Array a))} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Tree : forall a. (Basics.Eq a) => { eq : (Case.Tree a, Case.Tree a -> Basics.Bool) }
+$i$Eq$Tree =
+  {{ eq : (Case.Tree a, Case.Tree a -> Basics.Bool) }} \wit $w0 : { eq : (a, a -> Basics.Bool) } ->
+    {{ eq : (Case.Tree a, Case.Tree a -> Basics.Bool) }} record
+      .eq =
+        {(Case.Tree a, Case.Tree a -> Basics.Bool)} witapp
+          {(Case.Tree a, Case.Tree a -> Basics.Bool)} Case.$i$Eq$Tree$eq
+          {{ eq : (a, a -> Basics.Bool) }} $w0
+
+$i$Eq$Tree$eq$kP : (Case.Tree Basics.$P, Case.Tree Basics.$P -> Basics.Bool)
+$i$Eq$Tree$eq$kP =
+  {(Case.Tree Basics.$P, Case.Tree Basics.$P -> Basics.Bool)} \wit $w1 : { eq : (Basics.$P, Basics.$P -> Basics.Bool) } ->
+    {(Case.Tree Basics.$P, Case.Tree Basics.$P -> Basics.Bool)} \$0 : Case.Tree Basics.$P, $1 : Case.Tree Basics.$P ->
+      {Basics.Bool} case
+        {Case.Tree Basics.$P} $0
+      of
+        (Case.Tip#0 _) ->
+          {Basics.Bool} case
+            {Case.Tree Basics.$P} $0
+          of
+            (Case.Tip#0 $l0 : Basics.$P) ->
+              {Basics.Bool} case
+                {Case.Tree Basics.$P} $1
+              of
+                (Case.Tip#0 _) ->
+                  {Basics.Bool} case
+                    {Case.Tree Basics.$P} $1
+                  of
+                    (Case.Tip#0 $r0 : Basics.$P) ->
+                      {Basics.Bool} app
+                        {(Basics.$P, Basics.$P -> Basics.Bool)} access .eq
+                          {{ eq : (Basics.$P, Basics.$P -> Basics.Bool) }} $w1
+                        {Basics.$P} $l0
+                        {Basics.$P} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+        (Case.Fork#1 _) ->
+          {Basics.Bool} case
+            {Case.Tree Basics.$P} $0
+          of
+            (Case.Fork#1 $l0 : Case.Tree (Maybe.Maybe (Array.Array Basics.$P))) ->
+              {Basics.Bool} case
+                {Case.Tree Basics.$P} $1
+              of
+                (Case.Fork#1 _) ->
+                  {Basics.Bool} case
+                    {Case.Tree Basics.$P} $1
+                  of
+                    (Case.Fork#1 $r0 : Case.Tree (Maybe.Maybe (Array.Array Basics.$P))) ->
+                      {Basics.Bool} app
+                        {(Case.Tree (Maybe.Maybe (Array.Array Basics.$P)), Case.Tree (Maybe.Maybe (Array.Array Basics.$P)) -> Basics.Bool)} witapp
+                          {(Case.Tree (Maybe.Maybe (Array.Array Basics.$P)), Case.Tree (Maybe.Maybe (Array.Array Basics.$P)) -> Basics.Bool)} Case.$i$Eq$Tree$eq$kP
+                          {{ eq : (Maybe.Maybe (Array.Array Basics.$P), Maybe.Maybe (Array.Array Basics.$P) -> Basics.Bool) }} witapp
+                            {{ eq : (Maybe.Maybe (Array.Array Basics.$P), Maybe.Maybe (Array.Array Basics.$P) -> Basics.Bool) }} Maybe.$i$Eq$Maybe$kP
+                            {{ eq : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Bool) }} witapp
+                              {{ eq : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Bool) }} Array.$i$Eq$Array$kP
+                              {{ eq : (Basics.$P, Basics.$P -> Basics.Bool) }} $w1
+                        {Case.Tree (Maybe.Maybe (Array.Array Basics.$P))} $l0
+                        {Case.Tree (Maybe.Maybe (Array.Array Basics.$P))} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Tree$eq$s6ea26f1b : (Case.Tree Basics.Int, Case.Tree Basics.Int -> Basics.Bool)
+$i$Eq$Tree$eq$s6ea26f1b =
+  {(Case.Tree Basics.Int, Case.Tree Basics.Int -> Basics.Bool)} \$0 : Case.Tree Basics.Int, $1 : Case.Tree Basics.Int ->
+    {Basics.Bool} case
+      {Case.Tree Basics.Int} $0
+    of
+      (Case.Tip#0 _) ->
+        {Basics.Bool} case
+          {Case.Tree Basics.Int} $0
+        of
+          (Case.Tip#0 $l0 : Basics.Int) ->
+            {Basics.Bool} case
+              {Case.Tree Basics.Int} $1
+            of
+              (Case.Tip#0 _) ->
+                {Basics.Bool} case
+                  {Case.Tree Basics.Int} $1
+                of
+                  (Case.Tip#0 $r0 : Basics.Int) ->
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $l0
+                      {Basics.Int} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+      (Case.Fork#1 _) ->
+        {Basics.Bool} case
+          {Case.Tree Basics.Int} $0
+        of
+          (Case.Fork#1 $l0 : Case.Tree (Maybe.Maybe (Array.Array Basics.Int))) ->
+            {Basics.Bool} case
+              {Case.Tree Basics.Int} $1
+            of
+              (Case.Fork#1 _) ->
+                {Basics.Bool} case
+                  {Case.Tree Basics.Int} $1
+                of
+                  (Case.Fork#1 $r0 : Case.Tree (Maybe.Maybe (Array.Array Basics.Int))) ->
+                    {Basics.Bool} app
+                      {(Case.Tree (Maybe.Maybe (Array.Array Basics.Int)), Case.Tree (Maybe.Maybe (Array.Array Basics.Int)) -> Basics.Bool)} witapp
+                        {(Case.Tree (Maybe.Maybe (Array.Array Basics.Int)), Case.Tree (Maybe.Maybe (Array.Array Basics.Int)) -> Basics.Bool)} Case.$i$Eq$Tree$eq$kP
+                        {{ eq : (Maybe.Maybe (Array.Array Basics.Int), Maybe.Maybe (Array.Array Basics.Int) -> Basics.Bool) }} Maybe.$i$Eq$Maybe$sdd4d7f1f
+                      {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} $l0
+                      {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Tree$eq$sedd835f6 : (Case.Tree Basics.Float, Case.Tree Basics.Float -> Basics.Bool)
+$i$Eq$Tree$eq$sedd835f6 =
+  {(Case.Tree Basics.Float, Case.Tree Basics.Float -> Basics.Bool)} \$0 : Case.Tree Basics.Float, $1 : Case.Tree Basics.Float ->
+    {Basics.Bool} case
+      {Case.Tree Basics.Float} $0
+    of
+      (Case.Tip#0 _) ->
+        {Basics.Bool} case
+          {Case.Tree Basics.Float} $0
+        of
+          (Case.Tip#0 $l0 : Basics.Float) ->
+            {Basics.Bool} case
+              {Case.Tree Basics.Float} $1
+            of
+              (Case.Tip#0 _) ->
+                {Basics.Bool} case
+                  {Case.Tree Basics.Float} $1
+                of
+                  (Case.Tip#0 $r0 : Basics.Float) ->
+                    {Basics.Bool} let
+                      $n0 : Basics.Bool =
+                        {Basics.Bool} prim f64_eq
+                          {Basics.Float} $l0
+                          {Basics.Float} $r0
+                    in
+                      {Basics.Bool} let
+                        $n1 : Basics.Bool =
+                          {Basics.Bool} prim f64_isnan
+                            {Basics.Float} $l0
+                        $n2 : Basics.Bool =
+                          {Basics.Bool} prim f64_isnan
+                            {Basics.Float} $r0
+                        $n3 : Basics.Bool =
+                          {Basics.Bool} case
+                            {Basics.Bool} $n1
+                          of
+                            Basics.True#0 ->
+                              {Basics.Bool} $n2
+                            Basics.False#1 ->
+                              {Basics.Bool} Basics.False#1
+
+                      in
+                        {Basics.Bool} case
+                          {Basics.Bool} $n0
+                        of
+                          Basics.True#0 ->
+                            {Basics.Bool} Basics.True#0
+                          Basics.False#1 ->
+                            {Basics.Bool} $n3
+
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+      (Case.Fork#1 _) ->
+        {Basics.Bool} case
+          {Case.Tree Basics.Float} $0
+        of
+          (Case.Fork#1 $l0 : Case.Tree (Maybe.Maybe (Array.Array Basics.Float))) ->
+            {Basics.Bool} case
+              {Case.Tree Basics.Float} $1
+            of
+              (Case.Fork#1 _) ->
+                {Basics.Bool} case
+                  {Case.Tree Basics.Float} $1
+                of
+                  (Case.Fork#1 $r0 : Case.Tree (Maybe.Maybe (Array.Array Basics.Float))) ->
+                    {Basics.Bool} app
+                      {(Case.Tree (Maybe.Maybe (Array.Array Basics.Float)), Case.Tree (Maybe.Maybe (Array.Array Basics.Float)) -> Basics.Bool)} witapp
+                        {(Case.Tree (Maybe.Maybe (Array.Array Basics.Float)), Case.Tree (Maybe.Maybe (Array.Array Basics.Float)) -> Basics.Bool)} Case.$i$Eq$Tree$eq$kP
+                        {{ eq : (Maybe.Maybe (Array.Array Basics.Float), Maybe.Maybe (Array.Array Basics.Float) -> Basics.Bool) }} Maybe.$i$Eq$Maybe$s18c446e4
+                      {Case.Tree (Maybe.Maybe (Array.Array Basics.Float))} $l0
+                      {Case.Tree (Maybe.Maybe (Array.Array Basics.Float))} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Two$eq : forall a b. (Basics.Eq a, Basics.Eq b) => (Case.Two a b, Case.Two a b -> Basics.Bool)
+$i$Eq$Two$eq =
+  {(Case.Two a b, Case.Two a b -> Basics.Bool)} \wit $w2 : { eq : (a, a -> Basics.Bool) }, $w3 : { eq : (b, b -> Basics.Bool) } ->
+    {(Case.Two a b, Case.Two a b -> Basics.Bool)} \$0 : Case.Two a b, $1 : Case.Two a b ->
+      {Basics.Bool} case
+        {Case.Two a b} $0
+      of
+        (Case.End#0 _) ->
+          {Basics.Bool} case
+            {Case.Two a b} $0
+          of
+            (Case.End#0 $l0 : { leaf : a, tag : b }) ->
+              {Basics.Bool} case
+                {Case.Two a b} $1
+              of
+                (Case.End#0 _) ->
+                  {Basics.Bool} case
+                    {Case.Two a b} $1
+                  of
+                    (Case.End#0 $r0 : { leaf : a, tag : b }) ->
+                      {Basics.Bool} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(a, a -> Basics.Bool)} access .eq
+                              {{ eq : (a, a -> Basics.Bool) }} $w2
+                            {a} access .leaf
+                              {{ leaf : a, tag : b }} $l0
+                            {a} access .leaf
+                              {{ leaf : a, tag : b }} $r0
+                      in
+                        {Basics.Bool} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {Basics.Bool} app
+                              {(b, b -> Basics.Bool)} access .eq
+                                {{ eq : (b, b -> Basics.Bool) }} $w3
+                              {b} access .tag
+                                {{ leaf : a, tag : b }} $l0
+                              {b} access .tag
+                                {{ leaf : a, tag : b }} $r0
+                          Basics.False#1 ->
+                            {Basics.Bool} Basics.False#1
+
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+        (Case.More#1 _) ->
+          {Basics.Bool} case
+            {Case.Two a b} $0
+          of
+            (Case.More#1 $l0 : Case.Two (Array.Array a) b) ->
+              {Basics.Bool} case
+                {Case.Two a b} $1
+              of
+                (Case.More#1 _) ->
+                  {Basics.Bool} case
+                    {Case.Two a b} $1
+                  of
+                    (Case.More#1 $r0 : Case.Two (Array.Array a) b) ->
+                      {Basics.Bool} app
+                        {(Case.Two (Array.Array a) b, Case.Two (Array.Array a) b -> Basics.Bool)} witapp
+                          {(Case.Two (Array.Array a) b, Case.Two (Array.Array a) b -> Basics.Bool)} Case.$i$Eq$Two$eq
+                          {{ eq : (Array.Array a, Array.Array a -> Basics.Bool) }} witapp
+                            {{ eq : (Array.Array a, Array.Array a -> Basics.Bool) }} Array.$i$Eq$Array
+                            {{ eq : (a, a -> Basics.Bool) }} $w2
+                          {{ eq : (b, b -> Basics.Bool) }} $w3
+                        {Case.Two (Array.Array a) b} $l0
+                        {Case.Two (Array.Array a) b} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Two : forall a b. (Basics.Eq a, Basics.Eq b) => { eq : (Case.Two a b, Case.Two a b -> Basics.Bool) }
+$i$Eq$Two =
+  {{ eq : (Case.Two a b, Case.Two a b -> Basics.Bool) }} \wit $w0 : { eq : (a, a -> Basics.Bool) }, $w1 : { eq : (b, b -> Basics.Bool) } ->
+    {{ eq : (Case.Two a b, Case.Two a b -> Basics.Bool) }} record
+      .eq =
+        {(Case.Two a b, Case.Two a b -> Basics.Bool)} witapp
+          {(Case.Two a b, Case.Two a b -> Basics.Bool)} Case.$i$Eq$Two$eq
+          {{ eq : (a, a -> Basics.Bool) }} $w0
+          {{ eq : (b, b -> Basics.Bool) }} $w1
+
+$i$Eq$Two$eq$kPI4 : (Case.Two Basics.$P Basics.$I4, Case.Two Basics.$P Basics.$I4 -> Basics.Bool)
+$i$Eq$Two$eq$kPI4 =
+  {(Case.Two Basics.$P Basics.$I4, Case.Two Basics.$P Basics.$I4 -> Basics.Bool)} \wit $w2 : { eq : (Basics.$P, Basics.$P -> Basics.Bool) }, $w3 : { eq : (Basics.$I4, Basics.$I4 -> Basics.Bool) } ->
+    {(Case.Two Basics.$P Basics.$I4, Case.Two Basics.$P Basics.$I4 -> Basics.Bool)} \$0 : Case.Two Basics.$P Basics.$I4, $1 : Case.Two Basics.$P Basics.$I4 ->
+      {Basics.Bool} case
+        {Case.Two Basics.$P Basics.$I4} $0
+      of
+        (Case.End#0 _) ->
+          {Basics.Bool} case
+            {Case.Two Basics.$P Basics.$I4} $0
+          of
+            (Case.End#0 $l0 : { leaf : Basics.$P, tag : Basics.$I4 }) ->
+              {Basics.Bool} case
+                {Case.Two Basics.$P Basics.$I4} $1
+              of
+                (Case.End#0 _) ->
+                  {Basics.Bool} case
+                    {Case.Two Basics.$P Basics.$I4} $1
+                  of
+                    (Case.End#0 $r0 : { leaf : Basics.$P, tag : Basics.$I4 }) ->
+                      {Basics.Bool} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.$P, Basics.$P -> Basics.Bool)} access .eq
+                              {{ eq : (Basics.$P, Basics.$P -> Basics.Bool) }} $w2
+                            {Basics.$P} access .leaf
+                              {{ leaf : Basics.$P, tag : Basics.$I4 }} $l0
+                            {Basics.$P} access .leaf
+                              {{ leaf : Basics.$P, tag : Basics.$I4 }} $r0
+                      in
+                        {Basics.Bool} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {Basics.Bool} app
+                              {(Basics.$I4, Basics.$I4 -> Basics.Bool)} access .eq
+                                {{ eq : (Basics.$I4, Basics.$I4 -> Basics.Bool) }} $w3
+                              {Basics.$I4} access .tag
+                                {{ leaf : Basics.$P, tag : Basics.$I4 }} $l0
+                              {Basics.$I4} access .tag
+                                {{ leaf : Basics.$P, tag : Basics.$I4 }} $r0
+                          Basics.False#1 ->
+                            {Basics.Bool} Basics.False#1
+
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+        (Case.More#1 _) ->
+          {Basics.Bool} case
+            {Case.Two Basics.$P Basics.$I4} $0
+          of
+            (Case.More#1 $l0 : Case.Two (Array.Array Basics.$P) Basics.$I4) ->
+              {Basics.Bool} case
+                {Case.Two Basics.$P Basics.$I4} $1
+              of
+                (Case.More#1 _) ->
+                  {Basics.Bool} case
+                    {Case.Two Basics.$P Basics.$I4} $1
+                  of
+                    (Case.More#1 $r0 : Case.Two (Array.Array Basics.$P) Basics.$I4) ->
+                      {Basics.Bool} app
+                        {(Case.Two (Array.Array Basics.$P) Basics.$I4, Case.Two (Array.Array Basics.$P) Basics.$I4 -> Basics.Bool)} witapp
+                          {(Case.Two (Array.Array Basics.$P) Basics.$I4, Case.Two (Array.Array Basics.$P) Basics.$I4 -> Basics.Bool)} Case.$i$Eq$Two$eq$kPI4
+                          {{ eq : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Bool) }} witapp
+                            {{ eq : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Bool) }} Array.$i$Eq$Array$kP
+                            {{ eq : (Basics.$P, Basics.$P -> Basics.Bool) }} $w2
+                          {{ eq : (Basics.$I4, Basics.$I4 -> Basics.Bool) }} $w3
+                        {Case.Two (Array.Array Basics.$P) Basics.$I4} $l0
+                        {Case.Two (Array.Array Basics.$P) Basics.$I4} $r0
+
+                _ ->
+                  {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Eq$Two$eq$s8fcaa682 : (Case.Two Basics.Float Case.Colour, Case.Two Basics.Float Case.Colour -> Basics.Bool)
+$i$Eq$Two$eq$s8fcaa682 =
+  {(Case.Two Basics.Float Case.Colour, Case.Two Basics.Float Case.Colour -> Basics.Bool)} \$0 : Case.Two Basics.Float Case.Colour, $1 : Case.Two Basics.Float Case.Colour ->
+    {Basics.Bool} case
+      {Case.Two Basics.Float Case.Colour} $0
+    of
+      (Case.End#0 _) ->
+        {Basics.Bool} case
+          {Case.Two Basics.Float Case.Colour} $0
+        of
+          (Case.End#0 $l0 : { leaf : Basics.Float, tag : Case.Colour }) ->
+            {Basics.Bool} case
+              {Case.Two Basics.Float Case.Colour} $1
+            of
+              (Case.End#0 _) ->
+                {Basics.Bool} case
+                  {Case.Two Basics.Float Case.Colour} $1
+                of
+                  (Case.End#0 $r0 : { leaf : Basics.Float, tag : Case.Colour }) ->
+                    {Basics.Bool} let
+                      $n0 : Basics.Float =
+                        {Basics.Float} access .leaf
+                          {{ leaf : Basics.Float, tag : Case.Colour }} $l0
+                    in
+                      {Basics.Bool} let
+                        $n1 : Basics.Float =
+                          {Basics.Float} access .leaf
+                            {{ leaf : Basics.Float, tag : Case.Colour }} $r0
+                      in
+                        {Basics.Bool} let
+                          $n2 : Basics.Bool =
+                            {Basics.Bool} prim f64_eq
+                              {Basics.Float} $n0
+                              {Basics.Float} $n1
+                        in
+                          {Basics.Bool} let
+                            $n3 : Basics.Bool =
+                              {Basics.Bool} prim f64_isnan
+                                {Basics.Float} $n0
+                            $n4 : Basics.Bool =
+                              {Basics.Bool} prim f64_isnan
+                                {Basics.Float} $n1
+                            $n5 : Basics.Bool =
+                              {Basics.Bool} case
+                                {Basics.Bool} $n3
+                              of
+                                Basics.True#0 ->
+                                  {Basics.Bool} $n4
+                                Basics.False#1 ->
+                                  {Basics.Bool} Basics.False#1
+
+                          in
+                            {Basics.Bool} let
+                              $m0 : Basics.Bool =
+                                {Basics.Bool} case
+                                  {Basics.Bool} $n2
+                                of
+                                  Basics.True#0 ->
+                                    {Basics.Bool} Basics.True#0
+                                  Basics.False#1 ->
+                                    {Basics.Bool} $n5
+
+                            in
+                              {Basics.Bool} case
+                                {Basics.Bool} $m0
+                              of
+                                Basics.True#0 ->
+                                  {Basics.Bool} let
+                                    $n6 : Case.Colour =
+                                      {Case.Colour} access .tag
+                                        {{ leaf : Basics.Float, tag : Case.Colour }} $l0
+                                  in
+                                    {Basics.Bool} let
+                                      $n7 : Case.Colour =
+                                        {Case.Colour} access .tag
+                                          {{ leaf : Basics.Float, tag : Case.Colour }} $r0
+                                    in
+                                      {Basics.Bool} case
+                                        {Case.Colour} $n6
+                                      of
+                                        Case.Red#0 ->
+                                          {Basics.Bool} case
+                                            {Case.Colour} $n7
+                                          of
+                                            Case.Red#0 ->
+                                              {Basics.Bool} Basics.True#0
+                                            _ ->
+                                              {Basics.Bool} Basics.False#1
+
+                                        Case.Green#1 ->
+                                          {Basics.Bool} case
+                                            {Case.Colour} $n7
+                                          of
+                                            Case.Green#1 ->
+                                              {Basics.Bool} Basics.True#0
+                                            _ ->
+                                              {Basics.Bool} Basics.False#1
+
+                                        Case.Blue#2 ->
+                                          {Basics.Bool} case
+                                            {Case.Colour} $n7
+                                          of
+                                            Case.Blue#2 ->
+                                              {Basics.Bool} Basics.True#0
+                                            _ ->
+                                              {Basics.Bool} Basics.False#1
+
+
+                                Basics.False#1 ->
+                                  {Basics.Bool} Basics.False#1
+
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+      (Case.More#1 _) ->
+        {Basics.Bool} case
+          {Case.Two Basics.Float Case.Colour} $0
+        of
+          (Case.More#1 $l0 : Case.Two (Array.Array Basics.Float) Case.Colour) ->
+            {Basics.Bool} case
+              {Case.Two Basics.Float Case.Colour} $1
+            of
+              (Case.More#1 _) ->
+                {Basics.Bool} case
+                  {Case.Two Basics.Float Case.Colour} $1
+                of
+                  (Case.More#1 $r0 : Case.Two (Array.Array Basics.Float) Case.Colour) ->
+                    {Basics.Bool} app
+                      {(Case.Two (Array.Array Basics.Float) Case.Colour, Case.Two (Array.Array Basics.Float) Case.Colour -> Basics.Bool)} witapp
+                        {(Case.Two (Array.Array Basics.Float) Case.Colour, Case.Two (Array.Array Basics.Float) Case.Colour -> Basics.Bool)} Case.$i$Eq$Two$eq$kPI4
+                        {{ eq : (Array.Array Basics.Float, Array.Array Basics.Float -> Basics.Bool) }} Array.$i$Eq$Array$sdd112522
+                        {{ eq : (Case.Colour, Case.Colour -> Basics.Bool) }} Case.$i$Eq$Colour
+                      {Case.Two (Array.Array Basics.Float) Case.Colour} $l0
+                      {Case.Two (Array.Array Basics.Float) Case.Colour} $r0
+
+              _ ->
+                {Basics.Bool} Basics.False#1
+
+
+
+
+$i$Inspect$Colour$inspect : (Case.Colour -> String.String)
+$i$Inspect$Colour$inspect =
+  {(Case.Colour -> String.String)} \$0 : Case.Colour ->
+    {String.String} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {String.String} let
+          $n0 : Array.Array String.String =
+            {Array.Array String.String} array
+        in
+          {String.String} let
+            $n1 : Basics.Int =
+              {Basics.Int} prim arr_length
+                {Array.Array String.String} $n0
+          in
+            {String.String} let
+              $m0 : Basics.Bool =
+                {Basics.Bool} prim i32_eq
+                  {Basics.Int} $n1
+                  {Basics.Int} 0i32
+            in
+              {String.String} case
+                {Basics.Bool} $m0
+              of
+                Basics.True#0 ->
+                  {String.String} "Red"
+                Basics.False#1 ->
+                  {String.String} let
+                    $n2 : String.String =
+                      {String.String} app
+                        {(String.String, Array.Array String.String -> String.String)} String.join
+                        {String.String} " "
+                        {Array.Array String.String} $n0
+                    $n3 : String.String =
+                      {String.String} prim str_append
+                        {String.String} " "
+                        {String.String} $n2
+                  in
+                    {String.String} prim str_append
+                      {String.String} "Red"
+                      {String.String} $n3
+
+      Case.Green#1 ->
+        {String.String} let
+          $n4 : Array.Array String.String =
+            {Array.Array String.String} array
+        in
+          {String.String} let
+            $n5 : Basics.Int =
+              {Basics.Int} prim arr_length
+                {Array.Array String.String} $n4
+          in
+            {String.String} let
+              $m1 : Basics.Bool =
+                {Basics.Bool} prim i32_eq
+                  {Basics.Int} $n5
+                  {Basics.Int} 0i32
+            in
+              {String.String} case
+                {Basics.Bool} $m1
+              of
+                Basics.True#0 ->
+                  {String.String} "Green"
+                Basics.False#1 ->
+                  {String.String} let
+                    $n6 : String.String =
+                      {String.String} app
+                        {(String.String, Array.Array String.String -> String.String)} String.join
+                        {String.String} " "
+                        {Array.Array String.String} $n4
+                    $n7 : String.String =
+                      {String.String} prim str_append
+                        {String.String} " "
+                        {String.String} $n6
+                  in
+                    {String.String} prim str_append
+                      {String.String} "Green"
+                      {String.String} $n7
+
+      Case.Blue#2 ->
+        {String.String} let
+          $n8 : Array.Array String.String =
+            {Array.Array String.String} array
+        in
+          {String.String} let
+            $n9 : Basics.Int =
+              {Basics.Int} prim arr_length
+                {Array.Array String.String} $n8
+          in
+            {String.String} let
+              $m2 : Basics.Bool =
+                {Basics.Bool} prim i32_eq
+                  {Basics.Int} $n9
+                  {Basics.Int} 0i32
+            in
+              {String.String} case
+                {Basics.Bool} $m2
+              of
+                Basics.True#0 ->
+                  {String.String} "Blue"
+                Basics.False#1 ->
+                  {String.String} let
+                    $n10 : String.String =
+                      {String.String} app
+                        {(String.String, Array.Array String.String -> String.String)} String.join
+                        {String.String} " "
+                        {Array.Array String.String} $n8
+                    $n11 : String.String =
+                      {String.String} prim str_append
+                        {String.String} " "
+                        {String.String} $n10
+                  in
+                    {String.String} prim str_append
+                      {String.String} "Blue"
+                      {String.String} $n11
+
+
+
+$i$Inspect$Colour$inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)
+$i$Inspect$Colour$inspectAnnotation =
+  {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} \$0 : Inspect.Proxy Case.Colour ->
+    {Maybe.Maybe String.String} Maybe.Nothing#1
+
+$i$Inspect$Colour : { inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }
+$i$Inspect$Colour =
+  {{ inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }} record
+    .inspect =
+      {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+    .inspectAnnotation =
+      {(Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)} Case.$i$Inspect$Colour$inspectAnnotation
+
+$i$Inspect$Nest$inspect : forall a. (Inspect.Inspect a) => (Case.Nest a -> String.String)
+$i$Inspect$Nest$inspect =
+  {(Case.Nest a -> String.String)} \wit $w8 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) } ->
+    {(Case.Nest a -> String.String)} \$0 : Case.Nest a ->
+      {String.String} case
+        {Case.Nest a} $0
+      of
+        (Case.Leaf#0 _) ->
+          {String.String} case
+            {Case.Nest a} $0
+          of
+            (Case.Leaf#0 $c0 : a) ->
+              {String.String} let
+                $n2 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n0 : String.String =
+                        {String.String} app
+                          {(a -> String.String)} access .inspect
+                            {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w8
+                          {a} $c0
+                    in
+                      {String.String} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n0
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n1 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n0
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n1
+                          Basics.False#1 ->
+                            {String.String} $n0
+
+              in
+                {String.String} let
+                  $n3 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n2
+                in
+                  {String.String} let
+                    $m1 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n3
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m1
+                    of
+                      Basics.True#0 ->
+                        {String.String} "Leaf"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n4 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n2
+                          $n5 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n4
+                        in
+                          {String.String} prim str_append
+                            {String.String} "Leaf"
+                            {String.String} $n5
+
+
+        (Case.Deeper#1 _) ->
+          {String.String} case
+            {Case.Nest a} $0
+          of
+            (Case.Deeper#1 $c0 : Case.Nest (Array.Array a)) ->
+              {String.String} let
+                $n8 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n6 : String.String =
+                        {String.String} app
+                          {(Case.Nest (Array.Array a) -> String.String)} witapp
+                            {(Case.Nest (Array.Array a) -> String.String)} Case.$i$Inspect$Nest$inspect
+                            {{ inspect : (Array.Array a -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array a) -> Maybe.Maybe String.String) }} witapp
+                              {{ inspect : (Array.Array a -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array a) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array
+                              {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w8
+                          {Case.Nest (Array.Array a)} $c0
+                    in
+                      {String.String} let
+                        $m2 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n6
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m2
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n7 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n6
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n7
+                          Basics.False#1 ->
+                            {String.String} $n6
+
+              in
+                {String.String} let
+                  $n9 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n8
+                in
+                  {String.String} let
+                    $m3 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n9
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m3
+                    of
+                      Basics.True#0 ->
+                        {String.String} "Deeper"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n10 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n8
+                          $n11 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n10
+                        in
+                          {String.String} prim str_append
+                            {String.String} "Deeper"
+                            {String.String} $n11
+
+
+
+
+$i$Inspect$Nest$inspect$kP : (Case.Nest Basics.$P -> String.String)
+$i$Inspect$Nest$inspect$kP =
+  {(Case.Nest Basics.$P -> String.String)} \wit $w8 : { inspect : (Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$P -> Maybe.Maybe String.String) } ->
+    {(Case.Nest Basics.$P -> String.String)} \$0 : Case.Nest Basics.$P ->
+      {String.String} case
+        {Case.Nest Basics.$P} $0
+      of
+        (Case.Leaf#0 _) ->
+          {String.String} case
+            {Case.Nest Basics.$P} $0
+          of
+            (Case.Leaf#0 $c0 : Basics.$P) ->
+              {String.String} let
+                $n2 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n0 : String.String =
+                        {String.String} app
+                          {(Basics.$P -> String.String)} access .inspect
+                            {{ inspect : (Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$P -> Maybe.Maybe String.String) }} $w8
+                          {Basics.$P} $c0
+                    in
+                      {String.String} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n0
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n1 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n0
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n1
+                          Basics.False#1 ->
+                            {String.String} $n0
+
+              in
+                {String.String} let
+                  $n3 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n2
+                in
+                  {String.String} let
+                    $m1 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n3
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m1
+                    of
+                      Basics.True#0 ->
+                        {String.String} "Leaf"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n4 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n2
+                          $n5 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n4
+                        in
+                          {String.String} prim str_append
+                            {String.String} "Leaf"
+                            {String.String} $n5
+
+
+        (Case.Deeper#1 _) ->
+          {String.String} case
+            {Case.Nest Basics.$P} $0
+          of
+            (Case.Deeper#1 $c0 : Case.Nest (Array.Array Basics.$P)) ->
+              {String.String} let
+                $n8 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n6 : String.String =
+                        {String.String} app
+                          {(Case.Nest (Array.Array Basics.$P) -> String.String)} witapp
+                            {(Case.Nest (Array.Array Basics.$P) -> String.String)} Case.$i$Inspect$Nest$inspect$kP
+                            {{ inspect : (Array.Array Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Basics.$P) -> Maybe.Maybe String.String) }} witapp
+                              {{ inspect : (Array.Array Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Basics.$P) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array$kP
+                              {{ inspect : (Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$P -> Maybe.Maybe String.String) }} $w8
+                          {Case.Nest (Array.Array Basics.$P)} $c0
+                    in
+                      {String.String} let
+                        $m2 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n6
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m2
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n7 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n6
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n7
+                          Basics.False#1 ->
+                            {String.String} $n6
+
+              in
+                {String.String} let
+                  $n9 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n8
+                in
+                  {String.String} let
+                    $m3 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n9
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m3
+                    of
+                      Basics.True#0 ->
+                        {String.String} "Deeper"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n10 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n8
+                          $n11 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n10
+                        in
+                          {String.String} prim str_append
+                            {String.String} "Deeper"
+                            {String.String} $n11
+
+
+
+
+$i$Inspect$Nest$inspect$s3c64eba0 : (Case.Nest Basics.Int -> String.String)
+$i$Inspect$Nest$inspect$s3c64eba0 =
+  {(Case.Nest Basics.Int -> String.String)} \$0 : Case.Nest Basics.Int ->
+    {String.String} case
+      {Case.Nest Basics.Int} $0
+    of
+      (Case.Leaf#0 _) ->
+        {String.String} case
+          {Case.Nest Basics.Int} $0
+        of
+          (Case.Leaf#0 $c0 : Basics.Int) ->
+            {String.String} let
+              $n3 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n1 : String.String =
+                      {String.String} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} prim i32_lt
+                            {Basics.Int} $c0
+                            {Basics.Int} 0i32
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n0 : String.String =
+                                {String.String} app
+                                  {(Basics.Int -> String.String)} String.intDigits
+                                  {Basics.Int} $c0
+                            in
+                              {String.String} prim str_append
+                                {String.String} "-"
+                                {String.String} $n0
+                          Basics.False#1 ->
+                            {String.String} app
+                              {(Basics.Int -> String.String)} String.intDigits
+                              {Basics.Int} prim i32_neg
+                                {Basics.Int} $c0
+
+                  in
+                    {String.String} let
+                      $m1 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n1
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m1
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n2 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n1
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n2
+                        Basics.False#1 ->
+                          {String.String} $n1
+
+            in
+              {String.String} let
+                $n4 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n3
+              in
+                {String.String} let
+                  $m2 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n4
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m2
+                  of
+                    Basics.True#0 ->
+                      {String.String} "Leaf"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n5 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n3
+                        $n6 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n5
+                      in
+                        {String.String} prim str_append
+                          {String.String} "Leaf"
+                          {String.String} $n6
+
+
+      (Case.Deeper#1 _) ->
+        {String.String} case
+          {Case.Nest Basics.Int} $0
+        of
+          (Case.Deeper#1 $c0 : Case.Nest (Array.Array Basics.Int)) ->
+            {String.String} let
+              $n9 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n7 : String.String =
+                      {String.String} app
+                        {(Case.Nest (Array.Array Basics.Int) -> String.String)} witapp
+                          {(Case.Nest (Array.Array Basics.Int) -> String.String)} Case.$i$Inspect$Nest$inspect$kP
+                          {{ inspect : (Array.Array Basics.Int -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Basics.Int) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array$sa5f883c4
+                        {Case.Nest (Array.Array Basics.Int)} $c0
+                  in
+                    {String.String} let
+                      $m3 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n7
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m3
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n8 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n7
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n8
+                        Basics.False#1 ->
+                          {String.String} $n7
+
+            in
+              {String.String} let
+                $n10 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n9
+              in
+                {String.String} let
+                  $m4 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n10
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m4
+                  of
+                    Basics.True#0 ->
+                      {String.String} "Deeper"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n11 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n9
+                        $n12 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n11
+                      in
+                        {String.String} prim str_append
+                          {String.String} "Deeper"
+                          {String.String} $n12
+
+
+
+
+$i$Inspect$Nest$inspect$s704164ee : (Case.Nest Basics.Float -> String.String)
+$i$Inspect$Nest$inspect$s704164ee =
+  {(Case.Nest Basics.Float -> String.String)} \$0 : Case.Nest Basics.Float ->
+    {String.String} case
+      {Case.Nest Basics.Float} $0
+    of
+      (Case.Leaf#0 _) ->
+        {String.String} case
+          {Case.Nest Basics.Float} $0
+        of
+          (Case.Leaf#0 $c0 : Basics.Float) ->
+            {String.String} let
+              $n2 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n0 : String.String =
+                      {String.String} app
+                        {(Basics.Float -> String.String)} Inspect.$i$Inspect$Float$inspect
+                        {Basics.Float} $c0
+                  in
+                    {String.String} let
+                      $m0 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n0
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m0
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n1 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n0
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n1
+                        Basics.False#1 ->
+                          {String.String} $n0
+
+            in
+              {String.String} let
+                $n3 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n2
+              in
+                {String.String} let
+                  $m1 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n3
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m1
+                  of
+                    Basics.True#0 ->
+                      {String.String} "Leaf"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n4 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n2
+                        $n5 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n4
+                      in
+                        {String.String} prim str_append
+                          {String.String} "Leaf"
+                          {String.String} $n5
+
+
+      (Case.Deeper#1 _) ->
+        {String.String} case
+          {Case.Nest Basics.Float} $0
+        of
+          (Case.Deeper#1 $c0 : Case.Nest (Array.Array Basics.Float)) ->
+            {String.String} let
+              $n8 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n6 : String.String =
+                      {String.String} app
+                        {(Case.Nest (Array.Array Basics.Float) -> String.String)} witapp
+                          {(Case.Nest (Array.Array Basics.Float) -> String.String)} Case.$i$Inspect$Nest$inspect$kP
+                          {{ inspect : (Array.Array Basics.Float -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Basics.Float) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array$s7e6a0883
+                        {Case.Nest (Array.Array Basics.Float)} $c0
+                  in
+                    {String.String} let
+                      $m2 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n6
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m2
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n7 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n6
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n7
+                        Basics.False#1 ->
+                          {String.String} $n6
+
+            in
+              {String.String} let
+                $n9 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n8
+              in
+                {String.String} let
+                  $m3 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n9
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m3
+                  of
+                    Basics.True#0 ->
+                      {String.String} "Deeper"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n10 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n8
+                        $n11 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n10
+                      in
+                        {String.String} prim str_append
+                          {String.String} "Deeper"
+                          {String.String} $n11
+
+
+
+
+$i$Inspect$Nest$inspect$sc1e0300c : (Case.Nest Case.Colour -> String.String)
+$i$Inspect$Nest$inspect$sc1e0300c =
+  {(Case.Nest Case.Colour -> String.String)} \$0 : Case.Nest Case.Colour ->
+    {String.String} case
+      {Case.Nest Case.Colour} $0
+    of
+      (Case.Leaf#0 _) ->
+        {String.String} case
+          {Case.Nest Case.Colour} $0
+        of
+          (Case.Leaf#0 $c0 : Case.Colour) ->
+            {String.String} let
+              $n2 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n0 : String.String =
+                      {String.String} app
+                        {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+                        {Case.Colour} $c0
+                  in
+                    {String.String} let
+                      $m0 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n0
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m0
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n1 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n0
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n1
+                        Basics.False#1 ->
+                          {String.String} $n0
+
+            in
+              {String.String} let
+                $n3 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n2
+              in
+                {String.String} let
+                  $m1 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n3
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m1
+                  of
+                    Basics.True#0 ->
+                      {String.String} "Leaf"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n4 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n2
+                        $n5 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n4
+                      in
+                        {String.String} prim str_append
+                          {String.String} "Leaf"
+                          {String.String} $n5
+
+
+      (Case.Deeper#1 _) ->
+        {String.String} case
+          {Case.Nest Case.Colour} $0
+        of
+          (Case.Deeper#1 $c0 : Case.Nest (Array.Array Case.Colour)) ->
+            {String.String} let
+              $n8 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n6 : String.String =
+                      {String.String} app
+                        {(Case.Nest (Array.Array Case.Colour) -> String.String)} witapp
+                          {(Case.Nest (Array.Array Case.Colour) -> String.String)} Case.$i$Inspect$Nest$inspect$kP
+                          {{ inspect : (Array.Array Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Case.Colour) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array$s19afe035
+                        {Case.Nest (Array.Array Case.Colour)} $c0
+                  in
+                    {String.String} let
+                      $m2 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n6
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m2
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n7 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n6
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n7
+                        Basics.False#1 ->
+                          {String.String} $n6
+
+            in
+              {String.String} let
+                $n9 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n8
+              in
+                {String.String} let
+                  $m3 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n9
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m3
+                  of
+                    Basics.True#0 ->
+                      {String.String} "Deeper"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n10 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n8
+                        $n11 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n10
+                      in
+                        {String.String} prim str_append
+                          {String.String} "Deeper"
+                          {String.String} $n11
+
+
+
+
+$i$Inspect$Nest$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String)
+$i$Inspect$Nest$inspectAnnotation =
+  {(Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String)} \wit $w9 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) } ->
+    {(Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String)} \$0 : Inspect.Proxy (Case.Nest a) ->
+      {Maybe.Maybe String.String} Maybe.Nothing#1
+
+$i$Inspect$Nest : forall a. (Inspect.Inspect a) => { inspect : (Case.Nest a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String) }
+$i$Inspect$Nest =
+  {{ inspect : (Case.Nest a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String) }} \wit $w0 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) } ->
+    {{ inspect : (Case.Nest a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String) }} record
+      .inspect =
+        {(Case.Nest a -> String.String)} witapp
+          {(Case.Nest a -> String.String)} Case.$i$Inspect$Nest$inspect
+          {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w0
+      .inspectAnnotation =
+        {(Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String)} witapp
+          {(Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String)} Case.$i$Inspect$Nest$inspectAnnotation
+          {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w0
+
+$i$Inspect$Tree$inspect : forall a. (Inspect.Inspect a) => (Case.Tree a -> String.String)
+$i$Inspect$Tree$inspect =
+  {(Case.Tree a -> String.String)} \wit $w10 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) } ->
+    {(Case.Tree a -> String.String)} \$0 : Case.Tree a ->
+      {String.String} case
+        {Case.Tree a} $0
+      of
+        (Case.Tip#0 _) ->
+          {String.String} case
+            {Case.Tree a} $0
+          of
+            (Case.Tip#0 $c0 : a) ->
+              {String.String} let
+                $n2 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n0 : String.String =
+                        {String.String} app
+                          {(a -> String.String)} access .inspect
+                            {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w10
+                          {a} $c0
+                    in
+                      {String.String} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n0
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n1 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n0
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n1
+                          Basics.False#1 ->
+                            {String.String} $n0
+
+              in
+                {String.String} let
+                  $n3 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n2
+                in
+                  {String.String} let
+                    $m1 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n3
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m1
+                    of
+                      Basics.True#0 ->
+                        {String.String} "Tip"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n4 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n2
+                          $n5 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n4
+                        in
+                          {String.String} prim str_append
+                            {String.String} "Tip"
+                            {String.String} $n5
+
+
+        (Case.Fork#1 _) ->
+          {String.String} case
+            {Case.Tree a} $0
+          of
+            (Case.Fork#1 $c0 : Case.Tree (Maybe.Maybe (Array.Array a))) ->
+              {String.String} let
+                $n8 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n6 : String.String =
+                        {String.String} app
+                          {(Case.Tree (Maybe.Maybe (Array.Array a)) -> String.String)} witapp
+                            {(Case.Tree (Maybe.Maybe (Array.Array a)) -> String.String)} Case.$i$Inspect$Tree$inspect
+                            {{ inspect : (Maybe.Maybe (Array.Array a) -> String.String), inspectAnnotation : (Inspect.Proxy (Maybe.Maybe (Array.Array a)) -> Maybe.Maybe String.String) }} witapp
+                              {{ inspect : (Maybe.Maybe (Array.Array a) -> String.String), inspectAnnotation : (Inspect.Proxy (Maybe.Maybe (Array.Array a)) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Maybe
+                              {{ inspect : (Array.Array a -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array a) -> Maybe.Maybe String.String) }} witapp
+                                {{ inspect : (Array.Array a -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array a) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array
+                                {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w10
+                          {Case.Tree (Maybe.Maybe (Array.Array a))} $c0
+                    in
+                      {String.String} let
+                        $m2 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n6
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m2
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n7 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n6
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n7
+                          Basics.False#1 ->
+                            {String.String} $n6
+
+              in
+                {String.String} let
+                  $n9 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n8
+                in
+                  {String.String} let
+                    $m3 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n9
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m3
+                    of
+                      Basics.True#0 ->
+                        {String.String} "Fork"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n10 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n8
+                          $n11 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n10
+                        in
+                          {String.String} prim str_append
+                            {String.String} "Fork"
+                            {String.String} $n11
+
+
+
+
+$i$Inspect$Tree$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String)
+$i$Inspect$Tree$inspectAnnotation =
+  {(Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String)} \wit $w11 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) } ->
+    {(Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String)} \$0 : Inspect.Proxy (Case.Tree a) ->
+      {Maybe.Maybe String.String} Maybe.Nothing#1
+
+$i$Inspect$Tree : forall a. (Inspect.Inspect a) => { inspect : (Case.Tree a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String) }
+$i$Inspect$Tree =
+  {{ inspect : (Case.Tree a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String) }} \wit $w0 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) } ->
+    {{ inspect : (Case.Tree a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String) }} record
+      .inspect =
+        {(Case.Tree a -> String.String)} witapp
+          {(Case.Tree a -> String.String)} Case.$i$Inspect$Tree$inspect
+          {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w0
+      .inspectAnnotation =
+        {(Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String)} witapp
+          {(Inspect.Proxy (Case.Tree a) -> Maybe.Maybe String.String)} Case.$i$Inspect$Tree$inspectAnnotation
+          {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w0
+
+$i$Inspect$Two$inspect : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (Case.Two a b -> String.String)
+$i$Inspect$Two$inspect =
+  {(Case.Two a b -> String.String)} \wit $w12 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }, $w13 : { inspect : (b -> String.String), inspectAnnotation : (Inspect.Proxy b -> Maybe.Maybe String.String) } ->
+    {(Case.Two a b -> String.String)} \$0 : Case.Two a b ->
+      {String.String} case
+        {Case.Two a b} $0
+      of
+        (Case.End#0 _) ->
+          {String.String} case
+            {Case.Two a b} $0
+          of
+            (Case.End#0 $c0 : { leaf : a, tag : b }) ->
+              {String.String} let
+                $n2 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n0 : String.String =
+                        {String.String} app
+                          {(Array.Array { name : String.String, value : String.String } -> String.String)} Inspect.record
+                          {Array.Array { name : String.String, value : String.String }} array
+                            {{ name : String.String, value : String.String }} record
+                              .name =
+                                {String.String} "leaf"
+                              .value =
+                                {String.String} app
+                                  {(a -> String.String)} access .inspect
+                                    {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w12
+                                  {a} access .leaf
+                                    {{ leaf : a, tag : b }} $c0
+                            {{ name : String.String, value : String.String }} record
+                              .name =
+                                {String.String} "tag"
+                              .value =
+                                {String.String} app
+                                  {(b -> String.String)} access .inspect
+                                    {{ inspect : (b -> String.String), inspectAnnotation : (Inspect.Proxy b -> Maybe.Maybe String.String) }} $w13
+                                  {b} access .tag
+                                    {{ leaf : a, tag : b }} $c0
+                    in
+                      {String.String} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n0
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n1 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n0
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n1
+                          Basics.False#1 ->
+                            {String.String} $n0
+
+              in
+                {String.String} let
+                  $n3 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n2
+                in
+                  {String.String} let
+                    $m1 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n3
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m1
+                    of
+                      Basics.True#0 ->
+                        {String.String} "End"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n4 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n2
+                          $n5 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n4
+                        in
+                          {String.String} prim str_append
+                            {String.String} "End"
+                            {String.String} $n5
+
+
+        (Case.More#1 _) ->
+          {String.String} case
+            {Case.Two a b} $0
+          of
+            (Case.More#1 $c0 : Case.Two (Array.Array a) b) ->
+              {String.String} let
+                $n8 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n6 : String.String =
+                        {String.String} app
+                          {(Case.Two (Array.Array a) b -> String.String)} witapp
+                            {(Case.Two (Array.Array a) b -> String.String)} Case.$i$Inspect$Two$inspect
+                            {{ inspect : (Array.Array a -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array a) -> Maybe.Maybe String.String) }} witapp
+                              {{ inspect : (Array.Array a -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array a) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array
+                              {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w12
+                            {{ inspect : (b -> String.String), inspectAnnotation : (Inspect.Proxy b -> Maybe.Maybe String.String) }} $w13
+                          {Case.Two (Array.Array a) b} $c0
+                    in
+                      {String.String} let
+                        $m2 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n6
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m2
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n7 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n6
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n7
+                          Basics.False#1 ->
+                            {String.String} $n6
+
+              in
+                {String.String} let
+                  $n9 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n8
+                in
+                  {String.String} let
+                    $m3 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n9
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m3
+                    of
+                      Basics.True#0 ->
+                        {String.String} "More"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n10 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n8
+                          $n11 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n10
+                        in
+                          {String.String} prim str_append
+                            {String.String} "More"
+                            {String.String} $n11
+
+
+
+
+$i$Inspect$Two$inspect$kPI4 : (Case.Two Basics.$P Basics.$I4 -> String.String)
+$i$Inspect$Two$inspect$kPI4 =
+  {(Case.Two Basics.$P Basics.$I4 -> String.String)} \wit $w12 : { inspect : (Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$P -> Maybe.Maybe String.String) }, $w13 : { inspect : (Basics.$I4 -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$I4 -> Maybe.Maybe String.String) } ->
+    {(Case.Two Basics.$P Basics.$I4 -> String.String)} \$0 : Case.Two Basics.$P Basics.$I4 ->
+      {String.String} case
+        {Case.Two Basics.$P Basics.$I4} $0
+      of
+        (Case.End#0 _) ->
+          {String.String} case
+            {Case.Two Basics.$P Basics.$I4} $0
+          of
+            (Case.End#0 $c0 : { leaf : Basics.$P, tag : Basics.$I4 }) ->
+              {String.String} let
+                $n2 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n0 : String.String =
+                        {String.String} app
+                          {(Array.Array { name : String.String, value : String.String } -> String.String)} Inspect.record
+                          {Array.Array { name : String.String, value : String.String }} array
+                            {{ name : String.String, value : String.String }} record
+                              .name =
+                                {String.String} "leaf"
+                              .value =
+                                {String.String} app
+                                  {(Basics.$P -> String.String)} access .inspect
+                                    {{ inspect : (Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$P -> Maybe.Maybe String.String) }} $w12
+                                  {Basics.$P} access .leaf
+                                    {{ leaf : Basics.$P, tag : Basics.$I4 }} $c0
+                            {{ name : String.String, value : String.String }} record
+                              .name =
+                                {String.String} "tag"
+                              .value =
+                                {String.String} app
+                                  {(Basics.$I4 -> String.String)} access .inspect
+                                    {{ inspect : (Basics.$I4 -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$I4 -> Maybe.Maybe String.String) }} $w13
+                                  {Basics.$I4} access .tag
+                                    {{ leaf : Basics.$P, tag : Basics.$I4 }} $c0
+                    in
+                      {String.String} let
+                        $m0 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n0
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m0
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n1 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n0
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n1
+                          Basics.False#1 ->
+                            {String.String} $n0
+
+              in
+                {String.String} let
+                  $n3 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n2
+                in
+                  {String.String} let
+                    $m1 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n3
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m1
+                    of
+                      Basics.True#0 ->
+                        {String.String} "End"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n4 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n2
+                          $n5 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n4
+                        in
+                          {String.String} prim str_append
+                            {String.String} "End"
+                            {String.String} $n5
+
+
+        (Case.More#1 _) ->
+          {String.String} case
+            {Case.Two Basics.$P Basics.$I4} $0
+          of
+            (Case.More#1 $c0 : Case.Two (Array.Array Basics.$P) Basics.$I4) ->
+              {String.String} let
+                $n8 : Array.Array String.String =
+                  {Array.Array String.String} array
+                    {String.String} let
+                      $n6 : String.String =
+                        {String.String} app
+                          {(Case.Two (Array.Array Basics.$P) Basics.$I4 -> String.String)} witapp
+                            {(Case.Two (Array.Array Basics.$P) Basics.$I4 -> String.String)} Case.$i$Inspect$Two$inspect$kPI4
+                            {{ inspect : (Array.Array Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Basics.$P) -> Maybe.Maybe String.String) }} witapp
+                              {{ inspect : (Array.Array Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Basics.$P) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array$kP
+                              {{ inspect : (Basics.$P -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$P -> Maybe.Maybe String.String) }} $w12
+                            {{ inspect : (Basics.$I4 -> String.String), inspectAnnotation : (Inspect.Proxy Basics.$I4 -> Maybe.Maybe String.String) }} $w13
+                          {Case.Two (Array.Array Basics.$P) Basics.$I4} $c0
+                    in
+                      {String.String} let
+                        $m2 : Basics.Bool =
+                          {Basics.Bool} app
+                            {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                            {Basics.Int} 0i32
+                            {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                            {String.String} $n6
+                      in
+                        {String.String} case
+                          {Basics.Bool} $m2
+                        of
+                          Basics.True#0 ->
+                            {String.String} let
+                              $n7 : String.String =
+                                {String.String} prim str_append
+                                  {String.String} $n6
+                                  {String.String} ")"
+                            in
+                              {String.String} prim str_append
+                                {String.String} "("
+                                {String.String} $n7
+                          Basics.False#1 ->
+                            {String.String} $n6
+
+              in
+                {String.String} let
+                  $n9 : Basics.Int =
+                    {Basics.Int} prim arr_length
+                      {Array.Array String.String} $n8
+                in
+                  {String.String} let
+                    $m3 : Basics.Bool =
+                      {Basics.Bool} prim i32_eq
+                        {Basics.Int} $n9
+                        {Basics.Int} 0i32
+                  in
+                    {String.String} case
+                      {Basics.Bool} $m3
+                    of
+                      Basics.True#0 ->
+                        {String.String} "More"
+                      Basics.False#1 ->
+                        {String.String} let
+                          $n10 : String.String =
+                            {String.String} app
+                              {(String.String, Array.Array String.String -> String.String)} String.join
+                              {String.String} " "
+                              {Array.Array String.String} $n8
+                          $n11 : String.String =
+                            {String.String} prim str_append
+                              {String.String} " "
+                              {String.String} $n10
+                        in
+                          {String.String} prim str_append
+                            {String.String} "More"
+                            {String.String} $n11
+
+
+
+
+$i$Inspect$Two$inspect$s6844ed80 : (Case.Two Basics.Int Case.Colour -> String.String)
+$i$Inspect$Two$inspect$s6844ed80 =
+  {(Case.Two Basics.Int Case.Colour -> String.String)} \$0 : Case.Two Basics.Int Case.Colour ->
+    {String.String} case
+      {Case.Two Basics.Int Case.Colour} $0
+    of
+      (Case.End#0 _) ->
+        {String.String} case
+          {Case.Two Basics.Int Case.Colour} $0
+        of
+          (Case.End#0 $c0 : { leaf : Basics.Int, tag : Case.Colour }) ->
+            {String.String} let
+              $n4 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n2 : String.String =
+                      {String.String} app
+                        {(Array.Array { name : String.String, value : String.String } -> String.String)} Inspect.record
+                        {Array.Array { name : String.String, value : String.String }} array
+                          {{ name : String.String, value : String.String }} record
+                            .name =
+                              {String.String} "leaf"
+                            .value =
+                              {String.String} let
+                                $n0 : Basics.Int =
+                                  {Basics.Int} access .leaf
+                                    {{ leaf : Basics.Int, tag : Case.Colour }} $c0
+                              in
+                                {String.String} let
+                                  $m0 : Basics.Bool =
+                                    {Basics.Bool} prim i32_lt
+                                      {Basics.Int} $n0
+                                      {Basics.Int} 0i32
+                                in
+                                  {String.String} case
+                                    {Basics.Bool} $m0
+                                  of
+                                    Basics.True#0 ->
+                                      {String.String} let
+                                        $n1 : String.String =
+                                          {String.String} app
+                                            {(Basics.Int -> String.String)} String.intDigits
+                                            {Basics.Int} $n0
+                                      in
+                                        {String.String} prim str_append
+                                          {String.String} "-"
+                                          {String.String} $n1
+                                    Basics.False#1 ->
+                                      {String.String} app
+                                        {(Basics.Int -> String.String)} String.intDigits
+                                        {Basics.Int} prim i32_neg
+                                          {Basics.Int} $n0
+
+                          {{ name : String.String, value : String.String }} record
+                            .name =
+                              {String.String} "tag"
+                            .value =
+                              {String.String} app
+                                {(Case.Colour -> String.String)} Case.$i$Inspect$Colour$inspect
+                                {Case.Colour} access .tag
+                                  {{ leaf : Basics.Int, tag : Case.Colour }} $c0
+                  in
+                    {String.String} let
+                      $m1 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n2
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m1
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n3 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n2
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n3
+                        Basics.False#1 ->
+                          {String.String} $n2
+
+            in
+              {String.String} let
+                $n5 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n4
+              in
+                {String.String} let
+                  $m2 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n5
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m2
+                  of
+                    Basics.True#0 ->
+                      {String.String} "End"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n6 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n4
+                        $n7 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n6
+                      in
+                        {String.String} prim str_append
+                          {String.String} "End"
+                          {String.String} $n7
+
+
+      (Case.More#1 _) ->
+        {String.String} case
+          {Case.Two Basics.Int Case.Colour} $0
+        of
+          (Case.More#1 $c0 : Case.Two (Array.Array Basics.Int) Case.Colour) ->
+            {String.String} let
+              $n10 : Array.Array String.String =
+                {Array.Array String.String} array
+                  {String.String} let
+                    $n8 : String.String =
+                      {String.String} app
+                        {(Case.Two (Array.Array Basics.Int) Case.Colour -> String.String)} witapp
+                          {(Case.Two (Array.Array Basics.Int) Case.Colour -> String.String)} Case.$i$Inspect$Two$inspect$kPI4
+                          {{ inspect : (Array.Array Basics.Int -> String.String), inspectAnnotation : (Inspect.Proxy (Array.Array Basics.Int) -> Maybe.Maybe String.String) }} Inspect.$i$Inspect$Array$sa5f883c4
+                          {{ inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }} Case.$i$Inspect$Colour
+                        {Case.Two (Array.Array Basics.Int) Case.Colour} $c0
+                  in
+                    {String.String} let
+                      $m3 : Basics.Bool =
+                        {Basics.Bool} app
+                          {(Basics.Int, Maybe.Maybe Char.Char, String.String -> Basics.Bool)} Inspect.hasTopLevelSpace
+                          {Basics.Int} 0i32
+                          {Maybe.Maybe Char.Char} Maybe.Nothing#1
+                          {String.String} $n8
+                    in
+                      {String.String} case
+                        {Basics.Bool} $m3
+                      of
+                        Basics.True#0 ->
+                          {String.String} let
+                            $n9 : String.String =
+                              {String.String} prim str_append
+                                {String.String} $n8
+                                {String.String} ")"
+                          in
+                            {String.String} prim str_append
+                              {String.String} "("
+                              {String.String} $n9
+                        Basics.False#1 ->
+                          {String.String} $n8
+
+            in
+              {String.String} let
+                $n11 : Basics.Int =
+                  {Basics.Int} prim arr_length
+                    {Array.Array String.String} $n10
+              in
+                {String.String} let
+                  $m4 : Basics.Bool =
+                    {Basics.Bool} prim i32_eq
+                      {Basics.Int} $n11
+                      {Basics.Int} 0i32
+                in
+                  {String.String} case
+                    {Basics.Bool} $m4
+                  of
+                    Basics.True#0 ->
+                      {String.String} "More"
+                    Basics.False#1 ->
+                      {String.String} let
+                        $n12 : String.String =
+                          {String.String} app
+                            {(String.String, Array.Array String.String -> String.String)} String.join
+                            {String.String} " "
+                            {Array.Array String.String} $n10
+                        $n13 : String.String =
+                          {String.String} prim str_append
+                            {String.String} " "
+                            {String.String} $n12
+                      in
+                        {String.String} prim str_append
+                          {String.String} "More"
+                          {String.String} $n13
+
+
+
+
+$i$Inspect$Two$inspectAnnotation : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String)
+$i$Inspect$Two$inspectAnnotation =
+  {(Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String)} \wit $w14 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }, $w15 : { inspect : (b -> String.String), inspectAnnotation : (Inspect.Proxy b -> Maybe.Maybe String.String) } ->
+    {(Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String)} \$0 : Inspect.Proxy (Case.Two a b) ->
+      {Maybe.Maybe String.String} Maybe.Nothing#1
+
+$i$Inspect$Two : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => { inspect : (Case.Two a b -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String) }
+$i$Inspect$Two =
+  {{ inspect : (Case.Two a b -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String) }} \wit $w0 : { inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }, $w1 : { inspect : (b -> String.String), inspectAnnotation : (Inspect.Proxy b -> Maybe.Maybe String.String) } ->
+    {{ inspect : (Case.Two a b -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String) }} record
+      .inspect =
+        {(Case.Two a b -> String.String)} witapp
+          {(Case.Two a b -> String.String)} Case.$i$Inspect$Two$inspect
+          {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w0
+          {{ inspect : (b -> String.String), inspectAnnotation : (Inspect.Proxy b -> Maybe.Maybe String.String) }} $w1
+      .inspectAnnotation =
+        {(Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String)} witapp
+          {(Inspect.Proxy (Case.Two a b) -> Maybe.Maybe String.String)} Case.$i$Inspect$Two$inspectAnnotation
+          {{ inspect : (a -> String.String), inspectAnnotation : (Inspect.Proxy a -> Maybe.Maybe String.String) }} $w0
+          {{ inspect : (b -> String.String), inspectAnnotation : (Inspect.Proxy b -> Maybe.Maybe String.String) }} $w1
+
+$i$Ord$Colour$compare : (Case.Colour, Case.Colour -> Basics.Order)
+$i$Ord$Colour$compare =
+  {(Case.Colour, Case.Colour -> Basics.Order)} \$0 : Case.Colour, $1 : Case.Colour ->
+    {Basics.Order} case
+      {Case.Colour} $0
+    of
+      Case.Red#0 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Red#0 ->
+            {Basics.Order} Basics.EQ#1
+          _ ->
+            {Basics.Order} Basics.LT#0
+
+      Case.Green#1 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Green#1 ->
+            {Basics.Order} Basics.EQ#1
+          Case.Red#0 ->
+            {Basics.Order} Basics.GT#2
+          _ ->
+            {Basics.Order} Basics.LT#0
+
+      Case.Blue#2 ->
+        {Basics.Order} case
+          {Case.Colour} $1
+        of
+          Case.Blue#2 ->
+            {Basics.Order} Basics.EQ#1
+          Case.Red#0 ->
+            {Basics.Order} Basics.GT#2
+          Case.Green#1 ->
+            {Basics.Order} Basics.GT#2
+
+
+
+$i$Ord$Colour : { compare : (Case.Colour, Case.Colour -> Basics.Order) }
+$i$Ord$Colour =
+  {{ compare : (Case.Colour, Case.Colour -> Basics.Order) }} record
+    .compare =
+      {(Case.Colour, Case.Colour -> Basics.Order)} Case.$i$Ord$Colour$compare
+
+$i$Ord$Nest$compare : forall a. (Basics.Ord a) => (Case.Nest a, Case.Nest a -> Basics.Order)
+$i$Ord$Nest$compare =
+  {(Case.Nest a, Case.Nest a -> Basics.Order)} \wit $w4 : { compare : (a, a -> Basics.Order) } ->
+    {(Case.Nest a, Case.Nest a -> Basics.Order)} \$0 : Case.Nest a, $1 : Case.Nest a ->
+      {Basics.Order} case
+        {Case.Nest a} $0
+      of
+        (Case.Leaf#0 _) ->
+          {Basics.Order} case
+            {Case.Nest a} $0
+          of
+            (Case.Leaf#0 $l0 : a) ->
+              {Basics.Order} case
+                {Case.Nest a} $1
+              of
+                (Case.Leaf#0 _) ->
+                  {Basics.Order} case
+                    {Case.Nest a} $1
+                  of
+                    (Case.Leaf#0 $r0 : a) ->
+                      {Basics.Order} app
+                        {(a, a -> Basics.Order)} access .compare
+                          {{ compare : (a, a -> Basics.Order) }} $w4
+                        {a} $l0
+                        {a} $r0
+
+                _ ->
+                  {Basics.Order} Basics.LT#0
+
+
+        (Case.Deeper#1 _) ->
+          {Basics.Order} case
+            {Case.Nest a} $0
+          of
+            (Case.Deeper#1 $l0 : Case.Nest (Array.Array a)) ->
+              {Basics.Order} case
+                {Case.Nest a} $1
+              of
+                (Case.Deeper#1 _) ->
+                  {Basics.Order} case
+                    {Case.Nest a} $1
+                  of
+                    (Case.Deeper#1 $r0 : Case.Nest (Array.Array a)) ->
+                      {Basics.Order} app
+                        {(Case.Nest (Array.Array a), Case.Nest (Array.Array a) -> Basics.Order)} witapp
+                          {(Case.Nest (Array.Array a), Case.Nest (Array.Array a) -> Basics.Order)} Case.$i$Ord$Nest$compare
+                          {{ compare : (Array.Array a, Array.Array a -> Basics.Order) }} witapp
+                            {{ compare : (Array.Array a, Array.Array a -> Basics.Order) }} Array.$i$Ord$Array
+                            {{ compare : (a, a -> Basics.Order) }} $w4
+                        {Case.Nest (Array.Array a)} $l0
+                        {Case.Nest (Array.Array a)} $r0
+
+                (Case.Leaf#0 _) ->
+                  {Basics.Order} Basics.GT#2
+
+
+
+
+$i$Ord$Nest : forall a. (Basics.Ord a) => { compare : (Case.Nest a, Case.Nest a -> Basics.Order) }
+$i$Ord$Nest =
+  {{ compare : (Case.Nest a, Case.Nest a -> Basics.Order) }} \wit $w0 : { compare : (a, a -> Basics.Order) } ->
+    {{ compare : (Case.Nest a, Case.Nest a -> Basics.Order) }} record
+      .compare =
+        {(Case.Nest a, Case.Nest a -> Basics.Order)} witapp
+          {(Case.Nest a, Case.Nest a -> Basics.Order)} Case.$i$Ord$Nest$compare
+          {{ compare : (a, a -> Basics.Order) }} $w0
+
+$i$Ord$Nest$compare$kP : (Case.Nest Basics.$P, Case.Nest Basics.$P -> Basics.Order)
+$i$Ord$Nest$compare$kP =
+  {(Case.Nest Basics.$P, Case.Nest Basics.$P -> Basics.Order)} \wit $w4 : { compare : (Basics.$P, Basics.$P -> Basics.Order) } ->
+    {(Case.Nest Basics.$P, Case.Nest Basics.$P -> Basics.Order)} \$0 : Case.Nest Basics.$P, $1 : Case.Nest Basics.$P ->
+      {Basics.Order} case
+        {Case.Nest Basics.$P} $0
+      of
+        (Case.Leaf#0 _) ->
+          {Basics.Order} case
+            {Case.Nest Basics.$P} $0
+          of
+            (Case.Leaf#0 $l0 : Basics.$P) ->
+              {Basics.Order} case
+                {Case.Nest Basics.$P} $1
+              of
+                (Case.Leaf#0 _) ->
+                  {Basics.Order} case
+                    {Case.Nest Basics.$P} $1
+                  of
+                    (Case.Leaf#0 $r0 : Basics.$P) ->
+                      {Basics.Order} app
+                        {(Basics.$P, Basics.$P -> Basics.Order)} access .compare
+                          {{ compare : (Basics.$P, Basics.$P -> Basics.Order) }} $w4
+                        {Basics.$P} $l0
+                        {Basics.$P} $r0
+
+                _ ->
+                  {Basics.Order} Basics.LT#0
+
+
+        (Case.Deeper#1 _) ->
+          {Basics.Order} case
+            {Case.Nest Basics.$P} $0
+          of
+            (Case.Deeper#1 $l0 : Case.Nest (Array.Array Basics.$P)) ->
+              {Basics.Order} case
+                {Case.Nest Basics.$P} $1
+              of
+                (Case.Deeper#1 _) ->
+                  {Basics.Order} case
+                    {Case.Nest Basics.$P} $1
+                  of
+                    (Case.Deeper#1 $r0 : Case.Nest (Array.Array Basics.$P)) ->
+                      {Basics.Order} app
+                        {(Case.Nest (Array.Array Basics.$P), Case.Nest (Array.Array Basics.$P) -> Basics.Order)} witapp
+                          {(Case.Nest (Array.Array Basics.$P), Case.Nest (Array.Array Basics.$P) -> Basics.Order)} Case.$i$Ord$Nest$compare$kP
+                          {{ compare : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Order) }} witapp
+                            {{ compare : (Array.Array Basics.$P, Array.Array Basics.$P -> Basics.Order) }} Array.$i$Ord$Array$kP
+                            {{ compare : (Basics.$P, Basics.$P -> Basics.Order) }} $w4
+                        {Case.Nest (Array.Array Basics.$P)} $l0
+                        {Case.Nest (Array.Array Basics.$P)} $r0
+
+                (Case.Leaf#0 _) ->
+                  {Basics.Order} Basics.GT#2
+
+
+
+
+$i$Ord$Nest$compare$s43a90b8c : (Case.Nest Basics.Int, Case.Nest Basics.Int -> Basics.Order)
+$i$Ord$Nest$compare$s43a90b8c =
+  {(Case.Nest Basics.Int, Case.Nest Basics.Int -> Basics.Order)} \$0 : Case.Nest Basics.Int, $1 : Case.Nest Basics.Int ->
+    {Basics.Order} case
+      {Case.Nest Basics.Int} $0
+    of
+      (Case.Leaf#0 _) ->
+        {Basics.Order} case
+          {Case.Nest Basics.Int} $0
+        of
+          (Case.Leaf#0 $l0 : Basics.Int) ->
+            {Basics.Order} case
+              {Case.Nest Basics.Int} $1
+            of
+              (Case.Leaf#0 _) ->
+                {Basics.Order} case
+                  {Case.Nest Basics.Int} $1
+                of
+                  (Case.Leaf#0 $r0 : Basics.Int) ->
+                    {Basics.Order} let
+                      $m1 : Basics.Bool =
+                        {Basics.Bool} prim i32_lt
+                          {Basics.Int} $l0
+                          {Basics.Int} $r0
+                    in
+                      {Basics.Order} case
+                        {Basics.Bool} $m1
+                      of
+                        Basics.True#0 ->
+                          {Basics.Order} Basics.LT#0
+                        Basics.False#1 ->
+                          {Basics.Order} let
+                            $m0 : Basics.Bool =
+                              {Basics.Bool} prim i32_lt
+                                {Basics.Int} $r0
+                                {Basics.Int} $l0
+                          in
+                            {Basics.Order} case
+                              {Basics.Bool} $m0
+                            of
+                              Basics.True#0 ->
+                                {Basics.Order} Basics.GT#2
+                              Basics.False#1 ->
+                                {Basics.Order} Basics.EQ#1
+
+
+
+              _ ->
+                {Basics.Order} Basics.LT#0
+
+
+      (Case.Deeper#1 _) ->
+        {Basics.Order} case
+          {Case.Nest Basics.Int} $0
+        of
+          (Case.Deeper#1 $l0 : Case.Nest (Array.Array Basics.Int)) ->
+            {Basics.Order} case
+              {Case.Nest Basics.Int} $1
+            of
+              (Case.Deeper#1 _) ->
+                {Basics.Order} case
+                  {Case.Nest Basics.Int} $1
+                of
+                  (Case.Deeper#1 $r0 : Case.Nest (Array.Array Basics.Int)) ->
+                    {Basics.Order} app
+                      {(Case.Nest (Array.Array Basics.Int), Case.Nest (Array.Array Basics.Int) -> Basics.Order)} witapp
+                        {(Case.Nest (Array.Array Basics.Int), Case.Nest (Array.Array Basics.Int) -> Basics.Order)} Case.$i$Ord$Nest$compare$kP
+                        {{ compare : (Array.Array Basics.Int, Array.Array Basics.Int -> Basics.Order) }} Array.$i$Ord$Array$sc50c3a3d
+                      {Case.Nest (Array.Array Basics.Int)} $l0
+                      {Case.Nest (Array.Array Basics.Int)} $r0
+
+              (Case.Leaf#0 _) ->
+                {Basics.Order} Basics.GT#2
+
+
+
+
+$i$Ord$Nest$compare$sa55e06a1 : (Case.Nest Basics.Float, Case.Nest Basics.Float -> Basics.Order)
+$i$Ord$Nest$compare$sa55e06a1 =
+  {(Case.Nest Basics.Float, Case.Nest Basics.Float -> Basics.Order)} \$0 : Case.Nest Basics.Float, $1 : Case.Nest Basics.Float ->
+    {Basics.Order} case
+      {Case.Nest Basics.Float} $0
+    of
+      (Case.Leaf#0 _) ->
+        {Basics.Order} case
+          {Case.Nest Basics.Float} $0
+        of
+          (Case.Leaf#0 $l0 : Basics.Float) ->
+            {Basics.Order} case
+              {Case.Nest Basics.Float} $1
+            of
+              (Case.Leaf#0 _) ->
+                {Basics.Order} case
+                  {Case.Nest Basics.Float} $1
+                of
+                  (Case.Leaf#0 $r0 : Basics.Float) ->
+                    {Basics.Order} let
+                      $m4 : Basics.Bool =
+                        {Basics.Bool} prim f64_isnan
+                          {Basics.Float} $l0
+                    in
+                      {Basics.Order} case
+                        {Basics.Bool} $m4
+                      of
+                        Basics.True#0 ->
+                          {Basics.Order} let
+                            $m0 : Basics.Bool =
+                              {Basics.Bool} prim f64_isnan
+                                {Basics.Float} $r0
+                          in
+                            {Basics.Order} case
+                              {Basics.Bool} $m0
+                            of
+                              Basics.True#0 ->
+                                {Basics.Order} Basics.EQ#1
+                              Basics.False#1 ->
+                                {Basics.Order} Basics.GT#2
+
+                        Basics.False#1 ->
+                          {Basics.Order} let
+                            $m3 : Basics.Bool =
+                              {Basics.Bool} prim f64_isnan
+                                {Basics.Float} $r0
+                          in
+                            {Basics.Order} case
+                              {Basics.Bool} $m3
+                            of
+                              Basics.True#0 ->
+                                {Basics.Order} Basics.LT#0
+                              Basics.False#1 ->
+                                {Basics.Order} let
+                                  $m2 : Basics.Bool =
+                                    {Basics.Bool} prim f64_lt
+                                      {Basics.Float} $l0
+                                      {Basics.Float} $r0
+                                in
+                                  {Basics.Order} case
+                                    {Basics.Bool} $m2
+                                  of
+                                    Basics.True#0 ->
+                                      {Basics.Order} Basics.LT#0
+                                    Basics.False#1 ->
+                                      {Basics.Order} let
+                                        $m1 : Basics.Bool =
+                                          {Basics.Bool} prim f64_lt
+                                            {Basics.Float} $r0
+                                            {Basics.Float} $l0
+                                      in
+                                        {Basics.Order} case
+                                          {Basics.Bool} $m1
+                                        of
+                                          Basics.True#0 ->
+                                            {Basics.Order} Basics.GT#2
+                                          Basics.False#1 ->
+                                            {Basics.Order} Basics.EQ#1
+
+
+
+
+
+              _ ->
+                {Basics.Order} Basics.LT#0
+
+
+      (Case.Deeper#1 _) ->
+        {Basics.Order} case
+          {Case.Nest Basics.Float} $0
+        of
+          (Case.Deeper#1 $l0 : Case.Nest (Array.Array Basics.Float)) ->
+            {Basics.Order} case
+              {Case.Nest Basics.Float} $1
+            of
+              (Case.Deeper#1 _) ->
+                {Basics.Order} case
+                  {Case.Nest Basics.Float} $1
+                of
+                  (Case.Deeper#1 $r0 : Case.Nest (Array.Array Basics.Float)) ->
+                    {Basics.Order} app
+                      {(Case.Nest (Array.Array Basics.Float), Case.Nest (Array.Array Basics.Float) -> Basics.Order)} witapp
+                        {(Case.Nest (Array.Array Basics.Float), Case.Nest (Array.Array Basics.Float) -> Basics.Order)} Case.$i$Ord$Nest$compare$kP
+                        {{ compare : (Array.Array Basics.Float, Array.Array Basics.Float -> Basics.Order) }} Array.$i$Ord$Array$s56b43664
+                      {Case.Nest (Array.Array Basics.Float)} $l0
+                      {Case.Nest (Array.Array Basics.Float)} $r0
+
+              (Case.Leaf#0 _) ->
+                {Basics.Order} Basics.GT#2
+
+
+
+
+$i$Ord$Nest$compare$sc576d658 : (Case.Nest Case.Colour, Case.Nest Case.Colour -> Basics.Order)
+$i$Ord$Nest$compare$sc576d658 =
+  {(Case.Nest Case.Colour, Case.Nest Case.Colour -> Basics.Order)} \$0 : Case.Nest Case.Colour, $1 : Case.Nest Case.Colour ->
+    {Basics.Order} case
+      {Case.Nest Case.Colour} $0
+    of
+      (Case.Leaf#0 _) ->
+        {Basics.Order} case
+          {Case.Nest Case.Colour} $0
+        of
+          (Case.Leaf#0 $l0 : Case.Colour) ->
+            {Basics.Order} case
+              {Case.Nest Case.Colour} $1
+            of
+              (Case.Leaf#0 _) ->
+                {Basics.Order} case
+                  {Case.Nest Case.Colour} $1
+                of
+                  (Case.Leaf#0 $r0 : Case.Colour) ->
+                    {Basics.Order} case
+                      {Case.Colour} $l0
+                    of
+                      Case.Red#0 ->
+                        {Basics.Order} case
+                          {Case.Colour} $r0
+                        of
+                          Case.Red#0 ->
+                            {Basics.Order} Basics.EQ#1
+                          _ ->
+                            {Basics.Order} Basics.LT#0
+
+                      Case.Green#1 ->
+                        {Basics.Order} case
+                          {Case.Colour} $r0
+                        of
+                          Case.Green#1 ->
+                            {Basics.Order} Basics.EQ#1
+                          Case.Red#0 ->
+                            {Basics.Order} Basics.GT#2
+                          _ ->
+                            {Basics.Order} Basics.LT#0
+
+                      Case.Blue#2 ->
+                        {Basics.Order} case
+                          {Case.Colour} $r0
+                        of
+                          Case.Blue#2 ->
+                            {Basics.Order} Basics.EQ#1
+                          Case.Red#0 ->
+                            {Basics.Order} Basics.GT#2
+                          Case.Green#1 ->
+                            {Basics.Order} Basics.GT#2
+
+
+
+              _ ->
+                {Basics.Order} Basics.LT#0
+
+
+      (Case.Deeper#1 _) ->
+        {Basics.Order} case
+          {Case.Nest Case.Colour} $0
+        of
+          (Case.Deeper#1 $l0 : Case.Nest (Array.Array Case.Colour)) ->
+            {Basics.Order} case
+              {Case.Nest Case.Colour} $1
+            of
+              (Case.Deeper#1 _) ->
+                {Basics.Order} case
+                  {Case.Nest Case.Colour} $1
+                of
+                  (Case.Deeper#1 $r0 : Case.Nest (Array.Array Case.Colour)) ->
+                    {Basics.Order} app
+                      {(Case.Nest (Array.Array Case.Colour), Case.Nest (Array.Array Case.Colour) -> Basics.Order)} witapp
+                        {(Case.Nest (Array.Array Case.Colour), Case.Nest (Array.Array Case.Colour) -> Basics.Order)} Case.$i$Ord$Nest$compare$kP
+                        {{ compare : (Array.Array Case.Colour, Array.Array Case.Colour -> Basics.Order) }} Array.$i$Ord$Array$sf166d793
+                      {Case.Nest (Array.Array Case.Colour)} $l0
+                      {Case.Nest (Array.Array Case.Colour)} $r0
+
+              (Case.Leaf#0 _) ->
+                {Basics.Order} Basics.GT#2
+
+
+
+
+$i$Ord$Tree$compare : forall a. (Basics.Ord a) => (Case.Tree a, Case.Tree a -> Basics.Order)
+$i$Ord$Tree$compare =
+  {(Case.Tree a, Case.Tree a -> Basics.Order)} \wit $w5 : { compare : (a, a -> Basics.Order) } ->
+    {(Case.Tree a, Case.Tree a -> Basics.Order)} \$0 : Case.Tree a, $1 : Case.Tree a ->
+      {Basics.Order} case
+        {Case.Tree a} $0
+      of
+        (Case.Tip#0 _) ->
+          {Basics.Order} case
+            {Case.Tree a} $0
+          of
+            (Case.Tip#0 $l0 : a) ->
+              {Basics.Order} case
+                {Case.Tree a} $1
+              of
+                (Case.Tip#0 _) ->
+                  {Basics.Order} case
+                    {Case.Tree a} $1
+                  of
+                    (Case.Tip#0 $r0 : a) ->
+                      {Basics.Order} app
+                        {(a, a -> Basics.Order)} access .compare
+                          {{ compare : (a, a -> Basics.Order) }} $w5
+                        {a} $l0
+                        {a} $r0
+
+                _ ->
+                  {Basics.Order} Basics.LT#0
+
+
+        (Case.Fork#1 _) ->
+          {Basics.Order} case
+            {Case.Tree a} $0
+          of
+            (Case.Fork#1 $l0 : Case.Tree (Maybe.Maybe (Array.Array a))) ->
+              {Basics.Order} case
+                {Case.Tree a} $1
+              of
+                (Case.Fork#1 _) ->
+                  {Basics.Order} case
+                    {Case.Tree a} $1
+                  of
+                    (Case.Fork#1 $r0 : Case.Tree (Maybe.Maybe (Array.Array a))) ->
+                      {Basics.Order} app
+                        {(Case.Tree (Maybe.Maybe (Array.Array a)), Case.Tree (Maybe.Maybe (Array.Array a)) -> Basics.Order)} witapp
+                          {(Case.Tree (Maybe.Maybe (Array.Array a)), Case.Tree (Maybe.Maybe (Array.Array a)) -> Basics.Order)} Case.$i$Ord$Tree$compare
+                          {{ compare : (Maybe.Maybe (Array.Array a), Maybe.Maybe (Array.Array a) -> Basics.Order) }} witapp
+                            {{ compare : (Maybe.Maybe (Array.Array a), Maybe.Maybe (Array.Array a) -> Basics.Order) }} Maybe.$i$Ord$Maybe
+                            {{ compare : (Array.Array a, Array.Array a -> Basics.Order) }} witapp
+                              {{ compare : (Array.Array a, Array.Array a -> Basics.Order) }} Array.$i$Ord$Array
+                              {{ compare : (a, a -> Basics.Order) }} $w5
+                        {Case.Tree (Maybe.Maybe (Array.Array a))} $l0
+                        {Case.Tree (Maybe.Maybe (Array.Array a))} $r0
+
+                (Case.Tip#0 _) ->
+                  {Basics.Order} Basics.GT#2
+
+
+
+
+$i$Ord$Tree : forall a. (Basics.Ord a) => { compare : (Case.Tree a, Case.Tree a -> Basics.Order) }
+$i$Ord$Tree =
+  {{ compare : (Case.Tree a, Case.Tree a -> Basics.Order) }} \wit $w0 : { compare : (a, a -> Basics.Order) } ->
+    {{ compare : (Case.Tree a, Case.Tree a -> Basics.Order) }} record
+      .compare =
+        {(Case.Tree a, Case.Tree a -> Basics.Order)} witapp
+          {(Case.Tree a, Case.Tree a -> Basics.Order)} Case.$i$Ord$Tree$compare
+          {{ compare : (a, a -> Basics.Order) }} $w0
+
+$i$Ord$Two$compare : forall a b. (Basics.Ord a, Basics.Ord b) => (Case.Two a b, Case.Two a b -> Basics.Order)
+$i$Ord$Two$compare =
+  {(Case.Two a b, Case.Two a b -> Basics.Order)} \wit $w6 : { compare : (a, a -> Basics.Order) }, $w7 : { compare : (b, b -> Basics.Order) } ->
+    {(Case.Two a b, Case.Two a b -> Basics.Order)} \$0 : Case.Two a b, $1 : Case.Two a b ->
+      {Basics.Order} case
+        {Case.Two a b} $0
+      of
+        (Case.End#0 _) ->
+          {Basics.Order} case
+            {Case.Two a b} $0
+          of
+            (Case.End#0 $l0 : { leaf : a, tag : b }) ->
+              {Basics.Order} case
+                {Case.Two a b} $1
+              of
+                (Case.End#0 _) ->
+                  {Basics.Order} case
+                    {Case.Two a b} $1
+                  of
+                    (Case.End#0 $r0 : { leaf : a, tag : b }) ->
+                      {Basics.Order} let
+                        $m0 : Basics.Order =
+                          {Basics.Order} app
+                            {(a, a -> Basics.Order)} access .compare
+                              {{ compare : (a, a -> Basics.Order) }} $w6
+                            {a} access .leaf
+                              {{ leaf : a, tag : b }} $l0
+                            {a} access .leaf
+                              {{ leaf : a, tag : b }} $r0
+                      in
+                        {Basics.Order} case
+                          {Basics.Order} $m0
+                        of
+                          Basics.EQ#1 ->
+                            {Basics.Order} app
+                              {(b, b -> Basics.Order)} access .compare
+                                {{ compare : (b, b -> Basics.Order) }} $w7
+                              {b} access .tag
+                                {{ leaf : a, tag : b }} $l0
+                              {b} access .tag
+                                {{ leaf : a, tag : b }} $r0
+                          _ ->
+                            {Basics.Order} case
+                              {Basics.Order} $m0
+                            of
+                              $o : Basics.Order ->
+                                {Basics.Order} $o
+
+
+
+                _ ->
+                  {Basics.Order} Basics.LT#0
+
+
+        (Case.More#1 _) ->
+          {Basics.Order} case
+            {Case.Two a b} $0
+          of
+            (Case.More#1 $l0 : Case.Two (Array.Array a) b) ->
+              {Basics.Order} case
+                {Case.Two a b} $1
+              of
+                (Case.More#1 _) ->
+                  {Basics.Order} case
+                    {Case.Two a b} $1
+                  of
+                    (Case.More#1 $r0 : Case.Two (Array.Array a) b) ->
+                      {Basics.Order} app
+                        {(Case.Two (Array.Array a) b, Case.Two (Array.Array a) b -> Basics.Order)} witapp
+                          {(Case.Two (Array.Array a) b, Case.Two (Array.Array a) b -> Basics.Order)} Case.$i$Ord$Two$compare
+                          {{ compare : (Array.Array a, Array.Array a -> Basics.Order) }} witapp
+                            {{ compare : (Array.Array a, Array.Array a -> Basics.Order) }} Array.$i$Ord$Array
+                            {{ compare : (a, a -> Basics.Order) }} $w6
+                          {{ compare : (b, b -> Basics.Order) }} $w7
+                        {Case.Two (Array.Array a) b} $l0
+                        {Case.Two (Array.Array a) b} $r0
+
+                (Case.End#0 _) ->
+                  {Basics.Order} Basics.GT#2
+
+
+
+
+$i$Ord$Two : forall a b. (Basics.Ord a, Basics.Ord b) => { compare : (Case.Two a b, Case.Two a b -> Basics.Order) }
+$i$Ord$Two =
+  {{ compare : (Case.Two a b, Case.Two a b -> Basics.Order) }} \wit $w0 : { compare : (a, a -> Basics.Order) }, $w1 : { compare : (b, b -> Basics.Order) } ->
+    {{ compare : (Case.Two a b, Case.Two a b -> Basics.Order) }} record
+      .compare =
+        {(Case.Two a b, Case.Two a b -> Basics.Order)} witapp
+          {(Case.Two a b, Case.Two a b -> Basics.Order)} Case.$i$Ord$Two$compare
+          {{ compare : (a, a -> Basics.Order) }} $w0
+          {{ compare : (b, b -> Basics.Order) }} $w1
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  {Array.Array { name : String.String, value : String.String }} array
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "Int, two deep, same"
+      .value =
+        {String.String} let
+          $n0 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Nest Basics.Int, Case.Nest Basics.Int -> Basics.Bool)} Case.$i$Eq$Nest$eq$s91d8ad24
+              {Case.Nest Basics.Int} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Int)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Basics.Int))} Case.Leaf#0
+                    {Array.Array (Array.Array Basics.Int)} array
+                      {Array.Array Basics.Int} array
+                        {Basics.Int} 1i32
+              {Case.Nest Basics.Int} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Int)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Basics.Int))} Case.Leaf#0
+                    {Array.Array (Array.Array Basics.Int)} array
+                      {Array.Array Basics.Int} array
+                        {Basics.Int} 1i32
+        in
+          {String.String} case
+            {Basics.Bool} $n0
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "Int, two deep, differing"
+      .value =
+        {String.String} let
+          $n1 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Nest Basics.Int, Case.Nest Basics.Int -> Basics.Bool)} Case.$i$Eq$Nest$eq$s91d8ad24
+              {Case.Nest Basics.Int} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Int)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Basics.Int))} Case.Leaf#0
+                    {Array.Array (Array.Array Basics.Int)} array
+                      {Array.Array Basics.Int} array
+                        {Basics.Int} 1i32
+              {Case.Nest Basics.Int} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Int)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Basics.Int))} Case.Leaf#0
+                    {Array.Array (Array.Array Basics.Int)} array
+                      {Array.Array Basics.Int} array
+                        {Basics.Int} 2i32
+        in
+          {String.String} case
+            {Basics.Bool} $n1
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "Float, one deep, same"
+      .value =
+        {String.String} let
+          $n2 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Nest Basics.Float, Case.Nest Basics.Float -> Basics.Bool)} Case.$i$Eq$Nest$eq$s72768080
+              {Case.Nest Basics.Float} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Float)} Case.Leaf#0
+                  {Array.Array Basics.Float} array
+                    {Basics.Float} 1.5f64
+                    {Basics.Float} 2.5f64
+              {Case.Nest Basics.Float} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Float)} Case.Leaf#0
+                  {Array.Array Basics.Float} array
+                    {Basics.Float} 1.5f64
+                    {Basics.Float} 2.5f64
+        in
+          {String.String} case
+            {Basics.Bool} $n2
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "Float, one deep, differing"
+      .value =
+        {String.String} let
+          $n3 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Nest Basics.Float, Case.Nest Basics.Float -> Basics.Bool)} Case.$i$Eq$Nest$eq$s72768080
+              {Case.Nest Basics.Float} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Float)} Case.Leaf#0
+                  {Array.Array Basics.Float} array
+                    {Basics.Float} 1.5f64
+                    {Basics.Float} 2.5f64
+              {Case.Nest Basics.Float} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Float)} Case.Leaf#0
+                  {Array.Array Basics.Float} array
+                    {Basics.Float} 1.5f64
+                    {Basics.Float} 3.5f64
+        in
+          {String.String} case
+            {Basics.Bool} $n3
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "enum, two deep, same"
+      .value =
+        {String.String} let
+          $n4 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Nest Case.Colour, Case.Nest Case.Colour -> Basics.Bool)} Case.$i$Eq$Nest$eq$s529a48cc
+              {Case.Nest Case.Colour} Case.Deeper#1
+                {Case.Nest (Array.Array Case.Colour)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Case.Colour))} Case.Leaf#0
+                    {Array.Array (Array.Array Case.Colour)} array
+                      {Array.Array Case.Colour} array
+                        {Case.Colour} Case.Red#0
+                        {Case.Colour} Case.Blue#2
+              {Case.Nest Case.Colour} Case.Deeper#1
+                {Case.Nest (Array.Array Case.Colour)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Case.Colour))} Case.Leaf#0
+                    {Array.Array (Array.Array Case.Colour)} array
+                      {Array.Array Case.Colour} array
+                        {Case.Colour} Case.Red#0
+                        {Case.Colour} Case.Blue#2
+        in
+          {String.String} case
+            {Basics.Bool} $n4
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "enum, two deep, differing"
+      .value =
+        {String.String} let
+          $n5 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Nest Case.Colour, Case.Nest Case.Colour -> Basics.Bool)} Case.$i$Eq$Nest$eq$s529a48cc
+              {Case.Nest Case.Colour} Case.Deeper#1
+                {Case.Nest (Array.Array Case.Colour)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Case.Colour))} Case.Leaf#0
+                    {Array.Array (Array.Array Case.Colour)} array
+                      {Array.Array Case.Colour} array
+                        {Case.Colour} Case.Red#0
+                        {Case.Colour} Case.Blue#2
+              {Case.Nest Case.Colour} Case.Deeper#1
+                {Case.Nest (Array.Array Case.Colour)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Case.Colour))} Case.Leaf#0
+                    {Array.Array (Array.Array Case.Colour)} array
+                      {Array.Array Case.Colour} array
+                        {Case.Colour} Case.Red#0
+                        {Case.Colour} Case.Green#1
+        in
+          {String.String} case
+            {Basics.Bool} $n5
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "compare, Int, two deep"
+      .value =
+        {String.String} let
+          $n6 : Basics.Order =
+            {Basics.Order} app
+              {(Case.Nest Basics.Int, Case.Nest Basics.Int -> Basics.Order)} Case.$i$Ord$Nest$compare$s43a90b8c
+              {Case.Nest Basics.Int} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Int)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Basics.Int))} Case.Leaf#0
+                    {Array.Array (Array.Array Basics.Int)} array
+                      {Array.Array Basics.Int} array
+                        {Basics.Int} 1i32
+                        {Basics.Int} 2i32
+              {Case.Nest Basics.Int} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Int)} Case.Deeper#1
+                  {Case.Nest (Array.Array (Array.Array Basics.Int))} Case.Leaf#0
+                    {Array.Array (Array.Array Basics.Int)} array
+                      {Array.Array Basics.Int} array
+                        {Basics.Int} 1i32
+                        {Basics.Int} 3i32
+        in
+          {String.String} case
+            {Basics.Order} $n6
+          of
+            Basics.LT#0 ->
+              {String.String} "LT"
+            Basics.EQ#1 ->
+              {String.String} "EQ"
+            Basics.GT#2 ->
+              {String.String} "GT"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "compare, Float, Leaf against Deeper"
+      .value =
+        {String.String} let
+          $n7 : Basics.Order =
+            {Basics.Order} app
+              {(Case.Nest Basics.Float, Case.Nest Basics.Float -> Basics.Order)} Case.$i$Ord$Nest$compare$sa55e06a1
+              {Case.Nest Basics.Float} Case.Leaf#0
+                {Basics.Float} 9.5f64
+              {Case.Nest Basics.Float} Case.Deeper#1
+                {Case.Nest (Array.Array Basics.Float)} Case.Leaf#0
+                  {Array.Array Basics.Float} array
+                    {Basics.Float} 0.5f64
+        in
+          {String.String} case
+            {Basics.Order} $n7
+          of
+            Basics.LT#0 ->
+              {String.String} "LT"
+            Basics.EQ#1 ->
+              {String.String} "EQ"
+            Basics.GT#2 ->
+              {String.String} "GT"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "compare, enum, one deep"
+      .value =
+        {String.String} let
+          $n8 : Basics.Order =
+            {Basics.Order} app
+              {(Case.Nest Case.Colour, Case.Nest Case.Colour -> Basics.Order)} Case.$i$Ord$Nest$compare$sc576d658
+              {Case.Nest Case.Colour} Case.Deeper#1
+                {Case.Nest (Array.Array Case.Colour)} Case.Leaf#0
+                  {Array.Array Case.Colour} array
+                    {Case.Colour} Case.Blue#2
+              {Case.Nest Case.Colour} Case.Deeper#1
+                {Case.Nest (Array.Array Case.Colour)} Case.Leaf#0
+                  {Array.Array Case.Colour} array
+                    {Case.Colour} Case.Green#1
+        in
+          {String.String} case
+            {Basics.Order} $n8
+          of
+            Basics.LT#0 ->
+              {String.String} "LT"
+            Basics.EQ#1 ->
+              {String.String} "EQ"
+            Basics.GT#2 ->
+              {String.String} "GT"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "inspect, Int"
+      .value =
+        {String.String} app
+          {(Case.Nest Basics.Int -> String.String)} Case.$i$Inspect$Nest$inspect$s3c64eba0
+          {Case.Nest Basics.Int} Case.Deeper#1
+            {Case.Nest (Array.Array Basics.Int)} Case.Deeper#1
+              {Case.Nest (Array.Array (Array.Array Basics.Int))} Case.Leaf#0
+                {Array.Array (Array.Array Basics.Int)} array
+                  {Array.Array Basics.Int} array
+                    {Basics.Int} 1i32
+                    {Basics.Int} 2i32
+                  {Array.Array Basics.Int} array
+                    {Basics.Int} 3i32
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "inspect, Float"
+      .value =
+        {String.String} app
+          {(Case.Nest Basics.Float -> String.String)} Case.$i$Inspect$Nest$inspect$s704164ee
+          {Case.Nest Basics.Float} Case.Deeper#1
+            {Case.Nest (Array.Array Basics.Float)} Case.Leaf#0
+              {Array.Array Basics.Float} array
+                {Basics.Float} 1.5f64
+                {Basics.Float} prim f64_neg
+                  {Basics.Float} 0.25f64
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "inspect, enum"
+      .value =
+        {String.String} app
+          {(Case.Nest Case.Colour -> String.String)} Case.$i$Inspect$Nest$inspect$sc1e0300c
+          {Case.Nest Case.Colour} Case.Deeper#1
+            {Case.Nest (Array.Array Case.Colour)} Case.Deeper#1
+              {Case.Nest (Array.Array (Array.Array Case.Colour))} Case.Leaf#0
+                {Array.Array (Array.Array Case.Colour)} array
+                  {Array.Array Case.Colour} array
+                    {Case.Colour} Case.Green#1
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "two variables, same"
+      .value =
+        {String.String} let
+          $n9 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Two Basics.Float Case.Colour, Case.Two Basics.Float Case.Colour -> Basics.Bool)} Case.$i$Eq$Two$eq$s8fcaa682
+              {Case.Two Basics.Float Case.Colour} Case.More#1
+                {Case.Two (Array.Array Basics.Float) Case.Colour} Case.More#1
+                  {Case.Two (Array.Array (Array.Array Basics.Float)) Case.Colour} Case.End#0
+                    {{ leaf : Array.Array (Array.Array Basics.Float), tag : Case.Colour }} record
+                      .leaf =
+                        {Array.Array (Array.Array Basics.Float)} array
+                          {Array.Array Basics.Float} array
+                            {Basics.Float} 1.5f64
+                      .tag =
+                        {Case.Colour} Case.Blue#2
+              {Case.Two Basics.Float Case.Colour} Case.More#1
+                {Case.Two (Array.Array Basics.Float) Case.Colour} Case.More#1
+                  {Case.Two (Array.Array (Array.Array Basics.Float)) Case.Colour} Case.End#0
+                    {{ leaf : Array.Array (Array.Array Basics.Float), tag : Case.Colour }} record
+                      .leaf =
+                        {Array.Array (Array.Array Basics.Float)} array
+                          {Array.Array Basics.Float} array
+                            {Basics.Float} 1.5f64
+                      .tag =
+                        {Case.Colour} Case.Blue#2
+        in
+          {String.String} case
+            {Basics.Bool} $n9
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "two variables, the one that does not grow differs"
+      .value =
+        {String.String} let
+          $n10 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Two Basics.Float Case.Colour, Case.Two Basics.Float Case.Colour -> Basics.Bool)} Case.$i$Eq$Two$eq$s8fcaa682
+              {Case.Two Basics.Float Case.Colour} Case.More#1
+                {Case.Two (Array.Array Basics.Float) Case.Colour} Case.More#1
+                  {Case.Two (Array.Array (Array.Array Basics.Float)) Case.Colour} Case.End#0
+                    {{ leaf : Array.Array (Array.Array Basics.Float), tag : Case.Colour }} record
+                      .leaf =
+                        {Array.Array (Array.Array Basics.Float)} array
+                          {Array.Array Basics.Float} array
+                            {Basics.Float} 1.5f64
+                      .tag =
+                        {Case.Colour} Case.Blue#2
+              {Case.Two Basics.Float Case.Colour} Case.More#1
+                {Case.Two (Array.Array Basics.Float) Case.Colour} Case.More#1
+                  {Case.Two (Array.Array (Array.Array Basics.Float)) Case.Colour} Case.End#0
+                    {{ leaf : Array.Array (Array.Array Basics.Float), tag : Case.Colour }} record
+                      .leaf =
+                        {Array.Array (Array.Array Basics.Float)} array
+                          {Array.Array Basics.Float} array
+                            {Basics.Float} 1.5f64
+                      .tag =
+                        {Case.Colour} Case.Red#0
+        in
+          {String.String} case
+            {Basics.Bool} $n10
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "two variables, inspect"
+      .value =
+        {String.String} app
+          {(Case.Two Basics.Int Case.Colour -> String.String)} Case.$i$Inspect$Two$inspect$s6844ed80
+          {Case.Two Basics.Int Case.Colour} Case.More#1
+            {Case.Two (Array.Array Basics.Int) Case.Colour} Case.End#0
+              {{ leaf : Array.Array Basics.Int, tag : Case.Colour }} record
+                .leaf =
+                  {Array.Array Basics.Int} array
+                    {Basics.Int} 7i32
+                .tag =
+                  {Case.Colour} Case.Red#0
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "through Maybe, Int, same"
+      .value =
+        {String.String} let
+          $n11 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Tree Basics.Int, Case.Tree Basics.Int -> Basics.Bool)} Case.$i$Eq$Tree$eq$s6ea26f1b
+              {Case.Tree Basics.Int} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} Case.Fork#1
+                  {Case.Tree (Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int))))} Case.Tip#0
+                    {Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int)))} Maybe.Just#0
+                      {Array.Array (Maybe.Maybe (Array.Array Basics.Int))} array
+                        {Maybe.Maybe (Array.Array Basics.Int)} Maybe.Just#0
+                          {Array.Array Basics.Int} array
+                            {Basics.Int} 1i32
+                            {Basics.Int} 2i32
+              {Case.Tree Basics.Int} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} Case.Fork#1
+                  {Case.Tree (Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int))))} Case.Tip#0
+                    {Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int)))} Maybe.Just#0
+                      {Array.Array (Maybe.Maybe (Array.Array Basics.Int))} array
+                        {Maybe.Maybe (Array.Array Basics.Int)} Maybe.Just#0
+                          {Array.Array Basics.Int} array
+                            {Basics.Int} 1i32
+                            {Basics.Int} 2i32
+        in
+          {String.String} case
+            {Basics.Bool} $n11
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "through Maybe, Int, differing"
+      .value =
+        {String.String} let
+          $n12 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Tree Basics.Int, Case.Tree Basics.Int -> Basics.Bool)} Case.$i$Eq$Tree$eq$s6ea26f1b
+              {Case.Tree Basics.Int} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} Case.Fork#1
+                  {Case.Tree (Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int))))} Case.Tip#0
+                    {Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int)))} Maybe.Just#0
+                      {Array.Array (Maybe.Maybe (Array.Array Basics.Int))} array
+                        {Maybe.Maybe (Array.Array Basics.Int)} Maybe.Just#0
+                          {Array.Array Basics.Int} array
+                            {Basics.Int} 1i32
+                            {Basics.Int} 2i32
+              {Case.Tree Basics.Int} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} Case.Fork#1
+                  {Case.Tree (Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int))))} Case.Tip#0
+                    {Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int)))} Maybe.Just#0
+                      {Array.Array (Maybe.Maybe (Array.Array Basics.Int))} array
+                        {Maybe.Maybe (Array.Array Basics.Int)} Maybe.Just#0
+                          {Array.Array Basics.Int} array
+                            {Basics.Int} 1i32
+                            {Basics.Int} 3i32
+        in
+          {String.String} case
+            {Basics.Bool} $n12
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "through Maybe, Int, Nothing inside"
+      .value =
+        {String.String} let
+          $n13 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Tree Basics.Int, Case.Tree Basics.Int -> Basics.Bool)} Case.$i$Eq$Tree$eq$s6ea26f1b
+              {Case.Tree Basics.Int} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} Case.Fork#1
+                  {Case.Tree (Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int))))} Case.Tip#0
+                    {Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int)))} Maybe.Just#0
+                      {Array.Array (Maybe.Maybe (Array.Array Basics.Int))} array
+                        {Maybe.Maybe (Array.Array Basics.Int)} Maybe.Nothing#1
+              {Case.Tree Basics.Int} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Int))} Case.Fork#1
+                  {Case.Tree (Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int))))} Case.Tip#0
+                    {Maybe.Maybe (Array.Array (Maybe.Maybe (Array.Array Basics.Int)))} Maybe.Just#0
+                      {Array.Array (Maybe.Maybe (Array.Array Basics.Int))} array
+                        {Maybe.Maybe (Array.Array Basics.Int)} Maybe.Just#0
+                          {Array.Array Basics.Int} array
+                            {Basics.Int} 1i32
+        in
+          {String.String} case
+            {Basics.Bool} $n13
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "through Maybe, Float, same"
+      .value =
+        {String.String} let
+          $n14 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Tree Basics.Float, Case.Tree Basics.Float -> Basics.Bool)} Case.$i$Eq$Tree$eq$sedd835f6
+              {Case.Tree Basics.Float} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Float))} Case.Tip#0
+                  {Maybe.Maybe (Array.Array Basics.Float)} Maybe.Just#0
+                    {Array.Array Basics.Float} array
+                      {Basics.Float} 0.5f64
+                      {Basics.Float} 0.25f64
+              {Case.Tree Basics.Float} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Float))} Case.Tip#0
+                  {Maybe.Maybe (Array.Array Basics.Float)} Maybe.Just#0
+                    {Array.Array Basics.Float} array
+                      {Basics.Float} 0.5f64
+                      {Basics.Float} 0.25f64
+        in
+          {String.String} case
+            {Basics.Bool} $n14
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+    {{ name : String.String, value : String.String }} record
+      .name =
+        {String.String} "through Maybe, Float, differing"
+      .value =
+        {String.String} let
+          $n15 : Basics.Bool =
+            {Basics.Bool} app
+              {(Case.Tree Basics.Float, Case.Tree Basics.Float -> Basics.Bool)} Case.$i$Eq$Tree$eq$sedd835f6
+              {Case.Tree Basics.Float} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Float))} Case.Tip#0
+                  {Maybe.Maybe (Array.Array Basics.Float)} Maybe.Just#0
+                    {Array.Array Basics.Float} array
+                      {Basics.Float} 0.5f64
+                      {Basics.Float} 0.25f64
+              {Case.Tree Basics.Float} Case.Fork#1
+                {Case.Tree (Maybe.Maybe (Array.Array Basics.Float))} Case.Tip#0
+                  {Maybe.Maybe (Array.Array Basics.Float)} Maybe.Just#0
+                    {Array.Array Basics.Float} array
+                      {Basics.Float} 0.5f64
+                      {Basics.Float} 0.75f64
+        in
+          {String.String} case
+            {Basics.Bool} $n15
+          of
+            Basics.True#0 ->
+              {String.String} "True"
+            Basics.False#1 ->
+              {String.String} "False"
+
+

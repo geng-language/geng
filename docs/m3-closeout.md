@@ -107,6 +107,7 @@ nursery may follow.
   `accept/nested-type-eq` is the one accept case native does not build
   (`harness/README.md`:852). D654 decided a dictionary path natively; it is
   not built. A clean compile-time refusal, not a crash; medium to large.
+  *Built 2026-10-17 as D763 (§CL12).*
 - **A child nobody waits for stays a zombie** (§OS20). `geng_os_process.c`
   reaps only in `waitForExit`'s `waitid`; no `SIGCHLD` handling, no
   finalizer, so the pidfd and the process-table entry stay until exit. node
@@ -469,3 +470,103 @@ under `.harness-work/optimize/`. `core-golden` and `beam` failed on the changed
 cases' goldens and `source-emit-checked`'s missing ones, `mono/deps.sha256`
 gaining that case's two rows alone, and pass recorded. `wire`'s sizes move
 with the new case.
+
+## CL12 · Polymorphic recursion natively, D763, 2026-10-17
+
+D654 decided a dictionary path natively and D762 put it in the close-out.
+Read first: what reaches `Low` for `accept/nested-type-eq` is already what the
+path needs. The specializer gives up on the site whose demand grows, and keeps
+its `EWitLam` and `EWitApp`. `Mono` walks a witness abstraction as it walks a
+lambda, so it copies a constrained definition per shape, the witness still a
+parameter, and the copy at `Nest (Array $P)` asks for itself, a fixed point.
+Every binding a program reaches is closed; `geng-hs-mono` ran the case under
+`GENG_MONO_STRICT=1` all along. What was missing was `Low`, which refused the
+two nodes. It is the copy-by-shape argument of `m3-native.md` §NA3, with the
+witness arriving at run time instead of compile time: a copy does nothing with
+an `a` but move it, and whatever inspects one goes through the witness.
+
+- **D763 · Natively, a kept witness is a parameter.**
+  - `Low` takes an `EWitLam` over a lambda as one C function: the witnesses
+    first, then the arguments. A site applying both is one call; a site
+    applying the witnesses alone, a method stored in a table, is a partial
+    application.
+  - A table with a context, an `EWitLam` over a record, is a function of its
+    witnesses. It is never a CAF, since what it answers depends on them.
+  - A witness application with an argument list after it is one spine to
+    `globalAt`. Any other head is an `XApply`. A witness is a record of
+    methods at `P`, or `{}` at `U` for a class with none, as the binder it
+    meets has it.
+  - The two `XCannot`s are gone (`Low.geng` `funParts`, `witnessApplied`).
+
+Two fixes to the fork came with it:
+
+- **Mono's copy of a constrained definition had `{}` for its variables** in
+  its binder type: `$i$Eq$Nest$eq$kP : (Case.Nest {  }, …)`. `substT`
+  leaves a `TForall`'s own variables alone, and `closeT` closed them.
+  `instance_` and `copyLocal` now substitute through the quantifier, giving
+  `Case.Nest Basics.$P`. `Low` reads a function's shapes from its lambda's
+  binders and was not affected; the dump and anything that reads binder types
+  were.
+- **`Core.Pass.TailCall` loops through an unchanged witness.** `Array`'s
+  `eqFrom` behind a kept `Eq (Array a)` calls itself as
+  `app (witapp eqFrom $w) …`, which `loopify` did not count as a self call. So
+  each element was a frame on every target. Measured before the fix on
+  `Nest Int` two levels down:
+
+  | elements | node | BEAM | native |
+  |---|---|---|---|
+  | 1,000 | passes | passes | passes |
+  | 5,000 | stack exceeded | passes | passes |
+  | 10,000,000 | stack exceeded | passes | passes |
+
+  The BEAM has no stack limit, and native's 1 GiB stack covers it (D489).
+  A self call passing the same witness variables now loops inside the
+  abstraction, and node compares a million. A self call at other witnesses,
+  the one that grows, stays a call, and its depth is the value's nesting,
+  not its length.
+
+**What the reading predicted and the cases did not find.** Specialize's written-out chain
+of tables gives every inner node the outer node's type
+(`Specialize.hs` `pending`, and `rewrite`'s `Nothing` branch). `Mono` would
+then key an inner table from the wrong type: `P` where `I4` is right, a
+miscompile. JavaScript and the BEAM erase types, so neither would see it.
+
+The chain is written out only when a *table* binding grows. A derived
+instance's method asks for itself (`$i$Eq$Tree$eq` at
+`Tree (Maybe (Array a))`), and the chain it passes, `Maybe`'s table over
+`Array`'s, is copied closed at every shape (`Maybe.$i$Eq$Maybe$sdd4d7f1f`),
+or kept with each node at its own type inside the copy. A table grows only
+from a hand-written instance whose context recurses. Only the packages the
+toolchain ships may write an instance (`INSTANCE DECLARATION NOT ALLOWED
+HERE`), and none of them gives up: every suite's give-up list is empty
+(D356), and `geng-hs-spec` refuses any corpus program that gives up. So it is
+unreachable today. It is registered, to be fixed when user-defined classes
+open, where a case can reach it.
+
+**Cases.**
+- `accept/nested-type-eq` runs natively.
+- `accept/nested-type-shapes` (`core-types`) pins the shapes:
+  - `Nest` at `Int`, `Float` and an enum.
+  - `compare` and `inspect`, each as polymorphic-recursive as `Eq`.
+  - Two variables of which one grows, keyed `[P, I4]`.
+  - `Tree`'s chain of tables through `Maybe`.
+- `accept/nested-type-long` compares a hundred thousand elements two levels
+  down. Its one divergence is `geng-hs-nopasses`, which leaves `TailCall` out.
+- The `polymorphic-recursion` feature is gone from `geng-c`, and so from
+  `geng-c-gc` and `embed.py`. It stays off `geng-hs-spec`.
+
+**Gates**, the thirteen beside each other: twelve pass.
+- `run`: 3,360 case-runs with 52 recorded diverges, the new one
+  `nested-type-long` on `geng-hs-nopasses`.
+- `optimize`: 597 case-runs with 4 diverges.
+- `embed`: 134 pass, two more than before, the new cases.
+- suites 31 of 31, and scaling with 94 expected flags.
+- `beam` failed on the two `geng_rt` rows the register has as failing under
+  load (§SW45.3), and passes alone.
+- `core-golden` was recorded before the run:
+  - `core.Array`, `core.Basics`, `core.Dict`, `core.Json.Value` and
+    `core.String.Parser.Advanced` move in every case's digests. Each has a
+    constrained self-recursive definition kept generic in its module's Core,
+    which a program reaches only through a give-up and which is now a loop.
+  - `record-witness-applied-instance`'s `Helper.sameAfter` is one too.
+  - `nested-type-eq`'s copies gain `$P`.

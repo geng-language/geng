@@ -7866,7 +7866,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       constructors"** (§SW30.2 item 14), *done, D653 (§SW31)*, and `classes.md` §2.5 defines
       abstract more loosely than `m1b-classes.md` §G25.2 rules. Fix the
       message per case, and move §G25.2's three cases into §2.5.
-- [ ] **Natively, polymorphic recursion is refused** (§SW31, D649): a nested
+- [x] **Natively, polymorphic recursion is refused** (§SW31, D649): a nested
       type, `type Nest a = Leaf a | Deeper (Nest (Array a))`, derives an `Eq`
       that calls itself at a larger type, which the type checker allows in an
       instance. No specializer can copy every instance it asks for, so the site
@@ -7877,6 +7877,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       To decide: a dictionary path natively for these sites alone, or a
       refusal that says what the program did.
       *Decided 2026-10-10 as D654 (§SW32.2): a dictionary path natively.*
+      *Built 2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **Building an array by `pushLast` in a loop is easy to write and
       quadratic** (Gilbert, 2026-10-10, on §SW30): D585 left the array
       pass out on a 2% ceiling over two programs, and documented `Builder`
@@ -8108,7 +8109,13 @@ survey, every open item read for what bears on native.
       `decode-string`, `SplitCount`, and native's number rows in `warts.md`
       §9; each fixed or decided with Gilbert.
 - [ ] **Remembered slots at pinned objects, a survey** (D760, §CL3.3).
-- [ ] **Polymorphic recursion natively, D654** (D762, §CL3.1).
+- [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
+      2026-10-17 as D763 (`m3-closeout.md` §CL12).*
+- [ ] **Specialize's written-out chain of tables types every inner node at
+      the outer node's type** (§CL12): `Mono` would key an inner table from
+      the wrong type natively. Reached only by a hand-written instance whose
+      context recurses, which no shipped package writes and no user package
+      may. Fix with user-defined classes, with a case that reaches it.
 - [ ] **The re-measures** of §CL3.3's last paragraph.
 - [ ] **The documents** (§CL3.5): `warts.md` §4, §5.2 and §6 for native,
       `state-of-geng.md` with M3 built, `docs/user/native.md`, the two

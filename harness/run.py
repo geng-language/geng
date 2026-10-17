@@ -727,9 +727,9 @@ class GengHaskell(GrenJsTarget):
                 # D649: a nested type's derived `Eq` calls itself at a larger
                 # type, which no specializer can enumerate (m3-sweep.md §SW31).
                 # It runs where a dictionary is left at run time, so not on
-                # `geng-hs-spec`, which refuses a give-up, nor natively, where
-                # there are no dictionaries. Stock compiles the `Array` shape and
-                # has no classes.
+                # `geng-hs-spec`, which refuses a give-up; natively since D763,
+                # a per-shape copy taking its witnesses as arguments. Stock
+                # compiles the `Array` shape and has no classes.
                 "polymorphic-recursion",
             },
         )
@@ -1353,7 +1353,6 @@ class GengC(GengHaskell):
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",
-            "polymorphic-recursion",
             # `deep-stack`: D489's 1 GiB stack holds D331's floor for a
             # recursion without a tail call, ten million deep, which node's
             # does not (`accept/recursion-ten-million`).

@@ -414,15 +414,15 @@ tables program =
                 q =
                     b.name
             in
-            when peel b.bind.value is
-                Core.ELam lam ->
+            when funParts b.bind.value is
+                Just lam ->
                     GFun
                         { c = globalName q
                         , params = Array.map (\x -> shapeOf partial x.type_) lam.binders
                         , result = shapeOf partial lam.body.type_
                         }
 
-                _ ->
+                Nothing ->
                     GCaf { c = globalName q, shape = shapeOf partial b.bind.binder.type_ }
 
         extern e =
@@ -498,6 +498,31 @@ peel expr =
 
         node ->
             node
+
+
+{-| A function's parameters and body: an `ELam`, or an `EWitLam` that
+specialization kept, where a constrained binding recurses at a type it grows
+(D654, D763). The witnesses come first and the arguments after them, one C
+function taking both, so a site applying both is one call and a site applying
+the witnesses alone is a partial application. A witness abstraction over
+anything else, a table with a context, is a function of its witnesses
+answering the record, never a CAF, since what it answers depends on them. -}
+funParts : Core.Expr -> Maybe { binders : Array Core.Binder, body : Core.Expr }
+funParts expr =
+    when peel expr is
+        Core.ELam lam ->
+            Just { binders = lam.binders, body = lam.body }
+
+        Core.EWitLam w ->
+            when funParts w.body is
+                Just inner ->
+                    Just { binders = w.binders ++ inner.binders, body = inner.body }
+
+                Nothing ->
+                    Just { binders = w.binders, body = w.body }
+
+        _ ->
+            Nothing
 
 
 signature : Tables -> Core.Type -> { params : Array Shape, result : Shape }
@@ -945,8 +970,8 @@ lower how linked =
                     , row = UInt32.toInt b.bind.binder.span.startRow
                     }
             in
-            when peel b.bind.value is
-                Core.ELam lam ->
+            when funParts b.bind.value is
+                Just lam ->
                     let
                         params =
                             Array.indexedMap (\i x -> { name = localName x.name (step i "P"), shape = shapeOf t x.type_ }) lam.binders
@@ -968,7 +993,7 @@ lower how linked =
                     , caf = Nothing
                     }
 
-                _ ->
+                Nothing ->
                     { fun = Nothing
                     , caf = Just { name = c, shape = shapeOf t b.bind.binder.type_, body = lowerExpr ctx b.bind.value }
                     }
@@ -2419,6 +2444,9 @@ lowerNode ctx expr =
                 Core.EGlobal q ->
                     global ctx q app.fn.type_ (Array.indexedMap (\i a -> lowerExpr (at i ctx) a) app.args |> Array.map2 (\a x -> { expr = x, shape = shapeOf ctx.tables a.type_ }) app.args) shape
 
+                Core.EWitApp w ->
+                    witnessApplied ctx w.fn (w.args ++ app.args) shape
+
                 _ ->
                     XApply
                         { id = ctx.path
@@ -2582,10 +2610,15 @@ lowerNode ctx expr =
             lowerExpr ctx t.fn
 
         Core.EWitLam _ ->
-            XCannot { why = "a witness abstraction, which specialization should have erased", shape = shape }
+            when funParts expr is
+                Just lam ->
+                    lambda ctx lam.binders lam.body
 
-        Core.EWitApp _ ->
-            XCannot { why = "a witness application, which specialization should have erased", shape = shape }
+                Nothing ->
+                    XCannot { why = "a witness abstraction with no witnesses", shape = shape }
+
+        Core.EWitApp w ->
+            witnessApplied ctx w.fn w.args shape
 
         Core.ECrash crash ->
             when crash is
@@ -2795,6 +2828,33 @@ variable ctx name shape =
 
 
 -- GLOBALS AND CALLS
+
+
+{-| A witness application, with the arguments applied after it: one spine, so
+a global taking witnesses and arguments together (`funParts`) is called with
+both at once. A witness is a record of methods, or `{}` for a class with none,
+and is passed at its record's shape, as the binder it meets has it.
+-}
+witnessApplied : Ctx -> Core.Expr -> Array Core.Expr -> Shape -> Expr
+witnessApplied ctx fn args shape =
+    when fn.node is
+        Core.EWitApp w ->
+            witnessApplied ctx w.fn (w.args ++ args) shape
+
+        Core.ETyApp t ->
+            witnessApplied ctx t.fn args shape
+
+        Core.EGlobal q ->
+            global ctx q fn.type_ (Array.indexedMap (\i a -> { expr = lowerExpr (at i ctx) a, shape = shapeOf ctx.tables a.type_ }) args) shape
+
+        _ ->
+            XApply
+                { id = ctx.path
+                , fn = lowerExpr (at 0 ctx) fn
+                , args = Array.indexedMap (\i a -> lowerExpr (at (i + 1) ctx) a) args
+                , argShapes = Array.map (\a -> shapeOf ctx.tables a.type_) args
+                , shape = shape
+                }
 
 
 {-| A global, applied to however many arguments it is given — none, when it is
@@ -3506,15 +3566,15 @@ letRec ctx binds body =
                         c =
                             Array.get i names |> Maybe.map .c |> Maybe.withDefault ""
                     in
-                    when b.value.node is
-                        Core.ELam lam ->
+                    when funParts b.value is
+                        Just lam ->
                             let
                                 lifted =
                                     liftedFun (at i inner) lam.binders lam.body
                             in
                             Just { name = c, fun = lifted.fun, captures = lifted.captures }
 
-                        _ ->
+                        Nothing ->
                             Nothing
                 )
                 binds

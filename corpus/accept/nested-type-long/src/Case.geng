@@ -1,0 +1,29 @@
+module Case exposing (results)
+
+{-| A hundred thousand elements two levels into a nested type. At
+`Nest (Array (Array Int))` the specializer has given up, so the outer array is
+compared by `Array`'s `eqFrom` at the witness it was handed, and its self call
+is the witness application of itself to that same witness. `Core.Pass.TailCall`
+makes it a loop (D763); before, every element was a frame, and node's stack
+ran out at five thousand. One level in, the array is `Array Int`, compared by
+a closed copy, which was always a loop.
+
+-}
+
+
+type Nest a
+    = Leaf a
+    | Deeper (Nest (Array a))
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a hundred thousand, one deep", value = inspect (Deeper (Leaf (Array.repeat 100000 1)) == Deeper (Leaf (Array.repeat 100000 1))) }
+    , { name = "a hundred thousand, two deep, same", value = inspect (long 0 == long 0) }
+    , { name = "a hundred thousand, two deep, the last differing", value = inspect (long 0 == long 1) }
+    ]
+
+
+long : Int -> Nest Int
+long last =
+    Deeper (Deeper (Leaf (Array.pushLast [ last ] (Array.repeat 99999 [ 1 ]))))

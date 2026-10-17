@@ -3045,7 +3045,8 @@ Asked in the session that ran this, all 2026-10-10:
 - **D654 · Natively, a call site that polymorphic recursion keeps
   unspecialized gets a dictionary path.** §SW31's new item: a nested type's
   derived `Eq` or `Ord` is legal and runs on JavaScript and the BEAM, and native
-  must run it too, not refuse it with a better message.
+  must run it too, not refuse it with a better message. *Built 2026-10-17 as
+  D763 (`m3-closeout.md` §CL12).*
 - **D655 · Native gets spare capacity for `Array`, as D607 gave `String`.**
   §SW30.4's second question, measured as part of the `pushLast` survey.
 - **D656 · C7 stands: the `pushLast` pass is a speedup, not a promise.**

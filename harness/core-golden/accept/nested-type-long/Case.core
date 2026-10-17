@@ -1,0 +1,249 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Nest a
+  | 0 Case.Leaf a
+  | 1 Case.Deeper (Case.Nest (Array.Array a))
+
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Nest a)
+  eq =
+    Case.$i$Eq$Nest$eq
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Case.Nest a)
+  compare =
+    Case.$i$Ord$Nest$compare
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Case.Nest a)
+  inspect =
+    Case.$i$Inspect$Nest$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Nest$inspectAnnotation
+
+
+$i$Eq$Nest$eq : forall a. (Basics.Eq a) => (Case.Nest a, Case.Nest a -> Basics.Bool)
+$i$Eq$Nest$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Leaf#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Leaf#0 $r0) ->
+              app
+                access .eq
+                  $w0
+                $l0
+                $r0
+            _ ->
+              Basics.False#1
+
+        (Case.Deeper#1 $l0) ->
+          case
+            $1
+          of
+            (Case.Deeper#1 $r0) ->
+              app
+                witapp
+                  Case.$i$Eq$Nest$eq
+                  witapp
+                    Array.$i$Eq$Array
+                    $w0
+                $l0
+                $r0
+            _ ->
+              Basics.False#1
+
+
+
+$i$Eq$Nest : forall a. (Basics.Eq a) => { eq : (Case.Nest a, Case.Nest a -> Basics.Bool) }
+$i$Eq$Nest =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Nest$eq
+          $w0
+
+$i$Inspect$Nest$inspect : forall a. (Inspect.Inspect a) => (Case.Nest a -> String.String)
+$i$Inspect$Nest$inspect =
+  \wit $w2 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Case.Leaf#0 $c0) ->
+          app
+            Inspect.ctor
+            "Leaf"
+            array
+              app
+                Inspect.arg
+                app
+                  access .inspect
+                    $w2
+                  $c0
+        (Case.Deeper#1 $c0) ->
+          app
+            Inspect.ctor
+            "Deeper"
+            array
+              app
+                Inspect.arg
+                app
+                  witapp
+                    Case.$i$Inspect$Nest$inspect
+                    witapp
+                      Inspect.$i$Inspect$Array
+                      $w2
+                  $c0
+
+
+$i$Inspect$Nest$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String)
+$i$Inspect$Nest$inspectAnnotation =
+  \wit $w3 ->
+    \$0 ->
+      Inspect.none
+
+$i$Inspect$Nest : forall a. (Inspect.Inspect a) => { inspect : (Case.Nest a -> String.String), inspectAnnotation : (Inspect.Proxy (Case.Nest a) -> Maybe.Maybe String.String) }
+$i$Inspect$Nest =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Case.$i$Inspect$Nest$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Case.$i$Inspect$Nest$inspectAnnotation
+          $w0
+
+$i$Ord$Nest$compare : forall a. (Basics.Ord a) => (Case.Nest a, Case.Nest a -> Basics.Order)
+$i$Ord$Nest$compare =
+  \wit $w1 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Leaf#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Leaf#0 $r0) ->
+              app
+                access .compare
+                  $w1
+                $l0
+                $r0
+            _ ->
+              Basics.LT#0
+
+        (Case.Deeper#1 $l0) ->
+          case
+            $1
+          of
+            (Case.Deeper#1 $r0) ->
+              app
+                witapp
+                  Case.$i$Ord$Nest$compare
+                  witapp
+                    Array.$i$Ord$Array
+                    $w1
+                $l0
+                $r0
+            (Case.Leaf#0 $_0) ->
+              Basics.GT#2
+
+
+
+$i$Ord$Nest : forall a. (Basics.Ord a) => { compare : (Case.Nest a, Case.Nest a -> Basics.Order) }
+$i$Ord$Nest =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Case.$i$Ord$Nest$compare
+          $w0
+
+long : (Basics.Int -> Case.Nest Basics.Int)
+long =
+  \last ->
+    Case.Deeper#1
+      Case.Deeper#1
+        Case.Leaf#0
+          app
+            Array.pushLast
+            array
+              last
+            app
+              Array.repeat
+              99999i32
+              array
+                1i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a hundred thousand, one deep"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.$i$Eq$Nest$eq
+              Basics.$i$Eq$Int
+            Case.Deeper#1
+              Case.Leaf#0
+                app
+                  Array.repeat
+                  100000i32
+                  1i32
+            Case.Deeper#1
+              Case.Leaf#0
+                app
+                  Array.repeat
+                  100000i32
+                  1i32
+    record
+      .name =
+        "a hundred thousand, two deep, same"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.$i$Eq$Nest$eq
+              Basics.$i$Eq$Int
+            app
+              Case.long
+              0i32
+            app
+              Case.long
+              0i32
+    record
+      .name =
+        "a hundred thousand, two deep, the last differing"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.$i$Eq$Nest$eq
+              Basics.$i$Eq$Int
+            app
+              Case.long
+              0i32
+            app
+              Case.long
+              1i32
+

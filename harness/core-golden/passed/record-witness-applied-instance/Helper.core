@@ -17,49 +17,54 @@ sameAfter : forall a. (Basics.Eq a) => (Basics.Int, a, a -> Basics.Bool)
 sameAfter =
   \wit $w1 ->
     \n, x, y ->
-      let
-        $m1 =
-          prim i32_lt
-            n
-            0i32
-      in
-        case
-          $m1
-        of
-          Basics.True#0 ->
-            app
-              access .eq
-                $w1
-              x
-              y
-          Basics.False#1 ->
+      join
+        $t0 =
+          \n, x, y ->
             let
-              $m0 =
+              $m1 =
                 prim i32_lt
-                  0i32
                   n
+                  0i32
             in
               case
-                $m0
+                $m1
               of
                 Basics.True#0 ->
-                  app
-                    witapp
-                      Helper.sameAfter
-                      $w1
-                    prim i32_sub
-                      n
-                      1i32
-                    x
-                    y
-                Basics.False#1 ->
                   app
                     access .eq
                       $w1
                     x
                     y
+                Basics.False#1 ->
+                  let
+                    $m0 =
+                      prim i32_lt
+                        0i32
+                        n
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        jump $t0
+                          prim i32_sub
+                            n
+                            1i32
+                          x
+                          y
+                      Basics.False#1 ->
+                        app
+                          access .eq
+                            $w1
+                          x
+                          y
 
 
+      in
+        jump $t0
+          n
+          x
+          y
 
 sameAfter$s410a0bb9 : (Basics.Int, { first : Maybe.Maybe Basics.Int, second : Basics.Int }, { first : Maybe.Maybe Basics.Int, second : Basics.Int } -> Basics.Bool)
 sameAfter$s410a0bb9 =
@@ -381,46 +386,50 @@ shownAfter : forall a. (Inspect.Inspect a) => (Basics.Int, a -> String.String)
 shownAfter =
   \wit $w0 ->
     \n, x ->
-      let
-        $m1 =
-          prim i32_lt
-            n
-            0i32
-      in
-        case
-          $m1
-        of
-          Basics.True#0 ->
-            app
-              access .inspect
-                $w0
-              x
-          Basics.False#1 ->
+      join
+        $t0 =
+          \n, x ->
             let
-              $m0 =
+              $m1 =
                 prim i32_lt
-                  0i32
                   n
+                  0i32
             in
               case
-                $m0
+                $m1
               of
                 Basics.True#0 ->
-                  app
-                    witapp
-                      Helper.shownAfter
-                      $w0
-                    prim i32_sub
-                      n
-                      1i32
-                    x
-                Basics.False#1 ->
                   app
                     access .inspect
                       $w0
                     x
+                Basics.False#1 ->
+                  let
+                    $m0 =
+                      prim i32_lt
+                        0i32
+                        n
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        jump $t0
+                          prim i32_sub
+                            n
+                            1i32
+                          x
+                      Basics.False#1 ->
+                        app
+                          access .inspect
+                            $w0
+                          x
 
 
+      in
+        jump $t0
+          n
+          x
 
 paired : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (a, b -> String.String)
 paired =
