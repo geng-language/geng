@@ -7490,6 +7490,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
          doc comment, six fixes, `Array.Builder.set` and `get`, a work
          count per target for the assertion (reductions, CPU time), the
          assertion in `gren-lang/test`, the sweep's variants by name.*
+         *Built 2026-10-16 and 2026-10-17 (§CO10–§CO14): D756 the sweep's
+         variants by name; D752's six fixes; D753 `Array.Builder.set`, `get`
+         and `length`; D754 `Process.work` and D755 `Test.Scaling`; D751 a
+         cost sentence on every exposed function, 638 of them. What is left
+         is registered: the quadratic `core-loops` series D750's rows hold,
+         `inspect` nested on the BEAM, and an extern builder at an unboxed
+         type natively.*
 
       *2026-10-14, D721 (`m3-pushlast.md` §PL21): steps 3 and 5 are how a
       user finds a quadratic; there is no report on request.*
