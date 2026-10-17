@@ -35,6 +35,13 @@ run given size =
                 Array.foldl (\i acc -> Array.set i (i * 3) acc) (Array.repeat size 0) steps
                     |> Array.foldl (+) 0
 
+            "builder-set" ->
+                -- `Array.Builder.set` at every index, the escape hatch for
+                -- `array-set` (D753).
+                Array.foldl (\i acc -> Array.Builder.set i (i * 3) acc) (Array.Builder.fromArray (Array.repeat size 0)) steps
+                    |> Array.Builder.toArray
+                    |> Array.foldl (+) 0
+
             "array-remove-front" ->
                 -- A queue drained by `Array.remove 0`.
                 let

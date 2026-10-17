@@ -472,3 +472,31 @@ link goldens and `prim-coverage` were re-recorded, also failed `beam` on one
 of `geng_rt_rules`' rows ("a source sent to a process on this node, which
 drops it, is freed", `{2,0}` for `{1,0}`), which held in this run; it
 times the runtime, which only `arr_append` changed.
+
+## CO11 · D753 built, 2026-10-16
+
+`Array.Builder` exposes `set`, `get` and `length`, over `Array.Transient`'s
+`tr_set`, `tr_get` and `tr_length`, whose precondition is an index in range:
+an index is taken as `Array.set` and `Array.get` take one, a negative one
+counting back from the end, and one out of range leaves the builder as it is
+or answers `Nothing`. `set`'s documentation says what `Array.set` costs and
+that a loop of builder sets is linear on every target. `core`'s suite gains
+11 tests, 908 in all, among them a sieve by `set` and `get`, and that a
+builder made `fromArray` leaves its array as it was.
+
+`core-loops` gains `builder-set`, `array-set`'s loop through a builder:
+
+| `OP` | native | node | BEAM |
+|---|---|---|---|
+| `array-set` | 18.7 30.4 12.7 13.5, 18.9 s at 256,000 | 2.8 2.4 13.1, 18.1 s at 64,000 | 1.5 2.3 3.6 3.9 4.2, 0.71 s at 1,024,000 |
+| `builder-set` | 3.8 4.0 4.1 4.0 4.0, 0.05 s at 1,024,000 | 3.4 1.3 1.4 1.4 2.4, 0.12 s | 1.3 1.9 2.7 3.8 4.3, 0.70 s |
+
+It is in the scaling gate at the sizes `choose` gives it, and passes.
+
+**The gates**, the twelve beside each other: ten pass in 3,108 s, `run`'s
+3,264 case-runs with its 47 recorded diverges, `suites` 31 of 31 with `core`
+at 908, `beam`, `embed` 129 pass and 7 skip, `scaling` with its 94 expected
+flags, `cache` and `wire`, whose reports move with `Builder`'s added code.
+`core-golden` and `fmt` failed on the digests of `core.Array.Builder` alone,
+in the three `deps.sha256`, which the new functions move and nothing else
+does; re-recorded, both pass.
