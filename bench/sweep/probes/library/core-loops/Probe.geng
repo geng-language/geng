@@ -1,0 +1,190 @@
+module Probe exposing (run)
+
+{-| One `core` operation, the series' `OP`, called once a step of a loop over
+`size` (`docs/m3-cost.md` §CO3). Each is what reading `core` says costs O(n)
+a call on some target, so the loop is quadratic there and linear where the
+call is cheap.
+-}
+
+import Bytes
+import Bytes.Encode
+import Array.Builder
+import Dict
+import Inspect exposing (Inspect)
+import Json.Decode
+import Json.Encode
+import Set
+import UInt8
+
+
+type Nest
+    = Leaf
+    | Nest Nest
+
+
+run : Array String -> Int -> String
+run given size =
+    let
+        steps =
+            Array.range 0 (size - 1)
+    in
+    String.fromInt <|
+        when Array.first given |> Maybe.withDefault "" is
+            "array-set" ->
+                -- `Array.set` at every index of an array of the size.
+                Array.foldl (\i acc -> Array.set i (i * 3) acc) (Array.repeat size 0) steps
+                    |> Array.foldl (+) 0
+
+            "array-remove-front" ->
+                -- A queue drained by `Array.remove 0`.
+                let
+                    drain left acc =
+                        when Array.first left is
+                            Just x ->
+                                drain (Array.remove 0 left) (acc + x)
+
+                            Nothing ->
+                                acc
+                in
+                drain steps 0
+
+            "array-insert-front" ->
+                -- An array built by `Array.insert 0`.
+                Array.foldl (\i acc -> Array.insert 0 i acc) [] steps
+                    |> Array.length
+
+            "array-append-chunk" ->
+                -- An accumulator grown by `++` in chunks of 40, past the 32
+                -- at which the BEAM concatenates two tuples.
+                let
+                    chunk =
+                        Array.range 0 39
+                in
+                Array.foldl (\_ acc -> acc ++ chunk) [] (Array.range 1 (size // 40))
+                    |> Array.length
+
+            "builder-toarray" ->
+                -- A builder read back after every push.
+                Array.foldl
+                    (\i acc ->
+                        let
+                            next =
+                                Array.Builder.pushLast i acc.builder
+                        in
+                        { builder = next, n = acc.n + Array.length (Array.Builder.toArray next) }
+                    )
+                    { builder = Array.Builder.empty 0, n = 0 }
+                    steps
+                    |> (\acc -> modBy 1000003 acc.n)
+
+            "dict-count" ->
+                -- A dictionary grown one key a step, counted every step.
+                Array.foldl
+                    (\i acc ->
+                        let
+                            next =
+                                Dict.set i i acc.dict
+                        in
+                        { dict = next, n = acc.n + Dict.count next }
+                    )
+                    { dict = Dict.empty, n = 0 }
+                    steps
+                    |> (\acc -> modBy 1000003 acc.n)
+
+            "set-diff-small-big" ->
+                -- A small set less a big one, once a step for a hundredth of
+                -- the size: the cost is the big one's.
+                let
+                    big =
+                        Set.fromArray steps
+
+                    small =
+                        Set.fromArray [ 1, 2, 3 ]
+                in
+                Array.foldl (\_ n -> n + Set.count (Set.diff small big)) 0 (Array.range 1 (size // 100))
+
+            "string-endswith" ->
+                -- `String.endsWith` asked of a text of the size, once a step
+                -- for a hundredth of the size, never matching.
+                let
+                    text =
+                        String.repeat size "a"
+                in
+                Array.foldl
+                    (\_ n ->
+                        if String.endsWith "b" text then
+                            n + 1
+
+                        else
+                            n
+                    )
+                    0
+                    (Array.range 1 (size // 100))
+
+            "string-indexfrom" ->
+                -- Every match found by `String.firstIndexOfFrom` from the
+                -- last, in a text with a match every ten characters, written
+                -- in Greek so that it is not ASCII.
+                let
+                    text =
+                        String.repeat (size // 10 + 1) "αβγδεζηθι;" |> String.takeFirst size
+
+                    walk from n =
+                        when String.firstIndexOfFrom from ";" text is
+                            Just at ->
+                                walk (at + 1) (n + 1)
+
+                            Nothing ->
+                                n
+                in
+                walk 0 0
+
+            "json-field" ->
+                -- An object of a hundredth of the size, each of its fields
+                -- read by `Json.Decode.field`.
+                let
+                    k =
+                        size // 100
+
+                    source =
+                        Json.Encode.encode 0
+                            (Json.Encode.object
+                                (Array.map (\i -> { key = "f" ++ String.fromInt i, value = Json.Encode.int i }) (Array.range 0 (k - 1)))
+                            )
+                in
+                Array.foldl
+                    (\i n ->
+                        when Json.Decode.decodeString (Json.Decode.field ("f" ++ String.fromInt i) Json.Decode.int) source is
+                            Ok v ->
+                                n + v
+
+                            Err _ ->
+                                n
+                    )
+                    0
+                    (Array.range 0 (k - 1))
+
+            "inspect-nested" ->
+                -- `inspect` of a value nested a hundredth of the size deep.
+                let
+                    nest d acc =
+                        if d <= 0 then
+                            acc
+
+                        else
+                            nest (d - 1) (Nest acc)
+                in
+                String.count (inspect (nest (size // 100) Leaf))
+
+            "bytes-flatten" ->
+                -- Bytes grown by `Bytes.flatten [ acc, piece ]`, once a step
+                -- for a hundredth of the size.
+                let
+                    piece =
+                        Bytes.Encode.encode (Bytes.Encode.sequence (Array.repeat 100 (Bytes.Encode.unsignedInt8 (UInt8.fromInt 7))))
+                in
+                Array.foldl (\_ acc -> Bytes.flatten [ acc, piece ]) Bytes.empty (Array.range 1 (size // 100))
+                    |> Bytes.length
+
+            _ ->
+                -1

@@ -7476,6 +7476,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       5. An audit of `core` for operations dearer than they look, with each
          function's cost in its documentation (C7 promises none), and a
          scaling assertion for users in `gren-unit-node`.
+         *Surveyed 2026-10-16, D750 (`m3-cost.md`): twelve operations
+         measured quadratic in a loop on some target where the name says
+         otherwise (`Array.set`, `remove 0`, `insert 0`, `++` on the BEAM,
+         `Builder.toArray`, `Dict.count`, `Set.diff`, `String.slice` and its
+         family, `firstIndexOfFrom`, `startsWith`, `endsWith`,
+         `Json.Decode.field`, nested `inspect`, `Bytes.flatten`); eight doc
+         comments state a cost, one of them wrong since D715, and C7's table
+         is stale. `string-scan` and `string-graphemes` had never measured
+         their operations (§CO2), repaired. No target exposes a work count
+         to a program. Six questions wait on Gilbert (§CO8).*
 
       *2026-10-14, D721 (`m3-pushlast.md` §PL21): steps 3 and 5 are how a
       user finds a quadratic; there is no report on request.*

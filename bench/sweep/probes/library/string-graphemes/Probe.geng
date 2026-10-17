@@ -21,14 +21,16 @@ chunk text =
 run : Array String -> Int -> String
 run given size =
     let
+        -- The variants come in their keys' sorted order: OP, then TEXT
+        -- (geng-lang m3-cost.md §CO2).
         piece =
-            chunk (Array.get 0 given |> Maybe.withDefault "")
+            chunk (Array.get 1 given |> Maybe.withDefault "")
 
         text =
             String.repeat (size // String.count piece + 1) piece |> String.takeFirst size
 
         answer =
-            when Array.get 1 given |> Maybe.withDefault "" is
+            when Array.get 0 given |> Maybe.withDefault "" is
                 "graphemes" ->
                     Array.length (String.graphemes text)
 
