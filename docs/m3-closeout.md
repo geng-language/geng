@@ -570,3 +570,123 @@ open, where a case can reach it.
     which a program reaches only through a give-up and which is now a loop.
   - `record-witness-applied-instance`'s `Helper.sameAfter` is one too.
   - `nested-type-eq`'s copies gain `$P`.
+
+## CL13 · `geng test` natively, and five suites held there, D759 and D764, 2026-10-17
+
+D759 put `geng test` natively in the close-out, with the suites held there in
+`suites.py`, `core`'s first. Four things were missing: a `c` row for
+`gren-lang/test`'s `runThunkWith`, which every test runs through; a runner; a
+native branch in `geng test`; and a native run of the suites.
+
+- **D764 · Natively, a test's thunk runs inside the runtime's catch.** The row,
+  `geng_test_run_thunk_with`, calls the thunk inside `geng_catch`, which `geng.h`
+  gains. `geng_catch` sets a `sigsetjmp`, and each crash goes back to it with
+  its message before it would print and exit:
+  - `geng_crash` and `geng_crash_todo`: a `Debug.todo`, out of memory, the
+    runtime's own refusals;
+  - a `Handle` opened at the wrong shape;
+  - in an executable, D489's fault in the guard, the stack exhausted.
+
+  The row hands the message to the runner's `Err`, which makes it the test's
+  failure, "This test failed because it threw an exception", as a JavaScript
+  throw is and a BEAM process's crash is (D460). A library's boundary already
+  works this way, by `siglongjmp` (D21, `m3-embed.md` §EM16), and the
+  collectors find roots by scanning the stack, so the frames the jump drops
+  need no unwinding.
+  - **A crash inside the runtime's slow path is not caught.** A collection
+    there may be half done, so the program ends as before. The slow path now
+    counts its depth in an executable too, where it was a library's alone.
+  - **Inside a catch the slow path keeps D618's 256 KB in reserve.** It is not
+    begun with less of the stack left: that is the stack exhausted, caught.
+    So a recursion that allocates on every frame is caught before it can
+    reach the guard inside a collection.
+  - **The stack a caught overflow touched is given back** (`madvise`, below
+    the catch). Measured: a run that peaks at 1.05 GB with the overflow holds
+    5,156 kB after it.
+  - **In a library** the stack exhausted still ends the call, as before. A
+    call that crashes back to the boundary forgets any catch it was inside
+    (`geng_library_crashed`).
+  - **The cost** is one `sigprocmask` per test, from the jump restoring the
+    mask so that a fault's handler leaves its signal unblocked.
+
+  A process per test was the other way. A test's answer is an
+  `Array Expectation` in the heap, which a child would have to serialize to
+  its parent, and a crash is the exception rather than the rule.
+
+**The runaway test hung natively.** `gren-lang/test`'s own suite has a test
+whose thunk recurses without end, `overflow n = 1 + overflow (n + 1)`, to hold
+that a crash is a failure. Natively it never finished. clang compiles the thunk
+to `jmp .` (read in `objdump`): its tail-recursion elimination carries the
+`1 +` in an accumulator, and the recursion becomes a loop that touches no
+stack. `accept/os-stack-crash` met the same thing (`m3-os.md` §OS15) and pushes onto an
+array after the call, which no C compiler can make a loop. The suite's test
+now does that too. A second test holds a `Debug.todo`, the crash every backend
+has (D347): 394 tests where there were 393, passing on node, the BEAM and
+natively. A program whose recursion never ends can therefore run forever
+natively, where node and the BEAM end it. That goes in the register's native
+release notes.
+
+**The runner** is `packages/test-runner-os`, `Test.Runner.Os`. It has `run`
+and `runWithOptions`, and `runTasks` and `runTasksWithOptions` for D463's task
+tests, in one package as the BEAM's are. It writes `test-runner-node`'s summary
+through `Console`, and sets status 1 through `Os.Env.setExitCode` when a test
+failed. It has no heap limit, which the BEAM's runner needs because a BEAM
+process has no stack limit. Natively a runaway recursion is caught at the stack,
+and the process's memory bound is D566's. A native program has no scope for an
+`await`, so what a task test starts it stops itself, as on node.
+
+**`geng test`** chooses the runner by the project's target
+(`Terminal.Test.runnerFor`), so a native project needs `test-runner-os`. It
+builds as `geng run` does, through the Geng backend at `-O0`, and runs the
+executable. A crash a test does not catch, one inside a collection, ends the
+run with D489's status 1.
+
+**The suites.** `suites.py` marks a suite `native` and runs it again as
+`NAME-native`, held to the same count. The project is derived as the BEAM's
+is, now one `derive` over a `Platform`: runtime `os`, `os` and `test-runner-os`
+for `node` and `test-runner-node`, and `harness/os-runner/` handing the suite
+to `Test.Runner.Os`. Each is compiled as `run.py`'s `geng-c` compiles the
+corpus: clang under UBSan at `-O1`, every warning an error, and
+`GENG_MONO_STRICT=1`. Each runs in the 4 GB scope. None is held to a
+specializer report, since a native build writes none, as a `beam` one does not.
+The five the BEAM runs are the five that can run natively; every other suite
+depends on `node` or on `gren-unit-node`.
+
+| suite | node | BEAM | native | native, `GENG_GC_STRESS=1000` |
+|---|---|---|---|---|
+| `core` | 908 | 908 | 908 | 908 |
+| `test` `TestsMain` | 394 | 394 | 394 | 394 |
+| `test` `SeedTestsMain` | 1 | 1 | 1 | not run |
+| `compiler-common` | 469 | 469 | 469 | 469 |
+| `url` | 105 | 105 | 105 | 105 |
+| `diff` | 10 | 10 | 10 | 10 |
+
+The stress column was run once by hand, with `geng-c-gc`'s flag added to the
+suite's: `core` in 58 s, `compiler-common` in 198 s, and `test`'s `TestsMain`
+in 2,983 s, the caught overflow included; where that time goes was not
+measured. That is too slow for the gate, which runs the suites unstressed.
+
+All five passed natively the first time they built: `core`'s 908 tests, the
+closest thing each primitive has to a specification, find nothing on the C
+kernel. Only the runaway test above stopped one.
+
+**`geng test` is held** by two fixtures:
+- `harness/geng-test/native`: node's modules, 9 pass.
+- `harness/geng-test/failing-native`: the BEAM's three task failures, and two
+  crashes in `Crashes`, a `Debug.todo` and the stack exhausted. It is held to
+  2 passing and 5 failing, exit status 1, and each failure's words. The test
+  after the crashes passes.
+
+**Gates**, the thirteen beside each other: eleven pass.
+- `run`: 3,360 case-runs with the 52 recorded diverges.
+- `optimize`: 597 case-runs with 4 diverges.
+- `suites`: 38 of 38, where there were 31: the five `NAME-native` runs and the
+  two native `geng-test` fixtures.
+- `embed`: 134 pass and 7 skip, as before. A library's runtime now counts its
+  slow path for the catch too, and forgets a catch when a call crashes.
+- `native`, `beam`, `cache`, `proto`, `resolve`, `core-golden` and `fmt` pass.
+- `scaling` failed on three BEAM `string-scan` `toArray` series, and `wire` on a
+  timeout in its codec's worker. Neither touches what changed, and both pass
+  alone, `scaling` with its 94 expected flags.
+
+`scripts/upstream-drift.sh` lists nothing undecided.

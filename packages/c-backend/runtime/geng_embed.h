@@ -68,6 +68,9 @@ void geng_embed_push_roots(void);
 void geng_library_start(char *stack_high);
 void geng_library_collect(void);
 uint64_t geng_nursery_minors(void);
+/* A call that crashed back to the boundary: any `geng_catch` it was inside is
+ * gone with its frames (D764). */
+void geng_library_crashed(void);
 
 /* LAYER 0 (ffi.md F5, prefixed by D617). */
 GENG_API geng_status GENG_EXPORT(init)(void);

@@ -266,6 +266,7 @@ static geng_status run_job(geng_embed_job job, void *arg) {
             pthread_sigmask(SIG_UNBLOCK, &faults, NULL);
         }
         in_runtime = 0;
+        geng_library_crashed();
         status = unusable ? GENG_UNUSABLE : GENG_CRASH;
     }
     inside = 0;

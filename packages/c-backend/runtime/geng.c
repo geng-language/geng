@@ -33,21 +33,35 @@
 #error "a library's runtime has the nursery: GENG_NO_NURSERY is a measurement of the executable's"
 #endif
 /* The runtime's slow path, where both collections start, marked for the
- * boundary (D618). */
-#define SLOW_ENTER() geng_embed_slow_enter()
-#define SLOW_LEAVE() geng_embed_slow_leave()
+ * boundary (D618), and for `geng_catch` (D764). */
+#define SLOW_ENTER() (geng_embed_slow_enter(), slow_depth++)
+#define SLOW_LEAVE() (slow_depth--, geng_embed_slow_leave())
 #else
-#define SLOW_ENTER() ((void) 0)
-#define SLOW_LEAVE() ((void) 0)
+#define SLOW_ENTER() slow_enter()
+#define SLOW_LEAVE() (slow_depth--)
 #endif
 
 #include <gc.h>
 #include <pthread.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+/* CATCHING (D764): the catch `geng_catch` is inside on this thread, if any,
+ * and how deep in the runtime's slow path the thread is, where a crash may
+ * leave a collection half done and so is never caught. */
+static __thread sigjmp_buf *catching;
+static __thread int slow_depth;
+static _Noreturn void caught(const char *where, const char *message, int length);
+#ifndef GENG_LIBRARY
+static void slow_enter(void);
+/* The crash was the stack exhausted, whose pages below the catch are given
+ * back: a gigabyte otherwise stays resident for the rest of the run. */
+static __thread int caught_exhausted;
+#endif
 
 /* MEMORY
  *
@@ -1129,6 +1143,11 @@ void geng_library_start(char *stack_high) {
     nursery_thread(stack_high);
 }
 
+void geng_library_crashed(void) {
+    catching = NULL;
+    slow_depth = 0;
+}
+
 void geng_library_collect(void) {
     SLOW_ENTER();
     minor();
@@ -1144,11 +1163,34 @@ void geng_library_collect(void) {
 #define GENG_GUARD ((size_t) 1 << 20)
 
 static char *guard_low, *guard_high;
+/* The lowest address of the program thread's stack, above its guard. */
+static char *stack_low;
+
+static const char exhausted[] = "stack exhausted: the program recursed deeper than its 1 GiB stack";
+
+/* What the slow path keeps back inside a catch (D618's reserve, D764): it is
+ * not begun with less of the stack left, so a recursion that allocates on
+ * every frame is caught here before it can reach the guard inside a
+ * collection. */
+#define STACK_RESERVE ((ptrdiff_t) 256 << 10)
+
+static void slow_enter(void) {
+    if (catching != NULL && slow_depth == 0 && stack_low != NULL &&
+        (char *) __builtin_frame_address(0) - stack_low < STACK_RESERVE) {
+        caught_exhausted = 1;
+        caught("", exhausted, (int) sizeof exhausted - 1);
+    }
+    slow_depth++;
+}
 
 static void on_fault(int sig, siginfo_t *info, void *context) {
     (void) context;
     char *at = info->si_addr;
     if (at >= guard_low && at < guard_high) {
+        if (catching != NULL && slow_depth == 0) {
+            caught_exhausted = 1;
+            caught("", exhausted, (int) sizeof exhausted - 1);
+        }
         static const char message[] = "stack exhausted: the program recursed deeper than its 1 GiB stack\n";
         ssize_t ignored = write(2, message, sizeof message - 1);
         (void) ignored;
@@ -1174,6 +1216,7 @@ static void *program_thread(void *arg) {
         pthread_attr_destroy(&attr);
         guard_low = (char *) low - GENG_GUARD;
         guard_high = (char *) low + 4096;
+        stack_low = low;
         nursery_thread((char *) low + size);
     } else {
         geng_crash("could not find the program thread's stack");
@@ -1222,7 +1265,50 @@ int geng_main(int argc, char **argv, int (*entry)(int argc, char **argv)) {
 
 /* CRASHES */
 
+/* Back to the catch with the message, which is kept until it has made it a
+ * `String`: the jump restores the signal mask, so a fault's handler jumping
+ * out leaves its signal unblocked, at a system call per catch. */
+static __thread char caught_message[1024];
+static __thread int caught_length;
+
+static _Noreturn void caught(const char *where, const char *message, int length) {
+    int n = snprintf(caught_message, sizeof caught_message, "%s%s%.*s", where, *where ? ": " : "", length, message);
+    caught_length = n < 0 ? 0 : n < (int) sizeof caught_message ? n : (int) sizeof caught_message - 1;
+    siglongjmp(*catching, 1);
+}
+
+#define CATCH(where, message, length) \
+    if (catching != NULL && slow_depth == 0) caught((where), (message), (length))
+
+void *geng_catch(void (*job)(void *arg), void *arg) {
+    sigjmp_buf here;
+    sigjmp_buf *outer = catching;
+    if (sigsetjmp(here, 1) == 0) {
+        catching = &here;
+        job(arg);
+        catching = outer;
+        return NULL;
+    }
+    catching = outer;
+#ifndef GENG_LIBRARY
+    if (caught_exhausted) {
+        caught_exhausted = 0;
+        char *below = (char *) (((uintptr_t) __builtin_frame_address(0) - (64 << 10)) & ~(uintptr_t) 4095);
+        if (below > stack_low) madvise(stack_low, (size_t) (below - stack_low), MADV_DONTNEED);
+    }
+#endif
+    geng_bytes *text = geng_alloc(sizeof *text + (size_t) caught_length, GENG_HEADER_BYTES(sizeof *text + (size_t) caught_length));
+    text->length = caught_length;
+    text->pad = 0;
+    text->data = (uint8_t *) (text + 1);
+    text->buffer = NULL;
+    text->block = NULL;
+    memcpy(text->data, caught_message, (size_t) caught_length);
+    return text;
+}
+
 _Noreturn void geng_crash(const char *message) {
+    CATCH("", message, (int) strlen(message));
 #ifdef GENG_LIBRARY
     geng_embed_crash("", message, (int) strlen(message));
 #endif
@@ -1233,6 +1319,7 @@ _Noreturn void geng_crash(const char *message) {
 
 _Noreturn void geng_crash_todo(const char *where, void *message) {
     geng_bytes *text = message;
+    CATCH(where, (const char *) text->data, (int) text->length);
 #ifdef GENG_LIBRARY
     geng_embed_crash(where, (const char *) text->data, (int) text->length);
 #endif
@@ -1260,10 +1347,11 @@ static geng_slot handle_open(void *place, void *handle, int32_t shape) {
     if (box == NULL || box->shape != shape) {
         geng_bytes *where = place;
         const char *held = box == NULL ? "nothing" : box->shape >= 0 && box->shape <= GENG_P ? shape_names[box->shape] : "no Geng value";
-#ifdef GENG_LIBRARY
         char message[512];
         int n = snprintf(message, sizeof message, "the Handle at %.*s holds %s where its type asks for %s", (int) where->length, where->data, held,
                          shape_names[shape]);
+        CATCH("", message, n < 0 ? 0 : n < (int) sizeof message ? n : (int) sizeof message - 1);
+#ifdef GENG_LIBRARY
         geng_embed_crash("", message, n < 0 ? 0 : n < (int) sizeof message ? n : (int) sizeof message - 1);
 #endif
         fflush(stdout);

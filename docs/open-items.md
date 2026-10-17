@@ -7289,8 +7289,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **Allocating inline from Boehm's free lists** (§NA32.4): 7% on
       `MapSum` with interior pointers off, nothing with them on. Not built;
       revisit with a collector change.
-- [ ] **`geng test` on a native project** (§NA28) still builds through the
-      binary's own backend, which has none for native.
+- [x] **`geng test` on a native project** (§NA28) still builds through the
+      binary's own backend, which has none for native. *Built 2026-10-17
+      (`m3-closeout.md` §CL13, D759, D764).*
 - [x] **§NA16 step 7: `c` rows for a package's externs**, and the three cases
       §NA4 named. *Built 2026-09-28 (§NA31): a type variable at a row crosses
       as a slot (D515), a `Handle` holding a Geng value is a boxed slot that
@@ -8083,8 +8084,13 @@ survey, every open item read for what bears on native.
       `c` row takes comes with its adapter. *Built 2026-10-17 (§CL9).*
 - [x] **`url`'s `percentEncode` as a Geng body** (§CL3.1), so `url` builds
       natively and on the next targets. *Done (§CL10).*
-- [ ] **`geng test` natively, and `suites.py` holding the suites on it**,
+- [x] **`geng test` natively, and `suites.py` holding the suites on it**,
       `core`'s first (D759, §CL3.2). What it finds is close-out work.
+      *Built 2026-10-17 (§CL13, D764): a test's crash is caught natively,
+      `test-runner-os`, `geng test` on a native project, and `core`, `test`,
+      `compiler-common`, `url` and `diff` held natively at their counts. They
+      found nothing in the kernel; `test`'s runaway test hung, clang having
+      made its recursion a loop, and is rewritten.*
 - [x] **The coverage cases** (§CL3.2): nested-`Maybe` rows in
       `case-through-shape-copy`, the ten-million floor natively, `c` test
       externs for the four portable cases held only on JavaScript, the
@@ -8356,6 +8362,16 @@ platforms as they are by then.
         finish (D636, `m3-embed.md` §EM20). A child that will call the
         library is forked when no other thread is inside a host function,
         or started by `spawn`.
+      - *Native:* a recursion that never ends may run forever instead of
+        crashing. clang makes `1 + f (n + 1)` a loop that touches no stack
+        (its tail-recursion elimination with an accumulator), where node and
+        the BEAM end the program; `gren-lang/test`'s runaway test hung so
+        (`m3-closeout.md` §CL13). One whose work after the call is a call
+        into the runtime, as an allocation is, exhausts the stack and
+        crashes (D489).
+      - *Native:* `geng test` catches a test's crash in the process, so a
+        crash inside a collection, which may have left it half done, still
+        ends the run (D764).
       - *Native, a library:* bytes `string_to_utf8` lends are good until
         the handle's release, and no longer: a young String's are a copy
         the release frees (D639, `m3-embed.md` §EM21). A host keeping a

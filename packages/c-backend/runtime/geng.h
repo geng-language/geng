@@ -198,6 +198,17 @@ void *geng_alloc_old(size_t bytes, geng_header header);
 _Noreturn void geng_crash(const char *message);
 _Noreturn void geng_crash_todo(const char *where, void *message);
 
+/* `job(arg)`, run so that a crash in it comes back here instead of ending the
+ * program, for a test runner's row (m3-closeout.md D764): `NULL` when the job
+ * returned, or the crash's message as a `String`. A crash is a `Debug.todo`,
+ * an incomplete match, a boundary crash, out of memory, or in an executable
+ * the stack exhausted; one inside the runtime's slow path, where a collection
+ * may be half done, still ends the program, and in an executable so does
+ * reaching the slow path with less than 256 KB of the stack left (D618's
+ * reserve), so that a runaway recursion is caught before it can fault inside
+ * a collection. In a library the stack exhausted ends the call, as before. */
+void *geng_catch(void (*job)(void *arg), void *arg);
+
 /* STRINGS AND BYTES (D8, §NA22). One struct for both: a length and a pointer
  * to the bytes, which for a `String` are UTF-8. So `str_to_utf8` and
  * `str_from_utf8` are the identity, as on the BEAM, and a slice is a view

@@ -1,0 +1,78 @@
+module Scaling exposing (taskTests)
+
+{-| D755's `Test.Scaling` measured on this target (geng-lang `m3-cost.md`
+§CO13): a loop over the size is linear, a membership scan inside one is
+quadratic and not linear.
+
+The same module as node's fixture's, where the first size is measured twice so
+that the JIT has warmed; natively there is no JIT, and the repeat is harmless.
+-}
+
+import Expect
+import Task exposing (Task)
+import Test.Runner
+import Test.Scaling as Scaling
+import Test.Task exposing (Test, await, describe, test)
+
+
+linear : Int -> Int
+linear n =
+    let
+        chunk =
+            Array.range 1 4000
+
+        go left sum =
+            if left <= 0 then
+                sum
+
+            else
+                go (left - 4000) (Array.foldl (\i s -> modBy 1000003 (s + i)) sum chunk)
+    in
+    go n 0
+
+
+quadratic : Int -> Int
+quadratic n =
+    let
+        items =
+            Array.range 1 n
+    in
+    Array.foldl
+        (\i found ->
+            if Array.member (n + 1 - i) items then
+                found + 1
+
+            else
+                found
+        )
+        0
+        items
+
+
+{-| A measurement whose error is a `String`, which `await` can show: the
+function cannot fail, so nothing else says what its error type is.
+-}
+measured : Array Int -> (Int -> Int) -> Task String (Array Scaling.Point)
+measured sizes f =
+    Scaling.measure sizes (Scaling.pure f)
+
+
+taskTests : Test
+taskTests =
+    describe "scaling"
+        [ await "a loop" (measured [ 400000, 400000, 1600000, 6400000 ] linear) <| \points ->
+          test "is linear" <| \_ ->
+            Scaling.expect Scaling.Linear points
+        , await "a scan in a loop" (measured [ 1000, 1000, 4000, 16000 ] quadratic) <| \points ->
+            describe "judged"
+                [ test "is quadratic" <| \_ ->
+                    Scaling.expect Scaling.Quadratic points
+                , test "is not linear" <| \_ ->
+                    when Test.Runner.getFailureReason (Scaling.expect Scaling.Linear points) is
+                        Just _ ->
+                            Expect.pass
+
+                        Nothing ->
+                            Expect.fail "a quadratic scan passed as linear"
+                ]
+        ]

@@ -325,12 +325,21 @@ the same count (`docs/m2-beam-toptier.md` D459): each is a project derived into
 `systemd-run` scope capped at 4 GB. A `beam` run is not held to a specializer
 report, which the Geng linker does not write; the node run of the same suite
 holds the passes.
+The same five are built as native executables and run as `NAME-native`
+(`docs/m3-closeout.md` D759, §CL13): the derived manifest's runtime is `os`,
+the runner `test-runner-os` through `harness/os-runner/`, and the program is
+compiled as `run.py`'s `geng-c` compiles the corpus, clang under UBSan with
+`-Werror` and `GENG_MONO_STRICT=1`, and run capped at 4 GB.
 `geng test` is held here too (D461, `docs/m2-beam-toptier.md` §TT34): the
 `geng-test` kind runs the command in `harness/geng-test/beam` and
 `harness/geng-test/node`, each held to its count, and the `beam` fixture's tree
 to announcing itself before the first result; their task tests (D462, D463,
 §TT36) start servers, receive from them and wait; and `harness/geng-test/failing`
 is held to three failures, exit status 1, and the reason each one gives.
+Natively (D759), `harness/geng-test/native` runs `node`'s fixture's modules,
+and `harness/geng-test/failing-native` the three failures and two crashes, a
+`Debug.todo` and the stack exhausted, each a failure saying why while the run
+goes on (D764).
 An integration suite is a `node --test` script over a program built into the
 project where the script expects it. Where its `package.json` lists
 dependencies it needs `npm ci` run there once, and the gate fails, saying so,

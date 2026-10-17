@@ -49,6 +49,15 @@ recurses without end grows until the machine has no memory (§TT30.2). A
 the Geng backend, which writes none, and the passes that specialize are the
 same Core passes the suite's node run already holds to its record.
 
+A suite marked `native` is also built as a native executable and run as
+`NAME-native`, held to the same count (`m3-closeout.md` D759, §CL13): its
+project is derived the same way with runtime `os`, `os` and `test-runner-os`
+for `node` and `test-runner-node`, and `harness/os-runner/` handing the suite
+to `Test.Runner.Os`. It is compiled as `run.py`'s `geng-c` compiles the corpus,
+clang under UBSan with every warning an error and `GENG_MONO_STRICT=1`, run in
+the same 4 GB scope, and not held to a specializer report, which a native
+build does not write either.
+
 `toml-conformance` runs toml-test v2.2.0 against `gren-toml`'s two interfaces.
 Its binary is `vendor/gilramir/gren-toml/toml-test/.bin/toml-test`, which
 `toml-test/conformance.sh` installs with `go install` the first time; the gate
@@ -105,6 +114,8 @@ class Suite:
     prebuild: list[tuple[str, str, str]] = field(default_factory=list)
     # Also built for the BEAM and run there as NAME-beam (D459).
     beam: bool = False
+    # Also built as a native executable and run as NAME-native (D759).
+    native: bool = False
     # Source files a `beam` build must not see: they do not parse, and only a
     # node build, which reads what `main` imports, never meets them.
     beam_skip: list[str] = field(default_factory=list)
@@ -127,16 +138,19 @@ SUITES = [
     # either end, diff in both orders and == of two sizes, startsWith and
     # endsWith at their edges, and inspect of nested constructors (m3-cost.md).
     # 908 since: D753's Array.Builder set, get and length.
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 908, "failed": 0})], beam=True),
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 908, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
         [
             # 393 since 2026-10-16: D755's Test.Scaling.expect (m3-cost.md §CO13).
-            Run("TestsMain", {"passed": 393, "failed": 0}),
+            # 394 since 2026-10-17: a test reaching Debug.todo is a failure,
+            # beside the one running out of stack (m3-closeout.md D764).
+            Run("TestsMain", {"passed": 394, "failed": 0}),
             Run("SeedTestsMain", {"passed": 1, "failed": 0}),
         ],
         beam=True,
+        native=True,
         # Elm's syntax, which its Tests.geng leaves out: "intentionally uncaught
         # failing tests".
         beam_skip=["src/PerformanceRegressionTests.geng"],
@@ -164,6 +178,7 @@ SUITES = [
         "vendor/gren-lang/compiler-common/tests",
         [Run("Main", {"passed": 469, "failed": 0})],
         beam=True,
+        native=True,
     ),
     Suite(
         "compiler-node",
@@ -176,7 +191,7 @@ SUITES = [
         [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
-    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True),
+    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})], beam=True, native=True),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
@@ -267,6 +282,7 @@ SUITES = [
         "vendor/gilramir/gren-diff/tests",
         [Run("Main", {"passed": 10, "failed": 0})],
         beam=True,
+        native=True,
     ),
     # The formatter's CLI, whose suite spawns the built app as `../app`: the
     # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
@@ -335,26 +351,90 @@ SUITES += [
             "The task failed: it succeeded with 1",
         ],
     ),
+    # Natively (D759): node's modules, and the failures with two crashes
+    # beside them, each a failure that says why while the run goes on (D764).
+    Suite(
+        "geng-test-native",
+        "harness/geng-test/native",
+        [Run("geng test", {"passed": 9, "failed": 0})],
+        kind="geng-test",
+    ),
+    Suite(
+        "geng-test-failing-native",
+        "harness/geng-test/failing-native",
+        [Run("geng test", {"passed": 2, "failed": 5})],
+        kind="geng-test",
+        said=[
+            'The task failed: "the reason"',
+            "The task failed: it did not finish within 100 ms, and was stopped",
+            "The task failed: it succeeded with 1",
+            'This test failed because it threw an exception: "TODO in module `Crashes` on line 28: a test that crashes"',
+            'This test failed because it threw an exception: "stack exhausted: the program recursed deeper than its 1 GiB stack"',
+        ],
+    ),
 ]
 
-# Each suite marked `beam`, again, for the BEAM (D459).
+# Each suite marked `beam`, again, for the BEAM (D459), and each marked
+# `native`, again, as a native executable (D759).
 SUITES += [
     Suite(f"{s.name}-beam", s.project, s.runs, kind="beam", beam_skip=s.beam_skip)
     for s in SUITES
     if s.beam
+] + [
+    Suite(f"{s.name}-native", s.project, s.runs, kind="native", beam_skip=s.beam_skip)
+    for s in SUITES
+    if s.native
 ]
 
 BEAM_RUNNER = HERE / "beam-runner"
+OS_RUNNER = HERE / "os-runner"
 BEAM_MEMORY = "4G"
 
 
-def derive_beam(suite: Suite, work: Path) -> Path:
-    """The suite's project for the BEAM, derived into `work/project`.
+@dataclass
+class Platform:
+    """What a suite's project becomes to be built for another target."""
 
-    Its manifest is the suite's with `runtime` and `target` `beam`, `node`
-    and `test-runner-node` replaced by `beam` and `test-runner-beam`, and
-    `harness/beam-runner` among its source directories; a path in `[sources]`
-    is made absolute, and a source directory relative to where the project is
+    runtime: str
+    target: str
+    # The directory whose `Test.Runner.Node` hands the suite to the target's runner.
+    runner: Path
+    # Packages added: (name, version or None for one only [sources] names, path).
+    packages: list[tuple[str, str | None, Path]]
+
+
+PLATFORMS = {
+    "beam": Platform(
+        "beam",
+        "beam",
+        BEAM_RUNNER,
+        [
+            ("beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "beam"),
+            ("test-runner-beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "test-runner-beam"),
+            # `test-runner-beam`'s own dependency, which only [sources] can find.
+            ("test-tasks", None, REPO / "packages" / "test-tasks"),
+        ],
+    ),
+    "native": Platform(
+        "os",
+        "native",
+        OS_RUNNER,
+        [
+            ("os", "0.1.0 <= v < 0.2.0", REPO / "packages" / "os"),
+            ("test-runner-os", "0.1.0 <= v < 0.2.0", REPO / "packages" / "test-runner-os"),
+            ("test-tasks", None, REPO / "packages" / "test-tasks"),
+        ],
+    ),
+}
+
+
+def derive(suite: Suite, work: Path, platform: Platform) -> Path:
+    """The suite's project for another target, derived into `work/project`.
+
+    Its manifest is the suite's with the platform's `runtime` and `target`,
+    `node` and `test-runner-node` replaced by the platform's packages, and its
+    runner directory among its source directories; a path in `[sources]` is
+    made absolute, and a source directory relative to where the project is
     now. A suite with `beam_skip` gets a copy of its sources without those.
     """
     project = REPO / suite.project
@@ -376,13 +456,13 @@ def derive_beam(suite: Suite, work: Path) -> Path:
                     (copy / skipped.relative_to(root)).unlink()
             copies.append(copy)
         roots = copies
-    roots.append(BEAM_RUNNER)
+    roots.append(platform.runner)
     lines, section = [], None
     for line in text.splitlines():
         if line.startswith("["):
             section = line.strip()
         if line.startswith("runtime ="):
-            lines += ['runtime = "beam"', 'target = "beam"']
+            lines += [f'runtime = "{platform.runtime}"', f'target = "{platform.target}"']
             continue
         if line.startswith("source-directories"):
             continue
@@ -397,12 +477,7 @@ def derive_beam(suite: Suite, work: Path) -> Path:
             relative = ", ".join(f'"{os.path.relpath(r, out)}"' for r in roots)
             lines.append(f"source-directories = [{relative}]")
     text = "\n".join(lines) + "\n"
-    for name, version, path in (
-        ("beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "beam"),
-        ("test-runner-beam", "0.1.0 <= v < 0.2.0", REPO / "packages" / "test-runner-beam"),
-        # `test-runner-beam`'s own dependency, which only [sources] can find.
-        ("test-tasks", None, REPO / "packages" / "test-tasks"),
-    ):
+    for name, version, path in platform.packages:
         key = f'"github.com/geng-language/{name}"'
         if key not in text:
             if version is not None:
@@ -420,6 +495,25 @@ def env(report: Path | None = None) -> dict[str, str]:
     e["NO_COLOR"] = "1"
     if report is not None:
         e["GENG_SPECIALIZE_REPORT"] = str(report)
+    return e
+
+
+# A native suite is compiled as `run.py`'s `geng-c` compiles the corpus: clang
+# under UBSan with every warning an error, nixpkgs' hardening off since its
+# `-fwrapv` hides a signed overflow from UBSan (D500), and `Mono` refusing a
+# binding it cannot close (D491).
+NATIVE_CFLAGS = [
+    "-O1", "-g", "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all",
+    "-Wall", "-Wextra", "-Werror", "-Wno-unused-command-line-argument",
+]
+
+
+def native_env(e: dict[str, str], stress: bool = False) -> dict[str, str]:
+    e = dict(e)
+    e["GENG_MONO_STRICT"] = "1"
+    e["GENG_CC"] = str(DEVBOX_BIN / "clang")
+    e["GENG_CFLAGS"] = " ".join(NATIVE_CFLAGS + (["-DGENG_GC_STRESS=1000"] if stress else []))
+    e["NIX_HARDENING_ENABLE"] = ""
     return e
 
 
@@ -447,7 +541,7 @@ def counts(kind: str, output: str) -> dict[str, int]:
     """The counts a run reported, by the names `Run.expected` uses."""
     found: dict[str, int] = {}
     output = re.sub(r"\x1b\[[0-9;]*m", "", output)
-    if kind in ("test-runner-node", "beam"):
+    if kind in ("test-runner-node", "beam", "native"):
         for key in ("passed", "failed"):
             m = re.findall(rf"^{key.capitalize()}: (\d+)$", output, re.M)
             if m:
@@ -478,8 +572,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
     project = REPO / suite.project
     work = WORK / suite.name
     work.mkdir(parents=True, exist_ok=True)
-    if suite.kind == "beam":
-        project = derive_beam(suite, work)
+    if suite.kind in PLATFORMS:
+        project = derive(suite, work, PLATFORMS[suite.kind])
     lines: list[str] = []
     ok = True
     for i, (where, module, output) in enumerate(suite.prebuild):
@@ -514,7 +608,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
         build = subprocess.run(
             [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}"],
             cwd=project,
-            env=env(report),
+            env=native_env(env(report)) if suite.kind == "native" else env(report),
             capture_output=True,
             text=True,
             timeout=900,
@@ -524,7 +618,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{run.module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
-        wrong = None if suite.kind == "beam" else unspecialized_against(report, run.unspecialized)
+        wrong = None if suite.kind in PLATFORMS else unspecialized_against(report, run.unspecialized)
         if wrong:
             ok = False
             lines.append(f"{run.module}: {wrong}")
@@ -560,7 +654,7 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             # A lock directory a killed run left behind makes every test wait on it.
             shutil.rmtree(project / ".lock", ignore_errors=True)
             cmd = [str(DEVBOX_BIN / "node"), "--test", run.script]
-        elif suite.kind == "beam":
+        elif suite.kind in PLATFORMS:
             cmd = [
                 "systemd-run", "--user", "--scope", "-q",
                 "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0",
@@ -593,7 +687,7 @@ def run_geng_test(suite: Suite, project: Path, verbose: bool, start: float) -> t
     ok = True
     for run in suite.runs:
         cmd = [str(DEVBOX_BIN / "node"), str(FORK / "app"), "test", *run.args]
-        if suite.name.endswith("-beam"):
+        if suite.name.endswith(("-beam", "-native")):
             cmd = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={BEAM_MEMORY}", "-p", "MemorySwapMax=0", *cmd]
         result = subprocess.run(cmd, cwd=project, env=env(), capture_output=True, text=True, timeout=900)
         output = result.stdout + result.stderr

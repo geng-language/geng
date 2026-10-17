@@ -1868,7 +1868,8 @@ stays open.
 - `Terminal.Run.RunConfig`'s `escript : Maybe String` is a `Runner` now:
   `Escript`, `Executable` or `ByPlatform`.
 - **`geng test` on a native project is not built.** It still builds through
-  the binary's own backend, which has none for native.
+  the binary's own backend, which has none for native. *Built 2026-10-17
+  (`m3-closeout.md` §CL13, D759, D764).*
 
 ### How it is held
 

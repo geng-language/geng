@@ -715,6 +715,10 @@ tests — 805 since §TS10 — will not run on the BEAM until it has one.
 `runThunkWith` has one `js` row, and `harness/suites.py`'s 23 suites are all
 node. What the BEAM has instead is the accept corpus and
 `corpus/interop`, which is a weaker claim about `core` than its own suite.*
+*Closed for the BEAM on 2026-09-25 (D459) and natively on 2026-10-17 (D759,
+`m3-closeout.md` §CL13): `runThunkWith` has `erlang` and `c` rows, and
+`core`, `test`, `compiler-common`, `url` and `diff` run on all three at the
+same counts.*
 
 **X18 · Packaging reaches no further than node.**
 - **No browser.** There is no browser package, and a task `main` builds for
