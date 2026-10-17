@@ -5,14 +5,14 @@ module Probe exposing (run)
 import Math
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         range =
             Array.range 1 size
 
         answer =
-            when Array.first given |> Maybe.withDefault "" is
+            when given "OP" is
                 "fromInt" ->
                     Array.foldl (\i s -> modBy 1000003 (s + String.count (String.fromInt (i * 487)))) 0 range
 

@@ -7,14 +7,13 @@ of Strings by `ELEM` (`docs/m3-sweep.md` §SW23).
 import Array.Builder as Builder
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
-        -- The variants come in their keys' sorted order: ELEM, then HINT.
         hint =
-            Array.get 1 given |> Maybe.withDefault ""
+            given "HINT"
     in
-    when Array.get 0 given |> Maybe.withDefault "" is
+    when given "ELEM" is
         "string" ->
             summary String.count (build hint size String.fromInt "x")
 

@@ -1264,13 +1264,20 @@ arr_slice(A, From, To) ->
         true -> ga_view(A, From, To)
     end.
 
-%% Two tuples, neither of them short, are joined as one tuple, as they always
-%% were. Otherwise the shorter side is pushed onto the longer, one element at
-%% a time: `acc ++ [ x ]` and `[ x ] ++ acc` on a long array, or anything
-%% joined to a tree.
+%% Two tuples, neither of them short and the shorter at least a quarter of the
+%% longer, are joined as one tuple, as they always were. Otherwise the shorter
+%% side is pushed onto the longer, one element at a time: `acc ++ [ x ]` and
+%% `[ x ] ++ acc` on a long array, or anything joined to a tree. The quarter is
+%% what keeps `acc ++ chunk` in a loop linear: two tuples of any lengths over
+%% 32 were joined whole, so an accumulator grown by chunks of 33 or more stayed
+%% a tuple copied at every step (geng-lang m3-cost.md §CO4, D752), while a
+%% join of comparable halves, or an array doubled, still costs its length and
+%% keeps its reads O(1).
 arr_append(A, B) when erlang:is_tuple(A), erlang:is_tuple(B),
                       erlang:tuple_size(A) > ?W, erlang:tuple_size(B) > ?W,
-                      erlang:tuple_size(A) + erlang:tuple_size(B) =< ?TUPLE_MAX ->
+                      erlang:tuple_size(A) + erlang:tuple_size(B) =< ?TUPLE_MAX,
+                      4 * erlang:tuple_size(A) >= erlang:tuple_size(B),
+                      4 * erlang:tuple_size(B) >= erlang:tuple_size(A) ->
     erlang:list_to_tuple(erlang:tuple_to_list(A) ++ erlang:tuple_to_list(B));
 arr_append(A, B) ->
     LA = arr_length(A),

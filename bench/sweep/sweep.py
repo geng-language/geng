@@ -84,9 +84,10 @@ COMPILE_STEADY_TIME = 1.0
 # D597: stock Gren runs beside the fork in Families A and B, by default.
 STOCK_FAMILIES = {"library", "source"}
 
-# The program's arguments after `@sweep` are the series' variant values, in
-# the order of their keys, and then the size: one build serves every series
-# and every size, and no pass can fold either. Each platform has its own
+# The program's arguments after `@sweep` are the series' variants, each as
+# `KEY=VALUE`, and then the size: one build serves every series and every
+# size, and no pass can fold either. A probe asks for a variant by its key
+# (D756, docs/m3-cost.md §CO2: two probes read them out of order for ten days). Each platform has its own
 # `getEnvironment`, and node's arguments start with node's and the script's
 # paths, which the marker skips.
 FORK_MAIN = """module Main exposing (main)
@@ -110,8 +111,11 @@ answer args =
     let
         given =
             Array.foldl (\\a acc -> if a == "@sweep" then [] else Array.pushLast a acc) [] args
+
+        variant key =
+            Array.foldl (\\a found -> if String.startsWith (key ++ "=") a then String.dropFirst (String.count key + 1) a else found) "" (Array.dropLast 1 given)
     in
-    Probe.run (Array.dropLast 1 given) (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
+    Probe.run variant (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
 """
 
 # `shape = "task"`: `Probe.run` answers a `Task Never String`.
@@ -137,8 +141,11 @@ answer args =
     let
         given =
             Array.foldl (\\a acc -> if a == "@sweep" then [] else Array.pushLast a acc) [] args
+
+        variant key =
+            Array.foldl (\\a found -> if String.startsWith (key ++ "=") a then String.dropFirst (String.count key + 1) a else found) "" (Array.dropLast 1 given)
     in
-    Probe.run (Array.dropLast 1 given) (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
+    Probe.run variant (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
 """
 
 PLATFORMS = {"native": "Os.Env", "node": "Node", "beam": "Beam"}
@@ -170,8 +177,11 @@ answer args =
     let
         given =
             Array.foldl (\\a acc -> if a == "@sweep" then [] else Array.pushLast a acc) [] args
+
+        variant key =
+            Array.foldl (\\a found -> if String.startsWith (key ++ "=") a then String.dropFirst (String.count key + 1) a else found) "" (Array.dropLast 1 given)
     in
-    Probe.run (Array.dropLast 1 given) (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
+    Probe.run variant (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
 """
 
 STOCK_TASK_MAIN = """module Main exposing (main)
@@ -202,14 +212,17 @@ answer args =
     let
         given =
             Array.foldl (\\a acc -> if a == "@sweep" then [] else Array.pushLast a acc) [] args
+
+        variant key =
+            Array.foldl (\\a found -> if String.startsWith (key ++ "=") a then String.dropFirst (String.count key + 1) a else found) "" (Array.dropLast 1 given)
     in
-    Probe.run (Array.dropLast 1 given) (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
+    Probe.run variant (Array.last given |> Maybe.andThen String.toInt |> Maybe.withDefault 0)
 """
 
 EMPTY_PROBE = """module Probe exposing (run)
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run _ _ =
     "0"
 """
@@ -418,7 +431,7 @@ def probe_source(probe: Probe, stock: bool) -> str:
 
 
 def series_args(series: dict[str, str]) -> list[str]:
-    return ["@sweep", *(series[k] for k in sorted(series))]
+    return ["@sweep", *(f"{k}={series[k]}" for k in sorted(series))]
 
 
 def build_program(probe: Probe | None, target: str) -> list[str]:

@@ -58,13 +58,13 @@ maskFor size m =
         maskFor size (m * 2 + 1)
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         keys =
             Array.initialize size 0 (shuffle (maskFor size 1) size)
     in
-    when Array.first given |> Maybe.withDefault "" is
+    when given "KEY" is
         "derived" ->
             let
                 built =

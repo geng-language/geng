@@ -34,9 +34,9 @@ decoded result =
             "failed " ++ String.takeFirst 80 (D.errorToString e)
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
-    when Array.first given |> Maybe.withDefault "" is
+    when given "OP" is
         "encode-array" ->
             Array.range 1 size
                 |> E.array (\i -> E.object [ { key = "a", value = E.int i }, { key = "b", value = E.string "x" } ])

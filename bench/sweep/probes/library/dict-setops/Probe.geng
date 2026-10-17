@@ -13,11 +13,11 @@ fromKeys keys =
     Array.foldl (\k d -> Dict.set k k d) Dict.empty keys
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         op =
-            Array.get 0 given |> Maybe.withDefault ""
+            given "OP"
 
         evens =
             fromKeys (Array.initialize size 0 (\i -> i * 2))
@@ -26,7 +26,7 @@ run given size =
             fromKeys (Array.initialize n 0 (\i -> i * 2 + 1))
 
         pair =
-            when Array.get 1 given |> Maybe.withDefault "" is
+            when given "SHAPE" is
                 "disjoint" ->
                     { a = evens, b = odds size }
 

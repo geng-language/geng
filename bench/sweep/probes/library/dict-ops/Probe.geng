@@ -54,7 +54,7 @@ sum d =
     Dict.foldl (\k v s -> modBy 1000003 (s + k + v)) 0 d
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         keys =
@@ -64,7 +64,7 @@ run given size =
             Array.foldl (\k d -> Dict.set k 1 d) Dict.empty keys
 
         answer =
-            when Array.first given |> Maybe.withDefault "" is
+            when given "OP" is
                 "build" ->
                     sum built
 

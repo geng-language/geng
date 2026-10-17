@@ -32,7 +32,7 @@ def probe(body: str, imports: list[str] = ()) -> dict[str, str]:
     return {"Probe": module("Probe", body, imports)}
 
 
-RUN = "run : Array String -> Int -> String\nrun _ _ =\n"
+RUN = "run : (String -> String) -> Int -> String\nrun _ _ =\n"
 
 
 def lines(items, first: str, rest: str, close: str, indent: str) -> str:

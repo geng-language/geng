@@ -6,9 +6,9 @@ a call on some target, so the loop is quadratic there and linear where the
 call is cheap.
 -}
 
+import Array.Builder
 import Bytes
 import Bytes.Encode
-import Array.Builder
 import Dict
 import Inspect exposing (Inspect)
 import Json.Decode
@@ -22,14 +22,14 @@ type Nest
     | Nest Nest
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         steps =
             Array.range 0 (size - 1)
     in
     String.fromInt <|
-        when Array.first given |> Maybe.withDefault "" is
+        when given "OP" is
             "array-set" ->
                 -- `Array.set` at every index of an array of the size.
                 Array.foldl (\i acc -> Array.set i (i * 3) acc) (Array.repeat size 0) steps

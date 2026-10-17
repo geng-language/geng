@@ -376,3 +376,99 @@ gren-lang/test, 6 yes".
 
 The order: D756, then D752's six one by one, D753, D751, and D754 with
 D755 last, starting from the noise.
+
+## CO10 · D756 and D752 built, 2026-10-16
+
+**D756.** `sweep.py`'s `series_args` passes each variant as `KEY=VALUE`, and
+the generated `Main`, all four of its forms, hands `Probe.run` a function
+from a key to its value, the empty string for a key the series lacks. A
+probe is `run : (String -> String) -> Int -> String` and asks `given "OP"`;
+the 32 program probes, the empty probe and the `source` family's generated
+one were changed by a script that read each probe's keys, and the three that
+matched `Array.first given` against `Just "…"` match the value. Nothing a
+probe answers changed but the two of §CO2.
+
+**D752**, each change in `core` but the fourth, which is the BEAM runtime's:
+
+1. **`Dict.diff`**, and `Set.diff` through it, compare the two sizes by
+   counting both up to a limit that doubles until one is under it, O(the
+   smaller), and then keep the first's keys the second lacks, or remove the
+   second's keys from the first. It costs the smaller dictionary, where it
+   cost the second.
+2. **`Dict`'s `==`** compares the sizes so first; equal sizes still build
+   the four arrays. `Set`'s `==` is unchanged: its module cannot reach the
+   size race without exposing it.
+3. **`String.startsWith` and `endsWith`** compare the slice of the prefix's
+   or suffix's width, in offsets, where they searched. Equal strings are
+   equal offset for offset, and a slice that ends inside a codepoint is not
+   equal to a whole string, which the new tests hold with two astral
+   characters one UTF-16 unit apart.
+4. **The BEAM's `arr_append`** joins two tuples longer than 32 into a tuple
+   only when the shorter is at least a quarter of the longer, so an
+   accumulator grown by chunks becomes a tree once and is pushed onto after,
+   and a join of comparable halves, or an array doubled, still costs its
+   length and keeps its reads O(1). The runtime reaches a build through
+   `Geng.Beam.Runtime`, which `./harness/beam.py --embed` writes and the
+   fork's `devbox run build` compiles into the front end; a measurement made
+   between the two keyed the old runtime under the new toolchain, which is
+   how the first one after this change showed nothing.
+5. **`Array.insert`** at index 0 or at the length is the append `pushFirst`
+   and `pushLast` are, and **`Array.remove`** of one element at either end
+   is the slice `removeMany` already used for more than one.
+6. **Derived `Inspect`** walks a rendering with `String.popFirst` to decide
+   on parentheses, stopping at the first top-level space, where it made the
+   whole rendering an `Array Char` at every level; an escaped character is
+   skipped with `popFirst` too, since `String.dropFirst` counts the string.
+
+`core`'s suite gains 34 tests for them, 897 in all, on node and the BEAM.
+
+`core-loops`, steps in instructions as §CO4, and seconds at 1,024,000:
+
+| `OP` | native | node | BEAM |
+|---|---|---|---|
+| `array-remove-front` | 3.8 3.9 4.2 4.0 4.0, 0.04 s | 4.3 1.3 1.3 1.6 2.5, 0.13 s | 11.8 4.8 4.6 from 4,000, 0.57 s |
+| `array-insert-front` | 4.0 3.9 4.1 4.0 4.3, 0.06 s | 2.0 1.8 1.7 1.8 2.0, 0.16 s | 8.9 4.7 4.2 from 4,000, 0.56 s |
+| `array-append-chunk` | 3.5 3.9 3.9 4.1 4.2, 0.04 s | 1.8 1.3 1.6 1.6 2.1, 0.12 s | 5.4 4.6 from 64,000, 0.41 s |
+| `set-diff-small-big` | 4.7 4.6 4.9 4.9 4.5, 0.28 s | 1.9 1.4 2.1 3.6 4.3, 0.52 s | 2.0 2.9 4.5 3.9 4.9, 0.89 s |
+| `string-endswith` | 2.4 4.0 3.8 4.1 4.0, 0.04 s | 1.7 1.3 1.1 1.5 1.9, 0.09 s | 2.4 2.0 5.2 4.3 from 4,000, 0.37 s |
+| `inspect-nested` | 3.6 3.9 3.9 4.2 4.0, 0.04 s | 1.3 1.4 1.8 2.0 to 256,000 | 0.7 2.2 2.8 5.0 10.1, 0.55 s |
+
+Before, the BEAM took 65.8 s at 256,000 for `array-remove-front` and 11.7 s
+for `array-append-chunk`, and native 8.95 s and 10.9 s at 256,000 for
+`array-remove-front` and `set-diff-small-big`. `inspect-nested` on the BEAM
+still steps ×10 from 256,000: the scan is gone, so what is left is the
+BEAM's own string appends around each level, registered and not looked
+into.
+
+**What it moved in the gates.** `core-golden` re-recorded 30 cases' Core
+after the passes and after `mono`, 25 link goldens and the digests: every
+top-level binding that moved is a derived `Inspect` instance or a case's
+`results` with `Inspect.arg` inlined into it, `Dict`'s `==` (`eq-at-a-dict`),
+or a body that calls `startsWith`, `endsWith`, `insert` or `remove`. `beam`'s
+link check compares the Geng linker with those link goldens, and failed on
+23 cases until they were re-recorded. `accept/prim-coverage` reached
+`str_find_last` only through `endsWith`, so its `String indices` row also
+asks `String.lastIndexOf "o"`, `Just 10` on every target. `suites` holds
+`core` to 897.
+
+**The scaling gate's rows.** The six fixed series are off `expected.tsv`,
+judged at the sizes `choose` gives them, and pass. §CO4.1's rule took a
+quadratic's first step from 1,000 on node and the BEAM, and beside the other
+gates one of them, `firstIndexOf-loop` on combining text on the BEAM, stepped
+3.01 where alone it had stepped past 9: so on node and the BEAM the rule now
+starts at 4,000. The two probes' quadratic series raise 85 flags, D750's rows
+now; with the nine before them, 94.
+
+**The gates**, the twelve a non-syntax change needs, beside each other, on
+the final code: eleven pass in 3,115 s, `core-golden`'s 182 items as
+re-recorded, `cache`'s 182 twice to the same bytes, `suites` 31 of 31,
+`embed` 129 pass and 7 skip, `beam` with its link holding, `scaling` with
+its 94 expected flags. `run` failed one of its 3,264 case-runs,
+`reject/negative-literal-pattern` on `geng-hs`, whose output came out with
+`Compiling ...` where the recording has `Detected problems in 1 module.`;
+alone it passes three runs of three, and the order of the compiler's two
+streams under load is registered. The first run of the twelve, before the
+link goldens and `prim-coverage` were re-recorded, also failed `beam` on one
+of `geng_rt_rules`' rows ("a source sent to a process on this node, which
+drops it, is freed", `{2,0}` for `{1,0}`), which held in this run; it
+times the runtime, which only `arr_append` changed.

@@ -16,10 +16,10 @@ step order i acc =
         Set.union (Set.singleton (modBy 1000003 (i * 7919))) acc
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         built =
-            Array.foldl (step (Array.first given |> Maybe.withDefault "")) Set.empty (Array.range 1 size)
+            Array.foldl (step (given "ORDER")) Set.empty (Array.range 1 size)
     in
     String.fromInt (Set.count built) ++ " " ++ String.fromInt (Set.foldl (\x s -> modBy 1000003 (s + x)) 0 built)

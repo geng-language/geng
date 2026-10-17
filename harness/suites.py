@@ -123,8 +123,10 @@ SUITES = [
     # (m2-beam-toptier.md §TT15.2). 851 since 2026-10-12: core 7.6.0's three
     # `Bytes.toHexString` tests and its `indices` that does not overlap (§SW39).
     # 863 since 2026-10-14: D720's `String.Parser.many` and `Result.sequenceMap`
-    # (m3-pushlast.md §PL22).
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 863, "failed": 0})], beam=True),
+    # (m3-pushlast.md §PL22). 897 since 2026-10-16: D752's insert and remove at
+    # either end, diff in both orders and == of two sizes, startsWith and
+    # endsWith at their edges, and inspect of nested constructors (m3-cost.md).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 897, "failed": 0})], beam=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

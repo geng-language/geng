@@ -7607,6 +7607,20 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       names in output depend on. `type-depth`'s passes are n², on
       `expected.tsv` as D746. A body could hold its nested witnesses by
       their copies' names from the start.
+- [ ] **`inspect` of a nested value is still super-linear on the BEAM**
+      (`m3-cost.md` §CO10, 2026-10-16): after D752's scan, `core-loops`
+      `inspect-nested` steps ×4 natively and on node and on the BEAM 2.8,
+      5.0, 10.1 from 16,000 to 1,024,000 (a value 10,240 deep, 0.55 s). The
+      rendering is built by `"(" ++ r ++ ")"` and `"Nest " ++` at each level,
+      so the BEAM's two-part string appends are the likely rest. Not looked
+      into.
+- [ ] **A reject case's two streams can come out in either order under
+      load** (`m3-cost.md` §CO10, 2026-10-16): beside the other gates,
+      `run` read `reject/negative-literal-pattern` on `geng-hs` with
+      `Compiling ...` where the recording has `Detected problems in 1
+      module.`, and alone it passes three runs of three. The harness joins
+      the compiler's stdout and stderr, whose order under load is not the
+      program's to keep. Seen once.
 - [ ] **Two BEAM runtime rules fail under load** (`m3-sweep.md` §SW45.3,
       2026-10-16): beside the other eleven gates, `geng_rt_rules`' "sys
       during a declared sleep is answered, and the sleep still ends" got

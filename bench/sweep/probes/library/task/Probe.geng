@@ -28,14 +28,14 @@ sum xs =
     Array.foldl (\x s -> modBy 1000003 (s + x)) 0 xs
 
 
-run : Array String -> Int -> Task Never String
+run : (String -> String) -> Int -> Task Never String
 run given size =
     let
         tasks =
             Array.map Task.succeed (Array.range 1 size)
 
         answer =
-            when Array.first given |> Maybe.withDefault "" is
+            when given "OP" is
                 "sequence" ->
                     Task.sequence tasks |> Task.map sum
 

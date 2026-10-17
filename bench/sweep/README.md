@@ -38,10 +38,12 @@ scope with the probe's memory cap.
 ## A probe
 
 `probes/<family>/<name>/` holds `probe.toml` and, for `kind = "program"`,
-`Probe.geng`: a module exposing `run : Array String -> Int -> String` (or
-`Task Never String` with `shape = "task"`), whose answer every target but
-stock must agree on. The first argument is the series' variant values, in the
-sorted order of their keys, and the second the size. Both reach the program as its
+`Probe.geng`: a module exposing `run : (String -> String) -> Int -> String`
+(or `Task Never String` with `shape = "task"`), whose answer every target but
+stock must agree on. The first argument answers a variant's value by its key,
+`given "OP"`, and the empty string for a key the series does not have; the
+second is the size (D756: two probes read positional variants out of order,
+`docs/m3-cost.md` §CO2). Both reach the program as its
 arguments after `@sweep`, so one build serves every series and every size, and
 no pass can fold them. The driver writes a `Main` for each platform around it.
 Stock reads `Probe.gren` if there is one, and otherwise `Probe.geng` with

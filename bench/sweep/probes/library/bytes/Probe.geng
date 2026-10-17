@@ -24,9 +24,9 @@ reader size t =
         D.signedInt32 Bytes.BE |> D.map (\x -> D.Loop { n = t.n + 1, s = modBy 1000003 (t.s + x) })
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
-    when Array.first given |> Maybe.withDefault "" is
+    when given "OP" is
         "encode" ->
             String.fromInt (Bytes.length (encoded size))
 

@@ -117,10 +117,10 @@ build op size =
             []
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         built =
-            build (Array.first given |> Maybe.withDefault "") size
+            build (given "OP") size
     in
     String.fromInt (Array.length built) ++ " " ++ String.fromInt (Array.foldl (\x s -> modBy 1000003 (s * 3 + x)) 0 built)

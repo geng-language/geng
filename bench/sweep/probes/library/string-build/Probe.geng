@@ -8,14 +8,14 @@ digit i =
     String.fromInt (modBy 10 i)
 
 
-run : Array String -> Int -> String
+run : (String -> String) -> Int -> String
 run given size =
     let
         range =
             Array.range 1 size
 
         built =
-            when Array.first given |> Maybe.withDefault "" is
+            when given "OP" is
                 "append-acc-first" ->
                     Array.foldl (\i acc -> acc ++ digit i) "" range
 
