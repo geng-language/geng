@@ -340,6 +340,49 @@ colour =
         "none"
 
 
+nestedFloat : (Array.Array (Maybe.Maybe Basics.Float) -> String.String)
+nestedFloat =
+  \items ->
+    case
+      app
+        Array.first
+        items
+    of
+      (Maybe.Just#0 (Maybe.Just#0 v)) ->
+        app
+          String.$i$Appendable$String$append
+          "just "
+          app
+            String.fromFloat
+            v
+      (Maybe.Just#0 Maybe.Nothing#1) ->
+        "just nothing"
+      Maybe.Nothing#1 ->
+        "none"
+
+
+nestedInt : (Basics.Int, Array.Array (Maybe.Maybe Basics.Int) -> String.String)
+nestedInt =
+  \at, items ->
+    case
+      app
+        Array.get
+        at
+        items
+    of
+      (Maybe.Just#0 (Maybe.Just#0 v)) ->
+        app
+          String.$i$Appendable$String$append
+          "just "
+          app
+            String.fromInt
+            v
+      (Maybe.Just#0 Maybe.Nothing#1) ->
+        "just nothing"
+      Maybe.Nothing#1 ->
+        "none"
+
+
 piece : (Basics.Int, Array.Array Case.Piece -> String.String)
 piece =
   \at, pieces ->
@@ -495,4 +538,61 @@ results =
                 Case.result
                 2i32
                 rs
+          record
+            .name =
+              "nested Int 0"
+            .value =
+              app
+                Case.nestedInt
+                0i32
+                array
+                  Maybe.Just#0
+                    7i32
+                  Maybe.Nothing#1
+          record
+            .name =
+              "nested Int 1"
+            .value =
+              app
+                Case.nestedInt
+                1i32
+                array
+                  Maybe.Just#0
+                    7i32
+                  Maybe.Nothing#1
+          record
+            .name =
+              "nested Int 2"
+            .value =
+              app
+                Case.nestedInt
+                2i32
+                array
+                  Maybe.Just#0
+                    7i32
+                  Maybe.Nothing#1
+          record
+            .name =
+              "nested Float first"
+            .value =
+              app
+                Case.nestedFloat
+                array
+                  Maybe.Just#0
+                    2.5f64
+          record
+            .name =
+              "nested Float first, Nothing"
+            .value =
+              app
+                Case.nestedFloat
+                array
+                  Maybe.Nothing#1
+          record
+            .name =
+              "nested Float first, empty"
+            .value =
+              app
+                Case.nestedFloat
+                array
 

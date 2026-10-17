@@ -4754,9 +4754,12 @@ to the corpus, and these are what it found that a test does not answer.
       and its only callers, `Platform.js` and `Sqlite.js`, are gone (§SO19,
       §SO24). `Maybe.isJust` is private and nothing calls it. The deletion moves
       `core-golden`'s dependency Core, so it is a checkpoint of its own.
-- [ ] **`url.percentEncode` has no Geng body.** It is `@externPure(js, …)` and
+- [x] **`url.percentEncode` has no Geng body.** It is `@externPure(js, …)` and
       nothing else, so the BEAM backend owes it an implementation, or `url`
       owes it a body that `geng-hs-bodies` would then hold to the host's.
+      *Done 2026-10-17 (`m3-closeout.md` §CL10): it and `percentDecodeWith`
+      have Geng bodies, which native runs, and `accept/url-percent` holds
+      every target to them.*
 - [ ] **`core-wire`'s refusals no malformed file reaches.** Five in
       `Geng.Core.Wire` (`each`, `ascending`, `compareArrays`, `qualKey`,
       `content`) and an unrecognized `MainKind` and `ExternLanguage` are never
@@ -6277,6 +6280,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
 - [ ] **A generalizing `let` of a value is built once per copy** (§NA19).
       Pure, so only a cost, and `Debug.log` inside one prints once per copy.
       Not measured; revisit if a program shows it.
+      *Recorded 2026-10-17 (`m3-closeout.md` §CL10): `accept/let-generalized-log`,
+      whose `divergence.txt` holds the second line for `geng-hs-mono`, `geng-c`
+      and `geng-c-gc` by a new `# stderr:` header.*
 - [x] **`Mono.shapeOf` and `Low`'s layout are one rule in two places**
       (D498). `Mono.provided` makes `String`, `Task`, `Source`, `Process.Id`
       and the transients pointers; if the native runtime makes `Process.Id` an
@@ -6612,7 +6618,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       is closed or still used, where a name too many keeps what could go;
       each was not checked further. D580's makers count free names
       themselves. Make it exact and see what moves in the goldens.
-- [ ] **Natively, `when Array.get k items is Just (Just v)` does not compile**
+- [x] **Natively, `when Array.get k items is Just (Just v)` does not compile**
       (`m3-fold.md` §FL9.1): clang refuses a `switch` on a `void *` and an
       `int32_t` answered from a pointer, through `Array.get` or
       `Array.first`, while the same `when` on a `Maybe (Maybe Int)`
@@ -6622,7 +6628,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       corpus case holds it yet.
       *Does not reproduce at HEAD, 2026-10-17 (`m3-closeout.md` §CL4): D593
       (§AR13) fixed it the next day. To be ticked with a nested-`Maybe` row
-      in `accept/case-through-shape-copy`.*
+      in `accept/case-through-shape-copy`.* *Ticked with it (§CL10).*
 - [x] **A `Set` threaded through a loop is not updated in place**
       (`m3-fold.md` §FL10.4): `Set.set` and `Set.remove` wrap `Dict.set` and
       `Dict.remove` and are not twins, so D583's rule refuses a loop over a
@@ -7322,12 +7328,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (§NA24): §E18's scheduler in C, `TaskOp`, `core`'s ten `c` rows, Boehm
       and D489's thread; `geng-c` compiles every case under UBSan and runs it,
       118 of 118.*
-- [ ] **A native twin of `main-crash-exit-status` and a case that recurses ten
+- [x] **A native twin of `main-crash-exit-status` and a case that recurses ten
       million deep** (D489's floor and crash, settled with the corpus). The
       guard is measured (§NA24) but not yet a corpus case, and D489 says the
       message's text is settled with those cases.
       *The twin is built (`accept/os-stack-crash`, D532), with the text as it
-      stands. The ten-million-deep floor is not.*
+      stands. The ten-million-deep floor is not.* *It is, 2026-10-17
+      (§CL10): `accept/recursion-ten-million`, on the targets with the
+      `deep-stack` feature, native and the BEAM.*
 - [x] **`Debug.log` on native** reaches a kernel reference (`Gren.Kernel.Debug.log`)
       that `Low` refuses; no native case calls it yet (the logging cases need
       `node`). `geng_debug_log` is in the runtime for it.
@@ -8071,15 +8079,18 @@ survey, every open item read for what bears on native.
       *Answered 2026-10-17, D757–D762 (§CL8).*
 - [x] **`Time.every` at an unboxed `msg`** (§CL2), D757: every function a
       `c` row takes comes with its adapter. *Built 2026-10-17 (§CL9).*
-- [ ] **`url`'s `percentEncode` as a Geng body** (§CL3.1), so `url` builds
-      natively and on the next targets.
+- [x] **`url`'s `percentEncode` as a Geng body** (§CL3.1), so `url` builds
+      natively and on the next targets. *Done (§CL10).*
 - [ ] **`geng test` natively, and `suites.py` holding the suites on it**,
       `core`'s first (D759, §CL3.2). What it finds is close-out work.
 - [ ] **The coverage cases** (§CL3.2): nested-`Maybe` rows in
       `case-through-shape-copy`, the ten-million floor natively, `c` test
       externs for the four portable cases held only on JavaScript, the
       generalizing `let` as a recorded `geng-c` divergence; and **the
-      `--optimize` gate** D659 decided.
+      `--optimize` gate** D659 decided. *The first, second and fourth done
+      (§CL10). The four cases need a row's close of a source natively, which
+      F4 gives a host and only JavaScript has, and `source-fan-in`'s
+      `wrongType` row is JavaScript's check of an emitted value.*
 - [ ] **`os`: a child nobody waits for, and a FIFO's `open`** (§CL3.1).
 - [ ] **Where native is slower than node, explained** (D758, §CL3.3):
       `decode-string`, `SplitCount`, and native's number rows in `warts.md`

@@ -373,3 +373,53 @@ with 94 expected flags, `native`, `embed` (129 pass, 7 skip), `beam`, `cache`
 module. `core-golden` and `fmt` failed on the new case alone, which had no
 golden, and on `deps.sha256`'s rows naming it; no module's digest moved.
 Recorded, the two pass. `scripts/upstream-drift.sh` lists nothing undecided.
+
+## CL10 · `url` natively, and three coverage cases, 2026-10-17
+
+**`url` builds natively.** `percentEncode` and `percentDecodeWith` had rows
+for JavaScript and the BEAM and nothing else, so D320's gate refused every
+native program importing `Url`. Each has a Geng body now, over the string's
+UTF-8 read through `Bytes.get` (`Bytes.toArray` is not exposed), written to
+the Erlang row's rules: every byte but a letter, a digit and `-_.!~*'()` is
+`%XX` upper-case, and a decode answers `Nothing` for a `%` without two hex
+digits after it or bytes that are not UTF-8. `url`'s suite passes 105 of 105
+with `GENG_EXTERN_BODIES=1`, which compiles the bodies in place of the rows,
+and fails with a body broken on purpose, so the suite does read them.
+`accept/url-percent` holds every target to them: twenty rows, whose expected
+lines are node's `encodeURIComponent` and `decodeURIComponent`, and a URL's
+round trip, on the eleven fork targets; stock skips it by a new `url`
+feature, its shell having the published package under another name.
+
+**Three cases.** `case-through-shape-copy` gains `Just (Just v)` over an
+`Array (Maybe Int)` by `Array.get` and an `Array (Maybe Float)` by
+`Array.first` (§CL4), passing on all twelve targets.
+`accept/recursion-ten-million` is D489's floor: two recursions without a
+tail call, ten million deep, which allocate nothing so that no collection
+scans the stack. It requires a new feature, `deep-stack`, which `geng-c`,
+`geng-c-gc` and `geng-beam` have and `embed.py` takes away, a library running
+on its host's thread. `accept/let-generalized-log` says a generalized
+let-bound value is evaluated once (D640); natively it is evaluated once per
+shape (§NA19), which its `divergence.txt` records for `geng-hs-mono`,
+`geng-c` and `geng-c-gc` by a `# stderr:` header `run.py` now reads, a
+target's lines joined by ` | `, where before a case's `stderr` failed whatever
+its record said.
+
+**What the four JavaScript-only cases need first.** `source-fan-in`'s and
+`source-race-give-back`'s rows close their source, which F4 gives a host
+beside `emit`, and natively a row has `geng_source_emit` and no close.
+`source-fan-in`'s `wrongType` row is JavaScript's check of an emitted value
+against the source's type, which a C row cannot be held to the same way: it
+emits a slot, and a slot of the wrong shape is read as the reader's shape.
+`main-exit-status` is node's event loop kept alive by an open interval, which
+natively is no resource at all. These are the next checkpoint's.
+
+**The gates**, the twelve beside each other: nine pass in 3,196 s, `run`'s
+3,324 case-runs with 50 diverges (the three new are
+`let-generalized-log`'s), `suites` 31 of 31, `scaling` with 94 expected flags,
+`embed` 131 pass and 8 skip (`recursion-ten-million` the new skip). `core-golden`
+and `fmt` failed on the three new or changed cases and on `deps.sha256`, and
+`beam` on `case-through-shape-copy`'s link golden, which its `String.fromFloat`
+moved. Of the digests, `url`'s moved in every case, since every case's
+workspace compiles it, and so did `core.Array`'s and `core.Maybe`'s after the
+passes, whose specializations `url`'s new bodies add to; no other module's but
+`core.Debug`'s in the new case. Recorded, the three pass.

@@ -1,0 +1,123 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+decodes : (String.String -> { name : String.String, value : String.String })
+decodes =
+  \encoded ->
+    record
+      .name =
+        app
+          String.$i$Appendable$String$append
+          "decode "
+          encoded
+      .value =
+        case
+          app
+            Url.percentDecode
+            encoded
+        of
+          (Maybe.Just#0 raw) ->
+            app
+              String.$i$Appendable$String$append
+              "Just "
+              raw
+          Maybe.Nothing#1 ->
+            "Nothing"
+
+
+encodes : (String.String -> { name : String.String, value : String.String })
+encodes =
+  \raw ->
+    record
+      .name =
+        app
+          String.$i$Appendable$String$append
+          "encode "
+          raw
+      .value =
+        app
+          Url.percentEncode
+          raw
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.encodes
+      "hat"
+    app
+      Case.encodes
+      "to be"
+    app
+      Case.encodes
+      "99%"
+    app
+      Case.encodes
+      "$"
+    app
+      Case.encodes
+      "¢"
+    app
+      Case.encodes
+      "€"
+    app
+      Case.encodes
+      "-_.!~*'()"
+    app
+      Case.encodes
+      "a/b?c=d&e#f"
+    app
+      Case.encodes
+      "𝄞"
+    app
+      Case.decodes
+      "hat"
+    app
+      Case.decodes
+      "to%20be"
+    app
+      Case.decodes
+      "99%25"
+    app
+      Case.decodes
+      "%e2%82%ac"
+    app
+      Case.decodes
+      "%E2%82%AC"
+    app
+      Case.decodes
+      "%F0%9D%84%9E"
+    app
+      Case.decodes
+      "%"
+    app
+      Case.decodes
+      "%4"
+    app
+      Case.decodes
+      "%XY"
+    app
+      Case.decodes
+      "%C2"
+    app
+      Case.decodes
+      "%FF"
+    record
+      .name =
+        "round trip"
+      .value =
+        app
+          Maybe.withDefault
+          "Nothing"
+          app
+            Maybe.map
+            Url.toString
+            app
+              Url.fromString
+              "https://example.com:8042/over/there?name=ferret#nose"
+

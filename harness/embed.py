@@ -37,7 +37,8 @@ Each case is built twice and its output held to `expected.txt` five times:
 Every call after the first must answer the first's bytes, and a status that is
 not GENG_OK fails the case with the library's `last_error`. A case `run.py`
 would skip on `geng-c` (a feature it lacks) is skipped here for the same
-reason, and so is one that requires `os`, which `host` does not have; one
+reason, and so is one that requires `os`, which `host` does not have, or
+`deep-stack`, which a host's thread does not; one
 `geng-c-gc` skips is not built with GENG_GC_STRESS.
 
 After the cases, two checks that are not cases:
@@ -100,8 +101,9 @@ TWO = ("record-witness-deep", "gc-wide-layouts")
 TARGET = run.TARGETS["geng-c"]
 STRESSED = run.TARGETS["geng-c-gc"]
 # `geng-c`'s, less `os`: a library's runtime is `host`, which has no `os`
-# package (D621).
-FEATURES = TARGET.features - {"os"}
+# package (D621); and less `deep-stack`, since a library runs on its host's
+# thread and stack, not D489's (§NA11).
+FEATURES = TARGET.features - {"os", "deep-stack"}
 
 
 def cc() -> str:

@@ -17,6 +17,12 @@ module Url exposing
 
 -}
 
+import Array.Builder
+import Bitwise
+import Bytes
+import Bytes.Encode
+import UInt8
+
 
 -- URL
 
@@ -268,6 +274,63 @@ notes about Unicode [here][wiki].
 @externPure(js, "Url", "percentEncode")
 @externPure(erlang, "geng_url", "percent_encode")
 percentEncode : String -> String
+percentEncode string =
+    utf8 string
+        |> Array.map encodeByte
+        |> Array.flatten
+        |> asciiString
+
+
+{-| `percentEncode`'s body, where a target has no row (natively, D757's
+close-out, `m3-closeout.md` §CL3.1): every byte of the string's UTF-8 but a
+letter, a digit and `-_.!~*'()` is `%XX`, upper-case, as the Erlang row and
+`encodeURIComponent` have it.
+-}
+encodeByte : Int -> Array Int
+encodeByte byte =
+    if unreserved byte then
+        [ byte ]
+
+    else
+        [ 37, hexDigit (Bitwise.shiftRightZfBy 4 byte), hexDigit (Bitwise.and 15 byte) ]
+
+
+unreserved : Int -> Bool
+unreserved byte =
+    (byte >= 97 && byte <= 122)
+        || (byte >= 65 && byte <= 90)
+        || (byte >= 48 && byte <= 57)
+        || Array.member byte [ 45, 95, 46, 33, 126, 42, 39, 40, 41 ]
+
+
+hexDigit : Int -> Int
+hexDigit n =
+    if n < 10 then
+        48 + n
+
+    else
+        55 + n
+
+
+{-| A string's UTF-8, each byte an `Int`. -}
+utf8 : String -> Array Int
+utf8 string =
+    let
+        bytes =
+            Bytes.fromString string
+    in
+    Array.initialize (Bytes.length bytes) 0 (\i -> Bytes.get i bytes |> Maybe.map UInt8.toInt |> Maybe.withDefault 0)
+
+
+{-| Bytes that are ASCII, as a `String`. -}
+asciiString : Array Int -> String
+asciiString bytes =
+    bytes
+        |> Array.map (\byte -> Bytes.Encode.unsignedInt8 (UInt8.fromIntWrap byte))
+        |> Bytes.Encode.sequence
+        |> Bytes.Encode.encode
+        |> Bytes.toString
+        |> Maybe.withDefault ""
 
 
 {-| **Use [Url.Parser](Url-Parser) instead!** It will decode query
@@ -309,3 +372,57 @@ naming them, since an implementation may not name a Geng constructor (D192).
 @externPure(js, "Url", "percentDecode")
 @externPure(erlang, "geng_url", "percent_decode_with")
 percentDecodeWith : (String -> maybe) -> maybe -> String -> maybe
+percentDecodeWith just nothing string =
+    let
+        bytes =
+            utf8 string
+    in
+    when decodeFrom bytes 0 (Array.Builder.empty (Array.length bytes)) is
+        Just decoded ->
+            decoded
+                |> Array.map (\byte -> Bytes.Encode.unsignedInt8 (UInt8.fromIntWrap byte))
+                |> Bytes.Encode.sequence
+                |> Bytes.Encode.encode
+                |> Bytes.toString
+                |> Maybe.map just
+                |> Maybe.withDefault nothing
+
+        Nothing ->
+            nothing
+
+
+{-| `percentDecodeWith`'s body: `Nothing` for a `%` not followed by two hex
+digits, and the caller's for bytes that are not UTF-8, as the Erlang row and
+`decodeURIComponent` have it.
+-}
+decodeFrom : Array Int -> Int -> Array.Builder.Builder Int -> Maybe (Array Int)
+decodeFrom bytes index acc =
+    when Array.get index bytes is
+        Nothing ->
+            Just (Array.Builder.toArray acc)
+
+        Just 37 ->
+            when { high = Maybe.andThen hexValue (Array.get (index + 1) bytes), low = Maybe.andThen hexValue (Array.get (index + 2) bytes) } is
+                { high = Just high, low = Just low } ->
+                    decodeFrom bytes (index + 3) (Array.Builder.pushLast (high * 16 + low) acc)
+
+                _ ->
+                    Nothing
+
+        Just byte ->
+            decodeFrom bytes (index + 1) (Array.Builder.pushLast byte acc)
+
+
+hexValue : Int -> Maybe Int
+hexValue c =
+    if c >= 48 && c <= 57 then
+        Just (c - 48)
+
+    else if c >= 97 && c <= 102 then
+        Just (c - 87)
+
+    else if c >= 65 && c <= 70 then
+        Just (c - 55)
+
+    else
+        Nothing

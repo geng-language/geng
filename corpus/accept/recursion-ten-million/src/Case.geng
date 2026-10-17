@@ -1,0 +1,43 @@
+module Case exposing (results)
+
+{-| D489 sized native's stack at 1 GiB and left the corpus to hold the floor:
+a recursion with no tail call, ten million deep. Node's stack overflows near
+ten thousand, which D331 makes a resource limit and not a divergence, so this
+runs where the platform's stack is the one Geng sizes.
+
+Neither function allocates, so a collection, which scans the stack, is not
+what is measured.
+-}
+
+import Bitwise
+
+
+depth : Int -> Int
+depth n =
+    if n <= 0 then
+        0
+
+    else
+        1 + depth (n - 1)
+
+
+{-| The same, with the work after the call in a `let` and its answer kept
+small, so that the floor does not rest on one shape of body. -}
+both : Int -> Int
+both n =
+    if n <= 0 then
+        0
+
+    else
+        let
+            below =
+                both (n - 1)
+        in
+        modBy 1000003 (below + Bitwise.and n 1)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "depth 10,000,000", value = String.fromInt (depth 10000000) }
+    , { name = "odd numbers to 10,000,000, mod 1,000,003", value = String.fromInt (both 10000000) }
+    ]

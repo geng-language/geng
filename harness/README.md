@@ -903,6 +903,11 @@ written record instead of being excused:
   §E18.7's third ending needs a backend to know that nothing still running can
   answer, and a BEAM node with no runnable process is an ordinary idle node
   (`warts.md` X23).
+- `stderr` is the record for a target whose output is the spec's but whose
+  standard error is not the case's `stderr` (D640), its lines joined by ` | `.
+  `accept/let-generalized-log` is the first: natively a generalized let-bound
+  value is evaluated once per shape, so its `Debug.log` writes twice
+  (`m3-closeout.md` §CL10).
 - Matching neither the spec nor the record is a failure: something moved that
   nobody has looked at.
 - Matching the spec while a record still names you is `STALE`, also a failure,

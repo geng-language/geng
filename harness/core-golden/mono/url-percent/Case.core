@@ -1,0 +1,423 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Maybe
+
+decodes : (String.String -> { name : String.String, value : String.String })
+decodes =
+  \encoded ->
+    record
+      .name =
+        prim str_append
+          "decode "
+          encoded
+      .value =
+        let
+          $m0 =
+            app
+              Url.percentDecode
+              encoded
+        in
+          case
+            $m0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 raw) ->
+                  prim str_append
+                    "Just "
+                    raw
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+
+encodes : (String.String -> { name : String.String, value : String.String })
+encodes =
+  \raw ->
+    record
+      .name =
+        prim str_append
+          "encode "
+          raw
+      .value =
+        app
+          Url.percentEncode
+          raw
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.encodes
+      "hat"
+    app
+      Case.encodes
+      "to be"
+    app
+      Case.encodes
+      "99%"
+    app
+      Case.encodes
+      "$"
+    app
+      Case.encodes
+      "¢"
+    app
+      Case.encodes
+      "€"
+    app
+      Case.encodes
+      "-_.!~*'()"
+    app
+      Case.encodes
+      "a/b?c=d&e#f"
+    app
+      Case.encodes
+      "𝄞"
+    record
+      .name =
+        prim str_append
+          "decode "
+          "hat"
+      .value =
+        let
+          $m0 =
+            app
+              Url.percentDecode
+              "hat"
+        in
+          case
+            $m0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 $n0) ->
+                  prim str_append
+                    "Just "
+                    $n0
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "to%20be"
+      .value =
+        let
+          $m1 =
+            app
+              Url.percentDecode
+              "to%20be"
+        in
+          case
+            $m1
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m1
+              of
+                (Maybe.Just#0 $n1) ->
+                  prim str_append
+                    "Just "
+                    $n1
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "99%25"
+      .value =
+        let
+          $m2 =
+            app
+              Url.percentDecode
+              "99%25"
+        in
+          case
+            $m2
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m2
+              of
+                (Maybe.Just#0 $n2) ->
+                  prim str_append
+                    "Just "
+                    $n2
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%e2%82%ac"
+      .value =
+        let
+          $m3 =
+            app
+              Url.percentDecode
+              "%e2%82%ac"
+        in
+          case
+            $m3
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m3
+              of
+                (Maybe.Just#0 $n3) ->
+                  prim str_append
+                    "Just "
+                    $n3
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%E2%82%AC"
+      .value =
+        let
+          $m4 =
+            app
+              Url.percentDecode
+              "%E2%82%AC"
+        in
+          case
+            $m4
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m4
+              of
+                (Maybe.Just#0 $n4) ->
+                  prim str_append
+                    "Just "
+                    $n4
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%F0%9D%84%9E"
+      .value =
+        let
+          $m5 =
+            app
+              Url.percentDecode
+              "%F0%9D%84%9E"
+        in
+          case
+            $m5
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m5
+              of
+                (Maybe.Just#0 $n5) ->
+                  prim str_append
+                    "Just "
+                    $n5
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%"
+      .value =
+        let
+          $m6 =
+            app
+              Url.percentDecode
+              "%"
+        in
+          case
+            $m6
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m6
+              of
+                (Maybe.Just#0 $n6) ->
+                  prim str_append
+                    "Just "
+                    $n6
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%4"
+      .value =
+        let
+          $m7 =
+            app
+              Url.percentDecode
+              "%4"
+        in
+          case
+            $m7
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m7
+              of
+                (Maybe.Just#0 $n7) ->
+                  prim str_append
+                    "Just "
+                    $n7
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%XY"
+      .value =
+        let
+          $m8 =
+            app
+              Url.percentDecode
+              "%XY"
+        in
+          case
+            $m8
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m8
+              of
+                (Maybe.Just#0 $n8) ->
+                  prim str_append
+                    "Just "
+                    $n8
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%C2"
+      .value =
+        let
+          $m9 =
+            app
+              Url.percentDecode
+              "%C2"
+        in
+          case
+            $m9
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m9
+              of
+                (Maybe.Just#0 $n9) ->
+                  prim str_append
+                    "Just "
+                    $n9
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        prim str_append
+          "decode "
+          "%FF"
+      .value =
+        let
+          $m10 =
+            app
+              Url.percentDecode
+              "%FF"
+        in
+          case
+            $m10
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m10
+              of
+                (Maybe.Just#0 $n10) ->
+                  prim str_append
+                    "Just "
+                    $n10
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "round trip"
+      .value =
+        let
+          $n11 =
+            Url.toString
+          $n12 =
+            app
+              Url.fromString
+              "https://example.com:8042/over/there?name=ferret#nose"
+          $n14 =
+            case
+              $n12
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  $n12
+                of
+                  (Maybe.Just#0 $n13) ->
+                    Maybe.Just#0
+                      app
+                        $n11
+                        $n13
+
+              Maybe.Nothing#1 ->
+                Maybe.Nothing#1
+
+        in
+          case
+            $n14
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n14
+              of
+                (Maybe.Just#0 $n15) ->
+                  $n15
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+

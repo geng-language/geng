@@ -632,6 +632,9 @@ class GengHaskell(GrenJsTarget):
             | {
                 # D441's `Log`, which is `packages/log` in the project shell.
                 "log",
+                # `packages/url`, the fork's since D298, in the project shell;
+                # stock's has the published `gren-lang/url` under another name.
+                "url",
                 "task-bracket",
                 "task-race",
                 # D373's `Task.parallel`, which only the fork's `core` has.
@@ -1258,7 +1261,8 @@ class GengBeam(GengHaskell):
             "crypto",
             "crypto-unreleased",
             "filehandle-metadata",
-        }
+            # `deep-stack`: a process's stack grows on the heap.
+        } | {"deep-stack"}
 
     def manifest(
         self,
@@ -1350,7 +1354,10 @@ class GengC(GengHaskell):
             "crypto-unreleased",
             "filehandle-metadata",
             "polymorphic-recursion",
-        } | {"os"}
+            # `deep-stack`: D489's 1 GiB stack holds D331's floor for a
+            # recursion without a tail call, ten million deep, which node's
+            # does not (`accept/recursion-ten-million`).
+        } | {"os", "deep-stack"}
 
     def manifest(
         self,
@@ -2055,6 +2062,12 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     if want_every_stderr is not None and run.returncode == 0 and got == want:
         got_stderr = normalize(run.stderr).splitlines()
         if got_stderr != list(want_every_stderr):
+            # A target whose output is the spec's but whose lines are not may be
+            # recorded by a `# stderr:` header, its lines joined by ` | `
+            # (`accept/let-generalized-log`, m3-closeout.md §CL3.1).
+            if recorded is not None and "stderr" in divergence_headers(recorded):
+                if got_stderr == divergence_headers(recorded)["stderr"].split(" | "):
+                    return Result(case, ws.target.name, DIVERGES, divergence_reason(recorded))
             return Result(
                 case,
                 ws.target.name,

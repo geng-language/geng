@@ -11,6 +11,11 @@ bound as a `Maybe $P`, the case pass typed `Just`'s field `$P` from it, and the
 C backend, not knowing the field was a `Piece`, switched on the pointer and
 the C compiler refused the program. `gren-format-lib`'s `CommentBox` was the
 first program to do it.
+
+`Just (Just v)` over an `Array (Maybe Int)` and an `Array (Maybe Float)`, by
+`Array.get` and `Array.first`, is the same mechanism with the inner `Maybe`
+unboxed's field: it was registered as not compiling natively (`m3-fold.md`
+§FL9.1) and had been fixed by D593 the next day (`m3-closeout.md` §CL4).
 -}
 
 
@@ -65,6 +70,32 @@ result at results_ =
             "none"
 
 
+nestedInt : Int -> Array (Maybe Int) -> String
+nestedInt at items =
+    when Array.get at items is
+        Just (Just v) ->
+            "just " ++ String.fromInt v
+
+        Just Nothing ->
+            "just nothing"
+
+        Nothing ->
+            "none"
+
+
+nestedFloat : Array (Maybe Float) -> String
+nestedFloat items =
+    when Array.first items is
+        Just (Just v) ->
+            "just " ++ String.fromFloat v
+
+        Just Nothing ->
+            "just nothing"
+
+        Nothing ->
+            "none"
+
+
 results : Array { name : String, value : String }
 results =
     let
@@ -87,4 +118,10 @@ results =
     , { name = "result 0", value = result 0 rs }
     , { name = "result 1", value = result 1 rs }
     , { name = "result 2", value = result 2 rs }
+    , { name = "nested Int 0", value = nestedInt 0 [ Just 7, Nothing ] }
+    , { name = "nested Int 1", value = nestedInt 1 [ Just 7, Nothing ] }
+    , { name = "nested Int 2", value = nestedInt 2 [ Just 7, Nothing ] }
+    , { name = "nested Float first", value = nestedFloat [ Just 2.5 ] }
+    , { name = "nested Float first, Nothing", value = nestedFloat [ Nothing ] }
+    , { name = "nested Float first, empty", value = nestedFloat [] }
     ]

@@ -1,0 +1,53 @@
+module Case exposing (results)
+
+{-| `url` builds natively. `percentEncode` and `percentDecodeWith` had a
+JavaScript and an Erlang row and nothing for native, so D320's gate refused
+every native program importing `Url` (`m3-closeout.md` §CL3.1); they have Geng
+bodies now, which native runs and the other targets hold to their rows here.
+-}
+
+import Url
+
+
+results : Array { name : String, value : String }
+results =
+    [ encodes "hat"
+    , encodes "to be"
+    , encodes "99%"
+    , encodes "$"
+    , encodes "¢"
+    , encodes "€"
+    , encodes "-_.!~*'()"
+    , encodes "a/b?c=d&e#f"
+    , encodes "𝄞"
+    , decodes "hat"
+    , decodes "to%20be"
+    , decodes "99%25"
+    , decodes "%e2%82%ac"
+    , decodes "%E2%82%AC"
+    , decodes "%F0%9D%84%9E"
+    , decodes "%"
+    , decodes "%4"
+    , decodes "%XY"
+    , decodes "%C2"
+    , decodes "%FF"
+    , { name = "round trip", value = Maybe.withDefault "Nothing" (Maybe.map Url.toString (Url.fromString "https://example.com:8042/over/there?name=ferret#nose")) }
+    ]
+
+
+encodes : String -> { name : String, value : String }
+encodes raw =
+    { name = "encode " ++ raw, value = Url.percentEncode raw }
+
+
+decodes : String -> { name : String, value : String }
+decodes encoded =
+    { name = "decode " ++ encoded
+    , value =
+        when Url.percentDecode encoded is
+            Just raw ->
+                "Just " ++ raw
+
+            Nothing ->
+                "Nothing"
+    }
