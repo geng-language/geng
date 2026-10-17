@@ -595,3 +595,53 @@ them on every fork target; `core-golden`'s 183 items, the new case's and
 `suites` 31 of 31, `test` at 393 and the `geng test` fixtures at 9 and 11;
 `beam` with `Process.work`'s row; `embed`, `native`, `wire`, `fmt`, `proto`,
 `resolve`, and `scaling` with its 94 expected flags.
+
+## CO14 · D751 built, 2026-10-17
+
+Every exposed function and value of `core`'s 40 exposed modules states its
+cost in one sentence at the end of its doc comment, by target where the
+targets differ, and naming the linear way where a function is dear in a
+loop; each module whose costs rest on a representation says what it is on
+each target in a `## Costs` section above its `@docs`. Methods and operators,
+which have no doc comment of their own (`Basics`' arithmetic, comparison and
+appending, `Bitwise`'s seven, `inbound`, `outbound`, `migrate`), and the types
+`String` and `Inspect` have theirs as a list in their module's `## Costs`.
+
+The sentences were drafted by reading each function down to the primitives
+on each target, in three parts, which are kept as written in
+`bench/cost/d751/` with the two scripts that applied them, and then read
+over. What was changed from the drafts: `Math`'s per-function ratios
+against the host, from `m2-fdlibm.md`'s measurement of 2026-09, are now "a
+constant factor over the host's own", with the measured range (1.0 to 5.6
+times on JavaScript, 16.7 to 78.5 on the BEAM) in the module's header and the
+caveat that the BEAM backend has changed since; `Source.next`'s sentence says
+natively a ring buffer and on the BEAM a message, which it ran together. The
+drafts' doubts, each a cost read and not measured, are listed at the end of
+each draft: V8's ropes and `Array.prototype.shift`, the BEAM's `Task.concurrent`
+map, `Task.sequence`'s O(n log n), and the BEAM's O(log₃₂ n) reads on a tree.
+
+Text the sentences contradicted or repeated was changed with them:
+`Array.pushLast`'s paragraph saying every push on the BEAM copies, wrong since
+D715 and D716, is gone; `Array.Builder.set`'s paragraph is folded into its
+sentence; `String.Parser.loop`'s note that an `Array.Builder` is linear
+however it is pushed onto, which is not so (two pushes onto one builder copy
+it on JavaScript and natively), is gone; `Dict`'s and `Set`'s headers no longer
+say every query is O(log n). And three things that were wrong but not costs:
+`String.Parser.getOffset` said its offset counts UTF-16 units, and it counts
+codepoints on every target; `Bytes.Encode.encode`'s example called two
+functions that do not exist, and `Bytes.Encode.bytes`'s passed an `Int` for a
+`UInt32`; `Bytes.Decode.loop`'s example was Elm's, with tuples and `::`, and is
+Gren's now, a record and `Array.pushLast`.
+
+C7's table in `core.md` is kept as published, with the table of what each
+backend does now beside it. `core`'s suite builds and passes, 908 on node and
+the BEAM, which holds that the comments still parse.
+
+**The gates**, the twelve beside each other: nine pass in 3,122 s, `run`'s
+3,276 case-runs with 47 recorded diverges, `suites` 31 of 31, `scaling` with
+94 expected flags, `cache`, `embed`, `native`, `proto`, `resolve`, and `wire`,
+whose sizes grow by 29 bytes. `core-golden` and `fmt` failed on `core.Debug`'s
+digest alone, the only module whose Core moved: `Debug.todo` carries the line
+it is on, which the added sentences moved, and no other module's Core holds a
+line. `beam` failed on the two `geng_rt_rules` rows already registered as
+failing under load. Re-recorded, the three pass on their own.

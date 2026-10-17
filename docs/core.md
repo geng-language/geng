@@ -311,6 +311,26 @@ are surface syntax.
 | `set`, `insert`, `remove`, `pushLast`, `pushFirst`, splice | **O(n)** |
 | `slice` | O(n) — copies |
 
+***Corrected 2026-10-16** (D751, `m3-cost.md` §CO5): the table above is what
+C7 published and no longer what any backend does. JavaScript and native
+share a design since D703 and D709: an array is flat or a view into a buffer
+with room at either end. The BEAM's is a tuple until it is 64 long and grown,
+sliced or set, and then a persistent 32-way tree (D715). Now:*
+
+| operation | JavaScript, native | BEAM |
+|---|---|---|
+| `get`, `length` | O(1) | O(1) on a tuple, O(log₃₂ n) on a tree |
+| iteration | O(n) | O(n), times O(log₃₂ n) a read on a tree |
+| `set` | **O(n)**, a copy | O(n) once to make a long tuple a tree, then O(log₃₂ n) |
+| `insert`, `remove` | O(1) amortized at either end (D752), **O(n)** between | O(n) on a tuple; O(log₃₂ n) at an end of a tree |
+| `pushLast`, `pushFirst` | O(1) amortized onto the latest version of a buffer, O(n) onto an older one | O(log₃₂ n) |
+| `slice` | O(1), a view, while it keeps a quarter of its buffer; else a copy of what it keeps | a copy below 64; a view of a tree, or pops |
+| `++` | in place onto the latest version, else O(n + m) | the shorter pushed onto the longer, or two comparable tuples joined (D752) |
+
+*Every exposed function of `core` states its cost in its own documentation
+since D751, and `Array.Builder.set`, the transient `set` below, is published
+(D753).*
+
 Gren publishes no complexity contract at all today (`Array.gren` has none), so
 this is a free choice rather than a break. The implementation it describes was
 Gren's existing one — `Gren/Kernel/Array.js` used `.with()` and `.toSpliced()` —
