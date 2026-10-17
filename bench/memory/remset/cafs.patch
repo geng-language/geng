@@ -1,0 +1,34 @@
+--- geng.c
++++ geng.c
+@@ -887,6 +887,14 @@
+     N.full = N.free_count == 0;
+ }
+ 
++/* The static slots of the program's top-level values whose shape is a
++ * pointer (Print.geng's defineCaf), in a section of their own: precise
++ * roots, forwarded and updated by a minor collection, and left out of the
++ * statics it scans for candidates, so that a value computed young is
++ * promoted at the next minor and never pinned. Weak, for a program with none. */
++extern void *__start_geng_cafs[] __attribute__((weak));
++extern void *__stop_geng_cafs[] __attribute__((weak));
++
+ static __attribute__((noinline)) void minor_scan(void) {
+     close_chunk();
+     N.minors++;
+@@ -901,7 +909,7 @@
+         const uintptr_t *p = (const uintptr_t *) N.statics.items[r], *end = (const uintptr_t *) N.statics.items[r + 1];
+         for (; p < end; p++)
+             if (p != (const uintptr_t *) &geng_nursery_next && p != (const uintptr_t *) &geng_nursery_limit &&
+-                p != (const uintptr_t *) &geng_nursery_base)
++                p != (const uintptr_t *) &geng_nursery_base && !(p >= (const uintptr_t *) __start_geng_cafs && p < (const uintptr_t *) __stop_geng_cafs))
+                 consider(*p);
+         N.scanned_roots += (uintptr_t) end - N.statics.items[r];
+     }
+@@ -928,6 +936,7 @@
+ #endif
+         scan(object, ((geng_header *) object)[-1], 0);
+     }
++    for (void **c = __start_geng_cafs; c < __stop_geng_cafs; c++) *c = forward(*c);
+     N.slots_next.count = 0;
+ #ifdef GENG_GC_STRESS
+     scanning_from = "remembered slot's";

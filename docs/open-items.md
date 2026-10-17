@@ -7702,7 +7702,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       quadratic** (`m3-scaling.md` §SG10.4, 2026-10-15): natively the
       series steps [14.01, 17.7] in instructions, on node [2.6, 1.9] at
       16,000 in 2.4 s. Why node's driver does not grow was not looked into;
-      the gate holds the quadratic on the native driver alone.
+      the gate holds the quadratic on the native driver alone. *2026-10-17
+      (`m3-remset.md` §RS4): node's user instructions do grow, 8.5, 16.6,
+      34.6 and 102 billion at 4,000 to 64,000, and its wall clock more (0.43
+      to 49.9 s); the native fix leaves native's own instructions quadratic
+      (1.0 to 211 billion), the formatter's copying.*
 - [ ] **A native build grows on `nesting` `lambda` and `if-chain` where the
       front end and the passes do not** (`m3-scaling.md` §SG6, 2026-10-15):
       the Haskell binary's bytes in a native `geng make` step ×7.5 then
@@ -7763,7 +7767,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and `custom-type` no longer reach it, since D680 (§SW38.3) took out the
       copies it kept: 3.55 s and 12.3 s at 64,000, where both reached the
       4 GB cap at 16,000. The mechanism stands for any other program that
-      copies an array per step.*
+      copies an array per step.* *Surveyed 2026-10-17, D765
+      (`m3-remset.md`): three lists keep the copies, D600's slots, the
+      barrier's and old records remembered whole again; the targets are
+      top-level parsers pinned for the whole run by their static slots and
+      live locals of the comment fold. A prototype (weak lists, top-level
+      values as precise roots, the scan's young test) runs `comments`
+      `line` at 32,000 in 4.26 s and 121 MB against 14.9 s and 9.5 GB, and
+      node's 12.6 s and 325 MB; four questions for Gilbert (§RS10).*
 - [ ] **The formatter has a cubic and a recursion node's stack cannot hold**
       (§SW30.2 item 12, `gilramir/gren-format-lib`): *the cubic done, D665
       (§SW33): 1,000 comments 0.53 s in the CLI. The quadratic it left is
@@ -8114,7 +8125,34 @@ survey, every open item read for what bears on native.
 - [ ] **Where native is slower than node, explained** (D758, §CL3.3):
       `decode-string`, `SplitCount`, and native's number rows in `warts.md`
       §9; each fixed or decided with Gilbert.
-- [ ] **Remembered slots at pinned objects, a survey** (D760, §CL3.3).
+- [x] **Remembered slots at pinned objects, a survey** (D760, §CL3.3).
+      *Written 2026-10-17, D765 (`m3-remset.md`); Gilbert's answer: build
+      the fix, D766–D768 (§RS11), and fix the formatter eventually.*
+- [ ] **Build the remembered-slots fix** (D766–D768, `m3-remset.md`
+      §RS11): weak lists, top-level values as precise roots, the scan's
+      young test; a corpus case bounding peak memory; the stress checks.
+- [ ] **The formatter places a comment by copying its parent's children,
+      to be fixed** (Gilbert, 2026-10-17, §RS11): the runtime's fix leaves
+      `comments` `line` quadratic in instructions; see "Placing a comment
+      copies its parent's children" below.
+- [ ] **A top-level value computed young is pinned for the whole run
+      natively** (`m3-remset.md` §RS2, 2026-10-17): `defineCaf`'s static
+      slot is scanned conservatively by every minor, so the value is never
+      promoted; 17 of `compiler-common`'s parsers in the formatter, and 25
+      of the formatter's 63 MB over the real sources. The prototype `cafs`
+      (a section of precise roots) takes it away; to be built as D767.
+- [ ] **A large array copy costs natively more than on node even unpinned**
+      (`m3-remset.md` §RS7, 2026-10-17): a copy over a chunk is old from
+      birth and scanned whole at the next minor, dead or not; the
+      reproduction's control at 32,000 takes 4.53 s against node's 3.44 and
+      Boehm alone's 1.38. The scan's young test (`inline.patch`) makes it
+      2.89 s; young large objects (option H) would take the dead copies'
+      scan away. For D758's explanations.
+- [ ] **`comments` `line` at 64,000 does not pile up, and 24,000 and
+      32,000 do** (`m3-remset.md` §RS3, 2026-10-17): at 64,000 a minor's
+      slots name 26 arrays and Boehm collects 763 times; at 16,000–32,000
+      up to 30,000 arrays and 8–10 collections. Why the larger copies change
+      the regime was not found; the leaning is that a fix makes it moot.
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **Specialize's written-out chain of tables types every inner node at

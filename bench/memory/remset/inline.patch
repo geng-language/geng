@@ -1,0 +1,21 @@
+--- geng.c
++++ geng.c
+@@ -796,6 +796,9 @@
+         if (a->pointers == 1) {
+             void **items = (void **) GENG_ITEMS(a);
+             for (int32_t k = from; k < to; k++) {
++                /* An old item, most of a large array's, is neither called on
++                 * nor written back. */
++                if (!geng_young(items[k])) continue;
+                 items[k] = forward(items[k]);
+                 if (geng_young(items[k])) {
+                     if (old) PUSH(N.slots_next, ((old_slot) {object, &items[k]}));
+@@ -805,7 +808,7 @@
+         } else if (a->pointers == 2) {
+             geng_slot *items = (geng_slot *) GENG_ITEMS(a);
+             for (int32_t k = from; k < to; k++) {
+-                if (items[k].shape != GENG_P) continue;
++                if (items[k].shape != GENG_P || !geng_young(items[k].v.p)) continue;
+                 items[k].v.p = forward(items[k].v.p);
+                 if (geng_young(items[k].v.p)) {
+                     /* Tagged as the barrier tags a `geng_slot`. */

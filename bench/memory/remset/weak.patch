@@ -1,0 +1,304 @@
+--- geng.c
++++ geng.c
+@@ -283,6 +283,29 @@
+     void **slot;
+ } old_slot;
+ 
++/* A slot of an old array still young after a collection (D600), held
++ * weakly: `cell` names a disappearing link to the array, which Boehm clears
++ * when a full collection finds the array dead, and `at` is the slot's offset
++ * in it, tagged as the barrier tags a `geng_slot`. Neither is a pointer
++ * Boehm sees, so the list keeps no array alive (D760, m3-remset.md). */
++typedef struct {
++    uint32_t cell;
++    uint32_t at;
++} weak_slot;
++
++#define CELL_CHUNK 4096
++
++/* An old object remembered whole for a young pointer it still holds after a
++ * collection, held weakly as a slot is. */
++typedef struct {
++    uint32_t cell;
++    geng_header header;
++} weak_object;
++
++/* What a collection is reading through a weak entry, a root while it does:
++ * a full collection the copy it makes starts cannot free it. */
++static void *volatile weak_current;
++
+ static struct {
+     uint8_t *state;
+     /* Whether a chunk holds an object pinned by this collection. */
+@@ -305,6 +328,17 @@
+      * the next collection's twin, kept for what still points at a pinned
+      * object. */
+     VECTOR(old_slot) slots, slots_next;
++    VECTOR(weak_slot) weak, weak_next;
++    VECTOR(weak_object) wrem, wrem_next;
++    /* The links: chunks of CELL_CHUNK in malloc's memory, never moved, since
++     * Boehm holds their addresses; a cell is taken by the array a scan
++     * remembers slots of, and given back by the first collection no slot of
++     * it is carried past. */
++    void ***cells;
++    uint32_t *cell_minor;
++    size_t cells_used, cell_chunks;
++    VECTOR(uint32_t) cells_free;
++    unsigned long long weak_dropped, weak_visits, weak_max, cells_live_max, cells_bytes_max, heap_max, heap_free_at_max;
+     VECTOR(old_object) remembered, remembered_next;
+     VECTOR(old_object) copied;
+     /* Every `ANY` object, each slot a disappearing link Boehm clears when
+@@ -350,6 +384,22 @@
+     *(geng_header *) from = ((geng_header) (to - from - 8) << 3) | GENG_KIND_FILLER;
+ }
+ 
++static uint32_t cell_take(void *array) {
++    uint32_t i = N.cells_free.count ? N.cells_free.items[--N.cells_free.count] : (uint32_t) N.cells_used++;
++    if (i / CELL_CHUNK >= N.cell_chunks) {
++        N.cells = realloc(N.cells, (N.cell_chunks + 1) * sizeof *N.cells);
++        N.cell_minor = realloc(N.cell_minor, (N.cell_chunks + 1) * CELL_CHUNK * sizeof *N.cell_minor);
++        if (N.cells == NULL || N.cell_minor == NULL || (N.cells[N.cell_chunks] = calloc(CELL_CHUNK, sizeof(void *))) == NULL) geng_crash("out of memory");
++        N.cell_chunks++;
++    }
++    void **cell = &N.cells[i / CELL_CHUNK][i % CELL_CHUNK];
++    *cell = array;
++    if (GC_general_register_disappearing_link(cell, array) == GC_NO_MEMORY) geng_crash("out of memory");
++    return i;
++}
++
++static inline void **cell_at(uint32_t i) { return &N.cells[i / CELL_CHUNK][i % CELL_CHUNK]; }
++
+ /* `ANY` OBJECTS */
+ 
+ static void any_register(void *object) {
+@@ -462,7 +512,26 @@
+     return it;
+ }
+ 
+-void geng_remember(void *object, void *slot) { PUSH(N.slots, ((old_slot) {object, slot})); }
++void geng_remember(void *object, void *slot) {
++#ifdef GENG_WEAK_BARRIER
++    /* A write's slot held weakly too, the object's cell shared by the writes
++     * into it until the next collection. */
++    static void *last;
++    static uint32_t last_cell;
++    static unsigned long long last_minor = ~0ull;
++    if (GC_base(object) == object) {
++        if (object != last || last_minor != N.minors || *cell_at(last_cell) != object) {
++            last_cell = cell_take(object);
++            last = object;
++            last_minor = N.minors;
++        }
++        N.cell_minor[last_cell] = (uint32_t) N.minors;
++        PUSH(N.weak, ((weak_slot) {last_cell, (uint32_t) ((char *) slot - (char *) object)}));
++        return;
++    }
++#endif
++    PUSH(N.slots, ((old_slot) {object, slot}));
++}
+ 
+ void geng_array_shrink(geng_array *array, int32_t length) {
+     if (geng_young(array)) {
+@@ -793,13 +862,18 @@
+             from = ((geng_array_buffer *) a)->front;
+             to = ((geng_array_buffer *) a)->used;
+         }
++        /* A view's `data` is in its block; any other array's items are
++         * at a fixed offset from it, which is what a weak slot keeps. */
++        int64_t cell = -1;
+         if (a->pointers == 1) {
+             void **items = (void **) GENG_ITEMS(a);
+             for (int32_t k = from; k < to; k++) {
+                 items[k] = forward(items[k]);
+                 if (geng_young(items[k])) {
+-                    if (old) PUSH(N.slots_next, ((old_slot) {object, &items[k]}));
+-                    else young = 1;
++                    if (old) {
++                        if (cell < 0) cell = cell_take(object);
++                        PUSH(N.weak_next, ((weak_slot) {(uint32_t) cell, (uint32_t) ((char *) &items[k] - object)}));
++                    } else young = 1;
+                 }
+             }
+         } else if (a->pointers == 2) {
+@@ -809,11 +883,14 @@
+                 items[k].v.p = forward(items[k].v.p);
+                 if (geng_young(items[k].v.p)) {
+                     /* Tagged as the barrier tags a `geng_slot`. */
+-                    if (old) PUSH(N.slots_next, ((old_slot) {object, (void **) ((char *) &items[k] + 1)}));
+-                    else young = 1;
++                    if (old) {
++                        if (cell < 0) cell = cell_take(object);
++                        PUSH(N.weak_next, ((weak_slot) {(uint32_t) cell, (uint32_t) ((char *) &items[k] - object) + 1}));
++                    } else young = 1;
+                 }
+             }
+         }
++        if (cell >= 0) N.cell_minor[cell] = (uint32_t) N.minors;
+         break;
+     }
+     case GENG_KIND_BYTES: {
+@@ -887,6 +964,18 @@
+     N.full = N.free_count == 0;
+ }
+ 
++static void remember_again(old_object o) {
++#ifdef GENG_WEAK_REMEMBERED
++    if (GC_base(o.object) == o.object) {
++        uint32_t c = cell_take(o.object);
++        N.cell_minor[c] = (uint32_t) N.minors;
++        PUSH(N.wrem_next, ((weak_object) {c, o.header}));
++        return;
++    }
++#endif
++    PUSH(N.remembered_next, o);
++}
++
+ static __attribute__((noinline)) void minor_scan(void) {
+     close_chunk();
+     N.minors++;
+@@ -946,13 +1035,61 @@
+         *at = forward(*at);
+         if (geng_young(*at)) PUSH(N.slots_next, s);
+     }
++    /* The weak slots: one whose array a full collection found dead is
++     * dropped, before its memory is read, and after the forward too, since
++     * the copy `forward` makes may start a full collection that frees the
++     * array (copy_alloc). */
++    N.weak_next.count = 0;
++    N.weak_visits += N.weak.count;
++    for (size_t i = 0; i < N.weak.count; i++) {
++        weak_slot w = N.weak.items[i];
++        void **cell = cell_at(w.cell);
++        if (*cell == NULL) {
++            N.weak_dropped++;
++            continue;
++        }
++        void **at = (void **) ((char *) *cell + (w.at & ~(uint32_t) 1));
++        if (w.at & 1) {
++            geng_slot *slot = (geng_slot *) at;
++            if (slot->shape != GENG_P) continue;
++            at = &slot->v.p;
++        }
++        weak_current = *cell;
++        void *moved = forward(*at);
++        weak_current = NULL;
++        if (*cell == NULL) {
++            N.weak_dropped++;
++            continue;
++        }
++        *at = moved;
++        if (geng_young(moved)) {
++            PUSH(N.weak_next, w);
++            N.cell_minor[w.cell] = (uint32_t) N.minors;
++        }
++    }
+     N.remembered_next.count = 0;
++    N.wrem_next.count = 0;
++    for (size_t i = 0; i < N.wrem.count; i++) {
++        weak_object w = N.wrem.items[i];
++        void *object = *cell_at(w.cell);
++        if (object == NULL) {
++            N.weak_dropped++;
++            continue;
++        }
++        weak_current = object;
++        int young = scan(object, w.header, 1);
++        weak_current = NULL;
++        if (young) {
++            PUSH(N.wrem_next, w);
++            N.cell_minor[w.cell] = (uint32_t) N.minors;
++        }
++    }
+     for (size_t i = 0; i < N.remembered.count; i++) {
+         old_object o = N.remembered.items[i];
+ #ifdef GENG_GC_STRESS
+         scanning_from = "remembered";
+ #endif
+-        if (scan(o.object, o.header, 1)) PUSH(N.remembered_next, o);
++        if (scan(o.object, o.header, 1)) remember_again(o);
+     }
+ #ifdef GENG_LIBRARY
+     /* A handle the host holds is a root (ffi.md F4), and its object moves. */
+@@ -963,7 +1100,7 @@
+ #ifdef GENG_GC_STRESS
+         scanning_from = "copied";
+ #endif
+-        if (scan(o.object, o.header, 1)) PUSH(N.remembered_next, o);
++        if (scan(o.object, o.header, 1)) remember_again(o);
+     }
+ 
+     /* 3. The chunks: one with a pinned object kept, the rest of it a filler,
+@@ -994,6 +1131,40 @@
+         (b) = t;                \
+     } while (0)
+     SWAP(N.slots, N.slots_next);
++    SWAP(N.weak, N.weak_next);
++    SWAP(N.wrem, N.wrem_next);
++    N.wrem_next.count = 0;
++    N.weak_next.count = 0;
++    if (N.weak.count > N.weak_max) N.weak_max = N.weak.count;
++    {
++        GC_word heap, free_bytes;
++        GC_get_heap_usage_safe(&heap, &free_bytes, NULL, NULL, NULL);
++        if (heap > N.heap_max) {
++            N.heap_max = heap;
++            N.heap_free_at_max = free_bytes;
++        }
++    }
++    /* A cell no slot was carried past in this collection given back. */
++    N.cells_free.count = 0;
++    unsigned long long live = 0, live_bytes = 0;
++    for (size_t i = 0; i < N.cells_used; i++) {
++        void **cell = cell_at((uint32_t) i);
++        if (*cell != NULL && N.cell_minor[i] == (uint32_t) N.minors) {
++            live++;
++            live_bytes += GC_size(*cell);
++        }
++    }
++    if (live > N.cells_live_max) N.cells_live_max = live;
++    if (live_bytes > N.cells_bytes_max) N.cells_bytes_max = live_bytes;
++    for (size_t i = 0; i < N.cells_used; i++) {
++        void **cell = cell_at((uint32_t) i);
++        if (*cell != NULL && N.cell_minor[i] == (uint32_t) N.minors) continue;
++        if (*cell != NULL) {
++            GC_unregister_disappearing_link(cell);
++            *cell = NULL;
++        }
++        PUSH(N.cells_free, (uint32_t) i);
++    }
+     SWAP(N.remembered, N.remembered_next);
+     N.slots_next.count = 0;
+     N.remembered_next.count = 0;
+@@ -1018,6 +1189,18 @@
+ 
+ static void push_nursery(void) {
+     if (pushed_before) pushed_before();
++    if (getenv("GENG_REMSET_GCLOG")) {
++        unsigned long long sb = 0, rb = 0, cb = 0;
++        void *last = NULL;
++        for (size_t i = 0; i < N.slots.count; i++)
++            if (N.slots.items[i].object != last) sb += GC_size(last = N.slots.items[i].object);
++        for (size_t i = 0; i < N.remembered.count; i++) rb += GC_size(N.remembered.items[i].object);
++        for (size_t i = 0; i < N.copied.count; i++) cb += GC_size(N.copied.items[i].object);
++        size_t used = 0, pinned_chunks = 0;
++        for (size_t k = 0; k < N.active; k++) used += N.state[k] == CHUNK_USED, pinned_chunks += N.state[k] == CHUNK_PINNED;
++        fprintf(stderr, "remset gc minors %llu slots %zu (%llu B) remembered %zu (%llu B) copied %zu (%llu B) weak %zu wrem %zu used_chunks %zu pinned_chunks %zu\n",
++                N.minors, N.slots.count, sb, N.remembered.count, rb, N.copied.count, cb, N.weak.count, N.wrem.count, used, pinned_chunks);
++    }
+ #ifdef GENG_LIBRARY
+     geng_embed_push_roots();
+ #endif
+@@ -1082,6 +1265,13 @@
+     unsigned long long young = N.young_bytes + (geng_nursery_next != NULL ? (unsigned long long) (geng_nursery_next - (geng_nursery_limit - CHUNK)) : 0);
+     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
+             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
++    fprintf(out, "weak_visits %llu\nweak_dropped %llu\ncells_used %zu\nweak_max %llu\ncells_live_max %llu\ncells_bytes_max %llu\nheap_max %llu\nheap_free_at_max %llu\n", N.weak_visits, N.weak_dropped, N.cells_used, N.weak_max, N.cells_live_max, N.cells_bytes_max, N.heap_max, N.heap_free_at_max);
++    if (getenv("GENG_REMSET_FINAL_GC")) {
++        GC_gcollect();
++        GC_word heap, free_bytes;
++        GC_get_heap_usage_safe(&heap, &free_bytes, NULL, NULL, NULL);
++        fprintf(out, "final_heap %lu\nfinal_live %lu\n", (unsigned long) heap, (unsigned long) (heap - free_bytes));
++    }
+     fprintf(out, "young_bytes %llu\nold_bytes %llu\nallocated_bytes %llu\nboehm_total_bytes %lu\n", young, N.old_bytes, young + N.large + N.any_bytes + N.old_bytes, (unsigned long) GC_get_total_bytes());
+     fclose(out);
+ }

@@ -1,0 +1,243 @@
+--- geng.c
++++ geng.c
+@@ -319,6 +319,16 @@
+     int full;
+     /* For GENG_NURSERY_STATS. */
+     unsigned long long minors, old_minors, promoted, pinned_total, scanned_roots, large, any_bytes;
++    /* D760's counters (bench/memory/remset). */
++    unsigned long long slot_visits, slots_max, slot_runs_max, slot_run_bytes_max, slot_targets_max, slot_target_age_max;
++    unsigned long long pinned_max, pin_age_max, pin_old_total, target_stack, target_static, target_any, target_none, target_kind[8];
++    unsigned long long slot_dups_max, slot_bytes_sum, target_bytes_max;
++    VECTOR(char *) prev_pinned;
++    VECTOR(uint32_t) prev_age, age;
++    VECTOR(char *) targets;
++    VECTOR(uintptr_t) seen_slots;
++    char *scan_from;
++    unsigned long long barrier_entries, scan_entries;
+     /* Bytes allocated in the nursery's chunks, counted as each closes, and
+      * old from the start by the runtime's choice (geng_alloc_old). */
+     unsigned long long young_bytes, old_bytes;
+@@ -462,7 +472,10 @@
+     return it;
+ }
+ 
+-void geng_remember(void *object, void *slot) { PUSH(N.slots, ((old_slot) {object, slot})); }
++void geng_remember(void *object, void *slot) {
++    N.barrier_entries++;
++    PUSH(N.slots, ((old_slot) {object, slot}));
++}
+ 
+ void geng_array_shrink(geng_array *array, int32_t length) {
+     if (geng_young(array)) {
+@@ -798,7 +811,10 @@
+             for (int32_t k = from; k < to; k++) {
+                 items[k] = forward(items[k]);
+                 if (geng_young(items[k])) {
+-                    if (old) PUSH(N.slots_next, ((old_slot) {object, &items[k]}));
++                    if (old) {
++                        PUSH(N.slots_next, ((old_slot) {object, &items[k]}));
++                        N.scan_entries++;
++                    }
+                     else young = 1;
+                 }
+             }
+@@ -809,7 +825,10 @@
+                 items[k].v.p = forward(items[k].v.p);
+                 if (geng_young(items[k].v.p)) {
+                     /* Tagged as the barrier tags a `geng_slot`. */
+-                    if (old) PUSH(N.slots_next, ((old_slot) {object, (void **) ((char *) &items[k] + 1)}));
++                    if (old) {
++                        PUSH(N.slots_next, ((old_slot) {object, (void **) ((char *) &items[k] + 1)}));
++                        N.scan_entries++;
++                    }
+                     else young = 1;
+                 }
+             }
+@@ -887,6 +906,129 @@
+     N.full = N.free_count == 0;
+ }
+ 
++static int by_word(const void *a, const void *b) {
++    uintptr_t x = *(const uintptr_t *) a, y = *(const uintptr_t *) b;
++    return x < y ? -1 : x > y;
++}
++
++/* How many minors in a row each pinned object has been pinned: the last
++ * minor's list merged with this one's, both in address order. An object
++ * copied away and another made at its address count as one, which a pin
++ * held by a stale word makes likely anyway. */
++static void count_ages(void) {
++    N.age.count = 0;
++    size_t j = 0;
++    for (size_t i = 0; i < N.pinned.count; i++) {
++        char *p = N.pinned.items[i];
++        while (j < N.prev_pinned.count && N.prev_pinned.items[j] < p) j++;
++        uint32_t a = j < N.prev_pinned.count && N.prev_pinned.items[j] == p ? N.prev_age.items[j] + 1 : 1;
++        PUSH(N.age, a);
++        if (a > N.pin_age_max) N.pin_age_max = a;
++        if (a > 1) N.pin_old_total++;
++    }
++    if (N.pinned.count > N.pinned_max) N.pinned_max = N.pinned.count;
++    N.prev_pinned.count = 0;
++    N.prev_age.count = 0;
++    for (size_t i = 0; i < N.pinned.count; i++) {
++        PUSH(N.prev_pinned, N.pinned.items[i]);
++        PUSH(N.prev_age, N.age.items[i]);
++    }
++}
++
++static size_t pinned_index(const char *object) {
++    size_t low = 0, high = N.pinned.count;
++    while (low < high) {
++        size_t mid = (low + high) / 2;
++        if (N.pinned.items[mid] < object) low = mid + 1;
++        else high = mid;
++    }
++    return low;
++}
++
++static int points_into(const uintptr_t *p, const uintptr_t *end, uintptr_t from, uintptr_t to) {
++    for (; p < end; p++)
++        if (*p >= from && *p < to) return 1;
++    return 0;
++}
++
++/* The slot list as it stands before a minor forwards it: its length, the
++ * arrays it names (a run of entries naming the same one counted once), the
++ * bytes Boehm gives them, and a slot named twice. */
++static void count_slots(void) {
++    N.slot_visits += N.slots.count;
++    if (N.slots.count > N.slots_max) N.slots_max = N.slots.count;
++    unsigned long long runs = 0, bytes = 0;
++    void *last = NULL;
++    for (size_t i = 0; i < N.slots.count; i++) {
++        if (N.slots.items[i].object != last) {
++            last = N.slots.items[i].object;
++            runs++;
++            bytes += GC_base(last) ? GC_size(last) : 0;
++        }
++    }
++    if (runs > N.slot_runs_max) N.slot_runs_max = runs;
++    if (bytes > N.slot_run_bytes_max) N.slot_run_bytes_max = bytes;
++    N.slot_bytes_sum += bytes;
++    if (N.minors % 16 == 0 && N.slots.count) {
++        N.seen_slots.count = 0;
++        for (size_t i = 0; i < N.slots.count; i++) PUSH(N.seen_slots, (uintptr_t) N.slots.items[i].slot);
++        qsort(N.seen_slots.items, N.seen_slots.count, sizeof(uintptr_t), by_word);
++        unsigned long long d = 0;
++        for (size_t i = 1; i < N.seen_slots.count; i++) d += N.seen_slots.items[i] == N.seen_slots.items[i - 1];
++        if (d > N.slot_dups_max) N.slot_dups_max = d;
++    }
++}
++
++/* The pinned objects a remembered slot still points at after the minor: how
++ * many, how long pinned, of what kind, and where a word pinning each was. */
++static void count_targets(void) {
++    if (N.targets.count == 0) return;
++    qsort(N.targets.items, N.targets.count, sizeof(char *), by_word);
++    size_t n = 0;
++    for (size_t i = 0; i < N.targets.count; i++)
++        if (n == 0 || N.targets.items[i] != N.targets.items[n - 1]) N.targets.items[n++] = N.targets.items[i];
++    N.targets.count = n;
++    if (n > N.slot_targets_max) N.slot_targets_max = n;
++    unsigned long long bytes = 0;
++    for (size_t i = 0; i < n; i++) {
++        char *t = N.targets.items[i];
++        geng_header h = ((geng_header *) t)[-1];
++        size_t k = pinned_index(t);
++        uint32_t a = k < N.pinned.count && N.pinned.items[k] == t ? N.age.items[k] : 0;
++        if (a > N.slot_target_age_max) N.slot_target_age_max = a;
++        N.target_kind[GENG_HEADER_KIND(h)]++;
++        bytes += 8 + body_of(h, t);
++        uintptr_t from = (uintptr_t) t - 8, to = (uintptr_t) t + body_of(h, t);
++        if (points_into((const uintptr_t *) N.scan_from, (const uintptr_t *) N.stack_high, from, to)) {
++            N.target_stack++;
++            if (getenv("GENG_REMSET_WHERE") && N.minors % 256 == 0)
++                for (const uintptr_t *p = (const uintptr_t *) N.scan_from; p < (const uintptr_t *) N.stack_high; p++)
++                    if (*p >= from && *p < to) fprintf(stderr, "remset stack %p (%td below the top) -> %p header %#llx\n", (void *) p, N.stack_high - (char *) p, (void *) t, (unsigned long long) h);
++        }
++        else {
++            int st = 0;
++            for (size_t r = 0; r < N.statics.count && !st; r += 2) {
++                for (const uintptr_t *p = (const uintptr_t *) N.statics.items[r]; p < (const uintptr_t *) N.statics.items[r + 1]; p++)
++                    if (*p >= from && *p < to) {
++                        st = 1;
++                        if (getenv("GENG_REMSET_WHERE") && N.minors % 256 == 0) fprintf(stderr, "remset static %#tx -> %p header %#llx\n", (char *) p - (char *) &geng_nursery_next, (void *) t, (unsigned long long) h);
++                    }
++            }
++            if (st) N.target_static++;
++            else {
++                int any = 0;
++                for (size_t j = 0; j < N.any_used && !any; j++) {
++                    void *o = N.any[j / ANY_CHUNK][j % ANY_CHUNK];
++                    if (o) any = points_into(o, (const uintptr_t *) ((char *) o + GC_size(o)), from, to);
++                }
++                if (any) N.target_any++;
++                else N.target_none++;
++            }
++        }
++    }
++    if (bytes > N.target_bytes_max) N.target_bytes_max = bytes;
++}
++
+ static __attribute__((noinline)) void minor_scan(void) {
+     close_chunk();
+     N.minors++;
+@@ -896,6 +1038,7 @@
+ 
+     /* 1. What may point into the nursery, and so pins. The registers were
+      * pushed by `minor`, whose frame is above this one. */
++    N.scan_from = (char *) (((uintptr_t) __builtin_frame_address(0) + 7) & ~(uintptr_t) 7);
+     consider_range(__builtin_frame_address(0), N.stack_high);
+     for (size_t r = 0; r < N.statics.count; r += 2) {
+         const uintptr_t *p = (const uintptr_t *) N.statics.items[r], *end = (const uintptr_t *) N.statics.items[r + 1];
+@@ -916,6 +1059,7 @@
+     }
+     pin_candidates();
+     N.pinned_total += N.pinned.count;
++    count_ages();
+ 
+     /* 2. The roots precise: the pinned objects, the remembered slots and old
+      * objects; then what was copied, until nothing is left. */
+@@ -929,6 +1073,8 @@
+         scan(object, ((geng_header *) object)[-1], 0);
+     }
+     N.slots_next.count = 0;
++    count_slots();
++    N.targets.count = 0;
+ #ifdef GENG_GC_STRESS
+     scanning_from = "remembered slot's";
+     scanning = 0;
+@@ -944,7 +1090,10 @@
+             at = &slot->v.p;
+         }
+         *at = forward(*at);
+-        if (geng_young(*at)) PUSH(N.slots_next, s);
++        if (geng_young(*at)) {
++            PUSH(N.slots_next, s);
++            PUSH(N.targets, (char *) *at);
++        }
+     }
+     N.remembered_next.count = 0;
+     for (size_t i = 0; i < N.remembered.count; i++) {
+@@ -966,6 +1115,8 @@
+         if (scan(o.object, o.header, 1)) PUSH(N.remembered_next, o);
+     }
+ 
++    count_targets();
++
+     /* 3. The chunks: one with a pinned object kept, the rest of it a filler,
+      * and every other free. */
+     size_t cursor = 0;
+@@ -1082,6 +1233,11 @@
+     unsigned long long young = N.young_bytes + (geng_nursery_next != NULL ? (unsigned long long) (geng_nursery_next - (geng_nursery_limit - CHUNK)) : 0);
+     fprintf(out, "minors %llu\nold_minors %llu\npromoted_bytes %llu\npinned %llu\nchunks %zu\ncollections %lu\nheap_bytes %lu\nlarge_bytes %llu\nany_bytes %llu\n", N.minors, N.old_minors, N.promoted,
+             N.pinned_total, N.active, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.large, N.any_bytes);
++    fprintf(out, "slot_visits %llu\nslots_max %llu\nslot_arrays_max %llu\nslot_array_bytes_max %llu\nslot_array_bytes_mean %llu\nslot_dups_max %llu\nslot_targets_max %llu\nslot_target_bytes_max %llu\nslot_target_age_max %llu\npinned_max %llu\npin_age_max %llu\npins_repeated %llu\n",
++            N.slot_visits, N.slots_max, N.slot_runs_max, N.slot_run_bytes_max, N.minors ? N.slot_bytes_sum / N.minors : 0, N.slot_dups_max, N.slot_targets_max, N.target_bytes_max, N.slot_target_age_max, N.pinned_max, N.pin_age_max, N.pin_old_total);
++    fprintf(out, "barrier_entries %llu\nscan_entries %llu\n", N.barrier_entries, N.scan_entries);
++    fprintf(out, "target_by_stack %llu\ntarget_by_static %llu\ntarget_by_any %llu\ntarget_by_none %llu\ntarget_words %llu\ntarget_raw %llu\ntarget_array %llu\ntarget_bytes %llu\ntarget_layout %llu\n",
++            N.target_stack, N.target_static, N.target_any, N.target_none, N.target_kind[0], N.target_kind[1], N.target_kind[2], N.target_kind[3], N.target_kind[4]);
+     fprintf(out, "young_bytes %llu\nold_bytes %llu\nallocated_bytes %llu\nboehm_total_bytes %lu\n", young, N.old_bytes, young + N.large + N.any_bytes + N.old_bytes, (unsigned long) GC_get_total_bytes());
+     fclose(out);
+ }

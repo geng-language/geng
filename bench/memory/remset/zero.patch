@@ -1,0 +1,20 @@
+--- geng.c
++++ geng.c
+@@ -855,12 +855,16 @@
+         if (GENG_HEADER_KIND(h) == GENG_KIND_FILLER || !kept) {
+             if (run == NULL) run = at;
+         } else if (run != NULL) {
++            memset(run + 8, 0, (size_t) (at - run - 8));
+             fill(run, at);
+             run = NULL;
+         }
+         at = next;
+     }
+-    if (run != NULL) fill(run, end);
++    if (run != NULL) {
++        memset(run + 8, 0, (size_t) (end - run - 8));
++        fill(run, end);
++    }
+ }
+ 
+ /* The nursery's budget, in chunks, and Boehm's floor with it (D590,

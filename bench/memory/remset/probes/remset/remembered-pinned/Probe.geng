@@ -1,0 +1,56 @@
+module Probe exposing (run)
+
+{-| D760 (`docs/m3-remset.md` §RS6): what the formatter's comment placement does to
+the native collector, without the formatter. A fold inserts a record into the
+middle of an array at every step, copying it, as placing a comment among its
+parent's children does. With `ANCHOR=pinned` the array starts with a record
+that is read again after the fold, so a word on the stack points at it at
+every minor collection and keeps it pinned, and every copy too large for the
+nursery is old from birth with a remembered slot at it. `free` reads nothing
+of that record after the fold: the control.
+-}
+
+
+type alias Item =
+    { n : Int }
+
+
+insert : Int -> Array Item -> Array Item
+insert i acc =
+    let
+        half =
+            Array.length acc // 2
+    in
+    Array.slice 0 half acc ++ [ { n = i } ] ++ Array.slice half (Array.length acc) acc
+
+
+checksum : Array Item -> Int
+checksum items =
+    Array.foldl (\x s -> modBy 1000003 (s * 3 + x.n)) 0 items
+
+
+pinned : Int -> String
+pinned size =
+    let
+        anchor =
+            { n = size }
+
+        out =
+            Array.foldl insert [ anchor ] (Array.range 1 size)
+    in
+    String.fromInt (checksum out + anchor.n)
+
+
+free : Int -> String
+free size =
+    String.fromInt (checksum (Array.foldl insert [ { n = size } ] (Array.range 1 size)) + size)
+
+
+run : (String -> String) -> Int -> String
+run given size =
+    when given "ANCHOR" is
+        "pinned" ->
+            pinned size
+
+        _ ->
+            free size

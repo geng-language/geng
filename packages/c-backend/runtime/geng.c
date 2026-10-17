@@ -27,6 +27,7 @@
 #endif
 
 #include "geng.h"
+#include <sys/mman.h>
 #ifdef GENG_LIBRARY
 #include "geng_embed.h"
 #ifdef GENG_NO_NURSERY
@@ -223,7 +224,6 @@ static void nursery_thread(char *stack_high) { (void) stack_high; }
 
 #include <gc/gc_mark.h>
 #include <link.h>
-#include <sys/mman.h>
 
 #ifndef GENG_CHUNK
 #define GENG_CHUNK (32 << 10)

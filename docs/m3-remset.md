@@ -1,0 +1,352 @@
+# M3 · Remembered slots at pinned objects (a survey, D760)
+
+Status: **a survey, 2026-10-17, D765. The runtime is changed only by the
+include in §RS8.1; the fixes are prototypes in `bench/memory/remset/`,
+patches never applied to `geng.c`. Questions for Gilbert in §RS10.** D760
+(`m3-closeout.md` §CL8) asked for it inside the close-out. §CL3.3 had the
+item as "a remembered slot at a pinned object keeps every dead copy of an
+array alive", met by the formatter's `comments` `line` and by any program
+that copies a large array a step, with two candidate designs named and none
+measured.
+
+How it was done. `bench/memory/remset/remset.py` builds the native
+formatter driver once with `--debug-info`, as `bench/scaling/stackscan` does,
+and compiles its C again for each variant: a patch to `geng.c`, `-D` flags,
+or both. Every run is in a capped scope under `perf stat -e instructions:u`
+with `GENG_NURSERY_STATS` set and its peak resident memory from
+`harness/peak-resident.py`. `count.patch` adds the counters below;
+`cafs.patch`, `weak.patch`, `inline.patch` and `zero.patch` are the
+prototypes. The input is the sweep's `comments` `line` generator, the
+scaling gate's row (`expected.tsv`), at 1,000 to 64,000 comments. Node is
+the same formatter as `bench/native-fmt/node`'s driver, built as the sweep
+builds it. This repository is at `e98ecea5`, the fork at `23fb3a6e`; clang
+21.1.8, node v22.23.2. Every run was capped, at 4 GB or 16 GB, and none ran
+beside another.
+
+## RS1 · What was found
+
+**The item's mechanism is right, and it is worse than registered.** At HEAD
+the native formatter on 16,000 line comments peaks at 2.82 GB, not §CL3.3's
+138 MB (measured on 2026-10-11 at `57adc90c`, before D733–D735). At 24,000 and
+32,000 it peaks at 8.9 and 9.5 GB, past the gate's 4 GB cap. Boehm alone
+(`-DGENG_NO_NURSERY`) formats the same inputs in 49, 75 and 92 MB, so all of
+it is the nursery's.
+
+**Three lists keep the dead copies, not one.** D600's old-array slots root
+the arrays they name, as registered. The write barrier's slots root them too,
+and they are most of the entries: 395,086 barrier entries against 28,991
+from scans at 16,000. And an old *record* that still points at a pinned
+object goes back on `remembered` whole at every minor, as a root, and holds
+the copy it points at. Weakening only the slots took 16,000 from 2.82 GB to
+324 MB. The rest went only when the remembered records were weak too.
+
+**Two kinds of pin keep the targets young for the whole run.** Of the 25
+objects the slots point at, 17 are top-level values of `compiler-common`'s
+parser (`Parse.Expression.term`, `Parse.Type.app` and fifteen more), each
+computed young on first use and stored in a `static void *geng_slot_…`
+that every minor scans conservatively, so each is pinned until the program
+ends. The other 8 are held by live locals of the comment fold, such as
+`lptAddComments`'s `root`, which is read again after the fold. None of them
+is a stale word.
+
+**A prototype of three changes puts native ahead of node at every size from
+4,000.** These are weak lists (`weak.patch` with `-DGENG_WEAK_REMEMBERED`),
+top-level values as precise roots (`cafs.patch`), and an old item skipped
+when an old array is scanned (`inline.patch`). With all three, 16,000 takes
+1.15 s and 65 MB against node's 2.29 s and 165 MB, 32,000 takes 4.26 s and
+121 MB against 12.6 s and 325 MB, and 64,000 takes 17.5 s and 379 MB against
+49.9 s and 514 MB. Under `GENG_GC_STRESS` it gives the runtime's answers. On
+ordinary work (`core`'s and the compiler's sources) it costs nothing and
+saves memory: 38 MB where the runtime as it is takes 63 MB, the top-level
+values alone accounting for the difference.
+
+**A copy too large for the nursery costs natively even with nothing
+pinned.** The reproduction's control, with nothing pinned, takes 4.53 s at
+32,000 against node's 3.44 s and Boehm alone's 1.38 s (§RS7). A third of that
+is the old-array scan calling `forward` on every item. `inline.patch` halves
+it (2.89 s).
+
+## RS2 · What pins, and for how long
+
+`count.patch` ages each pinned object across minors, finds the pinned objects
+a remembered slot still points at after a minor (the targets), and looks for
+the word that pins each: on the program thread's stack, in the statics, or in
+an `ANY` object.
+
+| comments | minors | slot targets, most at a minor | a minor's targets pinned by a static, mean | by the stack, mean | longest pin |
+|---|---|---|---|---|---|
+| 1,000 | 15 | 25 | 14.9 | 3.0 | 15 of 15 |
+| 4,000 | 101 | 24 | 16.0 | 3.9 | 101 of 101 |
+| 16,000 | 1,091 | 25 | 16.7 | 5.9 | 1,089 of 1,091 |
+| 32,000 | 4,014 | 25 | 16.8 | 6.2 | 4,008 of 4,014 |
+
+Every target is a small `WORDS` object: the static ones two words, the
+stack ones nine words (six of them pointers) or three. A dump of the 16,000
+run at every 256th minor (`GENG_REMSET_WHERE`) finds the same 17 static words
+each time, and in two of the four, 8 stack words pinning 7 objects.
+
+**The statics.** `Print.geng`'s `defineCaf` keeps a top-level value that is
+not a function in `static void *geng_slot_NAME`, computed on first use.
+`minor_scan` scans the program's writable statics conservatively, word by
+word (D734), so a value computed young is pinned at the next minor and every
+one after it: nothing ever writes the slot again, and the minor cannot update
+a word it only suspects. All 17 are parsers of `compiler-common`
+(`Compiler.Parse.Expression.term`, `…ifParser`, `…whenParser`,
+`…letParser`, `…lambdaParser`, `…recordParser`, `…letDefDestructParser`,
+`Compiler.Parse.Pattern.term`, `…record`, `…array`, `…parenthesized`,
+`…lowerCaseVariable`, `Compiler.Parse.Type.app`, `…term`,
+`Compiler.Parse.Number.zeroOrHigher`,
+`Compiler.Parse.Declaration.classParser`, `…instanceParser`), found by their
+addresses against `nm`. The formatter's copies hold them through the tree
+it builds, so each copy is remembered at them.
+
+**The stack.** gdb at the 768th minor of the 16,000 run puts five of the
+eight pinning words in `makeLogicalPrintingTree`'s frame (into which
+`lptAddComments` and its fold are inlined) and three in an outer
+`insertCommentIntoLevel`. `lptAddComments ctx root` reads `root` again after
+the fold (`lpnReplaceChildren root …`), so it is live for the whole fold, and
+pinned for it. These pins are what a conservative stack gives, and no amount
+of clearing dead words (the prep's option D) would end them.
+
+## RS3 · What the lists hold, and what they keep
+
+| comments | slot entries at a minor, most | arrays they name | bytes of those arrays | slot visits, all minors | barrier entries | scan entries |
+|---|---|---|---|---|---|---|
+| 1,000 | 363 | 24 | 49 KB | 1,288 | | |
+| 4,000 | 5,835 | 1,953 | 93 MB | 56,981 | 31,952 | 2,072 |
+| 16,000 | 32,304 | 13,986 | 2.02 GB | 8,692,495 | 395,086 | 28,991 |
+| 24,000 | 57,955 | 24,123 | 4.58 GB | 31,457,690 | 586,949 | 48,300 |
+| 32,000 | 58,627 | 29,987 | 8.16 GB | 72,992,444 | | |
+| 64,000 | 53,470 | 26 | 1.5 MB | 1,760,534 | | |
+
+No slot was named twice at one minor (the barrier does not duplicate in this
+program). An entry's array is a children array, one copy per insertion.
+The barrier entries come from D607's append in place: `geng_array_written`
+passes the barrier for each young item written into a buffer that is old.
+
+**What retains.** Boehm's own log (`GC_PRINT_STATS`) after each full
+collection says how much is still reachable. With only the slots made weak
+(`weak.patch` alone), 47 to 93 MB of pointer-bearing objects are reachable
+after each collection at 16,000, where Boehm alone has about 3 MB. A log of
+the nursery's lists at each collection (`GENG_REMSET_GCLOG`) shows
+`remembered` growing to 16,458 small objects, about 4 MB of records. Each is
+an old record that still points at a pinned object and so goes back on the
+list at every minor (`scan` reports a young pointer), as a root. Each holds a
+children array. With the remembered records weak too, what is reachable
+after a collection stays between 5 and 10 MB for the whole run.
+
+`zero.patch`, which zeroes the dead objects in a kept chunk, moved nothing
+(320 MB against 312 at 16,000, over `weak`), so the prep notes' second path (a filler's
+words) keeps nothing measurable here.
+
+**At 64,000 the list does not pile up.** At 64,000 a minor's slots name 26
+arrays, not 30,000, and Boehm collects 763 times instead of 8 to 10. The
+peak is 326 MB, under the cap, which §CL3.3's "the 4 GB cap at 64,000" no
+longer is. Why the larger copies change the regime was not found. 24,000 and
+32,000 are the sizes past the cap now.
+
+## RS4 · The prototypes
+
+Each is a patch to `geng.c` in `bench/memory/remset/`, applied by
+`remset.py build --variants`.
+
+- **`cafs` (option K, new).** `defineCaf`'s slot of a pointer shape goes in
+  a section of its own (the harness rewrites the emitted C:
+  `__attribute__((section("geng_cafs"), used))`). The minor forwards every
+  slot in `[__start_geng_cafs, __stop_geng_cafs)` precisely and leaves those
+  words out of the statics it scans for candidates, so a top-level value
+  computed young is promoted at the next minor and never pinned. The symbols
+  are weak, for a program with no top-level value. Boehm still scans the
+  section with the rest of the data.
+- **`weak` (option A).** A slot D600's scan of an old array finds still young
+  is kept as a cell and an offset. The cell is a disappearing link to the
+  array, in `malloc`'s memory, which Boehm clears when a full collection
+  finds the array dead, so the list roots nothing. A minor reads through a
+  cell only while it is set. While it reads, the object is in a static Boehm
+  scans (`weak_current`), so a full collection that `forward`'s copy starts
+  cannot free it. A cell is given back at the first minor that carries no
+  slot of it. `-DGENG_WEAK_REMEMBERED` does the same for an old object that
+  goes back on `remembered` whole, and `-DGENG_WEAK_BARRIER` for the
+  barrier's slots, one cell per object between minors.
+- **`inline`.** `scan`'s two array loops skip an item that is not young,
+  where they called `forward` on every item and wrote it back.
+- **`zero`.** The dead objects in a kept chunk zeroed (above).
+
+The formatter, `comments` `line`, best of one run each (time, peak resident
+memory):
+
+| variant | 4,000 | 16,000 | 24,000 | 32,000 | 64,000 |
+|---|---|---|---|---|---|
+| runtime as it is | 0.25 s, 192 MB | 3.34 s, 2,821 MB | 9.87 s, 8,939 MB | 14.9 s, 9,542 MB | 30.7 s, 326 MB |
+| `cafs` | 0.24 s, 192 MB | 3.14 s, 2,820 MB | 9.50 s, 8,938 MB | 12.4 s, 8,905 MB | 23.6 s, 427 MB |
+| `weak` | 0.17 s, 48 MB | 1.90 s, 324 MB | 4.34 s, 818 MB | 8.10 s, 2,004 MB | 30.6 s, 334 MB |
+| `weak` + remembered | 0.17 s, 40 MB | 1.64 s, 81 MB | 3.55 s, 113 MB | 7.21 s, 172 MB | 31.8 s, 344 MB |
+| `weak` + remembered + barrier | 0.18 s, 47 MB | 1.64 s, 80 MB | 3.63 s, 112 MB | 7.17 s, 179 MB | 32.0 s, 326 MB |
+| `weak` + remembered + `inline` | 0.16 s, 47 MB | 1.26 s, 81 MB | | 5.49 s, 164 MB | 25.7 s, 343 MB |
+| `weak` + remembered + `cafs` + `inline` | 0.15 s, 39 MB | **1.15 s, 65 MB** | | **4.26 s, 121 MB** | **17.5 s, 379 MB** |
+| Boehm alone | 0.20 s, 22 MB | 2.14 s, 49 MB | 5.23 s, 75 MB | 10.1 s, 92 MB | 43.1 s, 245 MB |
+| node | 0.43 s, 119 MB | 2.29 s, 165 MB | 6.64 s, 260 MB | 12.6 s, 325 MB | 49.9 s, 514 MB |
+
+In instructions (user space) the three together take 1.0, 13.1, 51.7 and 211
+billion at 4,000, 16,000, 32,000 and 64,000, and node 8.5, 16.6, 34.6 and 102
+billion. Natively the formatter is still quadratic in instructions, from its
+copying (the register's "Placing a comment copies its parent's children");
+node's instructions hide its copies, which are memcpy and page faults
+(§SG10.4). The scaling gate's flag on `comments` `line` would stay with the
+fix, and is the formatter's to remove.
+
+Weakening the barrier's slots as well changes nothing measurable, and costs
+a `GC_base` and a link at each barrier write, so the leaning leaves them
+strong. `cafs` alone saves a quarter to a third of the instructions at
+32,000 and 64,000, since every minor rescans every pinned object (the
+register's "a minor collection walks every pinned object again").
+
+**Ordinary work.** `core`'s and the compiler's sources, as
+`bench/native-fmt` formats them, three runs each:
+
+| variant | instructions | time | peak |
+|---|---|---|---|
+| runtime as it is | 14.29 billion | 1.18–1.20 s | 63 MB |
+| `inline` | 14.30 billion | 1.18–1.20 s | 63–67 MB |
+| `cafs` | 14.06 billion | 1.09–1.14 s | 38 MB |
+| `weak` + remembered + `cafs` + `inline` | 14.08 billion | 1.10–1.11 s | 38 MB |
+
+The top-level values alone account for 25 MB of the formatter's 63. The
+seven programs of `bench/memory` were not run.
+
+**Crash checks.** Each variant was built with `-DGENG_GC_STRESS=1000` (a
+minor every 250 allocations, a full collection every 1,000) and run over the
+4,000-comment input, and the reproduction (§RS6) at 1,000, 4,000 and 16,000
+with and without its pin (1,094 minors, 357–360 full collections at 16,000).
+The combined prototype also ran over the real sources at
+`GENG_GC_STRESS=10000` (97,822 minors, 24,456 full collections). Every answer
+is the runtime's. At 1,000 over the real sources the stress build would take
+hours and was stopped. No gate ran over a prototype.
+
+## RS5 · The risk in each, crash first
+
+- **`weak`.** A dead array is never read: its link is cleared before its
+  memory can be reused, and the minor reads only through a set link, with
+  the object made a root for the read. Boehm clears a short link only when
+  the object is unreachable from every root, the program's stack included,
+  so an object the program still holds is never dropped. The prototype's cell
+  table walks every cell at each minor, and a built version would keep the
+  free cells as a list. Weak barrier slots would put a link registration in
+  the barrier's slow path, which can collect; the leaning does not take them.
+  Under the stress build nothing failed. The cost is a link per remembered
+  array or record, which Boehm processes at each full collection, and a
+  rescan at each minor of every record not yet found dead that still points
+  at a pinned object: at most 16,416 cells at 16,000 and 64,028 at 32,000,
+  6,742 and 26,940 with `cafs`, most of them records.
+- **`cafs`.** A section and the linker's `__start_`/`__stop_` symbols are
+  ELF features, which is what `program_statics` already assumes
+  (`dl_iterate_phdr`). A library has its own section, the runtime linked into
+  the same object. The risk is a top-level value of pointer shape written
+  anywhere but its accessor, which the emitter does not do. One of another
+  shape is not in the section and stays conservative, as today.
+- **`inline`.** None: a pointer that is not young was returned unchanged and
+  written back.
+
+## RS6 · The reproduction without the formatter
+
+`bench/memory/remset/probes/remset/remembered-pinned` is a sweep-shaped
+probe: a fold inserts a record into the middle of an array at every step,
+`slice ++ [x] ++ slice`, starting from an array holding a record that
+`ANCHOR=pinned` reads after the fold and `free` does not. It is not in the
+sweep, since a sweep probe needs the scaling gate's recorded sizes.
+
+| `ANCHOR`, size | runtime as it is | `weak` + remembered | the same + `inline` | Boehm alone | node |
+|---|---|---|---|---|---|
+| `pinned`, 16,000 | 3.62 s, 3,084 MB | 1.10 s, 103 MB | 0.80 s, 103 MB | 0.34 s, 12 MB | 0.37 s, 89 MB |
+| `pinned`, 32,000 | 20.0 s, 12,693 MB | 4.48 s, 89 MB | 3.12 s, 97 MB | 1.38 s, 20 MB | 3.46 s, 141 MB |
+| `free`, 16,000 | 1.16 s, 103 MB | 1.09 s, 103 MB | 0.85 s, 103 MB | 0.35 s, 12 MB | 0.38 s, 88 MB |
+| `free`, 32,000 | 4.53 s, 82 MB | 4.49 s, 97 MB | 3.22 s, 89 MB | 1.38 s, 20 MB | 3.44 s, 140 MB |
+
+At 16,000 with the pin the counting build has 25,873 arrays (2.97 GB) on the
+slot list, every one held by one stack word. Without it the list is empty.
+
+## RS7 · What a large copy costs natively, pinned or not
+
+The `free` rows are slower than node too, and Boehm alone is 2.5 times
+faster than either. `perf` over `free` at 16,000: `forward` 33%, `GC_mark_from`
+and `GC_push_contents_hdr` 33%, `memset` 16% (Boehm clearing new blocks),
+`scan` 9%. A copy over a chunk is old from birth and goes on `remembered`, to
+be scanned whole at the next minor, since the program fills it after it is
+made (`old_object_alloc`). That scan called `forward` on every item. In all, the
+nursery adds about 90 instructions for each element copied over what Boehm
+alone takes (46 billion over the 512 million elements of 32,000 steps). `inline` takes the call and the write-back
+away for an old item, which most are, and halves it. What is left is
+Boehm's marking and clearing, which Boehm alone pays too, and the scan of
+every copy, dead ones included, which Boehm alone does not. The prep notes'
+option H, young large objects freed by a minor when unreached as V8 frees
+them, is what would take the dead copies' scan away. Not prototyped.
+
+## RS8 · Found on the way
+
+1. **`-DGENG_NO_NURSERY` did not compile.** D764's `geng_catch` calls
+   `madvise`, whose header was included only in the nursery's part of
+   `geng.c`, so `bench/memory`'s `boehm` control and this survey's could not
+   be built. The include now comes with the others, and `Geng.C.Runtime` is
+   written again (`native.py --embed`).
+2. **§CL3.3's numbers for `comments` `line` were a week old.** At HEAD
+   natively 16,000 is 3.34 s and 2.82 GB, not 5.84 s and 138 MB, and 64,000
+   finishes in 326 MB. Which change moved the memory was not bisected; D735's
+   larger budget, which makes minors rarer when many objects are pinned, is
+   the first suspect, since a slot is dropped only at a minor.
+
+## RS9 · The options, against what was measured
+
+The prep notes' options (`A` to `I`), and one this survey added (`K`):
+
+- **A, weak slots: needed, and not enough alone.** It must cover the records
+  remembered whole (§RS3) as well as D600's slots. The barrier's can stay
+  strong.
+- **K, top-level values as precise roots: a general win** (25 MB of 63 on
+  the real sources), small, in `Print.geng` and `geng.c`.
+- **B/E, promote a pinned object in place, or a pinned generation: not
+  needed for memory.** With A the live pins cost what points at them: 134,704
+  slot visits in all at 16,000 where there were 8.7 million, and a rescan a
+  minor of each record still pointing at one until a full collection finds
+  it dead (§RS5). D600's leak argument against B stands.
+- **C, cards: not needed.** The list is short once dead arrays leave it.
+- **D, clearing stale words: would not help here.** The stack pins are live
+  (§RS2).
+- **F, duplicating a pinned object: not needed**, and still the riskiest.
+- **G, slot visits in the budget: not needed** once A bounds the list.
+- **H, young large objects: the remaining cost of a large copy** (§RS7),
+  not of the pins. A separate piece of work, and D758's to explain.
+- **I, the formatter places a container's comments in one pass:** still the
+  only fix for the formatter's quadratic instructions, which no runtime change
+  touches.
+
+## RS10 · For Gilbert
+
+1. **Build the fix as `weak` + remembered + `cafs` + `inline`, in the
+   close-out?** Weak links for D600's old-array slots and for an object
+   remembered whole again, the barrier's slots left strong; a top-level value
+   of pointer shape in its own section, a precise root; the scan's young
+   test. It would land with the reproduction as a sweep probe (a control once
+   fixed, `must_not_flag` `native-larger`) and its scaling sizes, the stress
+   checks above as corpus or suite runs, and every gate. The leaning is yes.
+   It fixes a leak that ends in out of memory, at sizes a formatter or any
+   array-copying program reaches, and it makes ordinary programs smaller.
+2. **Keep the formatter's own fix (I) registered as it is?** The leaning is
+   yes. The gate's `comments` `line` flag stays after the runtime fix, since
+   the copying is quadratic.
+3. **Leave H (young large objects) registered for D758's explanations?**
+   The reproduction's `free` case at 32,000 is 4.53 s natively against node's
+   3.44 s, and 2.89 s with `inline`, ahead of node. Boehm alone is 1.38 s, so
+   H would buy more, but the leaning is to register it and not build it now.
+4. **Chase the 64,000 regime (§RS3) and the bisect of §RS8.2?** The leaning
+   is no: the fix removes the pile-up at every size measured, which makes both
+   questions about a mechanism that would no longer exist.
+
+## RS11 · Gilbert's answer, 2026-10-17
+
+"Build the fix, and remember that we need to fix the formatter eventually."
+So §RS10's first question is yes: the fix is weak lists for D600's slots and
+for objects remembered whole again (D766), top-level values of a pointer shape
+as precise roots (D767), and the old-array scan's young test (D768), with a
+corpus case bounding peak memory and the stress checks. The formatter's own
+fix (I) stays registered and is owed: the runtime's fix leaves `comments`
+`line` quadratic in instructions, and the scaling gate's flag with it.

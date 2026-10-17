@@ -690,3 +690,26 @@ kernel. Only the runaway test above stopped one.
   alone, `scaling` with its 94 expected flags.
 
 `scripts/upstream-drift.sh` lists nothing undecided.
+
+## CL14 · Remembered slots at pinned objects, surveyed, D765, 2026-10-17
+
+D760's survey is `m3-remset.md`. At HEAD the native formatter on 16,000 line
+comments peaks at 2.82 GB, and at 24,000 and 32,000 passes 4 GB, where Boehm
+alone takes 49–92 MB. Three of the nursery's lists keep the dead array copies
+(D600's slots, the barrier's, and old records remembered whole again), and
+what they point at is pinned for the whole run: 17 top-level parsers by their
+static slots, and live locals of the comment fold. A prototype of weak lists,
+top-level values as precise roots and a cheaper old-array scan takes 32,000 to
+4.26 s and 121 MB, against node's 12.6 s and 325 MB, and the formatter over the
+real sources from 63 MB to 38 MB. Gilbert said to build it, and that the
+formatter must be fixed eventually (§RS11).
+
+On the way, `geng.c` gained `<sys/mman.h>` outside the nursery's part, since
+D764's `madvise` had made `-DGENG_NO_NURSERY` fail to compile, and
+`harness/geng-test/failing-native`'s `Crashes.geng` was formatted, which D759
+left unformatted (its `Debug.todo` stays on line 28, which `suites.py` asks
+for).
+
+Gates, the thirteen beside each other: twelve pass, run's 3,360 case-runs with
+52 recorded diverges, optimize's 597 with 4, suites 38 of 38, scaling with 94
+expected flags; `fmt` failed on `Crashes.geng` alone and passes formatted.
