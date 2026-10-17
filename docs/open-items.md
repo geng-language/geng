@@ -6202,13 +6202,14 @@ backend's work begins rather than inside it.
       `_Extern_String`, a copy and an `isWellFormed` per piece: 2.4 ms of
       8.6 over 200,000 pieces, where stock is 5.5. Whether `core`'s own rows
       are believed is F3's rule, not D484's. Registered 2026-09-26.
-- [ ] **No gate runs `--optimize`** (`pre-m3-js.md` §JS9). D485 broke four
+- [x] **No gate runs `--optimize`** (`pre-m3-js.md` §JS9). D485 broke four
       cases under it (`Map.!` on a field the program never writes), and only
       a hand run found it; `run.py --optimize` is 211 passing and 2 skipped
       with the fix. A gate, or a target in `run.py`, would hold it.
       Registered 2026-09-26.
       *Decided 2026-10-10 as D659 (`m3-sweep.md` §SW32.2): it is a gate. Not
-      built.*
+      built.* *Built 2026-10-17 (`m3-closeout.md` §CL11): the `optimize`
+      gate, the accept cases on `geng-hs`, `geng-beam` and `geng-c`.*
 
 ### M3 — the native survey
 
@@ -8083,14 +8084,25 @@ survey, every open item read for what bears on native.
       natively and on the next targets. *Done (§CL10).*
 - [ ] **`geng test` natively, and `suites.py` holding the suites on it**,
       `core`'s first (D759, §CL3.2). What it finds is close-out work.
-- [ ] **The coverage cases** (§CL3.2): nested-`Maybe` rows in
+- [x] **The coverage cases** (§CL3.2): nested-`Maybe` rows in
       `case-through-shape-copy`, the ten-million floor natively, `c` test
       externs for the four portable cases held only on JavaScript, the
       generalizing `let` as a recorded `geng-c` divergence; and **the
       `--optimize` gate** D659 decided. *The first, second and fourth done
       (§CL10). The four cases need a row's close of a source natively, which
       F4 gives a host and only JavaScript has, and `source-fan-in`'s
-      `wrongType` row is JavaScript's check of an emitted value.*
+      `wrongType` row is JavaScript's check of an emitted value.* *The rest
+      done (§CL11): `geng_source_shut`, three cases on every target,
+      `main-exit-status` left to JavaScript, and the `optimize` gate.*
+- [ ] **Natively, a row's emit is not checked against the source's type**
+      (§CL11): a C row hands `geng_source_emit` a slot, and a reader takes
+      it at its own shape, so a row that emits an `Int` into a
+      `Source String` is read as a pointer. JavaScript throws at the emit and
+      the BEAM crashes the emitting implementation (D401). The slot carries
+      its shape and a parked reader's is known (`waiting_shape`, and
+      `geng_next`'s for a queued one), so a boundary crash naming the shapes
+      is a comparison in `geng_source_emit` and `next_run`, as D515's handles
+      have; a type below the shape (`Bool` against `Int`) is not seen.
 - [ ] **`os`: a child nobody waits for, and a FIFO's `open`** (§CL3.1).
 - [ ] **Where native is slower than node, explained** (D758, §CL3.3):
       `decode-string`, `SplitCount`, and native's number rows in `warts.md`

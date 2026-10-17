@@ -1,0 +1,36 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern wrongType : (Source.Source String.String -> Task.Internal.Task x String.String)
+  js "Emitter" "wrongType"
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Task.andThen$kPUP
+      \message ->
+        app
+          write
+          prim str_append
+            "emit checks its value, as a returned one is checked = "
+            message
+      app
+        Task.andThen$kPPP
+        \source ->
+          app
+            Task.finally$kPP
+            app
+              Source.close$kPP
+              source
+            app
+              Case.wrongType
+              source
+        Source.new$kPP
+

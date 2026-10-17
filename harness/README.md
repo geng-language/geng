@@ -21,6 +21,9 @@ backend in the ways that matter — an unboxed constructor becomes
 run without it has only half tested a backend change. A divergence file can
 record a second crash message for it (`# stderr-first-line-optimize:`), because
 `Mode.Prod` throws a link to a hints page where dev mode throws a sentence.
+Its work directories are `.harness-work/optimize/<target>`, so that the
+`optimize` gate, which runs it on `geng-hs`, `geng-beam` and `geng-c`, can run
+beside `run` (D659).
 
 `./harness/deps-gap.py` is gone with the pipeline it compared. It measured how
 far `Generate.FromCore.keepDeps`'s union moved a definition's dependency set,
@@ -594,7 +597,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to

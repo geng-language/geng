@@ -11,7 +11,9 @@ design gives it.
 Every row here is a guarantee of the mechanism rather than of one package:
 fan-in from two implementations into one source, order, a reader that parks
 before the event exists, `Nothing` once the source is closed and drained, and
-what happens when an implementation emits the wrong thing or emits too late.
+what happens when an implementation emits too late. Each implementation has a
+row for every target; what happens when one emits the wrong thing is
+JavaScript's check, and `source-emit-checked`'s.
 -}
 
 import Source exposing (Source)
@@ -19,22 +21,26 @@ import Task exposing (Task)
 
 
 @extern(js, "Emitter", "burst")
+@extern(erlang, "emitter", "burst")
+@extern(c, "emitter_burst")
 burst : Source String -> String -> Int -> Task x {}
 
 
 @extern(js, "Emitter", "later")
+@extern(erlang, "emitter", "later")
+@extern(c, "emitter_later")
 later : Source String -> String -> Task x {}
 
 
 @extern(js, "Emitter", "shut")
+@extern(erlang, "emitter", "shut")
+@extern(c, "emitter_shut")
 shut : Source String -> Task x {}
 
 
-@extern(js, "Emitter", "wrongType")
-wrongType : Source String -> Task x String
-
-
 @extern(js, "Emitter", "afterClose")
+@extern(erlang, "emitter", "afterClose")
+@extern(c, "emitter_afterClose")
 afterClose : Source String -> Task x {}
 
 
@@ -45,7 +51,6 @@ run write =
     , row "next after close and drain is Nothing" closedAfterDrain
     , row "close is idempotent" closedTwice
     , row "an event emitted after close is dropped" droppedAfterClose
-    , row "emit checks its value, as a returned one is checked" checked
     , row "a source closed by bracket on the failure path" bracketCloses
     ]
         |> Task.sequence
@@ -119,11 +124,6 @@ droppedAfterClose =
                 |> Task.andThen (\_ -> Source.next source)
                 |> Task.map describe
         )
-
-
-checked : Task Never String
-checked =
-    withSource (\source -> wrongType source)
 
 
 {-| `Task.bracket` closes the source on the failure path, so the reader that

@@ -897,6 +897,8 @@ static geng_cancel close_run(void *env, geng_wait *wait) {
 
 geng_task *geng_source_close(void *source) { return geng_task_binding(close_run, source); }
 
+void geng_source_shut(void *source) { source_shut(source); }
+
 int geng_source_emit(void *source, geng_slot value) {
     geng_source *s = source;
     if (s->closed) return 0;

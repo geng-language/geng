@@ -423,3 +423,49 @@ moved. Of the digests, `url`'s moved in every case, since every case's
 workspace compiles it, and so did `core.Array`'s and `core.Maybe`'s after the
 passes, whose specializations `url`'s new bodies add to; no other module's but
 `core.Debug`'s in the new case. Recorded, the three pass.
+
+## CL11 · The JavaScript-only cases on every target, and the `optimize` gate, 2026-10-17
+
+**A row closes its source natively.** F4 hands an implementation a source's
+`emit` and `close`; JavaScript's wrapper and the BEAM's `source_handle` give
+both, and natively a row had `geng_source_emit` alone. `geng.h` gains
+`geng_source_shut`, the runtime's `source_shut`: the source is closed and a
+reader parked on it answered `Nothing`, and closing twice is not an error.
+
+**Three cases run everywhere.** `source-fan-in`, `source-race-give-back` and
+`task-cancel-stops` required `extern-js` only because their implementations
+were JavaScript; each now has a C file and an Erlang module beside it, written
+to the JavaScript's comments, and requires what its subject needs. Natively
+all three pass, under `GENG_GC_STRESS` too, so D377's give-back
+(`geng_rt.c`'s `source_give_back`) and D286's per-process wait are held there
+for the first time; three repetitions on the BEAM and both native targets
+agree. One row diverges on the BEAM, recorded: `emitThenFail` emits and fails
+in one call, and on the BEAM an emit is a message to the source's process, so
+the fail settles the race before the reader is answered; the event comes back
+and is read once, which is what the case holds, and the order of two answers
+from one call is the unspecified order §CL3.5 is about.
+
+`source-fan-in`'s `wrongType` row is `source-emit-checked` now, on JavaScript:
+the message is JavaScript's wrapper's. The BEAM checks an emitted value too, as
+a boundary crash in the implementation (`geng_rt:source_handle/2`, D401), and
+natively nothing checks; that is registered, with the comparison a check would
+be. `main-exit-status` stays JavaScript's: its subject is node's event loop
+kept alive by an interval left open, which natively and on the BEAM is no
+resource at all.
+
+**The `optimize` gate (D659).** `run.py --optimize` on the accept cases, on
+`geng-hs`, `geng-beam` and `geng-c`, the three targets a program ships to;
+under it `run.py` works in `.harness-work/optimize/`, so the gate runs beside
+`run`. Measured alone before it joined: 591 case-runs, 497 pass, 4 recorded
+diverges and 90 skipped, most of them a `debug` case `--optimize` refuses
+(D346).
+
+**Gates**, the fourteen beside each other, `fmt-fuzz` among them: all pass,
+`run`'s 3,336 case-runs with 51 recorded diverges, `optimize`'s 591 with 4,
+suites 31 of 31, scaling with 94 expected flags. The first run beside `run`
+failed 59 and 61 case-runs on the two gates, `optimize` building in `run`'s
+`.harness-work/geng-hs/w2` at the same time; `run.py --optimize` now builds
+under `.harness-work/optimize/`. `core-golden` and `beam` failed on the changed
+cases' goldens and `source-emit-checked`'s missing ones, `mono/deps.sha256`
+gaining that case's two rows alone, and pass recorded. `wire`'s sizes move
+with the new case.

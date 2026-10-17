@@ -1,0 +1,27 @@
+module Case exposing (run)
+
+{-| An implementation that emits a value of the wrong type into a `Source` is
+refused at the emit, as one returning the wrong type is refused at the return:
+JavaScript's wrapper checks the value and throws, and the implementation here
+catches it and answers the message.
+
+This was `source-fan-in`'s row until that case's implementations were written
+for every target (`m3-closeout.md` §CL11). The message is JavaScript's. On the
+BEAM the check is a boundary crash in the emitting implementation
+(`geng_rt:source_handle/2`, D401), which a row cannot catch and answer; and
+natively nothing checks, a C row emitting a slot it made.
+-}
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+@extern(js, "Emitter", "wrongType")
+wrongType : Source String -> Task x String
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    Source.new
+        |> Task.andThen (\source -> Task.finally (Source.close source) (wrongType source))
+        |> Task.andThen (\message -> write ("emit checks its value, as a returned one is checked = " ++ message))

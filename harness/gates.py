@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all thirteen, at the same time
+    ./harness/gates.py                    # all fourteen, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -63,6 +63,9 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 # also builds, which is safe because `suites` runs alone, first.
 GATES = {
     "run": ["run.py"],
+    # D659: the accept cases under `--optimize`, on the three targets a
+    # program ships to, in a work directory of its own (m3-closeout.md §CL11).
+    "optimize": ["run.py", "--optimize", "-k", "accept", "-t", "geng-hs", "-t", "geng-beam", "-t", "geng-c"],
     "core-golden": ["core-golden.py"],
     "fmt": ["fmt.py"],
     "native": ["native.py"],
@@ -76,7 +79,7 @@ GATES = {
     "scaling": ["scaling.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
 }
-TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "fmt-fuzz"}
+TAKES_JOBS = {"run", "optimize", "core-golden", "fmt", "wire", "cache", "suites", "beam", "embed", "scaling", "fmt-fuzz"}
 
 
 # Gates that measure wall-clock time, and so run alone before the rest.
@@ -89,7 +92,7 @@ def last_line(path: Path) -> str:
 
 
 def run_gate(name: str, jobs: int) -> tuple[str, int, float]:
-    cmd = [sys.executable, str(HERE / GATES[name][0])]
+    cmd = [sys.executable, str(HERE / GATES[name][0])] + GATES[name][1:]
     if name in TAKES_JOBS:
         cmd += ["-j", str(jobs)]
     log = LOGS / f"{name}.log"

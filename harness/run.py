@@ -2249,8 +2249,12 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="list cases and exit")
     args = ap.parse_args()
 
-    global OPTIMIZE
+    global OPTIMIZE, WORK
     OPTIMIZE = args.optimize
+    if OPTIMIZE:
+        # The `optimize` gate runs beside `run`, so it builds in its own
+        # directories (m3-closeout.md §CL11).
+        WORK = WORK / "optimize"
 
     if args.list_targets:
         for t in TARGETS.values():

@@ -445,6 +445,11 @@ static inline geng_slot geng_call(void *f, void *adapter, geng_slot *args) {
 /* A source, for a row that emits into one (ffi.md F4): whether it took it. */
 int geng_source_emit(void *source, geng_slot value);
 
+/* F4's other half: a row closes the source it was handed, as `Source.close`
+ * does, and a reader parked on it is answered `Nothing`. Closing twice is not
+ * an error (m3-closeout.md §CL11). */
+void geng_source_shut(void *source);
+
 /* A timer on the runtime's heap (D495): `fire` runs when `delay` ms have
  * passed, from the scheduler's loop; `geng_timer_cancel` stops one. */
 typedef struct geng_timer geng_timer;

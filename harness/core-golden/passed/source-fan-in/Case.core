@@ -11,18 +11,23 @@ module Case
 
 extern afterClose : (Source.Source String.String -> Task.Internal.Task x {  })
   js "Emitter" "afterClose"
+  erlang "emitter" "afterClose"
+  c "emitter_afterClose"
 
 extern burst : (Source.Source String.String, String.String, Basics.Int -> Task.Internal.Task x {  })
   js "Emitter" "burst"
+  erlang "emitter" "burst"
+  c "emitter_burst"
 
 extern later : (Source.Source String.String, String.String -> Task.Internal.Task x {  })
   js "Emitter" "later"
+  erlang "emitter" "later"
+  c "emitter_later"
 
 extern shut : (Source.Source String.String -> Task.Internal.Task x {  })
   js "Emitter" "shut"
-
-extern wrongType : (Source.Source String.String -> Task.Internal.Task x String.String)
-  js "Emitter" "wrongType"
+  erlang "emitter" "shut"
+  c "emitter_shut"
 
 
 describe : (Maybe.Maybe String.String -> String.String)
@@ -157,15 +162,6 @@ withSource =
             use
             source
       Source.new
-
-checked : Task.Internal.Task Basics.Never String.String
-checked =
-  app
-    Case.withSource
-    \source ->
-      app
-        Case.wrongType
-        source
 
 closedAfterDrain : Task.Internal.Task Basics.Never String.String
 closedAfterDrain =
@@ -396,10 +392,6 @@ run =
                 Case.row
                 "an event emitted after close is dropped"
                 Case.droppedAfterClose
-              app
-                Case.row
-                "emit checks its value, as a returned one is checked"
-                Case.checked
               app
                 Case.row
                 "a source closed by bracket on the failure path"

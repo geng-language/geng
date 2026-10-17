@@ -1,0 +1,15 @@
+# targets: geng-beam
+# why: the second row's order. `emitThenFail` emits and then fails in one call,
+# and on JavaScript and natively the reader is answered first and wins the
+# race. On the BEAM a source is a process and an emit is a message to it
+# (`geng_rt:emit/2`), so the fail settles the race before the source has
+# answered the reader, and the event is given back and read after it. It still
+# arrives exactly once, which is what the case holds; the order of two answers
+# one implementation gives in one call is not specified (P7, §E18.3), and this
+# row pins the order two schedulers give. The guard the row exists for, that
+# an event the winner read does not come back, is held on the targets where the
+# reader wins.
+# resolved-by: m3-closeout.md §CL3.5, the ordering sentences
+the deadline settles first, the event is emitted after it = race failed: deadline, after [e1]
+the event is read first, the deadline fails after it = race failed: deadline, after [e2]
+an event already queued, a sibling that fails at once = race failed: deadline, after [e3]
