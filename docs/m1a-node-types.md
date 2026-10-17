@@ -366,3 +366,8 @@ reads the Core type a node has instead of lowering its `Can.Type`. Core types
 are interned, one value for each type in the process. The `Can.Type`s are
 left lazy: only the nodes `Type.Resolve` elaborates are ever read, and a
 record access's row would otherwise be built at every access.
+
+*2026-10-16, D747 (`m3-sweep.md` §SW45.1).* An access's subject records a
+variable of its own, unified with the subject's type, and no longer a copy of
+`{ ext | f : a }` that nothing unified, so the node's type is the whole
+record and the row is not kept.

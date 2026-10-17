@@ -7389,7 +7389,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       4,000-branch `if` chain 21.2 s, a 16,000-term sum 83 s, a 256-module
       mesh 12.1 s. The Core written is small, so the time is before it. Next
       step: a profiled build of the compiler.
-- [ ] **Every expression's type is a copy of its own** (§SW40.6): a type
+- [x] **Every expression's type is a copy of its own** (§SW40.6): a type
       of size s at n nodes costs n·s in `Type.toNodeTypes`, the lowering and
       the encoder, in time and memory. A 4,000-field record update 9.1 s and
       5.8 GB, a type 4,096 deep 23.6 s and 3.9 GB, records nested 4,096 deep
@@ -7411,6 +7411,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       one process-wide table, a `Data.Map`, `Specialize`'s witnesses with
       it. `type-depth`'s and `nesting`'s front ends are linear and off
       `expected.tsv`; what is left is the two items below.*
+      *Both built 2026-10-16, D747–D749 (§SW45).*
 - [x] **The `geng` binary every build runs is `-O0`** (§SW40.1, §SW40.6):
       *done, D691 (§SW41.1): `devbox run build` builds `-O2`, as a release
       is built, and `devbox run build-dev` the `-O0` one; the non-dev build
@@ -7564,8 +7565,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       from 1,024 to 4,096, `exprAlwaysBreaks` going from 51 to 799 million
       instructions and `Array.findFirst`'s helper from 28 to 469. Past the
       scaling gate's sizes; node's driver was not measured at these sizes.
-- [ ] **A record's access keeps its row alive** (`m3-sweep.md` §SW44.7,
-      2026-10-16): each `x.f` on an n-field record records its subject's
+- [x] **A record's access keeps its row alive** (`m3-sweep.md` §SW44.7,
+      2026-10-16): *done, D747 (§SW45.1): the subject is checked against a
+      variable of its own, made the record type first, so its node records
+      the whole record; `records` `update`'s front end at 4,000 takes 0.79 s
+      and 70 MB resident where it took 5.07 s and 1.28 GB, and at 16,000,
+      past the 12 GB cap before, 1.85 s. Seven bad accesses print the same
+      errors before and after.* Each `x.f` on an n-field record records its subject's
       type as `{ row | f : a }`, and the row, the other n-1 fields, is a
       solver variable of its own, so the node types hold n rows of n-1
       fields until the lowering is done. After D743 `records` `update` at
@@ -7574,14 +7580,35 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       subject at a variable of its own would let the rows go; it changes
       constraint generation, which an error message can show. Unmeasured
       beyond that.
-- [ ] **`Specialize` writes each copy's witness out whole** (`m3-sweep.md`
-      §SW44.7, D746, 2026-10-16): before `rewrite`, a copy's body holds its
+- [x] **`Specialize` writes each copy's witness out whole** (`m3-sweep.md`
+      §SW44.7, D746, 2026-10-16): *done, D748 and D749 (§SW45.2): a witness
+      applied to witnesses is one node until `rewrite` names its copy, the
+      top-level keys are held by ids, and a nested witness is fingerprinted
+      as the key it is, which renames the copies that have one;
+      `type-depth`'s passes at 4,096 take 1.56 s where they took 169 s, and
+      are linear.* Before `rewrite`, a copy's body holds its
       witness as a chain as deep as its type, every node typed with the
       generic parameter's type, so `retype` substitutes and interns into
       each; and a copy's name is a fingerprint of its whole witness, which
       names in output depend on. `type-depth`'s passes are n², on
       `expected.tsv` as D746. A body could hold its nested witnesses by
       their copies' names from the start.
+- [ ] **Two BEAM runtime rules fail under load** (`m3-sweep.md` §SW45.3,
+      2026-10-16): beside the other eleven gates, `geng_rt_rules`' "sys
+      during a declared sleep is answered, and the sleep still ends" got
+      `{'EXIT',{normal,{sys,get_state,…}}}` and "a parent's shutdown: the
+      tree releases and exits shutdown, unreported" got its tree's
+      `{ok,done}` reported; `harness/beam.py` alone holds all 111 rows. A
+      race in the rows' timing or in the runtime, not looked into. Seen
+      once.
+- [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
+      2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
+      stock does, so `type-depth` at 8,192, whose annotation is one line of
+      about 65,500 columns, fails with a missing `)` at column 3, before and
+      after D747–D749. A file past 65,535 rows is presumably the same.
+      Upstream has it open as `gren-lang/compiler#147` ("parsing long
+      single-line array literals fails", after `elm/compiler#2281`), so no
+      report is written. Not measured further.
 - [ ] **The formatter's access chain copies its text at every link**
       (`m3-sweep.md` §SW43, 2026-10-16): `InsertExpressions.insertAccess`
       maps `.a` onto the base's last leaf, so `x.a.a.…` n links long is n

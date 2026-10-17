@@ -5051,3 +5051,137 @@ skip, `native` 11 programs, `fmt`, `beam`, `proto`, `resolve`, and
 `scaling`, 937 series and its ten expected flags. A run of all twelve on an
 earlier build, before the arrows and the witness tree, failed `scaling` on
 `arity` `unannotated`, which is how that cost was found.
+
+## SW45 · The two costs §SW44 left: an access's row and a copy's witness, 2026-10-16
+
+Gilbert: "let's continue", of the two items §SW44.8 registered: a record's
+access keeps its row alive, and `Specialize` writes each copy's witness out
+whole. Both are built here, D747–D749.
+
+### SW45.1 · An access's subject: D747
+
+`x.f` is constrained by checking `x` against `{ ext | f : a }`, and the
+subject's node recorded that expected type. The solver turns each mention of
+a structure into a variable of its own, so the variable the node recorded was
+never unified with anything: it stayed `{ ext | f : a }`, and `ext` became
+the other n-1 fields once `x`'s own type was unified with a second copy of
+the same structure. A function that reads every field of an n-field record
+kept n rows of n-1 fields alive until the lowering, which §SW44.7 made
+cheaper to read and could not make cheaper to keep.
+
+- **D747 · An access's subject is checked against a variable of its own.**
+  The variable is made the record type first, by a constraint that cannot
+  fail (a fresh variable against a structure), and the subject is checked
+  against the variable, as `constrainUpdate` already did for an update's
+  base. The node records that variable, so it ends as the class the
+  subject's type was unified into, the whole record, one type for every
+  access to it.
+
+The register said this could show in an error message. It does not, as far
+as seven programs can say: a missing field, a field of a non-record, a
+field at the wrong type, a nested access, an inferred argument read at two
+fields, an access on an `if` whose branches disagree, and an inferred
+function that reads a field, called with an `Int`, each compiled by the binary before and
+after, print the same bytes. The checked constraint is the one it was,
+against a variable whose content is the structure it was checked against
+before, so the solver's `Unify.Err` reads the same two types. No corpus case
+pins a record-access error, so the gates do not say this.
+
+### SW45.2 · A copy's witness: D748, D749
+
+Three walks of a copy's whole witness were left after D746, each n per copy
+on `type-depth`, so n² over its n copies:
+
+- **The body.** `canonical` replaced a copy's witness parameter by the whole
+  witness written out, an `EWitApp` for each table down to the leaves, each
+  node typed with the parameter's generic type; `retype` substituted and
+  interned each node's type, and every site read the chain back into a `Wit`.
+  But a witness applied to witnesses is itself a key, which `demand` takes
+  through `nested`, and `rewrite` replaces it by its copy's name whole, so
+  none of the chain under it ever reached the output.
+- **The order.** `demand`'s answer was a `Set` by the structural order, and
+  `assign`'s names a `Map` by it, so each insertion and each `nameOf`
+  compared witnesses down to where they differ. Nothing reads that order:
+  a copy is named by a fingerprint since D456, and placed by its name, since
+  `reorder` hands `Core.Order` its module's names sorted.
+- **The name.** `keyPrint` fed the whole witness into the FNV stream, every
+  table's package, module and name encoded to UTF-8 at every depth.
+
+On a profiled build, at 2,048 with the first two fixed, naming the copies
+was 75% of the passes and the structural order the rest of what grew.
+
+- **D748 · A witness applied to witnesses is one node in a copy's body, and
+  the top-level keys are held by their witnesses' ids.** `pending` writes it
+  as an `EGlobal` whose name carries the witness's id, which no source name
+  can be (`$` cannot appear in one); the witness table now answers an id
+  with its witness, `witOf` reads the node back, and `rewrite` replaces it
+  by its copy's name, or writes it out one level where nothing copied it
+  (`grows` gave up). A witness with a built record witness anywhere in it is
+  written out as far down as that, as before, since a built witness carries
+  the expression it was read from, at its own span, and the table keeps the
+  first. The ids differ from run to run and none survives the pass. A
+  witness carries its size, so `grows` does not walk it either. `demand`
+  returns a map by `keyIds`, and `assign`'s names are keyed the same way;
+  local copies keep the structural order, since their names are positions
+  in it.
+- **D749 · A witness applied to witnesses is fingerprinted as the key it
+  is.** In `keyPrint` it is fed as that key's own fingerprint, kept per
+  witness id for the run, rather than as every table down to the leaves. A
+  key whose witnesses are all tables or built witnesses feeds the bytes it
+  fed and keeps its name; a key with a nested witness is renamed. D456's
+  property holds, since the name is still a function of the key alone, so
+  the same instantiation has the same name in every build; it is a
+  different name from the one before this build, which no user has.
+
+The first build of D748 left 14 `$pending$` names in the front end's own
+bundle, which `build_front_end.sh`'s self-check caught: `pendingWit` read the
+table as a constant, which GHC floated out of the function and read once,
+and `witOf` then read a name it could not find as a table of no arguments.
+The read is inside the look-up of the id now, and a `$pending$` name with no
+witness is an `error`, not a table.
+
+### SW45.3 · What it measures, and the gates
+
+§SW44.8's rows on the `-O2` binary, alone on the machine, `geng make`
+staged as before:
+
+| probe | size | before, compiler `cb6f583a` | D747–D749 |
+|---|---|---|---|
+| `records` `update`, `front` | 1,000 | 1.10 s, 104 MB | 0.84 s, 40 MB |
+| `records` `update`, `front` | 4,000 | 5.07 s, 11.2 GB allocated, 1.28 GB | 0.79 s, 1.6 GB, 70 MB |
+| `records` `update`, `front` | 16,000 | past the 12 GB cap | 1.85 s, 3.5 GB, 150 MB |
+| `type-depth`, `passes` | 1,024 | 9.11 s, 15.5 GB | 0.91 s, 2.4 GB |
+| `type-depth`, `passes` | 2,048 | | 1.16 s, 2.8 GB |
+| `type-depth`, `passes` | 4,096 | 169 s, 230 GB | 1.56 s, 3.8 GB |
+
+The `records` rows before are measured again this session, and
+`type-depth`'s are §SW44.8's. The `records` rows after are D747's alone,
+measured before D748, which does not touch the front end; the `type-depth`
+rows are the three together, and D748 without D749 took 15.96
+s at 4,096. Both series are linear. `type-depth` at 8,192 does not parse,
+before or after: its annotation is one line past 65,535 columns, which
+`Parse.Primitives` counts in a `Word16`, registered with upstream's open
+issue.
+
+**The scaling gate's rows.** `type-depth`'s passes step ×4.17 and ×4.12
+and no longer flag, so D746's row is off `expected.tsv`, nine expected flags
+left. `records` `update`'s front end and passes had no sizes, since no three
+sizes ran under the cap; `choose` gives both 250 now, and they step ×4.13
+and ×4.07.
+
+**The gates.** The compiler's unit tests pass, 423 of them. The twelve
+gates a non-syntax change needs ran beside each other in 3,103 s: eleven
+pass, `cache`'s 182 built twice to the same bytes, `wire`'s reports, `run`'s
+3,264 case-runs with its 47 recorded diverges, `suites` 31 of 31, `embed`
+129 pass and 7 skip, `native` 11 programs, `fmt`, `proto`, `resolve`, and
+`scaling`, 937 series and its nine expected flags. `core-golden` passes on
+its 182 items re-recorded for D749: 17 cases' Core after the passes and
+after `mono` and the two digests moved, and with each `$s` suffix blotted
+out every one is the same lines in the same order but
+`record-witness-applied-instance`'s `Helper`, whose copies `reorder` placed
+again by their new names. Before D748 and D749, with D747 alone, its 182
+items had not moved. `beam` failed beside the others on two of
+`geng_rt_rules`' rows, a `sys` call during a declared sleep and a parent's
+shutdown answering `{ok,done}` where it should be unreported, and passes
+alone, 111 rows of 111; the rows time the runtime itself, which this change
+does not touch, and are registered.
