@@ -7808,11 +7808,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       and 84 MB where they peaked at 3.39 GB, node 1.68 s where 19.8. The
       output is byte for byte the old one's over 20,000 random modules.*
 - [ ] **On the library's `main`, placing a comment still copies its
-      parent's children** (`m3-comments.md` §CM4, D770): the open path needs
-      `Builder.get` and `set` and a slice `Array`, which stock core has not,
-      so it is on `geng` alone; stock Gren keeps §SW35's quadratic. A port
-      would join the halves differently, and is for whoever moves `main` to
-      a core that has them.
+      parent's children** (`m3-comments.md` §CM4, D770): the open path
+      relies on Geng's in-place append (D703) and view `dropFirst`, which
+      stock JavaScript arrays copy, so it is on `geng` alone; stock Gren
+      keeps §SW35's quadratic. *Gilbert 2026-10-18, D771 (§CM8): port it,
+      the two halves as a view and a stack of power-of-two arrays.*
 - [x] **The formatter's operator chain nests one `OpAndRhs` in the next**
       (§SW34.3): *done, D672–D674 (§SW36): the chain is flat, what read the
       nesting is given its value, the parser's left spines are walked in loops,

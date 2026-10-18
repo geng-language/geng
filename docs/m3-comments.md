@@ -1,6 +1,7 @@
 # M3 · Placing comments without copying (a survey, D769)
 
-Status: **built, 2026-10-17 (§CM7).** A survey the same day, D769, answered
+Status: **built, 2026-10-17 (§CM7); a port to `main` decided 2026-10-18
+(§CM8, D771).** A survey the same day, D769, answered
 then (§CM6): build the open path (§CM4) on `gren-format-lib`'s `geng` branch
 alone. The register
 item is "Placing a comment copies its parent's children" (`open-items.md`,
@@ -206,6 +207,9 @@ Set aside:
 arrays are not slices on JavaScript, so on `main` every gap move would copy.
 The fix is for `geng` alone. `main` keeps the per-comment copy, and the
 register records that (§CM6).
+§CM8 corrects this: what the built code needs of the runtime is an append in
+place and a view, not `Builder.get` and `set`, and both can be had in plain
+Gren on `main` (D771).
 
 ## CM5 · What to measure when it is built
 
@@ -300,7 +304,44 @@ Over the real sources the formatter takes 13.73–13.82 G instructions and
 
 ### CM7.3 · What is left
 
-- **`main` still copies (D770).** It is registered.
+- **`main` still copies (D770).** It is registered. D771 reverses this
+  (§CM8).
 - **The scaling gate.** Its two `comments` `line` rows on `fmt-native`,
   `allocated` and `instructions`, are out of `harness/scaling/expected.tsv`,
   since they no longer flag.
+
+## CM8 · The port to `main`, 2026-10-18
+
+- **D771 · Port the open path to `gren-format-lib`'s `main` too.** Gilbert:
+  "Yes, record it, and then proceed with the fix". This reverses D770.
+
+D770's reason was that stock core has neither `Builder.get` and `set` nor a
+slice `Array`. The first half does not describe what was built: §CM4 set the
+`Builder` aside, and 8c2088c uses none. Everything in it compiles on stock
+Gren: the `Open` levels, closing a level when a comment leaves it, the
+`Seq`-taking classifiers, the repair across the gap and
+`lpnReplaceChildrenGrownParts`. What it takes from Geng's runtime is a cost,
+in two places:
+
+- `before ++ Array.takeFirst k after` is an append in place on Geng, since
+  `before` ends where its buffer is used to (D703). On stock JavaScript it
+  copies `before`.
+- `Array.dropFirst k after` is a view on Geng. On stock it copies the rest.
+
+So the same code on `main` would give the same output and stay quadratic.
+The port puts each half behind a type of its own, in plain Gren:
+
+- **`after` is a view**, an array and an offset. Dropping is adding to the
+  offset, and reading is reading at it.
+- **`before` is a stack of arrays whose lengths are distinct powers of two**,
+  longest first, merged as a binary counter merges its carries. A push copies
+  O(log n) elements amortized, reading at an index walks O(log n) arrays, and
+  the last element is the last array's last. A move of the gap backward, or
+  the repair's write of a role, rebuilds what it touches; §CM7.2 counted 206
+  of the first over the real sources, 26 children at most, and none of the
+  second.
+
+Placing n comments then costs O(n log n) on `main`, not O(n). The output is
+to be byte for byte the same, held by `main`'s tests and by `gen-random.py
+--diff-against` the stock CLI built from `main` before the port.
+
