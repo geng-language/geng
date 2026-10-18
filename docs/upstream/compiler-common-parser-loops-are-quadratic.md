@@ -186,12 +186,23 @@ as JSON, or the parse error) on 5,383 `.gren` files:
 
 ## After `fbb5972`
 
-Measured 2026-10-18 with this reproduction's `src/Main.gren`, built with
-`gren` 0.6.6 against `compiler-common` at `fbb5972` and at its parent
+`fbb5972` makes the parser linear in declarations and list items. It leaves one
+loop quadratic: the fields of a record pattern, `Pattern.recordInnerLoop`. That
+loop is also slower than it was before `fbb5972`.
+
+### Measurements
+
+Measured 2026-10-18 with this reproduction's `src/Main.gren`. It was built
+with `gren` 0.6.6 against `compiler-common` at `fbb5972` and at its parent
 `d8dedc6`, each as a `local:` package. `fbb5972` needs core 7.5.0 or later,
-so both builds use core 7.6.0 and node 6.2.0. `RpN.gren` is one function
-whose body is a `when` on a record pattern of N fields, `{ a0, a1, … }`, on
-one line.
+so both builds use core 7.6.0 and node 6.2.0.
+
+`RpN.gren` is one function whose body is a `when` on a record pattern of N
+fields, written on one line. This makes it:
+
+```sh
+awk -v n=64000 'BEGIN { printf "module Rp%d exposing (..)\n\n\nf r =\n    when r is\n        { a0", n; for (k = 1; k < n; k++) printf ", a%d", k; printf " } ->\n            0\n" }' > Rp64000.gren
+```
 
 | input | `d8dedc6`, ms | `fbb5972`, ms |
 |---|--:|--:|
@@ -208,23 +219,48 @@ one line.
 | `Rp32000.gren` | 3,266 | 4,738 |
 | `Rp64000.gren` | 14,363 | 19,744 |
 
-Declarations and list items are linear now. Record pattern fields are not:
-they are still quadratic, and slower than before at every size measured.
-`recordInnerLoop`'s inner `oneOf`s have this trap's form, in both `Done`
-branches:
+For `Wide` and `List`, each doubling of the input now doubles the time. For
+`Rp`, each doubling still multiplies it by about four, and every size is
+slower than at `d8dedc6`.
+
+### Why `recordInnerLoop` is still quadratic
+
+After a field name, `recordInnerLoop` chooses between branches with a
+`Parser.oneOf`. Two of them end the loop, at a `}`, and their results are
+written like this:
 
 ```gren
 Parser.succeed (Parser.Done <| Builder.toArray <| Builder.pushLast { field = field, pattern = Nothing } acc)
     |> Parser.skip (Parser.chompChar '}' (ExpectedChar '}'))
 ```
 
-The argument is evaluated when the `oneOf` is built, before the `}` is
-tried, so each field pushes onto `acc` and converts it, and then the `Loop`
-branch's `Builder.pushLast … acc` pushes onto a builder that has been pushed
-to and converted already, which copies it. Moving each push and conversion
-behind the `,` or `}` that selects its branch, as `builder.patch` does, makes
-it linear.
+The argument to `Parser.succeed` is evaluated when the `oneOf` is built, which
+happens for every field, before the parser has looked for the `}`. So for
+every field, even one followed by a `,`:
 
-A record pattern of thousands of fields is rare, so this matters far less
+1. The `Done` branch pushes the field onto `acc` and converts `acc` to an
+   array.
+2. The `Loop` branch, the one that matches at a `,`, then pushes the same field
+   onto the same `acc`.
+
+A builder that has been converted, or pushed to already, copies itself before
+the next push. So step 2 copies every field collected so far, and n fields
+cost about n²/2 copies, as with an `Array`. Step 1 is extra work on top, which
+is why it is slower than before.
+
+### Fix
+
+Each push and conversion has to happen only after the `,` or `}` that selects
+its branch has matched, for example in a `Parser.map` after the
+`chompChar`. `builder.patch` above does this to `recordInnerLoop`. Built
+against `compiler-common` 3.0.0 and core 7.4.2, it parses the same files in:
+
+| input | 3.0.0, ms | 3.0.0 with `builder.patch`, ms |
+|---|--:|--:|
+| `Rp8000.gren` | 89 | 64 |
+| `Rp16000.gren` | 224 | 103 |
+| `Rp32000.gren` | 3,278 | 259 |
+| `Rp64000.gren` | 14,430 | 421 |
+
+A record pattern with thousands of fields is rare, so this matters much less
 than the loops `fbb5972` fixed. It is a note for #40, not an issue of its own.
-
