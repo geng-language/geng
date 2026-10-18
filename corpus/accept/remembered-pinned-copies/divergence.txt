@@ -1,0 +1,13 @@
+# targets: geng-hs-nopasses, geng-hs-spec
+# why: `Array.range 1 12000` is `Array.initialize`, whose helper is
+# self-recursive, and a self tail call becomes a loop only in
+# `Core.Pass.TailCall` (core.md, `Opt.TailCall`), which these two targets leave
+# out on purpose. Without it every element is a JavaScript frame and 12,000 of
+# them exhaust the stack, as in `array-eq-large` and `json-deep`. The harness's
+# two "without" targets are for differential testing, not for shipping (D169).
+#
+# Both print nothing and exit 1, as every fork target does from a crash since
+# D257.
+# resolved-by: never, by what these targets are
+# exit: 1
+# stderr-first-line: RangeError: Maximum call stack size exceeded

@@ -1,13 +1,13 @@
 module Probe exposing (run)
 
-{-| D760 (`docs/m3-remset.md` §RS6): what the formatter's comment placement does to
-the native collector, without the formatter. A fold inserts a record into the
-middle of an array at every step, copying it, as placing a comment among its
-parent's children does. With `ANCHOR=pinned` the array starts with a record
-that is read again after the fold, so a word on the stack points at it at
-every minor collection and keeps it pinned, and every copy too large for the
-nursery is old from birth with a remembered slot at it. `free` reads nothing
-of that record after the fold: the control.
+{-| D760's reproduction (`docs/m3-remset.md` §RS6), a control since D766:
+what the formatter's comment placement did to the native collector, without
+the formatter. A fold inserts a record into the middle of an array at every
+step, copying it, as placing a comment among its parent's children does. With
+`ANCHOR=pinned` the array starts with a record that is read again after the
+fold, so a word on the stack points at it at every minor collection and keeps
+it pinned, and every copy too large for the nursery is old from birth with a
+remembered slot at it. `free` reads nothing of that record after the fold.
 -}
 
 

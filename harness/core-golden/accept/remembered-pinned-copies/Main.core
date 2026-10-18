@@ -1,0 +1,150 @@
+module Main
+
+-- exports
+  Main.main
+
+-- aliases
+  Main.Item = { n : Basics.Int }
+
+-- files
+  0 Main
+
+main task
+
+
+checksum : (Array.Array { n : Basics.Int } -> Basics.Int)
+checksum =
+  \items ->
+    app
+      Array.foldl
+      \x, s ->
+        app
+          Basics.$i$Integral$Int$modBy
+          1000003i32
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$mul
+              s
+              3i32
+            access .n
+              x
+      0i32
+      items
+
+insert : (Basics.Int, Array.Array { n : Basics.Int } -> Array.Array { n : Basics.Int })
+insert =
+  \i, acc ->
+    let
+      half =
+        app
+          Basics.$i$Integral$Int$idiv
+          app
+            Array.length
+            acc
+          2i32
+    in
+      app
+        Array.$i$Appendable$Array$append
+        app
+          Array.slice
+          0i32
+          half
+          acc
+        app
+          Array.$i$Appendable$Array$append
+          array
+            record
+              .n =
+                i
+          app
+            Array.slice
+            half
+            app
+              Array.length
+              acc
+            acc
+
+size : Basics.Int
+size =
+  12000i32
+
+topLevel : { n : Basics.Int }
+topLevel =
+  record
+    .n =
+      app
+        String.count
+        app
+          String.fromInt
+          Main.size
+
+withLocal : (Basics.Int -> Basics.Int)
+withLocal =
+  \seed ->
+    let
+      anchor =
+        record
+          .n =
+            seed
+    in
+      let
+        out =
+          app
+            Array.foldl
+            Main.insert
+            array
+              anchor
+            app
+              Array.range
+              1i32
+              Main.size
+      in
+        app
+          Basics.$i$Num$Int$add
+          app
+            Main.checksum
+            out
+          access .n
+            anchor
+
+withTopLevel : Basics.Int
+withTopLevel =
+  app
+    Basics.$i$Num$Int$add
+    app
+      Main.checksum
+      app
+        Array.foldl
+        Main.insert
+        array
+          Main.topLevel
+        app
+          Array.range
+          1i32
+          Main.size
+    access .n
+      Main.topLevel
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          Main.withLocal
+          7i32
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            Main.withTopLevel
+          "
+"
+

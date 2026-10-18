@@ -7757,7 +7757,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       10): *done, D646 (§SW31).* one `-ffile-prefix-map` per module, 135 KB of options, past
       Linux's 128 KB limit on `COLLECT_GCC_OPTIONS`. Fix: one map per source
       directory.
-- [ ] **Natively, remembered slots at pinned objects pile up** (§SW30.2 item
+- [x] **Natively, remembered slots at pinned objects pile up** (§SW30.2 item
       11, §SW13's open case): the formatter 30 times slower than node and
       1.1 GB against 160 MB at 4,000 variants; 6.68 billion slot visits in
       944 minor collections, 23.6 million slots at once, and every dead array
@@ -7775,6 +7775,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       values as precise roots, the scan's young test) runs `comments`
       `line` at 32,000 in 4.26 s and 121 MB against 14.9 s and 9.5 GB, and
       node's 12.6 s and 325 MB; four questions for Gilbert (§RS10).*
+      *Done 2026-10-17, D766–D768 (`m3-remset.md` §RS12): 32,000 comments
+      3.70 s and 154 MB; `accept/remembered-pinned-copies` bounds it.*
 - [ ] **The formatter has a cubic and a recursion node's stack cannot hold**
       (§SW30.2 item 12, `gilramir/gren-format-lib`): *the cubic done, D665
       (§SW33): 1,000 comments 0.53 s in the CLI. The quadratic it left is
@@ -8128,26 +8130,31 @@ survey, every open item read for what bears on native.
 - [x] **Remembered slots at pinned objects, a survey** (D760, §CL3.3).
       *Written 2026-10-17, D765 (`m3-remset.md`); Gilbert's answer: build
       the fix, D766–D768 (§RS11), and fix the formatter eventually.*
-- [ ] **Build the remembered-slots fix** (D766–D768, `m3-remset.md`
+- [x] **Build the remembered-slots fix** (D766–D768, `m3-remset.md`
       §RS11): weak lists, top-level values as precise roots, the scan's
       young test; a corpus case bounding peak memory; the stress checks.
+      *Built 2026-10-17 (§RS12).*
 - [ ] **The formatter places a comment by copying its parent's children,
       to be fixed** (Gilbert, 2026-10-17, §RS11): the runtime's fix leaves
       `comments` `line` quadratic in instructions; see "Placing a comment
       copies its parent's children" below.
-- [ ] **A top-level value computed young is pinned for the whole run
+- [x] **A top-level value computed young is pinned for the whole run
       natively** (`m3-remset.md` §RS2, 2026-10-17): `defineCaf`'s static
       slot is scanned conservatively by every minor, so the value is never
       promoted; 17 of `compiler-common`'s parsers in the formatter, and 25
       of the formatter's 63 MB over the real sources. The prototype `cafs`
-      (a section of precise roots) takes it away; to be built as D767.
+      (a section of precise roots) takes it away. *Done, D767 (§RS12).*
 - [ ] **A large array copy costs natively more than on node even unpinned**
       (`m3-remset.md` §RS7, 2026-10-17): a copy over a chunk is old from
       birth and scanned whole at the next minor, dead or not; the
       reproduction's control at 32,000 takes 4.53 s against node's 3.44 and
       Boehm alone's 1.38. The scan's young test (`inline.patch`) makes it
       2.89 s; young large objects (option H) would take the dead copies'
-      scan away. For D758's explanations.
+      scan away. For D758's explanations. *D768 built the young test
+      (§RS12): 2.58 s. Still native-slower below 32,000 (0.62 s against
+      0.22 at 16,000) and native-larger (116 MB against 100 at 64,000,
+      Boehm growing its heap to about 100 MB before its first collections),
+      with or without a pin: `canary/remembered-pinned` shows both.*
 - [ ] **`comments` `line` at 64,000 does not pile up, and 24,000 and
       32,000 do** (`m3-remset.md` §RS3, 2026-10-17): at 64,000 a minor's
       slots name 26 arrays and Boehm collects 763 times; at 16,000–32,000

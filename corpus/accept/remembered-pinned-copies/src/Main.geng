@@ -1,0 +1,63 @@
+module Main exposing (main)
+
+import Console
+import Task exposing (Task)
+
+
+{-| Two folds that insert a record into the middle of an array at every step,
+copying it, as the formatter places a comment among its parent's children,
+each starting from an array that holds a record pinned for the whole fold:
+one a local read again after the fold, so a word on the stack points at it,
+and one a top-level value. Natively every copy too large for the nursery is
+old from birth and remembered at the pinned record; a runtime whose lists
+keep what they remember would keep every copy, gigabytes at this size, which
+`case.json`'s bound on peak memory catches (`docs/m3-remset.md`, D766, D767).
+-}
+type alias Item =
+    { n : Int }
+
+
+insert : Int -> Array Item -> Array Item
+insert i acc =
+    let
+        half =
+            Array.length acc // 2
+    in
+    Array.slice 0 half acc ++ [ { n = i } ] ++ Array.slice half (Array.length acc) acc
+
+
+checksum : Array Item -> Int
+checksum items =
+    Array.foldl (\x s -> modBy 1000003 (s * 3 + x.n)) 0 items
+
+
+size : Int
+size =
+    12000
+
+
+withLocal : Int -> Int
+withLocal seed =
+    let
+        anchor =
+            { n = seed }
+
+        out =
+            Array.foldl insert [ anchor ] (Array.range 1 size)
+    in
+    checksum out + anchor.n
+
+
+topLevel : Item
+topLevel =
+    { n = String.count (String.fromInt size) }
+
+
+withTopLevel : Int
+withTopLevel =
+    checksum (Array.foldl insert [ topLevel ] (Array.range 1 size)) + topLevel.n
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (withLocal 7) ++ " " ++ String.fromInt withTopLevel ++ "\n")

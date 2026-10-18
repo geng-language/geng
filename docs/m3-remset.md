@@ -249,11 +249,10 @@ hours and was stopped. No gate ran over a prototype.
 
 ## RS6 · The reproduction without the formatter
 
-`bench/memory/remset/probes/remset/remembered-pinned` is a sweep-shaped
-probe: a fold inserts a record into the middle of an array at every step,
-`slice ++ [x] ++ slice`, starting from an array holding a record that
-`ANCHOR=pinned` reads after the fold and `free` does not. It is not in the
-sweep, since a sweep probe needs the scaling gate's recorded sizes.
+`bench/sweep/probes/canary/remembered-pinned` (in `bench/memory/remset/`
+until D766 made it a control): a fold inserts a record into the middle of an
+array at every step, `slice ++ [x] ++ slice`, starting from an array holding
+a record that `ANCHOR=pinned` reads after the fold and `free` does not.
 
 | `ANCHOR`, size | runtime as it is | `weak` + remembered | the same + `inline` | Boehm alone | node |
 |---|---|---|---|---|---|
@@ -350,3 +349,61 @@ as precise roots (D767), and the old-array scan's young test (D768), with a
 corpus case bounding peak memory and the stress checks. The formatter's own
 fix (I) stays registered and is owed: the runtime's fix leaves `comments`
 `line` quadratic in instructions, and the scaling gate's flag with it.
+
+## RS12 · The fix built, D766–D768, 2026-10-17
+
+- **D766 · The nursery remembers weakly what it carries past a collection.**
+  A slot of an old array that is still young after a collection, and an old
+  object that still points at a pinned one, are kept as a cell and an offset
+  or a header. The cell is a disappearing link to the object, in `malloc`'s
+  memory (`cell_take`), so the lists keep nothing alive and a full collection
+  that finds the object dead clears it. A minor reads only through a set cell,
+  and holds the object in a static Boehm scans (`reading`) while it reads,
+  so a full collection that a copy starts inside the minor cannot free it. The
+  same holds for an object it scans off `copied`, which may be reachable only
+  from one the lists no longer keep. A cell is kept by every collection that
+  carries an entry of it and given back by the first that does not (`held`).
+  The barrier's slots stay strong, since weakening them measured nothing
+  (§RS4). Under `GENG_GC_STRESS` a full collection now also runs inside a
+  minor, at every 4×N-th copy.
+- **D767 · A top-level value of a pointer shape is a precise root.**
+  `defineCaf` marks its slot `GENG_CAF` (`geng.h`), a section of its own; a
+  minor forwards the section's slots in place, and `statics_leave_out`
+  takes the section out of the statics it scans for pins, as it takes
+  Boehm's tables out (D734, now through the same cut).
+- **D768 · The old-array scan leaves an old item alone**, where it called
+  `forward` on every item and wrote it back.
+
+Measured as §RS4 measured, the fork rebuilt on the change:
+
+| `comments` `line` | 1,000 | 4,000 | 16,000 | 24,000 | 32,000 | 64,000 |
+|---|---|---|---|---|---|---|
+| before | 0.09 s, 12 MB | 0.25 s, 192 MB | 3.34 s, 2,821 MB | 9.87 s, 8,939 MB | 14.9 s, 9,542 MB | 30.7 s, 326 MB |
+| D766–D768 | 0.07 s, 12 MB | 0.13 s, 39 MB | 0.99 s, 65 MB | 2.12 s, 95 MB | 3.70 s, 154 MB | 14.0 s, 267 MB |
+| node | 0.25 s, 91 MB | 0.43 s, 119 MB | 2.29 s, 165 MB | 6.64 s, 260 MB | 12.6 s, 325 MB | 49.9 s, 514 MB |
+
+In instructions the change takes 0.08, 0.95, 13.2, 29.5, 51.6 and 199
+billion. Over the real sources the formatter takes 13.80 billion
+instructions, 1.02–1.05 s and 38 MB, where it took 14.29 billion, 1.18–1.20 s
+and 63 MB. The reproduction at 32,000 takes 2.59 s and 97 MB pinned and 2.58 s
+and 82 MB without the pin, where pinned it took 20.0 s and 12.7 GB.
+
+Under `GENG_GC_STRESS=1000` the 4,000-comment input (21,353 minors, 5,526 full
+collections) and the reproduction at 16,000 with and without its pin (25,844
+dead entries dropped with it), and under `GENG_GC_STRESS=10000` the real
+sources (97,822 minors, 24,758 full collections, 23,476 dropped), give the
+answers of the build without stress.
+
+**What holds it.** `accept/remembered-pinned-copies` runs both pins, a local
+read after the fold and a top-level value, over 12,000 copies, with a bound of
+200 MB on peak memory. It peaks at 122 MB natively, 66 MB under the stress
+build, 86 MB on node and 102 MB on the BEAM; the same program compiled
+against the runtime before D766 peaked at 3,291 MB. The two node targets
+without the Core passes overflow the stack in `Array.range`'s helper, as
+`array-eq-large` does, and are recorded diverges. The reproduction is now
+the sweep's `canary/remembered-pinned`, a control that must not flag native
+memory growth. It starts at 8,000, where every copy is past a chunk, and the
+scaling gate holds it from there (native steps 19.2 and 19.0 pinned against
+a bound of 24). The sweep still calls it natively larger and slower than node
+(116 MB against 100 at 64,000, 0.62 s against 0.22 at 16,000), with or
+without the pin, which is §RS7's cost of a large copy and stays registered.

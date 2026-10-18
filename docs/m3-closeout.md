@@ -713,3 +713,25 @@ for).
 Gates, the thirteen beside each other: twelve pass, run's 3,360 case-runs with
 52 recorded diverges, optimize's 597 with 4, suites 38 of 38, scaling with 94
 expected flags; `fmt` failed on `Crashes.geng` alone and passes formatted.
+
+## CL15 · Remembered slots at pinned objects, fixed, D766–D768, 2026-10-17
+
+Built as `m3-remset.md` §RS12 has it: the nursery remembers weakly what it
+carries past a collection (D766), a top-level value of a pointer shape is a
+precise root (D767), and the old-array scan leaves an old item alone (D768).
+`comments` `line` natively: 16,000 in 0.99 s and 65 MB, 32,000 in 3.70 s and
+154 MB, where they took 3.34 s and 2.82 GB, and 14.9 s and 9.5 GB. Node takes
+2.29 s and 165 MB, and 12.6 s and 325 MB. The formatter over the real sources
+takes 38 MB, where it took 63. `accept/remembered-pinned-copies` bounds
+peak memory at 200 MB, which the runtime before the fix passes at 3.3 GB;
+the sweep's `canary/remembered-pinned` is the reproduction, held by the
+scaling gate. The formatter's own copying is still owed (§RS11).
+
+Gates, the thirteen beside each other: nine pass, run's 3,372 case-runs with
+54 recorded diverges (the new case's two), optimize's 600 with 4, suites 38
+of 38, embed 134 of 141 with 7 skipped. core-golden and fmt failed on the new
+case's missing goldens, recorded as additions alone; beam failed on the row
+"a source sent to a process on this node, which drops it, is freed" and
+scaling on `library/string-scan` `toArray` emoji on the BEAM, neither touched
+by a C runtime change. The four together after it all pass, scaling with 94
+expected flags and 0 failures.

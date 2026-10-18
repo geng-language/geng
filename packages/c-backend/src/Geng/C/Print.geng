@@ -1052,13 +1052,22 @@ trampoline ctx g i f =
 
 
 {-| A top-level binding that is not a function: computed once, on first use,
-into a static slot, which Boehm scans as a root. -}
+into a static slot, which Boehm scans as a root. One of a pointer shape is
+`GENG_CAF`, a precise root of the nursery's too, so that a value computed
+young is promoted and not pinned for the rest of the run (D767). -}
 defineCaf : Ctx -> { name : String, shape : Low.Shape, body : Low.Expr } -> String
 defineCaf ctx c =
     "static int geng_done_"
         ++ c.name
         ++ ";\nstatic "
         ++ decl c.shape ("geng_slot_" ++ c.name)
+        ++ (when c.shape is
+                Low.P ->
+                    " GENG_CAF"
+
+                _ ->
+                    ""
+           )
         ++ ";\nstatic "
         ++ ctype c.shape
         ++ " "

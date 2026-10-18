@@ -1,0 +1,15 @@
+# D760's reproduction (docs/m3-remset.md §RS6): a fold that copies an array
+# holding a record a stack word keeps pinned. Quadratic in time on every
+# target, by its copying. Before D766 every copy too large for the nursery was
+# remembered at the pinned record and kept natively, 3 GB at 16,000 against
+# node's 89 MB; since D766 the copies are freed, so it is a control: native
+# memory does not grow with the copies (accept/remembered-pinned-copies holds
+# the bound). From 8,000, where every copy is past a chunk, so the scaling gate
+# counts the copying and not the step past the chunk. Natively larger and
+# slower than node at these sizes, with or without the pin: the old-array scan
+# and Boehm's heap over large copies (§RS7, register).
+expect = "2"
+sizes = [8000, 16000, 64000]
+targets = ["native", "node"]
+variants = { ANCHOR = ["pinned", "free"] }
+must_not_flag = [{ flag = "growth-rss", target = "native" }]

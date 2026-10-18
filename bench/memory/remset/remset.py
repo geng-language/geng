@@ -7,14 +7,14 @@
     ./remset.py report F.tsv                             each point, with the counters it wrote
 
 The program is `bench/native-fmt`'s native formatter driver, or with
-`--probe remset/remembered-pinned` the probe in `probes/` (the sweep's
-layout, outside the sweep). A variant is its C compiled again: names joined
+`--probe canary/remembered-pinned` that sweep probe. A variant is its C compiled again: names joined
 by `+`, each a patch here applied to `geng.c` (`count`, `cafs`, `weak`,
 `inline`, `zero`) or a `-D` flag (`DGENG_WEAK_REMEMBERED`,
 `DGENG_WEAK_BARRIER`, `DGENG_NO_NURSERY`, `DGENG_GC_STRESS=1000`); `base` is
 the runtime as it is and `node` the same program on node. `cafs` also puts
 the emitted top-level slots in their section. The patches are against
-`geng.c` at `e98ecea5` with §RS8.1's include. Every run is in a capped scope
+`geng.c` as `207aac69` has it, before D766 built them, and no longer
+apply. Every run is in a capped scope
 under `perf stat -e instructions:u` with `GENG_NURSERY_STATS` set, its peak
 resident memory from `harness/peak-resident.py`; `--nursery B` sets
 `GENG_NURSERY` and `--env K=V` anything else (`GENG_REMSET_FINAL_GC=1`,
@@ -49,15 +49,7 @@ STATS = ("minors", "old_minors", "collections", "heap_bytes", "pinned", "slot_vi
 
 
 def find_probe(pid: str) -> "sweep.Probe":
-    """A probe of this directory's own `probes/`, in the sweep's layout (a
-    sweep probe would need the scaling gate's sizes), or the sweep's."""
-    saved = sweep.PROBES
-    try:
-        sweep.PROBES = HERE / "probes"
-        found = [p for p in sweep.load_probes() if p.id == pid]
-    finally:
-        sweep.PROBES = saved
-    return found[0] if found else next(p for p in sweep.load_probes() if p.id == pid)
+    return next(p for p in sweep.load_probes() if p.id == pid)
 
 
 def project(pid: str | None) -> tuple[Path, Path]:

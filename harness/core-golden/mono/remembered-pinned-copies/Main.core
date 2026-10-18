@@ -1,0 +1,355 @@
+module Main
+
+-- exports
+  Main.main
+
+-- aliases
+  Main.Item = { n : Basics.Int }
+
+-- files
+  0 Main
+  1 Array
+  2 Basics
+  3 String
+
+main task
+
+
+foldlHelp$q369 : (Basics.Int, Array.Array { n : Basics.Int }, Basics.Int, Basics.Int -> Basics.Int)
+foldlHelp$q369 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m1 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $q372 =
+                    prim arr_get
+                      array
+                      index
+                  $q373 =
+                    acc
+                  $n0 =
+                    prim i32_mul
+                      $q373
+                      3i32
+                  $n1 =
+                    access .n
+                      $q372
+                  $n2 =
+                    prim i32_add
+                      $n0
+                      $n1
+                  $n4 =
+                    prim i32_rem
+                      $n2
+                      1000003i32
+                  $q374 =
+                    let
+                      $m0 =
+                        app
+                          Basics.signsDisagree
+                          $n4
+                          1000003i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          prim i32_add
+                            $n4
+                            1000003i32
+                        Basics.False#1 ->
+                          $n4
+
+                  $q375 =
+                    prim i32_add
+                      index
+                      1i32
+                in
+                  jump $t0
+                    $q374
+                    array
+                    $q375
+                    len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+checksum : (Array.Array { n : Basics.Int } -> Basics.Int)
+checksum =
+  \items ->
+    app
+      Main.foldlHelp$q369
+      0i32
+      items
+      0i32
+      prim arr_length
+        items
+
+insert : (Basics.Int, Array.Array { n : Basics.Int } -> Array.Array { n : Basics.Int })
+insert =
+  \i, acc ->
+    let
+      $n0 =
+        prim arr_length
+          acc
+      half =
+        prim i32_div
+          $n0
+          2i32
+    in
+      let
+        $n3 =
+          app
+            Array.slice$kP
+            0i32
+            half
+            acc
+      in
+        let
+          $n1 =
+            array
+              record
+                .n =
+                  i
+          $n2 =
+            app
+              Array.slice$kP
+              half
+              prim arr_length
+                acc
+              acc
+          $n4 =
+            prim arr_append
+              $n1
+              $n2
+        in
+          prim arr_append
+            $n3
+            $n4
+
+foldlHelp$q380 : (Array.Array { n : Basics.Int }, Array.Array Basics.Int, Basics.Int, Basics.Int -> Array.Array { n : Basics.Int })
+foldlHelp$q380 =
+  \acc, array, index, len ->
+    join
+      $t0 =
+        \acc, array, index, len ->
+          let
+            $m0 =
+              prim i32_lt
+                index
+                len
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                jump $t0
+                  app
+                    Main.insert
+                    prim arr_get
+                      array
+                      index
+                    acc
+                  array
+                  prim i32_add
+                    index
+                    1i32
+                  len
+              Basics.False#1 ->
+                acc
+
+    in
+      jump $t0
+        acc
+        array
+        index
+        len
+
+size : Basics.Int
+size =
+  12000i32
+
+topLevel : { n : Basics.Int }
+topLevel =
+  record
+    .n =
+      app
+        String.count
+        app
+          String.intDigits
+          -12000i32
+
+withLocal : (Basics.Int -> Basics.Int)
+withLocal =
+  \seed ->
+    let
+      anchor =
+        record
+          .n =
+            seed
+    in
+      let
+        $q377 =
+          array
+            anchor
+        $q378 =
+          app
+            Array.range
+            1i32
+            12000i32
+        out =
+          app
+            Main.foldlHelp$q380
+            $q377
+            $q378
+            0i32
+            prim arr_length
+              $q378
+      in
+        let
+          $n0 =
+            app
+              Main.foldlHelp$q369
+              0i32
+              out
+              0i32
+              prim arr_length
+                out
+        in
+          prim i32_add
+            $n0
+            seed
+
+withTopLevel : Basics.Int
+withTopLevel =
+  let
+    $q382 =
+      array
+        Main.topLevel
+    $q383 =
+      app
+        Array.range
+        1i32
+        12000i32
+    $n0 =
+      app
+        Main.foldlHelp$q380
+        $q382
+        $q383
+        0i32
+        prim arr_length
+          $q383
+    $n1 =
+      app
+        Main.foldlHelp$q369
+        0i32
+        $n0
+        0i32
+        prim arr_length
+          $n0
+  in
+    let
+      $n2 =
+        access .n
+          Main.topLevel
+    in
+      prim i32_add
+        $n1
+        $n2
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Console.write
+    let
+      $n0 =
+        app
+          Main.withLocal
+          7i32
+      $n6 =
+        let
+          $m0 =
+            prim i32_lt
+              $n0
+              0i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              let
+                $n1 =
+                  app
+                    String.intDigits
+                    $n0
+              in
+                prim str_append
+                  "-"
+                  $n1
+            Basics.False#1 ->
+              app
+                String.intDigits
+                prim i32_neg
+                  $n0
+
+    in
+      let
+        $n2 =
+          Main.withTopLevel
+        $n4 =
+          let
+            $m1 =
+              prim i32_lt
+                $n2
+                0i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                let
+                  $n3 =
+                    app
+                      String.intDigits
+                      $n2
+                in
+                  prim str_append
+                    "-"
+                    $n3
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n2
+
+        $n5 =
+          prim str_append
+            $n4
+            "
+"
+        $n7 =
+          prim str_append
+            " "
+            $n5
+      in
+        prim str_append
+          $n6
+          $n7
+
