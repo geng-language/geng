@@ -1,0 +1,81 @@
+--- geng.c
++++ geng.c
+@@ -328,7 +328,7 @@
+     VECTOR(char *) targets;
+     VECTOR(uintptr_t) seen_slots;
+     char *scan_from;
+-    unsigned long long barrier_entries, scan_entries;
++    unsigned long long barrier_entries, scan_entries, last_runs, last_bytes;
+     /* Bytes allocated in the nursery's chunks, counted as each closes, and
+      * old from the start by the runtime's choice (geng_alloc_old). */
+     unsigned long long young_bytes, old_bytes;
+@@ -966,6 +966,7 @@
+             bytes += GC_base(last) ? GC_size(last) : 0;
+         }
+     }
++    N.last_runs = runs; N.last_bytes = bytes;
+     if (runs > N.slot_runs_max) N.slot_runs_max = runs;
+     if (bytes > N.slot_run_bytes_max) N.slot_run_bytes_max = bytes;
+     N.slot_bytes_sum += bytes;
+@@ -1096,6 +1097,48 @@
+         }
+     }
+     N.remembered_next.count = 0;
++    {
++        static FILE *ilog; static int ichecked;
++        if (!ichecked) { ichecked = 1; const char *f = getenv("GENG_REMSET_IDXLOG"); if (f) { ilog = fopen(f, "w"); setvbuf(ilog, NULL, _IOLBF, 0); } }
++        int shown = 0;
++        for (size_t i = 0; ilog && N.minors % 25 == 0 && i < N.remembered.count && shown < 4; i++) {
++            old_object o = N.remembered.items[i];
++            if (GENG_HEADER_KIND(o.header) != GENG_KIND_ARRAY) continue;
++            geng_array *a = (geng_array *) o.object;
++            if (a->pointers != 1 || a->length < 1000) continue;
++            int32_t from = 0, to = a->length;
++            if (a->form == GENG_ARRAY_BUFFER) { from = ((geng_array_buffer *) a)->front; to = ((geng_array_buffer *) a)->used; }
++            void **items = (void **) GENG_ITEMS(a);
++            int young = 0;
++            for (int32_t k = from; k < to; k++) young += geng_young(items[k]);
++            shown++;
++            fprintf(ilog, "minor %llu arr %p len %d form %d young %d:", N.minors, (void *) a, a->length, a->form, young);
++            int listed = 0;
++            for (int32_t k = from; k < to && listed < 6; k++)
++                if (geng_young(items[k])) {
++                    listed++;
++                    char *t = items[k];
++                    geng_header th = ((geng_header *) t)[-1];
++                    fprintf(ilog, " [%d %p h%#llx pin%d]", k, (void *) t, (unsigned long long) th, GENG_HEADER_KIND(th) == GENG_KIND_FORWARDED ? -1 : pinned(t));
++                }
++            if (to - from > 8) {
++                void *e = items[from + (to - from) / 8];
++                fprintf(ilog, " eighth %p young%d", e, geng_young(e));
++            }
++            for (int32_t k = from; k < to; k++) {
++                char *t = items[k];
++                if (!geng_young(t) || GENG_HEADER_KIND(((geng_header *) t)[-1]) == GENG_KIND_FORWARDED || !pinned(t)) continue;
++                uintptr_t lo = (uintptr_t) t - 8, hi = (uintptr_t) t + body_of(((geng_header *) t)[-1], t);
++                for (const uintptr_t *w = (const uintptr_t *) N.scan_from; w < (const uintptr_t *) N.stack_high; w++)
++                    if (*w >= lo && *w < hi) fprintf(ilog, " stack@%td+%td", N.stack_high - (char *) w, (intptr_t) (*w - (uintptr_t) t));
++                for (size_t r = 0; r < N.statics.count; r += 2)
++                    for (const uintptr_t *w = (const uintptr_t *) N.statics.items[r]; w < (const uintptr_t *) N.statics.items[r + 1]; w++)
++                        if (*w >= lo && *w < hi) fprintf(ilog, " static@%p", (void *) w);
++                break;
++            }
++            fprintf(ilog, " last %p young%d\n", to > from ? items[to - 1] : NULL, to > from ? geng_young(items[to - 1]) : 0);
++        }
++    }
+     for (size_t i = 0; i < N.remembered.count; i++) {
+         old_object o = N.remembered.items[i];
+ #ifdef GENG_GC_STRESS
+@@ -1153,6 +1196,12 @@
+      * objects, is at most what the program allocates before the next one. */
+     size_t roots = (N.scanned_roots + pinned_bytes) / CHUNK + 1;
+     set_budget(roots > N.least ? roots : N.least);
++    {
++        static FILE *log; static int checked;
++        if (!checked) { checked = 1; const char *f = getenv("GENG_REMSET_MINORLOG"); if (f) { log = fopen(f, "w"); setvbuf(log, NULL, _IOLBF, 0); } }
++        if (log) fprintf(log, "%llu %llu %zu %llu %llu %zu %llu %lu %lu %zu\n", N.minors, N.old_minors, N.slots.count, N.last_runs, N.last_bytes,
++                         N.remembered.count, N.large, (unsigned long) GC_get_gc_no(), (unsigned long) GC_get_heap_size(), N.budget);
++    }
+     take_stock();
+ }
+ 

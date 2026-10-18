@@ -47,7 +47,8 @@ computed young on first use and stored in a `static void *geng_slot_…`
 that every minor scans conservatively, so each is pinned until the program
 ends. The other 8 are held by live locals of the comment fold, such as
 `lptAddComments`'s `root`, which is read again after the fold. None of them
-is a stale word.
+is a stale word. *Wrong for the one that matters (§RS13): the pin that holds
+5,383 of 5,409 slots at 16,000 is a stale spill slot.*
 
 **A prototype of three changes puts native ahead of node at every size from
 4,000.** These are weak lists (`weak.patch` with `-DGENG_WEAK_REMEMBERED`),
@@ -106,7 +107,9 @@ eight pinning words in `makeLogicalPrintingTree`'s frame (into which
 `insertCommentIntoLevel`. `lptAddComments ctx root` reads `root` again after
 the fold (`lpnReplaceChildren root …`), so it is live for the whole fold, and
 pinned for it. These pins are what a conservative stack gives, and no amount
-of clearing dead words (the prep's option D) would end them.
+of clearing dead words (the prep's option D) would end them. *The pin
+most slots point at is in that outer `insertCommentIntoLevel`, and it is a
+stale word, not a live local (§RS13).*
 
 ## RS3 · What the lists hold, and what they keep
 
@@ -142,7 +145,8 @@ words) keeps nothing measurable here.
 **At 64,000 the list does not pile up.** At 64,000 a minor's slots name 26
 arrays, not 30,000, and Boehm collects 763 times instead of 8 to 10. The
 peak is 326 MB, under the cap, which §CL3.3's "the 4 GB cap at 64,000" no
-longer is. Why the larger copies change the regime was not found. 24,000 and
+longer is. Why the larger copies change the regime was not found here; it is
+not the size but one stale stack word, cleared or not by a minor (§RS13). 24,000 and
 32,000 are the sizes past the cap now.
 
 ## RS4 · The prototypes
@@ -309,7 +313,8 @@ The prep notes' options (`A` to `I`), and one this survey added (`K`):
   it dead (§RS5). D600's leak argument against B stands.
 - **C, cards: not needed.** The list is short once dead arrays leave it.
 - **D, clearing stale words: would not help here.** The stack pins are live
-  (§RS2).
+  (§RS2). *One is not, and it holds most of the slots (§RS13); D766 makes it
+  cost one node, so D stays set aside.*
 - **F, duplicating a pinned object: not needed**, and still the riskiest.
 - **G, slot visits in the budget: not needed** once A bounds the list.
 - **H, young large objects: the remaining cost of a large copy** (§RS7),
@@ -407,3 +412,88 @@ scaling gate holds it from there (native steps 19.2 and 19.0 pinned against
 a bound of 24). The sweep still calls it natively larger and slower than node
 (116 MB against 100 at 64,000, 0.62 s against 0.22 at 16,000), with or
 without the pin, which is §RS7's cost of a large copy and stays registered.
+
+## RS13 · The 64,000 regime: one stale word, defused or not, 2026-10-17
+
+§RS3 left open why `comments` `line` at 64,000 did not pile up under the
+runtime before D766 while 16,000 to 32,000 did. It is not the size. One stale
+stack word pins one node for the whole comment fold, or a minor collection
+overwrites the word first, and which of the two happens depends on where
+minors fall. Measured on the survey's builds of `207aac69`'s runtime
+(`.harness-work/remset/survey/`), with `minorlog.patch` over `count.patch`
+for a line a minor and `gdb-pins.py` for the stack (both in
+`bench/memory/remset/`).
+
+**At 16,000 nearly every slot is at one node.** At the 700th minor, 5,383 of
+the 5,409 remembered slots point at one nine-word `LPNode` (header
+`0x1f80048`). A copy of the children array holds it at an eighth of its
+length, and it is pinned at every minor from the 591st to the end of the
+fold. The word that pins it is 6,992 bytes below the program thread's stack
+top. It falls 48 bytes above the rsp of an outer `insertCommentIntoLevel`
+frame (Comments.geng:1786), at `-0xa0(%rbp)`. In that function the slot is
+a spill slot. Only an LPNode allocation's slow path writes it (`xmm0` saved
+across `geng_alloc_slow`), and so does an inlined `String.contains "\n"`, which
+writes a static string's address. For the frame the word belongs to, it is
+garbage.
+
+**Who wrote it.** A hardware watchpoint on that word, over the whole 16,000
+run under gdb, records 64,478 writes. The node's address is written once,
+between the 590th and 591st minors, by `Array.length` inlined into
+`insertAmongChildren` (Comments.geng:1998) at the start of the second
+pass's fold. The driver's `formatSource` formats the file and then formats
+its own output, so there are two folds. Nothing writes the word again until
+the 1,075th minor, after that fold has ended. The fold's own frames cover
+that address and never write it, so the word is stale for 485 minors, and
+the node is pinned for all of them, with every copy that holds it.
+
+**What defuses it.** A minor collection run while the program's stack is
+shallower than the word reaches the address with its own frames
+(`minor_scan` and what it calls) and overwrites it. Each fold starts with
+the same write. Then:
+
+| run | the stale write | minors before the fold's frames cover the word | last value before the gap | the fold |
+|---|---|---|---|---|
+| 16,000, first pass | minor 45 | 2 (to 47) | `0x20010`, from `close_chunk` | 482 minors, no pile-up |
+| 16,000, second pass | minor 590 | 0 | the node | 485 minors, piles up |
+| 64,000, first pass | minor 182 | 13 (to 195) | a static address, from `minor_scan` | 7,204 minors, no pile-up |
+| 64,000, second pass | minor 7,646 | 13 (to 7,659) | the same | 7,204 minors, no pile-up |
+
+At 64,000, thirteen minors run in that window in both passes, and the
+collector clears the word each time. At 16,000 the second pass has none, so
+the 591st minor, triggered from deep inside the fold, finds the word still
+pointing at a young node and pins it.
+
+**The pile-up follows the minors, not the size.** The untouched runtime
+(`survey/v-base`), run with an empty environment and a dummy variable of 0 to
+64 bytes to move the stack:
+
+- At 16,000, all seventeen runs pile up, 2.05 GB each.
+- At 64,000, none of nine piles up: 309 to 491 MB, 26 s each.
+- At 64,000 with `GENG_NURSERY` at 1 MB the run takes 655 MB and 38.8 s,
+  with no pile-up.
+- At 64,000 with `GENG_NURSERY` at 16 MB or 64 MB, the run piles up and is
+  killed at a 4 GB cap.
+- At 16,000, every nursery size from 1 MB to 16 MB piles up, and 32,000 runs
+  out of memory at each.
+
+A larger nursery means fewer minors, and fewer chances to fall in the
+window. That the 16 MB run's window has no minor is consistent with this,
+but was not traced.
+
+A logging build that kept the word's value in a static piled up at 64,000
+itself, because a minor scans the statics conservatively and that static pinned the
+node. `minorlog.patch` keeps nothing of the kind. An instrument that holds a
+young pointer in a static or on the stack changes what it measures.
+
+**What this corrects.** §RS1 and §RS2 call every stack pin a live local, "none
+of them a stale word", and §RS9 sets aside option D (clearing stale words)
+on that ground. The `makeLogicalPrintingTree` pins are live (`root` is read
+after the fold). The one that held 5,383 of 5,409 slots is stale. Clearing
+dead words would have ended this pile-up, though not the static pins'
+(§RS2). That does not reopen D. D766 made a pin cost only the pinned object
+and what is still reachable from it, so a stale word now costs one node,
+whichever way the minors fall. Under the runtime before D766, whether a
+program leaked gigabytes depended on whether a collection happened to clear
+one dead stack slot in a window of a few minors. That is why no size
+threshold for the leak could be found, and why 64,000 sat below sizes that
+failed.

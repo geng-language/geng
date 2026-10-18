@@ -9,7 +9,9 @@
 The program is `bench/native-fmt`'s native formatter driver, or with
 `--probe canary/remembered-pinned` that sweep probe. A variant is its C compiled again: names joined
 by `+`, each a patch here applied to `geng.c` (`count`, `cafs`, `weak`,
-`inline`, `zero`) or a `-D` flag (`DGENG_WEAK_REMEMBERED`,
+`inline`, `zero`, and `minorlog` after `count`, a line a minor to
+`GENG_REMSET_MINORLOG` and an old array's young items to `GENG_REMSET_IDXLOG`,
+§RS13) or a `-D` flag (`DGENG_WEAK_REMEMBERED`,
 `DGENG_WEAK_BARRIER`, `DGENG_NO_NURSERY`, `DGENG_GC_STRESS=1000`); `base` is
 the runtime as it is and `node` the same program on node. `cafs` also puts
 the emitted top-level slots in their section. The patches are against

@@ -8155,11 +8155,19 @@ survey, every open item read for what bears on native.
       0.22 at 16,000) and native-larger (116 MB against 100 at 64,000,
       Boehm growing its heap to about 100 MB before its first collections),
       with or without a pin: `canary/remembered-pinned` shows both.*
-- [ ] **`comments` `line` at 64,000 does not pile up, and 24,000 and
+- [x] **`comments` `line` at 64,000 does not pile up, and 24,000 and
       32,000 do** (`m3-remset.md` §RS3, 2026-10-17): at 64,000 a minor's
       slots name 26 arrays and Boehm collects 763 times; at 16,000–32,000
       up to 30,000 arrays and 8–10 collections. Why the larger copies change
       the regime was not found; the leaning is that a fix makes it moot.
+      *Explained 2026-10-17 (§RS13): not the size. At the start of each
+      formatting pass, an inlined `Array.length` leaves a young node's address
+      in a stack slot. The comment fold's frames then cover that slot without
+      writing it, at 16,000 for 485 minors. The pile-up comes when no minor
+      runs between that write and the fold's descent, since a minor run in
+      that window overwrites the word with its own frames: 2 and 0 minors at
+      16,000, 13 in each pass at 64,000. A 16 MB nursery makes 64,000 pile up
+      too. D766 already bounds it to the one node.*
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **Specialize's written-out chain of tables types every inner node at
