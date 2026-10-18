@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/node`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.0, `gren-lang/node` 6.2.0
 (and `main` at `982f87c`), node 22
-**Filed:** not yet. It is the shape core 7.6.0's `047b54a` fixed in `Crypto`
+**Filed:** 2026-10-17 as
+[node#76](https://github.com/gren-lang/node/issues/76). It is the shape core 7.6.0's `047b54a` fixed in `Crypto`
 and `Stream` ([core#169](https://github.com/gren-lang/core/issues/169)), in
 `HttpClient.js`. [node#71](https://github.com/gren-lang/node/issues/71) met it
 as a side effect: a throw after the task succeeded stopped the program with

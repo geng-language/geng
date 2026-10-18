@@ -75,7 +75,7 @@ corpus entry changes colour on its own.
 | `core-string-indices-ascii-answers-changed.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08); 7.6.0's `1f44add` fixes the overlapping matches, and the empty needle is left, `lastIndexOf "" "abc"` now `Just 2` (2026-10-12) |
 | `compiler-long-chains-overflow-node.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
 | `compiler-compile-time-quadratic.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10; located and a fix added 2026-10-12) |
-| `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | not yet filed — waiting for review (2026-10-12) |
+| `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | [node#76](https://github.com/gren-lang/node/issues/76) |
 | `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
 | `compiler-addlocals-rebuilds-the-environment.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-12) |
 | `core-parser-loop-example-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-14); the fork's `many` and `Result.sequenceMap` are D720 (`m3-pushlast.md` §PL22) |
