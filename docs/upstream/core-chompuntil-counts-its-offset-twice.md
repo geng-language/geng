@@ -23,14 +23,24 @@ On `"x -- c\ny"` this parses with core 7.4.2. With core 7.5.0 and 7.6.0 it
 fails at row 1, column 7, the end of the comment. `lineComment` consumed the
 `\n` and the `y` too, so `chompChar '\n'` finds nothing to chomp.
 
-`chompUntil`, `chompUntilEndOr` and `lineComment` stop as far past their target
-as the offset they started at. From the start of the input they are right, so a
-parser that has consumed nothing yet, or a test that runs one of them alone,
-does not show it. After anything else they consume too much: the string
-`getChompedString` gives them is too long, `getOffset` answers past the target
-and can answer past the end of the input, and the next parser starts in the
-wrong place. The row and column they report are right, so position and offset
-disagree from then on.
+The same goes for `chompUntil` and `chompUntilEndOr`. Each of the three
+overshoots, and the amount it overshoots by is the offset it started at:
+
+- At the start of the input, the offset is 0, so it stops in the right place.
+  That is why a test that runs one of them on its own passes.
+- After `token "abcd"` has consumed 4 characters, `chompUntil "h"` on
+  `"abcdefghij"` stops 4 characters past the `h`.
+
+Going too far has three visible effects:
+
+- `getChompedString` returns too much: `"efghij"` where it should be `"efg"`.
+- `getOffset` returns a number past the target. Here it returns 11, which is
+  past the end of the 10-character input.
+- The next parser starts in the wrong place, which is why the pipeline above
+  fails.
+
+The row and column are still right, so after one of these calls
+`getPosition` and `getOffset` no longer agree.
 
 ## Reproduction
 
