@@ -445,8 +445,8 @@ on 7.4.2 and its quadratic `findSubString`. Built with `gren` 0.6.6 against
   Changing that one expression to `newOffset = idx` in the CLI's compiled
   JavaScript makes all 93 tests pass. It is reported as
   `docs/upstream/core-chompuntil-counts-its-offset-twice.md`, with its
-  reproduction in `gren-bug-reports/2026-10-18-chompuntil-skips-ahead`, not
-  yet filed; the tracker had nothing for it. The fork never took `d90f90d`
+  reproduction in `gren-bug-reports/2026-10-18-chompuntil-skips-ahead`;
+  the tracker had nothing for it, and Gilbert filed it as core#175. The fork never took `d90f90d`
   (`upstream-seen.tsv`), since its parser counted code points already, so
   Geng does not have the bug.
 

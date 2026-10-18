@@ -7904,9 +7904,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       With `newOffset = idx` patched in, the CLI on 7.6.0 passes its 93
       tests, and 16,000 commented declarations format in 10.3 s where 7.4.2
       takes 82.3. Reported as
-      `docs/upstream/core-chompuntil-counts-its-offset-twice.md`, not yet
-      filed.* Next step: a core release with that fix, then the CLI moves
-      to it.
+      `docs/upstream/core-chompuntil-counts-its-offset-twice.md`, filed
+      2026-10-18 as core#175.* Next step: a core release with that fix,
+      then the CLI moves to it.
 - [x] **Rebuilding a module that imports 1,024 modules takes the binary
       1.1 GB** (§SW30.2 item 13), against 231 MB from scratch and stock's
       356 MB at 4,096; at 4,096 it reaches the 4 GB cap. Cause not located.

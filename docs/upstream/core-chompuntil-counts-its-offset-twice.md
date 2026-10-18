@@ -4,7 +4,8 @@
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.6.0 (and 7.5.0, and `main`
 at the same code), `gren-lang/node` 6.2.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-10-18-chompuntil-skips-ahead
-**Filed:** not yet.
+**Filed:** 2026-10-18 as
+[core#175](https://github.com/gren-lang/core/issues/175).
 
 A language's whitespace parser skips a `--` comment and then the line break
 after it:
