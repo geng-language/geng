@@ -95,6 +95,14 @@ started at the offset, so its index was relative and the addition was right.
 
 ## Fix
 
-`newOffset = idx`. With that one change made in `gren-format`'s compiled
+`newOffset = idx`. This is correct because `idx` is already the position of
+the match in the whole input, which is exactly where the parser should stop.
+The function itself treats `idx` that way when it computes `slice`
+(`sliceUnits offset idx`), and the new row and column are counted from that
+slice, which is why they come out right. Only `newOffset` treats `idx` as
+relative to `offset`, and the fix makes it agree with the rest of the
+function. The `Nothing` branch does not use `idx`, so it is unchanged.
+
+With that one change made in `gren-format`'s compiled
 JavaScript against core 7.6.0, its 93 tests pass, where 15 failed, and it
 formats a module with a line comment after its header.
