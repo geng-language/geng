@@ -8137,7 +8137,9 @@ survey, every open item read for what bears on native.
 - [ ] **The formatter places a comment by copying its parent's children,
       to be fixed** (Gilbert, 2026-10-17, §RS11): the runtime's fix leaves
       `comments` `line` quadratic in instructions; see "Placing a comment
-      copies its parent's children" below.
+      copies its parent's children" below. *Surveyed 2026-10-17, D769
+      (`m3-comments.md`); Gilbert's answer: build the open path, on the
+      library's `geng` branch alone (D770).*
 - [x] **A top-level value computed young is pinned for the whole run
       natively** (`m3-remset.md` §RS2, 2026-10-17): `defineCaf`'s static
       slot is scanned conservatively by every minor, so the value is never
