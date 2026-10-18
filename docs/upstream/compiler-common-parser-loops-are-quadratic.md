@@ -13,8 +13,8 @@ before: see [After `fbb5972`](#after-fbb5972), a follow-up for #40.
 
 `Compiler.Parse.Module.parser` takes time quadratic in the number of top-level
 declarations in a module, and in the number of items in a list literal. A
-module of 80,000 one-line declarations takes 14.5 s to parse, and a list of
-80,000 integers takes 13.8 s. Each doubling of the input multiplies the time
+module of 80,000 one-line declarations takes 12.9 s to parse, and a list of
+80,000 integers takes 12.4 s. Each doubling of the input multiplies the time
 by about four. The same happens with the branches of a `when`, the fields of a
 record, the variants of a custom type, and every other construct the parser
 collects with a loop.
@@ -32,7 +32,9 @@ written as one list literal, or a long `when`. Every tool built on
 1. It writes the inputs into `inputs/`. `WideN.gren` is a module of N one-line
    declarations, `xK =\n    K`. `ListN.gren` is one declaration whose body is
    a list of N integers, one per line. N is 10,000, 20,000, 40,000 and 80,000.
-   The largest is 1.7 MB.
+   The largest is 1.7 MB. `RpN.gren` is one function whose body is a `when` on
+   a record pattern of N fields, written on one line. N is 8,000, 16,000,
+   32,000 and 64,000.
 2. It builds `src/Main.gren` with `--optimize` against `compiler-common` 3.0.0,
    and runs it over the inputs.
 3. It builds the same program against `compiler-common` 3.0.0 with
@@ -67,14 +69,18 @@ The output on one machine (times vary between runs and machines):
 
 | input | 3.0.0, ms | with `builder.patch`, ms |
 |---|--:|--:|
-| `Wide10000.gren` | 271 | 235 |
-| `Wide20000.gren` | 856 | 467 |
-| `Wide40000.gren` | 3,810 | 835 |
-| `Wide80000.gren` | 14,541 | 1,700 |
-| `List10000.gren` | 206 | 169 |
-| `List20000.gren` | 740 | 320 |
-| `List40000.gren` | 3,818 | 665 |
-| `List80000.gren` | 13,824 | 1,310 |
+| `Wide10000.gren` | 246 | 217 |
+| `Wide20000.gren` | 756 | 429 |
+| `Wide40000.gren` | 3,509 | 797 |
+| `Wide80000.gren` | 12,943 | 1,589 |
+| `List10000.gren` | 176 | 162 |
+| `List20000.gren` | 650 | 309 |
+| `List40000.gren` | 3,352 | 621 |
+| `List80000.gren` | 12,431 | 1,241 |
+| `Rp8000.gren` | 84 | 92 |
+| `Rp16000.gren` | 219 | 103 |
+| `Rp32000.gren` | 3,286 | 199 |
+| `Rp64000.gren` | 14,459 | 443 |
 
 ## Cause
 
@@ -197,12 +203,8 @@ with `gren` 0.6.6 against `compiler-common` at `fbb5972` and at its parent
 `d8dedc6`, each as a `local:` package. `fbb5972` needs core 7.5.0 or later,
 so both builds use core 7.6.0 and node 6.2.0.
 
-`RpN.gren` is one function whose body is a `when` on a record pattern of N
-fields, written on one line. This makes it:
-
-```sh
-awk -v n=64000 'BEGIN { printf "module Rp%d exposing (..)\n\n\nf r =\n    when r is\n        { a0", n; for (k = 1; k < n; k++) printf ", a%d", k; printf " } ->\n            0\n" }' > Rp64000.gren
-```
+The inputs are the ones `run.sh` makes, `RpN.gren` among them (added
+2026-10-18).
 
 | input | `d8dedc6`, ms | `fbb5972`, ms |
 |---|--:|--:|
@@ -252,15 +254,9 @@ is why it is slower than before.
 
 Each push and conversion has to happen only after the `,` or `}` that selects
 its branch has matched, for example in a `Parser.map` after the
-`chompChar`. `builder.patch` above does this to `recordInnerLoop`. Built
-against `compiler-common` 3.0.0 and core 7.4.2, it parses the same files in:
-
-| input | 3.0.0, ms | 3.0.0 with `builder.patch`, ms |
-|---|--:|--:|
-| `Rp8000.gren` | 89 | 64 |
-| `Rp16000.gren` | 224 | 103 |
-| `Rp32000.gren` | 3,278 | 259 |
-| `Rp64000.gren` | 14,430 | 421 |
+`chompChar`. `builder.patch` above does this to `recordInnerLoop`, and the
+`Rp` rows of the first table are what it gives: 443 ms at 64,000 fields,
+where 3.0.0 takes 14,459.
 
 A record pattern with thousands of fields is rare, so this matters much less
 than the loops `fbb5972` fixed. It is a note for #40, not an issue of its own.
