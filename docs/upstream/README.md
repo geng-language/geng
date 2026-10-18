@@ -85,11 +85,12 @@ corpus entry changes colour on its own.
 
 Sixty-seven of the sixty-eight were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
-the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
-the latest core 7.5.0's fix for #136, which stops a program the second time it
-runs `Time.now` (core#174, 2026-10-07). Two were already recorded upstream,
-and three were reviewed and are not being filed: one judged not worth it, one
-behaviour upstream intends, and one known to the maintainer. One is reviewed
+the Erlang/OTP 27 this repository's devbox pins. Forty-nine have been filed,
+the latest core#175 (2026-10-18, below). Two were already recorded upstream,
+and one was taken up from its reproduction before it was filed
+(compiler-common#40, below). Four are not being filed: one judged not worth
+it, one behaviour upstream intends, one known to the maintainer, and one that
+core 7.6.0 fixed before it was filed. Eleven wait for review. One is reviewed
 and Gilbert files it: core 7.5.0's fix for #144 (2026-10-07, `m3-sweep.md`
 §SW14), where `keyword` tests the next character against `\p{L}` or `_` and has
 lost the digits, so `keyword "let"` matches the front of `let1`. The
@@ -102,8 +103,8 @@ stock `gren-format` CLI fails on core 7.6.0 (2026-10-18, §CM8.5): `d90f90d`,
 core 7.5.0's fix for core#158, adds the parser's offset twice in
 `findSubString`, so `chompUntil`, `chompUntilEndOr` and `lineComment` overshoot
 by where they start, and a parser built on `compiler-common` fails after its
-first line comment. Filed 2026-10-18 as core#175. Three are waiting for review:
-`Dict.keys` and `Dict.values` folding with
+first line comment. Filed 2026-10-18 as core#175. Three of those waiting for
+review came from 2026-10-06: `Dict.keys` and `Dict.values` folding with
 `pushLast`, from the scaling sweep's library run (2026-10-06, `m3-sweep.md`
 §SW12), whose reproduction, moved to 7.5.0, stopped after one row and so found
 core#174; the end of a multi-line string (2026-10-06, `m1a-fmt.md` §F22):
@@ -118,8 +119,9 @@ before `.then`, so a rejected stream operation calls back twice, which skips a
 step of the program after a failed `write` and ends it with a `TypeError` after
 a failed `read`; and the code-point index functions of core#148 count
 overlapping matches and never find an empty needle at the end, so on ASCII
-they disagree with 7.4.2 and with 7.5.0's own `unit…` functions. Both wait for
-review. Two more came from the scaling sweep's compile run (2026-10-10,
+they disagree with 7.4.2 and with 7.5.0's own `unit…` functions. The first
+is not to be filed, since 7.6.0 fixed it first (core#169); the second waits
+for review. Two more came from the scaling sweep's compile run (2026-10-10,
 `m3-sweep.md` §SW30): a long `else if`, `|>` or `+` chain compiles to
 JavaScript nested one level per step, which node will not load past about
 2,000; and `gren make`'s time grows quadratically with a `when`'s branches (two
