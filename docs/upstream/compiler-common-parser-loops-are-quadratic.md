@@ -9,7 +9,7 @@
 repository, as [compiler-common#40](https://github.com/gren-lang/compiler-common/issues/40)
 (2026-10-11), and closed it as fixed on `main` by `fbb5972` (2026-10-16), not
 yet released. One loop is left, `Pattern.recordInnerLoop`, and is slower than
-before: see [After `fbb5972`](#after-fbb5972), a follow-up for #40.
+before: see [After `fbb5972`](#after-fbb5972), posted as a comment on #40.
 
 `Compiler.Parse.Module.parser` takes time quadratic in the number of top-level
 declarations in a module, and in the number of items in a list literal. A
@@ -259,4 +259,5 @@ its branch has matched, for example in a `Parser.map` after the
 where 3.0.0 takes 14,459.
 
 A record pattern with thousands of fields is rare, so this matters much less
-than the loops `fbb5972` fixed. It is a note for #40, not an issue of its own.
+than the loops `fbb5972` fixed. It is a note for #40, not an issue of its own,
+and Gilbert posted it there as a [comment](https://github.com/gren-lang/compiler-common/issues/40#issuecomment-6250479200) (2026-10-18).

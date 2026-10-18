@@ -7826,10 +7826,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `fbb5972` (compiler-common#40, which Robin opened from
       `docs/upstream/compiler-common-parser-loops-are-quadratic.md`'s
       reproduction), unreleased, and needing core 7.5.0, all but record
-      patterns, which the report keeps as a note for #40. Not to be fixed
-      in the library (Gilbert, 2026-10-18). Next step: the stock CLI on
-      a core past 7.6.0 with `findSubString` fixed (the item below), which
-      takes the first away, then a `compiler-common` release.
+      patterns, which Gilbert posted as a comment on #40 (2026-10-18).
+      Not to be fixed in the library (Gilbert, 2026-10-18). Next step: the
+      stock CLI on a core past 7.6.0 with `findSubString` fixed (the item
+      below), which takes the first away, then a `compiler-common` release.
 - [x] **The formatter's operator chain nests one `OpAndRhs` in the next**
       (§SW34.3): *done, D672–D674 (§SW36): the chain is flat, what read the
       nesting is given its value, the parser's left spines are walked in loops,

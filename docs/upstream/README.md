@@ -66,7 +66,7 @@ corpus entry changes colour on its own.
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 | `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
 | `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174), closed 2026-10-11, fixed in 7.6.0 by `e7ac919` |
-| `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not to be filed — Robin opened it from the reproduction as [compiler-common#40](https://github.com/gren-lang/compiler-common/issues/40), fixed on `main` by `fbb5972` (2026-10-16, unreleased); `recordInnerLoop` is left, a follow-up note for #40 waiting for review (2026-10-18) |
+| `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not to be filed — Robin opened it from the reproduction as [compiler-common#40](https://github.com/gren-lang/compiler-common/issues/40), fixed on `main` by `fbb5972` (2026-10-16, unreleased); `recordInnerLoop` is left, posted as a [comment](https://github.com/gren-lang/compiler-common/issues/40#issuecomment-6250479200) on #40 (2026-10-18) |
 | `core-dict-keys-is-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-raw-line-break-in-string.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
@@ -97,8 +97,8 @@ lost the digits, so `keyword "let"` matches the front of `let1`. The
 parser's quadratic loops (2026-10-05, `m3-array.md` §AR13) were taken up
 before they were filed: Robin opened compiler-common#40 from the reproduction
 and fixed them on `main` (`fbb5972`, 2026-10-16), all but record patterns,
-whose loop is left quadratic and slower, a follow-up note waiting for review
-(2026-10-18, `m3-comments.md` §CM8.4). One more came from finding why the
+whose loop is left quadratic and slower, which Gilbert posted as a
+[comment](https://github.com/gren-lang/compiler-common/issues/40#issuecomment-6250479200) on #40 (2026-10-18, `m3-comments.md` §CM8.4). One more came from finding why the
 stock `gren-format` CLI fails on core 7.6.0 (2026-10-18, §CM8.5): `d90f90d`,
 core 7.5.0's fix for core#158, adds the parser's offset twice in
 `findSubString`, so `chompUntil`, `chompUntilEndOr` and `lineComment` overshoot
