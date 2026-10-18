@@ -768,24 +768,26 @@ geng_task *geng_task_race(geng_task *first, void *rest) {
 
 /* ---- SOURCES (D71) --------------------------------------------------------- */
 
-/* `queue` is a ring of slots, `capacity` its length. */
+/* `queue` is a ring of slots, `capacity` its length. `shape` is its element's,
+ * what `Source.new`'s type said (m3-closeout.md §CL16): an emit is held to it,
+ * and a reader answered at it. */
 struct geng_source {
     geng_array *queue;
     int32_t head, count, capacity;
     geng_wait *waiting;
-    geng_shape waiting_shape;
+    int32_t shape;
     int closed;
 };
 
 static geng_cancel source_new_run(void *env, geng_wait *wait) {
-    (void) env;
     geng_source *s = geng_alloc(sizeof *s, WORDS2(geng_source, queue, waiting));
     memset(s, 0, sizeof *s);
+    s->shape = (int32_t) (intptr_t) env;
     geng_answer(wait, geng_task_succeed(geng_slot_P(s)));
     return (geng_cancel) {0};
 }
 
-geng_task *geng_source_new(void) { return geng_task_binding(source_new_run, NULL); }
+geng_task *geng_source_new(geng_shape shape) { return geng_task_binding(source_new_run, (void *) (intptr_t) shape); }
 
 static const size_t shape_sizes[] = {1, 2, 4, 8, 4, 8, sizeof(geng_unit), sizeof(void *)};
 
@@ -844,19 +846,15 @@ static void source_give_back(geng_source *s, geng_slot value) {
     }
 }
 
-typedef struct {
-    geng_source *source;
-    geng_shape shape;
-} geng_next;
-
 static geng_task *next_cancel(void *env) {
     ((geng_source *) env)->waiting = NULL;
     return NULL;
 }
 
+static geng_array *no_event(geng_source *s) { return geng_array_alloc(0, shape_sizes[s->shape], s->shape != GENG_P); }
+
 static geng_cancel next_run(void *env, geng_wait *wait) {
-    geng_next *n = env;
-    geng_source *s = n->source;
+    geng_source *s = env;
     if (s->count > 0) {
         geng_slot value = ITEMS(geng_slot, s->queue)[s->head];
         s->head = (s->head + 1) % s->capacity;
@@ -865,27 +863,21 @@ static geng_cancel next_run(void *env, geng_wait *wait) {
         return (geng_cancel) {0};
     }
     if (s->closed) {
-        geng_answer(wait, geng_task_succeed(geng_slot_P(geng_array_alloc(0, shape_sizes[n->shape], n->shape != GENG_P))));
+        geng_answer(wait, geng_task_succeed(geng_slot_P(no_event(s))));
         return (geng_cancel) {0};
     }
     SET(s, waiting, wait);
-    s->waiting_shape = n->shape;
     return (geng_cancel) {next_cancel, s};
 }
 
-geng_task *geng_source_next(void *source, geng_shape shape) {
-    geng_next *n = geng_alloc(sizeof *n, WORDS1(geng_next, source));
-    n->source = source;
-    n->shape = shape;
-    return geng_task_binding(next_run, n);
-}
+geng_task *geng_source_next(void *source) { return geng_task_binding(next_run, source); }
 
 static void source_shut(geng_source *s) {
     s->closed = 1;
     if (s->waiting) {
         geng_wait *w = s->waiting;
         s->waiting = NULL;
-        geng_answer(w, geng_task_succeed(geng_slot_P(geng_array_alloc(0, shape_sizes[s->waiting_shape], s->waiting_shape != GENG_P))));
+        geng_answer(w, geng_task_succeed(geng_slot_P(no_event(s))));
     }
 }
 
@@ -901,6 +893,7 @@ void geng_source_shut(void *source) { source_shut(source); }
 
 int geng_source_emit(void *source, geng_slot value) {
     geng_source *s = source;
+    if (value.shape != s->shape) geng_crash_emitted(value.shape, s->shape);
     if (s->closed) return 0;
     if (s->waiting) {
         geng_wait *w = s->waiting;

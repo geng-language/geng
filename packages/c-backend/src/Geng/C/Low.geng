@@ -2689,8 +2689,9 @@ primSuffix name args result =
 
 {-| What a task primitive needs beyond its arguments' shapes, which are all
 `P` (§NA24). A value's shape is in the `Task x a` of a type, not in a C
-argument: `task_concurrent` and `source_next` are named by the shape of the
-array's element they answer (D505), and a primitive that calls a Geng function
+argument: `task_concurrent` is named by the shape of the array's element it
+answers (D505), and `source_new` by its source's element's, which an emit is
+held to (`m3-closeout.md` §CL16); and a primitive that calls a Geng function
 is handed an adapter for the shapes it calls it at (D507) — `and_then`'s
 continuation at the task's value, `on_error`'s at its error, `map`'s from the
 value to the new one, `map2`'s from both, and `bracket`'s `release` and `use`
@@ -2724,7 +2725,7 @@ taskExtras t name args result =
         "task_parallel" ->
             { none | suffix = element }
 
-        "source_next" ->
+        "source_new" ->
             { none | suffix = element }
 
         "task_and_then" ->

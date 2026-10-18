@@ -1,0 +1,26 @@
+module Main exposing (main)
+
+{-| D772: natively a `Source` keeps the shape its type gives its element, and
+`geng_source_emit` holds a row's emit to it. A row emitting an `Int` into a
+`Source String` would otherwise queue a 32-bit integer that the reader takes as
+a pointer. JavaScript's wrapper throws at the emit (`source-emit-checked`) and
+the BEAM crashes the emitting implementation (D401); natively it is a boundary
+crash naming both shapes, as an `inbound` of the wrong shape is
+(`inbound-native-shape-crash`). A type below the shape, `Bool` against `Int`,
+is not seen. The case needs `os`, the runtime only a native program has.
+-}
+
+import Console
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+@extern(c, "emitter_wrongType")
+wrongType : Source String -> Task x {}
+
+
+main : Task Never {}
+main =
+    Source.new
+        |> Task.andThen wrongType
+        |> Task.andThen (\{} -> Console.write "emit accepted a number\n")

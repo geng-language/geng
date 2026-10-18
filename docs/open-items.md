@@ -8151,7 +8151,7 @@ survey, every open item read for what bears on native.
       `wrongType` row is JavaScript's check of an emitted value.* *The rest
       done (§CL11): `geng_source_shut`, three cases on every target,
       `main-exit-status` left to JavaScript, and the `optimize` gate.*
-- [ ] **Natively, a row's emit is not checked against the source's type**
+- [x] **Natively, a row's emit is not checked against the source's type**
       (§CL11): a C row hands `geng_source_emit` a slot, and a reader takes
       it at its own shape, so a row that emits an `Int` into a
       `Source String` is read as a pointer. JavaScript throws at the emit and
@@ -8160,6 +8160,11 @@ survey, every open item read for what bears on native.
       `geng_next`'s for a queued one), so a boundary crash naming the shapes
       is a comparison in `geng_source_emit` and `next_run`, as D515's handles
       have; a type below the shape (`Bool` against `Int`) is not seen.
+      *Built 2026-10-18, D772 (§CL16): the source keeps its element's shape
+      from `Source.new`, so the check is at the emit, in the emitting row,
+      queued reader or not; `source-emit-native-shape-crash` holds it.
+      Below the shape a row's values are trusted, D773, written into
+      `ffi.md` F3 and native's release notes (M7).*
 - [ ] **`os`: a child nobody waits for, and a FIFO's `open`** (§CL3.1).
 - [ ] **Where native is slower than node, explained** (D758, §CL3.3):
       `decode-string`, `SplitCount`, and native's number rows in `warts.md`
@@ -8477,6 +8482,12 @@ platforms as they are by then.
       - *Native:* `geng test` catches a test's crash in the process, so a
         crash inside a collection, which may have left it half done, still
         ends the run (D764).
+      - *Native:* a `c` row's values are checked by shape alone (D773,
+        `ffi.md` F3, `m3-closeout.md` §CL16). A number emitted or handed
+        back where a pointer belongs is a boundary crash; a wrong pointer,
+        a record where a `String` is asked for, is read as the type says and
+        can corrupt memory, and a `Bool` or enum tag out of range is a wrong
+        answer. A row's author holds it to its declared type.
       - *Native, a library:* bytes `string_to_utf8` lends are good until
         the handle's release, and no longer: a young String's are a copy
         the release frees (D639, `m3-embed.md` §EM21). A host keeping a

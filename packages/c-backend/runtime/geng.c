@@ -1550,24 +1550,37 @@ static const char *const shape_names[] = {
     "a Float32", "a Float", "{}", "a value in the heap",
 };
 
+/* A slot of the wrong shape at a boundary: the message is what a catch is
+ * handed, and with `Error: ` before it what standard error is. */
+static _Noreturn void shape_crash(const char *message, int n) {
+    n = n < 0 ? 0 : n < 512 ? n : 511;
+    CATCH("", message, n);
+#ifdef GENG_LIBRARY
+    geng_embed_crash("", message, n);
+#endif
+    fflush(stdout);
+    fprintf(stderr, "Error: %.*s\n", n, message);
+    exit(1);
+}
+
+static const char *held_name(int32_t shape) { return shape >= 0 && shape <= GENG_P ? shape_names[shape] : "no Geng value"; }
+
 static geng_slot handle_open(void *place, void *handle, int32_t shape) {
     geng_slot *box = handle;
     if (box == NULL || box->shape != shape) {
         geng_bytes *where = place;
-        const char *held = box == NULL ? "nothing" : box->shape >= 0 && box->shape <= GENG_P ? shape_names[box->shape] : "no Geng value";
         char message[512];
-        int n = snprintf(message, sizeof message, "the Handle at %.*s holds %s where its type asks for %s", (int) where->length, where->data, held,
-                         shape_names[shape]);
-        CATCH("", message, n < 0 ? 0 : n < (int) sizeof message ? n : (int) sizeof message - 1);
-#ifdef GENG_LIBRARY
-        geng_embed_crash("", message, n < 0 ? 0 : n < (int) sizeof message ? n : (int) sizeof message - 1);
-#endif
-        fflush(stdout);
-        fprintf(stderr, "Error: the Handle at %.*s holds %s where its type asks for %s\n", (int) where->length, where->data, held,
-                shape_names[shape]);
-        exit(1);
+        int n = snprintf(message, sizeof message, "the Handle at %.*s holds %s where its type asks for %s", (int) where->length, where->data,
+                         box == NULL ? "nothing" : held_name(box->shape), shape_names[shape]);
+        shape_crash(message, n);
     }
     return *box;
+}
+
+_Noreturn void geng_crash_emitted(int32_t held, int32_t asked) {
+    char message[512];
+    int n = snprintf(message, sizeof message, "a value emitted into a Source is %s where its type asks for %s", held_name(held), shape_names[asked]);
+    shape_crash(message, n);
 }
 
 #define GENG_HANDLE_OPEN(S) \

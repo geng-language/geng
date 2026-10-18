@@ -443,6 +443,20 @@ own representation**, and a message between two Geng servers is in Erlang's
 shapes like any other. On JavaScript `outbound` answers the value, as
 `inbound` does.
 
+*Amended by D772, D773 (geng-lang `m3-closeout.md` §CL16, 2026-10-18).*
+**Natively the boundary checks a value's shape and nothing below it.** A `c`
+row hands the runtime a slot, a value and its shape: one of the integer
+widths, the two floats, `{}` or a pointer. Where the runtime knows the shape
+the type asks for, it compares: a `Source`'s emit (D772) and an `inbound` of
+a `Handle` (D516), each a boundary crash naming both shapes. Below the shape a
+row's value is believed, at an emit, an answer, a callback's arguments and a
+`Handle` alike. A `Bool` or an enum is an `Int`-shaped tag, and one out of
+range is read as a wrong value. A record where a `String` is asked for is a
+pointer either way, and the program reads one as the other, which can corrupt
+memory. No check can find that safely in C, where looking at a wrong pointer
+is the fault, so a native row is held to its declared type as any C is to
+its header.
+
 ## F4 · Ownership and lifetime — **DECIDED**
 
 **Geng owns all Geng memory. Only handles and copied bytes cross to C.**

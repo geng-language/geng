@@ -833,7 +833,7 @@ GENG_ELEMENT(P, void *, 1)
     static inline void *geng_prim_task_fail_##S(T e) { return geng_task_fail(geng_slot_##S(e)); }           \
     static inline void *geng_prim_task_concurrent_##S(void *tasks) { return geng_task_concurrent(tasks, GENG_##S); } \
     static inline void *geng_prim_task_parallel_##S(void *tasks) { return geng_task_concurrent(tasks, GENG_##S); }   \
-    static inline void *geng_prim_source_next_##S(void *source) { return geng_source_next(source, GENG_##S); }
+    static inline void *geng_prim_source_new_##S(void) { return geng_source_new(GENG_##S); }
 
 GENG_TASK_VALUE(I1, int8_t)
 GENG_TASK_VALUE(I2, int16_t)
@@ -882,7 +882,7 @@ static inline void *geng_prim_task_spawn(void *t) { return geng_task_spawn(t); }
 static inline void *geng_prim_task_kill(void *process) { return geng_task_kill(process); }
 static inline void *geng_prim_task_context(void) { return geng_task_context(); }
 static inline void *geng_prim_task_with_context(void *context, void *t) { return geng_task_with_context(context, t); }
-static inline void *geng_prim_source_new(void) { return geng_source_new(); }
+static inline void *geng_prim_source_next(void *source) { return geng_source_next(source); }
 static inline void *geng_prim_source_close(void *source) { return geng_source_close(source); }
 
 /* D582's owners (geng-lang m3-fold.md §FL10): one per entry to a loop the

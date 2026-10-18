@@ -434,8 +434,8 @@ geng_task *geng_task_spawn(geng_task *task);
 geng_task *geng_task_kill(geng_process *process);
 geng_task *geng_task_context(void);
 geng_task *geng_task_with_context(void *context, geng_task *task);
-geng_task *geng_source_new(void);
-geng_task *geng_source_next(void *source, geng_shape shape);
+geng_task *geng_source_new(geng_shape shape);
+geng_task *geng_source_next(void *source);
 geng_task *geng_source_close(void *source);
 
 /* What a binding's run is handed: answering the wait, once. A second answer,
@@ -458,8 +458,14 @@ static inline geng_slot geng_call(void *f, void *adapter, geng_slot *args) {
     return ((geng_adapter *) adapter)->call(f, args);
 }
 
-/* A source, for a row that emits into one (ffi.md F4): whether it took it. */
+/* A source, for a row that emits into one (ffi.md F4): whether it took it. A
+ * value of another shape than the source's type gives its element is a crash
+ * naming both, at the emit, as JavaScript's wrapper throws there and the BEAM
+ * crashes the emitting implementation (m3-closeout.md §CL16). */
 int geng_source_emit(void *source, geng_slot value);
+
+/* That crash, the runtime's. */
+_Noreturn void geng_crash_emitted(int32_t held, int32_t asked);
 
 /* F4's other half: a row closes the source it was handed, as `Source.close`
  * does, and a reader parked on it is answered `Nothing`. Closing twice is not

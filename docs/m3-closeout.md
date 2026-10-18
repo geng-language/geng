@@ -735,3 +735,70 @@ case's missing goldens, recorded as additions alone; beam failed on the row
 scaling on `library/string-scan` `toArray` emoji on the BEAM, neither touched
 by a C runtime change. The four together after it all pass, scaling with 94
 expected flags and 0 failures.
+
+## CL16 · A source's emit checked natively, D772, 2026-10-18
+
+§CL11 left it registered: a C row hands `geng_source_emit` a slot, and the
+reader takes it at its own shape, so an `Int` emitted into a `Source String`
+is read as a pointer. The register's sketch compared shapes where a value meets
+a reader, in `geng_source_emit` for a parked one and in `next_run` for a queued
+one. That would crash in whichever process reads, perhaps long after the row
+returned. JavaScript's wrapper throws at the emit and the BEAM crashes the
+emitting implementation (D401), so the check belongs at the emit too, and it
+can be there if the source knows its element's shape from the start.
+
+- **D772 · Natively, a source keeps its element's shape, and an emit is held
+  to it.**
+  - `Source.new` is named by the shape `Task x (Source a)` gives `a`, as
+    `task_concurrent` is by its element's (D505): `geng_source_new` takes the
+    shape and the source keeps it.
+  - `geng_source_emit` compares the slot's shape with the source's before
+    anything else, closed or not. Another shape is a boundary crash in the
+    emitting row: `a value emitted into a Source is an Int, a UInt32, a Char or
+    an enum where its type asks for a value in the heap`. Its wording and its
+    path through a catch and a library's crash are an `inbound` of the wrong
+    shape's (D516), both through one `shape_crash` in `geng.c`.
+  - `source_next` loses its suffix: what it needed a shape for, the empty
+    array a closed source answers, is the source's. The parked reader's
+    `waiting_shape` and `geng_next`'s are gone with it.
+  - What the shape cannot see is not seen: a `Bool` emitted where an `Int`
+    is asked for is `I4` either way, and a record where a `String` is asked
+    for is `P` either way. JavaScript's wrapper and the BEAM's `Check` look
+    at the value; natively a slot carries its shape and no more, as a
+    `Handle`'s does.
+
+**What is below the shape, D773.** The worse half is the pointer shape,
+not `Bool` against `Int`: a record emitted where a `String` is asked for
+passes, and the reader reads a record as a string, which can corrupt memory.
+A wrong `Bool` or enum tag cannot: every `switch` the backend prints has a
+`default:` arm, and a `Bool` is read as `== GENG_TRUE`, so an unknown tag is
+a wrong answer, not a crash. Natively the pointer case cannot be checked. The
+BEAM's normalizer works because a term describes itself (D401), and a C
+pointer to the wrong thing is unsafe to look at, since reading it is the fault;
+Boehm's objects carry no header to read (D560). Nor is the gap the source's:
+a row's answer, a callback's arguments and a `Handle`'s contents cross the
+same way, and a C row can write anywhere in memory already.
+
+- **D773 · Natively a C row's values are trusted below their shape.** The
+  runtime checks the shape where it has one to check, an emit (D772) and a
+  `Handle` (D516), because a number where a pointer belongs is the likely
+  mistake and a certain memory fault. Below the shape it checks nothing, and
+  that is written down rather than built: in `ffi.md` F3, and among native's
+  release notes (register, M7). A range check on `Bool`, enum and `Char`
+  values, which `Source.new` could carry as a tag count beside the shape, was
+  considered and not built: it catches only wrong answers.
+
+**Cases.** `accept/source-emit-native-shape-crash` emits `42` into a
+`Source String` from a C row and holds the crash's first line and exit
+status on `geng-c` and `geng-c-gc`; it needs `os`, as
+`inbound-native-shape-crash` does, so it is native's alone. Without the check
+the program wrote its line and exited 0. `source-emit-checked`'s comment says
+what natively does now. Every source case passes natively, under
+`GENG_GC_STRESS` too.
+
+**Gates**, the thirteen beside each other: all pass. `run`'s 3,384 case-runs
+with 54 recorded diverges, the new case's two native runs among the passes;
+`optimize`'s 603 with 4; suites 38 of 38; embed 134 of 141 with 7 skipped;
+scaling with 92 expected flags and 0 failures. No golden moved: the new case
+is a `main` case with no Core pinned, and `source-emit-checked`'s change is
+its module comment.
