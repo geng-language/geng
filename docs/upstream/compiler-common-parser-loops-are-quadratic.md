@@ -5,7 +5,11 @@
 `11ef95a`, which has the same parser), `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-10-05-parser-loops-quadratic
-**Filed:** not yet.
+**Filed:** not to be filed. Robin opened it himself from the reproduction
+repository, as [compiler-common#40](https://github.com/gren-lang/compiler-common/issues/40)
+(2026-10-11), and closed it as fixed on `main` by `fbb5972` (2026-10-16), not
+yet released. One loop is left, `Pattern.recordInnerLoop`, and is slower than
+before: see [After `fbb5972`](#after-fbb5972), a follow-up for #40.
 
 `Compiler.Parse.Module.parser` takes time quadratic in the number of top-level
 declarations in a module, and in the number of items in a list literal. A
@@ -179,3 +183,48 @@ as JSON, or the parse error) on 5,383 `.gren` files:
 - On 219 files both give the same error.
 - The other 38 are pathological nesting tests that overflow the stack under
   both. Only the JavaScript stack trace differs.
+
+## After `fbb5972`
+
+Measured 2026-10-18 with this reproduction's `src/Main.gren`, built with
+`gren` 0.6.6 against `compiler-common` at `fbb5972` and at its parent
+`d8dedc6`, each as a `local:` package. `fbb5972` needs core 7.5.0 or later,
+so both builds use core 7.6.0 and node 6.2.0. `RpN.gren` is one function
+whose body is a `when` on a record pattern of N fields, `{ a0, a1, … }`, on
+one line.
+
+| input | `d8dedc6`, ms | `fbb5972`, ms |
+|---|--:|--:|
+| `Wide10000.gren` | 254 | 215 |
+| `Wide20000.gren` | 753 | 448 |
+| `Wide40000.gren` | 3,537 | 807 |
+| `Wide80000.gren` | 12,925 | 1,613 |
+| `List10000.gren` | 184 | 150 |
+| `List20000.gren` | 636 | 299 |
+| `List40000.gren` | 3,305 | 591 |
+| `List80000.gren` | 12,325 | 1,197 |
+| `Rp8000.gren` | 87 | 107 |
+| `Rp16000.gren` | 216 | 710 |
+| `Rp32000.gren` | 3,266 | 4,738 |
+| `Rp64000.gren` | 14,363 | 19,744 |
+
+Declarations and list items are linear now. Record pattern fields are not:
+they are still quadratic, and slower than before at every size measured.
+`recordInnerLoop`'s inner `oneOf`s have this trap's form, in both `Done`
+branches:
+
+```gren
+Parser.succeed (Parser.Done <| Builder.toArray <| Builder.pushLast { field = field, pattern = Nothing } acc)
+    |> Parser.skip (Parser.chompChar '}' (ExpectedChar '}'))
+```
+
+The argument is evaluated when the `oneOf` is built, before the `}` is
+tried, so each field pushes onto `acc` and converts it, and then the `Loop`
+branch's `Builder.pushLast … acc` pushes onto a builder that has been pushed
+to and converted already, which copies it. Moving each push and conversion
+behind the `,` or `}` that selects its branch, as `builder.patch` does, makes
+it linear.
+
+A record pattern of thousands of fields is rare, so this matters far less
+than the loops `fbb5972` fixed. It is a note for #40, not an issue of its own.
+

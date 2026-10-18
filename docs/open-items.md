@@ -7807,12 +7807,28 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       commented list items 4.6 G instructions natively where they took 103 G,
       and 84 MB where they peaked at 3.39 GB, node 1.68 s where 19.8. The
       output is byte for byte the old one's over 20,000 random modules.*
-- [ ] **On the library's `main`, placing a comment still copies its
+- [x] **On the library's `main`, placing a comment still copies its
       parent's children** (`m3-comments.md` §CM4, D770): the open path
       relies on Geng's in-place append (D703) and view `dropFirst`, which
       stock JavaScript arrays copy, so it is on `geng` alone; stock Gren
-      keeps §SW35's quadratic. *Gilbert 2026-10-18, D771 (§CM8): port it,
-      the two halves as a view and a stack of power-of-two arrays.*
+      keeps §SW35's quadratic. *Done 2026-10-18, D771 (§CM8): both halves
+      are `Seq`s, windows onto arrays, and the top level's `rest` too;
+      placement at 16,000 commented list items 0.58 s where 24.4 s on node,
+      and the output byte for byte the old one's over 20,000 random modules.*
+- [ ] **After D771, the stock `gren-format` CLI is quadratic in its parse**
+      (`m3-comments.md` §CM8, 2026-10-18): with comment placement linear
+      on the library's `main`, the parse is most of what is left at 16,000
+      commented items, 72 of 83 s in `decls` and 27 of 32 s in `let`. In
+      `decls`, `findSubString` takes 66% of the parse, core 7.4.2's
+      per-line-comment slice (§SW34.1), fixed upstream in 7.5.0, which the
+      CLI cannot take yet (the item on core 7.5.0 and 7.6.0 below); most of
+      the rest is `compiler-common` 3.0.0's loops, fixed on its `main` by
+      `fbb5972` (compiler-common#40, which Robin opened from
+      `docs/upstream/compiler-common-parser-loops-are-quadratic.md`'s
+      reproduction), unreleased, and needing core 7.5.0, all but record
+      patterns, which the report keeps as a note for #40. Not to be fixed
+      in the library (Gilbert, 2026-10-18). Next step: the stock CLI on
+      core 7.6.0 (the item below), then a `compiler-common` release.
 - [x] **The formatter's operator chain nests one `OpAndRhs` in the next**
       (§SW34.3): *done, D672–D674 (§SW36): the chain is flat, what read the
       nesting is given its value, the parser's left spines are walked in loops,
@@ -8151,7 +8167,8 @@ survey, every open item read for what bears on native.
       copies its parent's children" below. *Surveyed 2026-10-17, D769
       (`m3-comments.md`); Gilbert's answer: build the open path, on the
       library's `geng` branch alone (D770). Built the same day (§CM7):
-      `comments` `line` linear, its two scaling flags gone.*
+      `comments` `line` linear, its two scaling flags gone. Ported to the
+      library's `main` 2026-10-18, D771 (§CM8).*
 - [x] **A top-level value computed young is pinned for the whole run
       natively** (`m3-remset.md` §RS2, 2026-10-17): `defineCaf`'s static
       slot is scanned conservatively by every minor, so the value is never

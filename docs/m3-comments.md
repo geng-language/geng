@@ -1,7 +1,7 @@
 # M3 · Placing comments without copying (a survey, D769)
 
-Status: **built, 2026-10-17 (§CM7); a port to `main` decided 2026-10-18
-(§CM8, D771).** A survey the same day, D769, answered
+Status: **built, 2026-10-17 (§CM7); ported to `main` 2026-10-18 (§CM8,
+D771).** A survey the same day, D769, answered
 then (§CM6): build the open path (§CM4) on `gren-format-lib`'s `geng` branch
 alone. The register
 item is "Placing a comment copies its parent's children" (`open-items.md`,
@@ -329,19 +329,95 @@ in two places:
 - `Array.dropFirst k after` is a view on Geng. On stock it copies the rest.
 
 So the same code on `main` would give the same output and stay quadratic.
-The port puts each half behind a type of its own, in plain Gren:
+The decision planned to put each half behind a type of its own, `after` a view
+and `before` a stack of power-of-two arrays. What was built is one type for
+both (§CM8.1).
 
-- **`after` is a view**, an array and an offset. Dropping is adding to the
-  offset, and reading is reading at it.
-- **`before` is a stack of arrays whose lengths are distinct powers of two**,
-  longest first, merged as a binary counter merges its carries. A push copies
-  O(log n) elements amortized, reading at an index walks O(log n) arrays, and
-  the last element is the last array's last. A move of the gap backward, or
-  the repair's write of a role, rebuilds what it touches; §CM7.2 counted 206
-  of the first over the real sources, 26 children at most, and none of the
-  second.
+### CM8.1 · Built, 2026-10-18
 
-Placing n comments then costs O(n log n) on `main`, not O(n). The output is
-to be byte for byte the same, held by `main`'s tests and by `gen-random.py
---diff-against` the stock CLI built from `main` before the port.
+It is `gren-format-lib` 5f3036b on `main`: the open path, 8c2088c applied to
+`main`, with its conflicts resolved
+against `main`'s effect-module code (`moduleWhereCloseRow`, which reads the
+declaration's children and now reads them through `openDirectChildren`).
+Then:
 
+- **`Formatter.Logical.Seq`, new.** A `Seq a` is an array of windows, each an
+  array with a start and an end, one after another, none empty. Taking the
+  front or the back of one narrows or drops windows and copies nothing, and so
+  does appending two. `push` adds a window of one element and joins the last
+  two windows while the one before the last is less than twice as long as the
+  last. A join grows every element's window by half at least, so an element is
+  copied O(log n) times, and there are O(log n) windows for `get` to walk.
+  `set` copies the one window it writes into.
+- **Both halves of an `Open` and of a `Split` are `Seq`s.** Moving the gap
+  forward by k pushes the k windows `takeFirst` gives. Moving it back is a
+  `takeFirst` of `before` and an append onto `after`, which copies nothing,
+  where §CM4 expected it to cost O(n). The repair's sides, the classifiers'
+  sides and `lpnReplaceChildrenGrownParts`'s parts are `Seq`s too, which on
+  Geng were arrays of arrays.
+- **An open node's summary** has its first child alone as its children, which
+  is empty exactly when its children are. On Geng it has the whole of
+  `before`, or of `after`.
+
+Three copies on `main` that Geng's runtime had made cheap came out of the
+profile, and are fixed the same way:
+
+- **`commentKeepsRowAtTypeArrow`** did an `Array.popLast` of everything before
+  the comment, for each comment. It takes the `Seq`.
+- **The top level's `rest`**, the declarations not yet reached, was resliced
+  with `Array.dropFirst` at each declaration that took a comment, copying
+  every declaration after it. It is a `Seq`, and so is what
+  `tryLeadingGluedAttach` searches, where `[ target ] ++ rest` copied it for
+  each block comment. `attachAt` shares the rest of it, where `Array.set`
+  copied it. This was all of `decls`' growth in placement.
+- **`pastSynthesizedExposing`**, which only `main` has, scanned every sibling
+  before the comment for each comment, being a value of `classifyCommentKind`'s
+  `let`. It is a function, asked only in a module header's branch.
+
+### CM8.2 · The output is the same
+
+- The library's 415 tests pass, and the `gren-format` CLI's 93 pass on it.
+- `gen-random.py -n 20000 --diff-against` the stock CLI built from `main` at
+  `a4b4f49` finds every module byte for byte the same. Its first run reported
+  11 findings on seeds 230 to 242. The CLI's own tests had rebuilt the app
+  under it, and the new build printed nothing for those seeds. All 13 seeds
+  re-run clean.
+- Over core 7.4.2's, `compiler-common` 3.0.0's, `node` 6.1.0's and
+  `gren-format-lib` 1.1.1's sources, 96 files and 51,113 lines,
+  `gren-format --diff -r` gives the same output under both CLIs.
+
+### CM8.3 · What it costs
+
+The CLI on node 22, `--show` (which formats twice), stock `gren` 0.6.6 and
+core 7.4.2. Placement is `lptAddComments`' time in a `--cpu-prof` profile.
+
+| shape | placement 4,000, before → after | placement 16,000, before → after | whole run 16,000, before → after |
+|---|---|---|---|
+| `body` | 0.23 → 0.13 s | 2.92 → 0.32 s | 7.69 → 5.07 s |
+| `lst` | 0.49 → 0.16 s | 24.4 → 0.58 s | 34.7 → 8.49 s |
+| `lstb` | 0.89 → 0.29 s | 30.5 → 1.03 s | 40.6 → 6.36 s |
+| `rec` | 0.93 → 0.18 s | 25.9 → 0.59 s | 41.5 → 10.3 s |
+| `let` | 0.34 → 0.14 s | 4.07 → 0.47 s | 38.0 → 31.4 s |
+| `decls` | 0.17 → 0.22 s | 3.08 → 0.66 s | 86.1 → 81.9 s |
+| `lstrec` | 0.13 → 0.18 s | 0.49 → 0.52 s | 20.5 → 20.6 s |
+
+Placement steps ×2.5 to ×3.6 from 4,000 to 16,000, where it stepped ×12 to
+×50 in every shape but `lstrec`. The real sources take 9.79–10.24 s, three
+runs, against 9.89–10.37 s before: the same.
+
+### CM8.4 · What is left: the parse
+
+The whole run is still quadratic, and now it is the parse: 72 of `decls`' 82 s
+and 27 of `let`'s 31 s. In `decls`, 66% of the parse is core 7.4.2's
+`String.Parser.Advanced.findSubString`, which for each line comment slices
+off the rest of the file (§SW34.1). It is fixed in core 7.5.0, which the stock
+CLI cannot take yet (`open-items.md`). Most of the rest is `compiler-common`
+3.0.0's loops, which push onto an `Array`. Robin opened compiler-common#40 for
+them from `docs/upstream/compiler-common-parser-loops-are-quadratic.md`'s
+reproduction, and `fbb5972` fixes them on `compiler-common`'s `main`, not yet
+released: 80,000 declarations parse in 1.6 s where they took 12.9 s, each
+doubling ×2. It leaves record patterns quadratic and slower than before,
+64,000 fields 19.7 s where 14.4 s, which the report now records as a note for
+#40. `fbb5972` needs core 7.5.0, so the stock CLI gets both fixes only once it
+runs on a core past 7.4.2. Not to be fixed in the library (Gilbert,
+2026-10-18), and registered.
