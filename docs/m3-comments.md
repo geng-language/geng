@@ -421,3 +421,47 @@ doubling ×2. It leaves record patterns quadratic and slower than before,
 #40. `fbb5972` needs core 7.5.0, so the stock CLI gets both fixes only once it
 runs on a core past 7.4.2. Not to be fixed in the library (Gilbert,
 2026-10-18), and registered.
+
+### CM8.5 · Why the stock CLI fails on core 7.5.0 and 7.6.0
+
+§SW34.2 found the stock CLI exiting 0 with no output on core 7.5.0, and
+failing 15 of its 93 tests on 7.6.0, and did not look for why. That keeps it
+on 7.4.2 and its quadratic `findSubString`. Built with `gren` 0.6.6 against
+`main` with this port, on node 22:
+
+- **On 7.5.0 it is core#174.** Even `--version` prints nothing. A probe at the
+  scheduler's guard for a binding already running, the guard `e7ac919`
+  removes in 7.6.0, fires once and the process ends there: a binding run a
+  second time stops the program, which is core#174, filed from here and fixed
+  in 7.6.0.
+- **On 7.6.0 it is a new core bug.** Any line comment that does not start at
+  offset 0 fails to parse: `-- c` above an import, below one, or above a
+  declaration. `d90f90d`, 7.5.0's fix for core#158, rewrote `findSubString`
+  to search with `String.unitFirstIndexOfFrom offset`, which answers an index
+  into the whole string, and then sets `newOffset = offset + idx`. So
+  `chompUntil`, `chompUntilEndOr` and `lineComment` stop as far past their
+  target as the offset they started at, and `compiler-common`'s whitespace
+  parser loses the line after every comment but one at the start of the file.
+  Changing that one expression to `newOffset = idx` in the CLI's compiled
+  JavaScript makes all 93 tests pass. It is reported as
+  `docs/upstream/core-chompuntil-counts-its-offset-twice.md`, with its
+  reproduction in `gren-bug-reports/2026-10-18-chompuntil-skips-ahead`, not
+  yet filed; the tracker had nothing for it. The fork never took `d90f90d`
+  (`upstream-seen.tsv`), since its parser counted code points already, so
+  Geng does not have the bug.
+
+Fixed, 7.6.0's `findSubString` is linear, since it searches from the offset
+and slices only to the match. The patched 7.6.0 CLI against the 7.4.2 one, at
+16,000 items, with the output the same:
+
+| shape | core 7.4.2 | core 7.6.0, `findSubString` fixed |
+|---|---:|---:|
+| `body` | 5.07 s | 1.36 s |
+| `lst` | 8.64 s | 4.71 s |
+| `let` | 31.6 s | 7.94 s |
+| `decls` | 82.3 s | 10.3 s |
+| `lstrec` | 20.5 s | 10.6 s |
+
+What is left is mostly `compiler-common` 3.0.0's loops (§CM8.4), whose fix
+needs core 7.5.0 or later, so a CLI on a fixed core could take both.
+

@@ -7828,7 +7828,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       reproduction), unreleased, and needing core 7.5.0, all but record
       patterns, which the report keeps as a note for #40. Not to be fixed
       in the library (Gilbert, 2026-10-18). Next step: the stock CLI on
-      core 7.6.0 (the item below), then a `compiler-common` release.
+      a core past 7.6.0 with `findSubString` fixed (the item below), which
+      takes the first away, then a `compiler-common` release.
 - [x] **The formatter's operator chain nests one `OpAndRhs` in the next**
       (§SW34.3): *done, D672–D674 (§SW36): the chain is flat, what read the
       nesting is given its value, the parser's left spines are walked in loops,
@@ -7895,8 +7896,17 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       (§SW35.2): it pins 7.4.2, whose `findSubString` makes line comments
       quadratic (§SW34.1). On 7.5.0 it exits 0 and prints nothing; on 7.6.0
       15 of its 93 tests fail, `--remove-unused-imports` keeping an unused
-      import with a comment above it. Next step: find which of 7.5.0's
-      changes it trips on, then a fix in the CLI or a report upstream.
+      import with a comment above it. *Located 2026-10-18 (`m3-comments.md`
+      §CM8.5): on 7.5.0 it is core#174, a binding run a second time
+      stopping the program, fixed in 7.6.0; on 7.6.0 it is a new core bug,
+      `findSubString` adding the parser's offset twice since `d90f90d`, so
+      every line comment after the first byte swallows what follows it.
+      With `newOffset = idx` patched in, the CLI on 7.6.0 passes its 93
+      tests, and 16,000 commented declarations format in 10.3 s where 7.4.2
+      takes 82.3. Reported as
+      `docs/upstream/core-chompuntil-counts-its-offset-twice.md`, not yet
+      filed.* Next step: a core release with that fix, then the CLI moves
+      to it.
 - [x] **Rebuilding a module that imports 1,024 modules takes the binary
       1.1 GB** (§SW30.2 item 13), against 231 MB from scratch and stock's
       356 MB at 4,096; at 4,096 it reaches the 4 GB cap. Cause not located.

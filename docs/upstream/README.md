@@ -81,8 +81,9 @@ corpus entry changes colour on its own.
 | `core-parser-loop-example-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-14); the fork's `many` and `Result.sequenceMap` are D720 (`m3-pushlast.md` §PL22) |
 | `compiler-common-indentation-fix-incomplete.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#14`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
 | `compiler-common-type-arguments-are-whole-types.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#32`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
+| `core-chompuntil-counts-its-offset-twice.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-18); a regression from `d90f90d`, the fix for core#158, which the fork did not take (`m3-comments.md` §CM8.5) |
 
-Sixty-six of the sixty-seven were found against **stock `gren` 0.6.6**, with
+Sixty-seven of the sixty-eight were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against
 the Erlang/OTP 27 this repository's devbox pins. Forty-seven have been filed,
 the latest core 7.5.0's fix for #136, which stops a program the second time it
@@ -96,7 +97,12 @@ parser's quadratic loops (2026-10-05, `m3-array.md` §AR13) were taken up
 before they were filed: Robin opened compiler-common#40 from the reproduction
 and fixed them on `main` (`fbb5972`, 2026-10-16), all but record patterns,
 whose loop is left quadratic and slower, a follow-up note waiting for review
-(2026-10-18, `m3-comments.md` §CM8.4). Three are waiting for review:
+(2026-10-18, `m3-comments.md` §CM8.4). One more came from finding why the
+stock `gren-format` CLI fails on core 7.6.0 (2026-10-18, §CM8.5): `d90f90d`,
+core 7.5.0's fix for core#158, adds the parser's offset twice in
+`findSubString`, so `chompUntil`, `chompUntilEndOr` and `lineComment` overshoot
+by where they start, and a parser built on `compiler-common` fails after its
+first line comment. It waits for review. Three are waiting for review:
 `Dict.keys` and `Dict.values` folding with
 `pushLast`, from the scaling sweep's library run (2026-10-06, `m3-sweep.md`
 §SW12), whose reproduction, moved to 7.5.0, stopped after one row and so found
