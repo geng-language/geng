@@ -8168,6 +8168,17 @@ survey, every open item read for what bears on native.
       that window overwrites the word with its own frames: 2 and 0 minors at
       16,000, 13 in each pass at 64,000. A 16 MB nursery makes 64,000 pile up
       too. D766 already bounds it to the one node.*
+- [ ] **A stale stack word still keeps what it pins, and all that object
+      reaches** (`m3-remset.md` §RS13, 2026-10-17). D766 stopped the remembered
+      lists from keeping dead copies behind a pin. A pinned object still lives,
+      and so does everything reachable from it, until a later call or a
+      collector frame happens to overwrite the dead stack slot. In
+      `comments` `line` that is one LPNode. In another program it could be a
+      large subtree, kept for as long as the frame below it runs, and how long
+      that is depends on where minors fall. Bounded, and a leak, not a crash.
+      Only clearing stale words (§RS9 option D) would end it, and nothing
+      measured asks for that. Fix if a program is found where a stale pin's
+      reachable graph is large.
 - [x] **Polymorphic recursion natively, D654** (D762, §CL3.1). *Built
       2026-10-17 as D763 (`m3-closeout.md` §CL12).*
 - [ ] **Specialize's written-out chain of tables types every inner node at
