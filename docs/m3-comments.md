@@ -1,7 +1,8 @@
 # M3 · Placing comments without copying (a survey, D769)
 
-Status: **a survey, 2026-10-17, D769, answered the same day (§CM6): build the
-open path (§CM4) on `gren-format-lib`'s `geng` branch alone.** The register
+Status: **built, 2026-10-17 (§CM7).** A survey the same day, D769, answered
+then (§CM6): build the open path (§CM4) on `gren-format-lib`'s `geng` branch
+alone. The register
 item is "Placing a comment copies its parent's children" (`open-items.md`,
 §SW34.3, §SW35.3), and Gilbert asked for the fix when he approved D766
 (`m3-remset.md` §RS11).
@@ -224,3 +225,82 @@ register records that (§CM6).
   copy. This differs from §SW35's fixes, which went to both branches, because
   stock core has neither `Builder.get` and `set` nor a slice `Array`. A
   register row records that `main` is still quadratic here.
+
+## CM7 · Built, 2026-10-17
+
+It was built as §CM4 describes. All of it is in `gren-format-lib`:
+
+- **`Formatter.Logical.Comments`.**
+  - `CommentState.target` is an `Open`, and so is every level below it.
+  - `insertCommentIntoLevel` reads its children through `kidsGet`.
+    - When the comment goes into the open child, it recurses into that child
+      and updates the node's bounds from the child's summary.
+    - Otherwise it closes that child. Then either `descendInto` moves the gap
+      to the owner and opens it, or the comment is inserted at this level.
+  - `insertAmongChildren` moves the gap to the insertion point (`moveGap`)
+    and answers the two halves. `repairTornGapRun` reads across the gap and
+    writes back only a role that changed.
+  - `classifyCommentKind` and `gapRunCrossesTogether` take each side as a
+    `Seq`.
+  - `lastIndexAtOrBefore` and `lastLinkMaxRow` read through a `get`.
+  - `tryLeadingGluedAttach` asks about the target through its direct
+    children and closes it only to glue a comment to it. `restoreState` is
+    gone, and `attachAt` does the rest.
+- **`Formatter.Logical.LogicalPrintingTree`.**
+  - `lpnReplaceChildrenGrownParts` is the bounds update over parts, and
+    `lpnReplaceChildrenGrown` is now a call to it.
+  - `lpnWithChildren` sets the children, once they are joined.
+
+### CM7.1 · The output is the same
+
+- The library's 391 tests pass.
+- `gen-random.py -n 20000 --diff-against` the CLI built from `63a4a89`
+  finds no `layout-drift`: every one of the 20,000 modules comes out byte for
+  byte as before.
+- It reports 15 `break-ignored` findings, a layout oracle's. For each, its
+  input, its shrunk input and its unbroken form were formatted by both CLIs
+  with `--show`, and the 45 outputs are the same. They are the old
+  formatter's findings, as §SW35.2's 18 were.
+- Over core's and the compiler's sources, the native driver lists the same 59
+  files as not formatted as the old one does.
+
+### CM7.2 · What it costs
+
+Native instructions, and native and node at 16,000 on a quiet machine (wall
+time, peak resident set). The 64,000 column was measured while the
+differential run used 12 CPUs, which moves wall time but not the
+instructions.
+
+| shape | 4,000 | 16,000 | 64,000 | native 16,000 | node 16,000 | before, native and node |
+|---|---:|---:|---:|---:|---:|---|
+| `body` | 0.39 G | 1.67 G | 7.25 G | 0.18 s, 57 MB | 0.73 s, 164 MB | 13.6 G; 1.05 s, 90 MB; 1.87 s |
+| `lst` | 1.17 G | 4.62 G | 18.4 G | 0.37 s, 84 MB | 1.68 s, 266 MB | 103 G; 8.56 s, 3.39 GB; 19.8 s |
+| `lstb` | 1.24 G | 4.81 G | 19.3 G | 0.39 s, 95 MB | 1.77 s, 253 MB | 103 G; 7.36 s, 167 MB |
+| `rec` | 1.81 G | 7.36 G | 29.6 G | 0.59 s, 132 MB | 2.55 s, 308 MB | 104 G; 9.52 s, 3.86 GB; 20.8 s |
+| `let` | 2.12 G | 8.42 G | 33.6 G | 0.67 s, 137 MB | 2.84 s, 343 MB | 39.9 G; 2.98 s, 220 MB; 8.62 s |
+| `decls` | 3.71 G | 14.9 G | 63.2 G | 1.17 s, 230 MB | 5.63 s, 764 MB | 15.5 G; 1.25 s, 237 MB |
+| `lstrec` | 2.96 G | 12.0 G | 47.7 G | 0.92 s, 187 MB | 3.80 s, 360 MB | 27.7 G; 2.08 s, 207 MB; 4.07 s |
+
+Every step is ×3.9 to ×4.3, which is linear. `decls` was already linear, and
+it does not move.
+
+§CM5's two counts come from a build that wrote a `Debug.log` line at each.
+That build was used for counting only and was never committed.
+
+- **Backward gap moves.** The shapes at 4,000 make 2 backward moves in
+  `body`, each copying nothing, and none anywhere else. Over the real sources
+  there are 206, which copy 438 children in all, 26 at most at once. They are
+  what §CM4 expected: the comment after a redirect into a body lands inside
+  that body.
+- **Repair writes.** None, in the shapes or in the real sources.
+
+Over the real sources the formatter takes 13.73–13.82 G instructions and
+2.18–2.25 s, three runs each, against 13.78–13.80 G and 2.18–2.24 s at
+`63a4a89`. That is the same.
+
+### CM7.3 · What is left
+
+- **`main` still copies (D770).** It is registered.
+- **The scaling gate.** Its two `comments` `line` rows on `fmt-native`,
+  `allocated` and `instructions`, are out of `harness/scaling/expected.tsv`,
+  since they no longer flag.

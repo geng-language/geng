@@ -7794,14 +7794,25 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Formatter.Logical.Comments`; and on node a stack overflow from about
       1,000 deep (`let` chains, nesting, comments) or 4,000 long (operator
       chains).
-- [ ] **Placing a comment copies its parent's children** (§SW34.3,
+- [x] **Placing a comment copies its parent's children** (§SW34.3,
       §SW35.3): *the bounds done, D670 and D671 (§SW35): updated from the
       child that changed, and the owner and insertion point found by
       bisection; 16,000 commented list items 18.4 s where they took 52.6.*
       What is left is the copy: each insertion appends and slices a children
       array that holds every item and every comment placed so far, 69% of
       `lst` at 16,000. Placing a container's comments in one pass would remove
-      it, and needs a design.
+      it, and needs a design. *Done 2026-10-17, D769 (`m3-comments.md` §CM7):
+      the path from the declaration down is held open, each level's children
+      split at a gap grown in place, so every comment shape is linear; 16,000
+      commented list items 4.6 G instructions natively where they took 103 G,
+      and 84 MB where they peaked at 3.39 GB, node 1.68 s where 19.8. The
+      output is byte for byte the old one's over 20,000 random modules.*
+- [ ] **On the library's `main`, placing a comment still copies its
+      parent's children** (`m3-comments.md` §CM4, D770): the open path needs
+      `Builder.get` and `set` and a slice `Array`, which stock core has not,
+      so it is on `geng` alone; stock Gren keeps §SW35's quadratic. A port
+      would join the halves differently, and is for whoever moves `main` to
+      a core that has them.
 - [x] **The formatter's operator chain nests one `OpAndRhs` in the next**
       (§SW34.3): *done, D672–D674 (§SW36): the chain is flat, what read the
       nesting is given its value, the parser's left spines are walked in loops,
@@ -8134,12 +8145,13 @@ survey, every open item read for what bears on native.
       §RS11): weak lists, top-level values as precise roots, the scan's
       young test; a corpus case bounding peak memory; the stress checks.
       *Built 2026-10-17 (§RS12).*
-- [ ] **The formatter places a comment by copying its parent's children,
+- [x] **The formatter places a comment by copying its parent's children,
       to be fixed** (Gilbert, 2026-10-17, §RS11): the runtime's fix leaves
       `comments` `line` quadratic in instructions; see "Placing a comment
       copies its parent's children" below. *Surveyed 2026-10-17, D769
       (`m3-comments.md`); Gilbert's answer: build the open path, on the
-      library's `geng` branch alone (D770).*
+      library's `geng` branch alone (D770). Built the same day (§CM7):
+      `comments` `line` linear, its two scaling flags gone.*
 - [x] **A top-level value computed young is pinned for the whole run
       natively** (`m3-remset.md` §RS2, 2026-10-17): `defineCaf`'s static
       slot is scanned conservatively by every minor, so the value is never
