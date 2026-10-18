@@ -1,0 +1,31 @@
+module Main exposing (main)
+
+{-| The wait that reaps a child nobody waits for is one the stall rule does not
+count (`m3-os.md` §OS24, D774): it can answer nothing `main` is waiting on.
+
+`main` starts `cat` on a pipe it never writes to or closes, so `cat` runs for
+as long as this program does, and then waits on a source nothing emits into.
+The stall is reported at once. Were the child's wait counted, the program would
+wait for `cat`, and `cat` for the program, until the harness's limit.
+
+-}
+
+import Console
+import Os.Process as Process exposing (Connection(..))
+import Source
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Process.initialize
+        |> Task.andThen
+            (\cp ->
+                Process.spawn cp "cat" [] (Process.defaultSpawnOptions External)
+                    |> Task.map (\_ -> "started")
+                    |> Task.onError (\_ -> Task.succeed "could not start")
+            )
+        |> Task.andThen (\started -> Console.write ("cat " ++ started ++ "\n"))
+        |> Task.andThen (\_ -> Source.new)
+        |> Task.andThen Source.next
+        |> Task.map (\_ -> {})

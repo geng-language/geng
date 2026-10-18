@@ -802,3 +802,19 @@ with 54 recorded diverges, the new case's two native runs among the passes;
 scaling with 92 expected flags and 0 failures. No golden moved: the new case
 is a `main` case with no Core pinned, and `source-emit-checked`'s change is
 its module comment.
+
+## CL17 · The `os` pair, D774 and D775, 2026-10-18
+
+§CL6's fifth item, built and written in `m3-os.md` §OS24. **D774**: a child
+is reaped when it exits, waited for or not, through a wait on its pidfd from
+the spawn that the stall rule does not count (`geng_io_quiet`), not §CL6's
+`SIGCHLD` handler, which would take a process-wide signal from a runtime that
+is also a library loaded into another program. **D775**: `Os.File.open` opens
+without blocking; a FIFO's handle is a pipe whose read waits for a writer
+first, and an open to write that finds no reader is made again on a timer,
+1 ms doubling to 64 ms, since nothing announces a reader. Held by
+`accept/os-process-reaped`, `os-fifo` and `os-stalled-beside-child`, each
+failing with its rule broken, and three more scenarios in
+`harness/c-runtime/loop.c`. `spawn`'s cost is unchanged (0.55 to 0.61 ms a
+child). Left: the whole-file calls on a FIFO, in the register.
+

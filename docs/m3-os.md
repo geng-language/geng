@@ -1313,3 +1313,92 @@ is now `/a/`. The ten gates other than `fmt-fuzz` (no syntax changed) pass,
 4,714 s, `beam` after a second run alone: under the full load its one failure
 was `interop/otp-state-machine`'s timer line, the flake already registered.
 No golden moved: `core-golden` does not pin `os`.
+
+## OS24 · A child nobody waits for, and a FIFO's `open` (D774, D775)
+
+The close-out's fifth item (`m3-closeout.md` §CL6, §CL3.1), built 2026-10-18.
+§OS20 left a child reaped only in `waitForExit`, and §OS19 left `Os.File.open`
+calling open(2) in place, which on a FIFO blocks until the other end comes.
+
+**A child nobody waits for.** With only `waitForExit` reaping, each child that
+is never waited for keeps its process-table entry and its pidfd until the
+program ends, and a program that starts children and forgets them runs out of
+descriptors. node reaps every child it started: libuv's `SIGCHLD` handler
+writes to a pipe its loop polls, and the loop calls `waitpid` on each child it
+knows.
+§CL6 leaned the same way, a `SIGCHLD` handler that walks the pidfds. Built
+instead is the register's own sketch, a wait on each child's pidfd from its
+spawn that the stall rule does not count, because the pidfd
+already says when the child exits, in the `poll` the scheduler already makes
+(D527), and a handler would add a process-wide signal disposition to a
+runtime that is also a library loaded into another program (`m3-embed.md`),
+whose own `SIGCHLD` handling it would replace.
+
+- **D774 · A child is reaped when it exits, waited for or not.** The spawn
+  leaves a wait on the child's pidfd that the stall rule does not count, a
+  *quiet* one (`geng_io_quiet`, in `geng.h` beside `geng_io_wait`). When it
+  fires the child is reaped, its code kept, its pidfd closed and every
+  `waitForExit` parked on it answered. `waitForExit` parks on the child, not
+  on the pidfd, and makes the wait count while anything is parked, so a
+  program waiting for a child has not stalled, and one waiting on nothing but
+  a forgotten child has. The pidfd is closed only at the reap, which also
+  cancels its one wait, so no wait is left on a number the program may be
+  given again. A child is reaped when the loop next polls,
+  which is when every process is waiting: a chain that starts children
+  without ever waiting reaps none of them until it waits, as node reaps none
+  until its loop turns.
+
+The quiet wait costs a `poll` entry a running child and a small object each.
+`bench/os-survey/spawn.py`'s thousand `spawn`s and `waitForExit`s of
+`/bin/true`, best of five: 0.61 ms a child at a 10 MiB heap and 0.55 at
+1 GiB, and `run` 0.61 and 0.59, where §OS20 measured 0.58 to 0.60.
+
+**A FIFO's `open`.** open(2) on a FIFO waits for the other end: to read, for a
+writer, and to write, for a reader. Made non-blocking it does not wait, and
+each side is wrong in its own way, which a C probe on this kernel showed:
+
+| non-blocking | what Linux answers |
+|---|---|
+| open to read, no writer yet | a descriptor; `poll` reports nothing, and read(2) answers 0, the end |
+| once a writer has written | `POLLIN`, and the bytes |
+| once the writer has gone | `POLLHUP`, and 0 |
+| open to write, no reader | `ENXIO` |
+| open to write, a reader blocked in its own open(2) | a descriptor |
+
+- **D775 · `Os.File.open` opens without blocking, and a FIFO is a pipe.**
+  - Every descriptor `open` makes is `O_NONBLOCK`, which a regular file and a
+    block device ignore. A character device's read or write that would block
+    answers `EAGAIN` and waits in `poll`, as §OS20 taught every handle to.
+  - A FIFO's handle is a pipe's (`fstat` after the open says which): a write
+    once the reader has gone fails with `EPIPE`, `Other`, and does not end the
+    program, and a read waits for `POLLIN` or `POLLHUP` before it reads, as a
+    standard handle's does, since read(2) answers the end while no writer has
+    come. So an open to read answers at once and its first read waits for a
+    writer, where a blocking open waited and the read did not.
+  - An open to write that answers `ENXIO` on a FIFO is made again on a timer,
+    1 ms and doubling to 64 ms, until a reader has come. Nothing announces a
+    reader: `poll` has no event for it, and inotify's `IN_OPEN` comes only once
+    the reader's own open(2) has returned, which for a blocking reader is once
+    a writer has come, so waiting for it would wait forever. A blocking reader
+    is counted while it waits, so the next try succeeds. Cancelling the open
+    stops the timer. `ENXIO` on what is not a FIFO, a socket or a device with
+    nothing behind it, fails as before. The other way out, a worker thread
+    blocked in open(2), costs a thread and a cancel that has to open the other
+    end to free it, which other readers would see.
+
+**Cases**, each passing on `geng-c` and `geng-c-gc`, and each failing with
+the rule it holds broken:
+
+| case | holds | with the rule broken |
+|---|---|---|
+| `accept/os-process-reaped` | 400 children never waited for, 20 at a time with a 40 ms sleep between, under 64 open files; then no zombie among the program's children in `/proc`; a code kept by a child reaped before anyone asks, answered twice; two waits at once; a wait lost to a timer, then waited again | with §OS20's rows, every row `Other in spawn`: the descriptors ran out in the first |
+| `accept/os-fifo` | an open to read before any writer, its read losing a race to a 50 ms sleep, then reading `hi` and the end; an open to write waiting for a reader while a timer writes its line and only then starts `cat`; a write after the reader has gone | with §OS19's `open` the program hangs; with a FIFO's read not waiting first, `the read won with ` an empty piece; with a FIFO's handle not a pipe, signal 13 |
+| `accept/os-stalled-beside-child` | `main` waiting on a source nothing emits into while a `cat` it started runs on: the stall, at once, exit 1 | with the child's wait counted, the program waits until the harness's limit |
+
+`harness/c-runtime/loop.c` has three scenarios more, run by `native.py`: a
+quiet wait answered between two timers, one made quiet and counted again,
+which the loop must wait for, and one alone, which is the stall.
+
+**Not built.** `readFile`, `writeFile`, `appendFile` and `copy` still open
+and read in place, so one of them on a FIFO holds the scheduler as `open`
+did; they are whole-file calls for regular files, and the register keeps it.

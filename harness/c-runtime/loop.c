@@ -6,8 +6,9 @@
  * waits on pipes and timers through the runtime's own calls, as a row will,
  * and writes what it saw into `seen`; the program checks `seen` and the
  * arguments after `main` completes and prints `ok` and the scenario, or what
- * it saw instead and status 2. `stall` is the exception: the loop reports it,
- * and the harness checks the message and status 1. */
+ * it saw instead and status 2. `stall` and `quiet-stall` are the exceptions:
+ * the loop reports them, and the harness checks the message and status 1. A
+ * quiet wait (D774) is one the stall rule does not count. */
 
 #define _GNU_SOURCE
 
@@ -135,6 +136,33 @@ static void only_read(void *ignored, short revents) {
     finish();
 }
 
+/* quiet-answered: a quiet wait (D774) is polled like any other: a timer at
+ * 10 ms writes into its pipe, its `ready` runs, and a timer at 30 ms ends
+ * `main`, which the quiet wait could not have kept alive. */
+
+static int quiet_fds[2];
+
+static void quiet_write(void *ignored) {
+    (void) ignored;
+    note("t10");
+    if (write(quiet_fds[1], "q", 1) != 1) note("write failed");
+}
+
+static void quiet_read(void *ignored, short revents) {
+    (void) ignored;
+    char c = 0;
+    note((revents & POLLIN) && read(quiet_fds[0], &c, 1) == 1 && c == 'q' ? "in:q" : "in:wrong");
+}
+
+static void quiet_end(void *ignored) {
+    (void) ignored;
+    note("t30");
+    finish();
+}
+
+/* quiet-loud-again: a wait made quiet and then counted again, which another
+ * thread answers after 50 ms, as in io-only. The loop must wait for it. */
+
 static geng_cancel main_run(void *env, geng_wait *wait) {
     (void) env;
     main_wait = wait;
@@ -164,10 +192,27 @@ static geng_cancel main_run(void *env, geng_wait *wait) {
         pthread_t t;
         pthread_create(&t, NULL, only_writer, NULL);
         pthread_detach(t);
+    } else if (strcmp(scenario, "quiet-answered") == 0) {
+        if (!pipe_of(quiet_fds)) return (geng_cancel) {0};
+        geng_io_quiet(geng_io_wait(quiet_fds[0], POLLIN, quiet_read, NULL), 1);
+        geng_timer_start(10, quiet_write, NULL);
+        geng_timer_start(30, quiet_end, NULL);
+    } else if (strcmp(scenario, "quiet-loud-again") == 0) {
+        if (!pipe_of(only_fds)) return (geng_cancel) {0};
+        geng_io *io = geng_io_wait(only_fds[0], POLLIN, only_read, NULL);
+        geng_io_quiet(io, 1);
+        geng_io_quiet(io, 0);
+        pthread_t t;
+        pthread_create(&t, NULL, only_writer, NULL);
+        pthread_detach(t);
     } else if (strcmp(scenario, "stall") == 0) {
         int fds[2];
         if (!pipe_of(fds)) return (geng_cancel) {0};
         geng_io_cancel(geng_io_wait(fds[0], POLLIN, never, NULL));
+    } else if (strcmp(scenario, "quiet-stall") == 0) {
+        int fds[2];
+        if (!pipe_of(fds)) return (geng_cancel) {0};
+        geng_io_quiet(geng_io_wait(fds[0], POLLIN, never, NULL), 1);
     }
     return (geng_cancel) {0};
 }
@@ -180,6 +225,8 @@ static const struct {
     {"cancel-in-round", "a"},
     {"hangup", "hup"},
     {"io-only", "in:y"},
+    {"quiet-answered", "t10 in:q t30"},
+    {"quiet-loud-again", "in:y"},
 };
 
 static int entry(int argc, char **argv) {

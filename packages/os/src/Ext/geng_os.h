@@ -60,11 +60,16 @@ static inline char *geng_os_cpath(void *path) {
  * `standard` is 1 for the program's own standard input, output or error
  * (D546), whose descriptor is the parent's to set up and is left as it is:
  * a read waits for `POLLIN` before it reads, and closing one gives up the
- * handle without closing the descriptor. */
+ * handle without closing the descriptor. `fifo` is 1 for a FIFO `Os.File.open`
+ * found in the file system (D775), which is a pipe as well: its descriptor is
+ * non-blocking, and read(2) on it answers the end before any writer has come,
+ * so a read waits for `POLLIN` or `POLLHUP` first, as a standard handle's
+ * does. */
 typedef struct geng_os_handle {
     int fd;
     int pipe;
     int standard;
+    int fifo;
 } geng_os_handle;
 
 static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
@@ -72,6 +77,7 @@ static inline geng_os_handle *geng_os_handle_new(int fd, int pipe) {
     h->fd = fd;
     h->pipe = pipe;
     h->standard = 0;
+    h->fifo = 0;
     return h;
 }
 

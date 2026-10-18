@@ -6,6 +6,11 @@
  * (D530). A failure is the call's `errno` (`geng_os.h`); one about
  * the second of two paths has `GENG_OS_SECOND` added.
  *
+ * `open` makes every descriptor non-blocking, which a regular file ignores, so
+ * a FIFO or a device it opens waits in `poll` as a pipe does, and a FIFO
+ * opened to write while nothing reads it is opened again on a timer until
+ * something does, where open(2) would hold the scheduler (D775).
+ *
  * A handle is a `geng_os_handle`, which `Os.File.Handle` wraps as an
  * `Extern.Handle`. Closing it sets its descriptor to -1, so a handle used
  * after `close` fails with `EBADF` and never reaches a descriptor that a later
@@ -208,16 +213,83 @@ geng_cancel geng_os_file_realPath(void *path, geng_wait *wait) {
 /* `access` is `Os.File.Access`'s constructor: 0 to read, 1 to write, 2 both.
  * `creation` is `Os.File.Creation`'s, for writing: 0 the file must exist, 1
  * it is made if it does not, 2 it is made or emptied, 3 it must not exist. */
+
+/* The handle of a descriptor `open` was given: a FIFO's is a pipe's. */
+static geng_slot opened(int fd) {
+    struct stat st;
+    int fifo = fstat(fd, &st) == 0 && S_ISFIFO(st.st_mode);
+    geng_os_handle *h = geng_os_handle_new(fd, fifo);
+    h->fifo = fifo;
+    return geng_slot_P(h);
+}
+
+/* Whether open(2)'s `ENXIO` was a FIFO with nothing reading it, which it
+ * answers to a non-blocking open for writing; a socket's or a device's is a
+ * failure. */
+static int no_reader(const char *path) {
+    struct stat st;
+    return errno == ENXIO && stat(path, &st) == 0 && S_ISFIFO(st.st_mode);
+}
+
+/* An open for writing waiting for a FIFO's reader: tried again after `delay`
+ * ms, which doubles from 1 to `OPEN_DELAY_MOST`. Nothing tells the program
+ * that a reader has come: `poll` has no event for it, and inotify's `IN_OPEN`
+ * comes only once a reader's own open has returned, which for a blocking one
+ * is once a writer has come. A reader blocked in open(2) is counted as one,
+ * so the next try succeeds. Its header names its pointers, and `timer`,
+ * written after it is made, passes the write barrier (D565). */
+typedef struct opening {
+    char *path;
+    geng_wait *wait;
+    geng_timer *timer;
+    int flags;
+    int delay;
+} opening;
+
+#define OPEN_DELAY_MOST 64
+
+#define OPENING_HEADER                                                                                        \
+    (GENG_HEADER_WORDS(opening) | GENG_HEADER_POINTER(opening, path) | GENG_HEADER_POINTER(opening, wait) |    \
+     GENG_HEADER_POINTER(opening, timer))
+
+static void open_again(void *env);
+
+static void open_later(opening *o) {
+    o->timer = geng_timer_start(o->delay, open_again, o);
+    geng_write_barrier(o, &o->timer, o->timer);
+    if (o->delay < OPEN_DELAY_MOST) o->delay *= 2;
+}
+
+static void open_again(void *env) {
+    opening *o = env;
+    o->timer = NULL;
+    int fd = open_path(o->path, o->flags, 0666);
+    if (fd >= 0) geng_os_succeed(o->wait, opened(fd));
+    else if (no_reader(o->path)) open_later(o);
+    else geng_os_fail(o->wait, errno);
+}
+
+static geng_task *open_stop(void *env) {
+    opening *o = env;
+    if (o->timer != NULL) geng_timer_cancel(o->timer);
+    o->timer = NULL;
+    return NULL;
+}
+
 geng_cancel geng_os_file_open(void *path, int32_t access, int32_t creation, geng_wait *wait) {
     GENG_OS_CPATH(p, path, wait);
-    int flags = access == 0 ? O_RDONLY : access == 1 ? O_WRONLY : O_RDWR;
+    int flags = (access == 0 ? O_RDONLY : access == 1 ? O_WRONLY : O_RDWR) | O_NONBLOCK;
     if (access != 0) {
         static const int by_creation[] = {0, O_CREAT, O_CREAT | O_TRUNC, O_CREAT | O_EXCL};
         flags |= by_creation[creation & 3];
     }
     int fd = open_path(p, flags, 0666);
-    if (fd < 0) return geng_os_fail(wait, errno);
-    return geng_os_succeed(wait, geng_slot_P(geng_os_handle_new(fd, 0)));
+    if (fd >= 0) return geng_os_succeed(wait, opened(fd));
+    if (!no_reader(p)) return geng_os_fail(wait, errno);
+    opening *o = geng_alloc(sizeof *o, OPENING_HEADER);
+    *o = (opening) {.path = p, .wait = wait, .flags = flags, .delay = 1};
+    open_later(o);
+    return (geng_cancel) {open_stop, o};
 }
 
 /* A read or a write on a pipe that is waiting for the descriptor: what it
@@ -265,12 +337,13 @@ static void read_ready(void *env, short revents) {
 }
 
 /* The next piece, at most `CHUNK` bytes, and none at the end. A standard
- * handle's descriptor may block, so its read waits to be told there is
- * something first, and the rest of the program runs meanwhile. */
+ * handle's descriptor may block, and a FIFO's answers the end before a
+ * writer has come, so their read waits to be told there is something first,
+ * and the rest of the program runs meanwhile. */
 geng_cancel geng_os_file_read(void *handle, geng_wait *wait) {
     pending *p = geng_alloc(sizeof *p, PENDING_HEADER);
     *p = (pending) {.handle = handle, .wait = wait};
-    if (!p->handle->standard && try_read(p)) return (geng_cancel) {0};
+    if (!p->handle->standard && !p->handle->fifo && try_read(p)) return (geng_cancel) {0};
     pending_wait(p, POLLIN, read_ready);
     return (geng_cancel) {pending_stop, p};
 }

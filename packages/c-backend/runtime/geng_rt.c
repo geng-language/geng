@@ -12,8 +12,8 @@
  *   - **The event loop.** When the run queue is empty the loop waits in
  *     poll(2) on every descriptor a row waits on, until one is ready or the
  *     earliest timer on its heap is due, and hands on what happened (D527).
- *     When there is no timer and no descriptor either and `main` is still
- *     waiting, nothing can wake it: that is the stall, reported as JavaScript
+ *     When there is no timer and no descriptor either, but for quiet ones
+ *     (D774), and `main` is still waiting, nothing can wake it: that is the stall, reported as JavaScript
  *     reports it, and exit 1 (D263).
  *   - **Tail calls.** None are needed: `step` is a loop over a process's own
  *     stack, which is what makes a deep `andThen` chain cost no C stack.
@@ -981,18 +981,22 @@ static geng_timer *heap_pop(void) {
 
 /* A wait on a descriptor, as a timer is one on the clock: one-shot, answered
  * from the loop, and cancelled by marking it, since the loop drops a
- * cancelled one before it next polls. */
+ * cancelled one before it next polls. A quiet one is polled like the rest and
+ * not counted by the stall rule (D774). */
 struct geng_io {
     int fd;
     short events;
     void (*ready)(void *env, short revents);
     void *env;
     int cancelled;
+    int quiet;
 };
 
-/* The waits, and `io_poll`'s two arrays, each array's length its capacity. */
+/* The waits, how many of them are not quiet as of the last prune, and
+ * `io_poll`'s two arrays, each array's length its capacity. */
 static geng_array *ios;
 static int32_t io_count;
+static int32_t io_loud;
 static struct pollfd *polled;
 static geng_array *readied;
 static int32_t polled_capacity;
@@ -1005,6 +1009,7 @@ geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short reven
     io->ready = ready;
     io->env = env;
     io->cancelled = 0;
+    io->quiet = 0;
     if (ios == NULL || io_count == ios->length) {
         geng_array *grown = pointers_alloc(ios ? ios->length * 2 : 16);
         if (io_count) memcpy(GENG_ITEMS(grown), GENG_ITEMS(ios), (size_t) io_count * sizeof(void *));
@@ -1020,12 +1025,16 @@ void geng_io_cancel(geng_io *io) {
     io->ready = NULL;
 }
 
+void geng_io_quiet(geng_io *io, int quiet) { io->quiet = quiet; }
+
 static void io_prune(void) {
     int32_t kept = 0;
+    io_loud = 0;
     for (int32_t k = 0; k < io_count; k++)
         if (!IO(k)->cancelled) {
             SET_ITEM(ios, kept, IO(k));
             kept++;
+            if (!IO(k)->quiet) io_loud++;
         }
     for (int32_t k = kept; k < io_count; k++) IO(k) = NULL;
     io_count = kept;
@@ -1121,7 +1130,7 @@ int geng_run_main(int argc, char **argv, void *task) {
     while (!main_done) {
         while (heap_count > 0 && HEAP(0)->cancelled) heap_pop();
         io_prune();
-        if (heap_count == 0 && io_count == 0) {
+        if (heap_count == 0 && io_loud == 0) {
             fflush(stdout);
             fprintf(stderr, "main cannot complete: it is waiting for an event that nothing still running can deliver\n");
             return 1;

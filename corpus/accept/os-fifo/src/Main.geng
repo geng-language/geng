@@ -1,0 +1,168 @@
+module Main exposing (main)
+
+{-| `Os.File.open` on a FIFO (`m3-os.md` §OS24, D775). open(2) on one blocks
+until the other end is opened, and a call made in place would hold every task
+in the program while it did.
+
+  - An open to read answers before any writer has come: the writer, `sh`, is
+    started after it, and a 50 ms sleep raced against the first read wins. The
+    read then answers what `sh` wrote, and the next one the end.
+  - An open to write waits for a reader without holding the scheduler: a timer
+    beside it writes its line first, and only then starts the `cat` that reads
+    the FIFO, so the open cannot have finished before the timer fired.
+  - A write once the reader has gone fails with `Other`, as a write to a
+    child's pipe does, where `SIGPIPE` would end the program.
+
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import Os.Directory
+import Os.Error exposing (Error)
+import Os.File as File exposing (Access(..), Creation(..))
+import Os.Path as Path exposing (Path)
+import Os.Process as Process exposing (Connection(..))
+import Process as Sleep
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    File.initialize
+        |> Task.andThen
+            (\fs ->
+                Process.initialize
+                    |> Task.andThen
+                        (\cp ->
+                            Os.Directory.makeTemporary fs "geng-case-"
+                                |> Task.andThen (\dir -> rows fs cp dir |> Task.andThen (\_ -> Os.Directory.removeAll fs dir))
+                                |> Task.onError (\e -> Console.write ("could not set up: " ++ describe e ++ "\n"))
+                        )
+            )
+
+
+describe : Error -> String
+describe e =
+    Os.Error.kindToString e.kind ++ " in " ++ e.operation
+
+
+rows : File.Permission -> Process.Permission -> Path -> Task Error {}
+rows fs cp dir =
+    [ row "an open to read, before any writer" (toRead fs cp dir)
+    , row "an open to write, waiting for a reader" (toWrite fs cp dir)
+    , row "a write once the reader has gone" (readerGone fs cp dir)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Error String -> Task Error {}
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ describe e))
+        |> Task.andThen (\value -> Console.write (name ++ ": " ++ value ++ "\n"))
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+fifo : Process.Permission -> Path -> String -> Task Error Path
+fifo cp dir name =
+    let
+        path =
+            Path.append (Path.fromString name) dir
+    in
+    Process.run cp "mkfifo" [ Path.toString path ] Process.defaultRunOptions
+        |> Task.mapError (\_ -> { kind = Os.Error.Other, operation = "mkfifo", path = Just path, detail = "" })
+        |> Task.map (\_ -> path)
+
+
+spawnSh : Process.Permission -> String -> Task Error Process.Child
+spawnSh cp script =
+    Process.spawn cp "sh" [ "-c", script ] (Process.defaultSpawnOptions Ignored)
+
+
+toRead : File.Permission -> Process.Permission -> Path -> Task Error String
+toRead fs cp dir =
+    fifo cp dir "to-read"
+        |> Task.andThen
+            (\path ->
+                File.open fs ForRead path
+                    |> Task.andThen
+                        (\handle ->
+                            spawnSh cp ("sleep 0.3; printf hi > '" ++ Path.toString path ++ "'")
+                                |> Task.andThen
+                                    (\writer ->
+                                        Task.race
+                                            (File.read handle |> Task.map (\piece -> "the read won with " ++ text piece))
+                                            [ Sleep.sleep 50 |> Task.map (\_ -> "the timer won") ]
+                                            |> Task.andThen
+                                                (\first ->
+                                                    File.read handle
+                                                        |> Task.andThen
+                                                            (\piece ->
+                                                                File.read handle
+                                                                    |> Task.map
+                                                                        (\end ->
+                                                                            first
+                                                                                ++ ", then read "
+                                                                                ++ text piece
+                                                                                ++ (if Bytes.isEmpty end then ", then the end" else ", then more")
+                                                                        )
+                                                            )
+                                                )
+                                            |> Task.andThen (\answer -> Process.waitForExit writer |> Task.map (\_ -> answer))
+                                    )
+                                |> Task.andThen (\answer -> File.close handle |> Task.map (\_ -> "opened, " ++ answer))
+                        )
+            )
+
+
+toWrite : File.Permission -> Process.Permission -> Path -> Task Error String
+toWrite fs cp dir =
+    fifo cp dir "to-write"
+        |> Task.andThen
+            (\path ->
+                Task.concurrent
+                    [ File.open fs (ForWrite ExpectExisting) path
+                        |> Task.andThen
+                            (\handle ->
+                                Console.write "  the open answered\n"
+                                    |> Task.andThen (\_ -> File.write (Bytes.fromString "there") handle)
+                                    |> Task.andThen (\_ -> File.close handle)
+                                    |> Task.map (\_ -> "")
+                            )
+                    , Sleep.sleep 100
+                        |> Task.andThen (\_ -> Console.write "  the timer fired\n")
+                        |> Task.andThen (\_ -> Process.run cp "cat" [ Path.toString path ] Process.defaultRunOptions |> Task.mapError (\_ -> { kind = Os.Error.Other, operation = "cat", path = Nothing, detail = "" }))
+                        |> Task.map (\ran -> "cat read " ++ text ran.stdout)
+                    ]
+                    |> Task.map (String.join "")
+            )
+
+
+readerGone : File.Permission -> Process.Permission -> Path -> Task Error String
+readerGone fs cp dir =
+    fifo cp dir "reader-gone"
+        |> Task.andThen
+            (\path ->
+                spawnSh cp ("head -c 1 '" ++ Path.toString path ++ "' > /dev/null")
+                    |> Task.andThen
+                        (\reader ->
+                            File.open fs (ForWrite ExpectExisting) path
+                                |> Task.andThen
+                                    (\handle ->
+                                        File.write (Bytes.fromString "x") handle
+                                            |> Task.andThen (\_ -> Process.waitForExit reader)
+                                            |> Task.andThen
+                                                (\code ->
+                                                    File.write (Bytes.fromString "y") handle
+                                                        |> Task.map (\_ -> "the reader exited " ++ String.fromInt code ++ ", the write succeeded")
+                                                        |> Task.onError (\e -> Task.succeed ("the reader exited " ++ String.fromInt code ++ ", the write failed with " ++ describe e))
+                                                )
+                                            |> Task.andThen (\answer -> File.close handle |> Task.map (\_ -> answer))
+                                    )
+                        )
+            )

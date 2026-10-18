@@ -483,10 +483,13 @@ void geng_timer_cancel(geng_timer *timer);
  * `events` (`POLLIN`, `POLLOUT`) or has hung up or failed; `geng_io_cancel`
  * stops one that has not run. A row makes its descriptor non-blocking and
  * waits here on `EAGAIN`. While any wait is registered the program has not
- * stalled. */
+ * stalled, except a quiet one: `geng_io_quiet` makes a wait one the stall
+ * rule does not count, or counts it again, for a wait nothing in the program
+ * is waiting on yet, as `Os.Process`'s on a child's exit (D774). */
 typedef struct geng_io geng_io;
 geng_io *geng_io_wait(int fd, short events, void (*ready)(void *env, short revents), void *env);
 void geng_io_cancel(geng_io *io);
+void geng_io_quiet(geng_io *io, int quiet);
 
 /* The program's arguments, as `main` was handed them: `geng_argv()[0]` is
  * the program's name. */

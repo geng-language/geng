@@ -374,9 +374,11 @@ def prim_diff() -> str | None:
 
 
 LOOP = HERE / "c-runtime" / "loop.c"
-# Each scenario of `loop.c` and what it prints; `stall` is the loop's own
-# report, on standard error, and status 1.
-LOOP_SCENARIOS = ["order", "timer-beside-io", "cancel-in-round", "hangup", "io-only"]
+# Each scenario of `loop.c` and what it prints; `stall` and `quiet-stall` are
+# the loop's own report, on standard error, and status 1.
+LOOP_SCENARIOS = ["order", "timer-beside-io", "cancel-in-round", "hangup", "io-only", "quiet-answered",
+                  "quiet-loud-again"]
+LOOP_STALLS = ["stall", "quiet-stall"]
 STALL = "main cannot complete: it is waiting for an event that nothing still running can deliver\n"
 
 
@@ -392,12 +394,12 @@ def runtime_loop() -> str | None:
                  "-o", str(binary), str(LOOP), *[str(f) for f in run.C_RUNTIME_SOURCES], *run.c_boehm(), "-lm"], WORK, env)
         if cc.returncode != 0 or cc.stderr.strip():
             return f"{label} did not compile {LOOP.name} cleanly:\n" + indent(cc.stdout + cc.stderr)
-        for scenario in [*LOOP_SCENARIOS, "stall"]:
+        for scenario in [*LOOP_SCENARIOS, *LOOP_STALLS]:
             try:
                 ran = subprocess.run([str(binary), scenario], cwd=WORK, capture_output=True, text=True, timeout=10)
             except subprocess.TimeoutExpired:
                 return f"{label}: {scenario} did not end in 10 s"
-            want = (1, "", STALL) if scenario == "stall" else (0, f"ok {scenario}\n", "")
+            want = (1, "", STALL) if scenario in LOOP_STALLS else (0, f"ok {scenario}\n", "")
             if (ran.returncode, ran.stdout, ran.stderr) != want:
                 return f"{label}: {scenario} exited {ran.returncode}:\n" + indent(ran.stdout + ran.stderr)
     return None
@@ -547,7 +549,7 @@ def main() -> int:
             print("[ FAIL ] the scheduler's loop")
             print(indent(failure))
         else:
-            print(f"[  ok  ] the scheduler's loop, under all three: {', '.join(LOOP_SCENARIOS)}, stall")
+            print(f"[  ok  ] the scheduler's loop, under all three: {', '.join(LOOP_SCENARIOS)}, {', '.join(LOOP_STALLS)}")
     c_app = run.build_c_backend(run.TARGETS["geng-hs"], WORK / "c-backend")
     program_failures = 0
     for program in programs:

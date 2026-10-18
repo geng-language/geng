@@ -7106,7 +7106,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       natively, is what is left.*
       *Step 6 built as §OS21 (`bench/native-fmt`); `bench/native-self`'s
       driver moved onto `os` with it. §OS13 is done.*
-- [ ] **A child nobody waits for stays a zombie** (`m3-os.md` §OS20): `os`
+- [x] **A child nobody waits for stays a zombie** (`m3-os.md` §OS20): `os`
       reaps a child only in `waitForExit`, so one that is spawned and never
       waited for keeps its process-table entry and its pidfd until the
       program ends. node reaps every child on `SIGCHLD`. A long-running
@@ -7114,6 +7114,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       registered at spawn that reaps and keeps the code would fix it, but a
       registered wait is also what keeps the scheduler from reporting a
       stall, so it has to be one the stall rule does not count.
+      *Built 2026-10-18 as D774 (`m3-os.md` §OS24): that wait, a quiet one
+      (`geng_io_quiet`); `waitForExit` parks on the child and makes it
+      count. `accept/os-process-reaped` and `os-stalled-beside-child`.*
 - [x] **Handing bytes to a child** (§OS20, D536): `Os.Process` takes the
       program, its arguments and its variables as `String`s, so a `Raw`
       path (D533) cannot be passed as an argument without its repair.
@@ -7279,6 +7282,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *§OS20 builds half of it: `Os.File.read` and `write` wait in `poll` on
       `EAGAIN` for any handle. What is left is `open` making a FIFO's
       descriptor non-blocking.*
+      *§OS24 builds that, D775: `open` is non-blocking, a FIFO's handle is a
+      pipe whose read waits first, and an open to write retries on a timer
+      until a reader comes (`accept/os-fifo`). What is left of the FIFO is
+      `readFile`, `writeFile`, `appendFile` and `copy`, which still open and
+      read in place; the rest of the item, a regular file's latency, stands.*
 - [ ] **A Geng walk of `/usr/include` on `os` is 1.6× C's** (`m3-os.md`
       §OS19): 85 ms against `fsops.c`'s 54, and 5.5× faster than node's
       `FileSystem` (470 ms). 78% of its samples are in the kernel, and it
@@ -8165,7 +8173,10 @@ survey, every open item read for what bears on native.
       queued reader or not; `source-emit-native-shape-crash` holds it.
       Below the shape a row's values are trusted, D773, written into
       `ffi.md` F3 and native's release notes (M7).*
-- [ ] **`os`: a child nobody waits for, and a FIFO's `open`** (§CL3.1).
+- [x] **`os`: a child nobody waits for, and a FIFO's `open`** (§CL3.1).
+      *Built 2026-10-18, D774 and D775 (`m3-os.md` §OS24, §CL17): a quiet
+      wait on each child's pidfd reaps it; `open` is non-blocking, a FIFO's
+      read waits first and its open to write retries until a reader comes.*
 - [ ] **Where native is slower than node, explained** (D758, §CL3.3):
       `decode-string`, `SplitCount`, and native's number rows in `warts.md`
       §9; each fixed or decided with Gilbert.

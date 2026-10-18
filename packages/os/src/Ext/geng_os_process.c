@@ -9,6 +9,15 @@
  * with `posix_spawn` and its pidfd is `pidfd_open`'s, which is safe because
  * nothing else reaps it.
  *
+ * Every child is reaped when it exits, waited for or not, as node reaps every
+ * child (D774): the spawn leaves a quiet wait on its pidfd, which the stall
+ * rule does not count, so a child nobody waits for neither keeps its
+ * process-table entry and its pidfd nor keeps a program that waits on nothing
+ * else from being told it has stalled. Its code is kept, and `waitForExit`
+ * parks on the child and makes the wait count while it does. The pidfd is
+ * closed only at the reap, which is also where its one wait is cancelled, so
+ * no wait is ever left on a descriptor number the program may be given again.
+ *
  * The program is looked up as execvp(3) looks it up, before the spawn and in
  * the parent, in the `PATH` the options give the child, or else the
  * program's own. A working directory is opened before the spawn, so a failure
@@ -47,13 +56,35 @@ extern char **environ;
  * from `/dev/null` and the two outputs piped. */
 enum { INTEGRATED, EXTERNAL, IGNORED, CAPTURED };
 
-/* A child: its pidfd until it is reaped, and then its exit code, which is -1
- * when a signal ended it. */
+/* A parked `waitForExit`, in its child's list. */
+typedef struct exit_wait {
+    struct geng_os_child *child;
+    geng_wait *wait;
+    struct exit_wait *next;
+} exit_wait;
+
+#define EXIT_WAIT_HEADER                                                                                      \
+    (GENG_HEADER_WORDS(exit_wait) | GENG_HEADER_POINTER(exit_wait, child) | GENG_HEADER_POINTER(exit_wait, wait) | \
+     GENG_HEADER_POINTER(exit_wait, next))
+
+/* A child: its pidfd and the quiet wait on it until it is reaped, and then
+ * its exit code, which is -1 when a signal ended it; and the `waitForExit`s
+ * parked on it. Its header names its pointers, and each is written through
+ * the write barrier (D565). */
 typedef struct geng_os_child {
     int pidfd;
     int exited;
     int32_t code;
+    int32_t pad;
+    geng_io *watch;
+    exit_wait *waiters;
 } geng_os_child;
+
+#define CHILD_HEADER                                                                                          \
+    (GENG_HEADER_WORDS(geng_os_child) | GENG_HEADER_POINTER(geng_os_child, watch) |                          \
+     GENG_HEADER_POINTER(geng_os_child, waiters))
+
+static void watch(geng_os_child *child);
 
 /* ARRAYS OF BYTES */
 
@@ -259,8 +290,9 @@ geng_cancel geng_os_process_spawn(void *program, void *args, int32_t has_cwd, vo
     }
 
     if (*dir >= 0) close(*dir);
-    geng_os_child *child = geng_alloc_atomic(sizeof *child, GENG_HEADER_RAW(sizeof *child));
-    *child = (geng_os_child) {.pidfd = pidfd, .exited = 0, .code = 0};
+    geng_os_child *child = geng_alloc(sizeof *child, CHILD_HEADER);
+    *child = (geng_os_child) {.pidfd = pidfd};
+    watch(child);
     geng_array *answer = geng_array_alloc(piped ? 4 : 1, sizeof(void *), 0);
     void **items = geng_array_items(answer);
     items[0] = child;
@@ -283,10 +315,11 @@ failed:
 
 /* EXIT */
 
-/* Reap the child if it has exited: 1 when it has, with its code kept. A
- * child that `waitid` cannot find, which is how it is when the program was
- * started with `SIGCHLD` ignored and the kernel reaped it, has exited with
- * no code of its own. */
+/* Reap the child if it has exited: 1 when it has, with its code kept, its
+ * wait cancelled, its pidfd closed and every `waitForExit` parked on it
+ * answered. A child that `waitid` cannot find, which is how it is when the
+ * program was started with `SIGCHLD` ignored and the kernel reaped it, has
+ * exited with no code of its own. */
 static int reap(geng_os_child *child) {
     if (child->exited) return 1;
     siginfo_t info;
@@ -297,33 +330,45 @@ static int reap(geng_os_child *child) {
     if (r == 0 && info.si_pid == 0) return 0;
     child->exited = 1;
     child->code = r == 0 && info.si_code == CLD_EXITED ? info.si_status : -1;
+    if (child->watch != NULL) geng_io_cancel(child->watch);
+    child->watch = NULL;
     close(child->pidfd);
     child->pidfd = -1;
+    for (exit_wait *w = child->waiters; w != NULL; w = w->next) geng_succeed(w->wait, geng_slot_I4(child->code));
+    child->waiters = NULL;
     return 1;
 }
 
-typedef struct exit_wait {
-    geng_os_child *child;
-    geng_wait *wait;
-    geng_io *io;
-} exit_wait;
+static void exited(void *env, short revents) {
+    (void) revents;
+    geng_os_child *child = env;
+    child->watch = NULL;
+    if (!reap(child)) watch(child);
+}
+
+/* The wait on the child's pidfd, quiet unless a `waitForExit` is parked. */
+static void watch(geng_os_child *child) {
+    child->watch = geng_io_wait(child->pidfd, POLLIN, exited, child);
+    geng_write_barrier(child, &child->watch, child->watch);
+    geng_io_quiet(child->watch, child->waiters == NULL);
+}
 
 static geng_task *exit_stop(void *env) {
     exit_wait *w = env;
-    if (w->io != NULL) geng_io_cancel(w->io);
-    w->io = NULL;
-    return NULL;
-}
-
-static void exit_ready(void *env, short revents) {
-    (void) revents;
-    exit_wait *w = env;
-    w->io = NULL;
-    if (reap(w->child)) geng_succeed(w->wait, geng_slot_I4(w->child->code));
-    else {
-        w->io = geng_io_wait(w->child->pidfd, POLLIN, exit_ready, w);
-        geng_write_barrier(w, &w->io, w->io);
+    geng_os_child *child = w->child;
+    if (child->waiters == w) {
+        child->waiters = w->next;
+        geng_write_barrier(child, &child->waiters, w->next);
+    } else {
+        for (exit_wait *before = child->waiters; before != NULL; before = before->next)
+            if (before->next == w) {
+                before->next = w->next;
+                geng_write_barrier(before, &before->next, w->next);
+                break;
+            }
     }
+    if (child->waiters == NULL && child->watch != NULL) geng_io_quiet(child->watch, 1);
+    return NULL;
 }
 
 /* The child's exit code, once it has exited: at once when it has, and the
@@ -331,10 +376,11 @@ static void exit_ready(void *env, short revents) {
 geng_cancel geng_os_process_wait(void *handle, geng_wait *wait) {
     geng_os_child *child = handle;
     if (reap(child)) return geng_os_succeed(wait, geng_slot_I4(child->code));
-    exit_wait *w = geng_alloc(sizeof *w, GENG_HEADER_WORDS(exit_wait) | GENG_HEADER_POINTER(exit_wait, child) |
-                                             GENG_HEADER_POINTER(exit_wait, wait) | GENG_HEADER_POINTER(exit_wait, io));
-    *w = (exit_wait) {.child = child, .wait = wait};
-    w->io = geng_io_wait(child->pidfd, POLLIN, exit_ready, w);
+    exit_wait *w = geng_alloc(sizeof *w, EXIT_WAIT_HEADER);
+    *w = (exit_wait) {.child = child, .wait = wait, .next = child->waiters};
+    child->waiters = w;
+    geng_write_barrier(child, &child->waiters, w);
+    geng_io_quiet(child->watch, 0);
     return (geng_cancel) {exit_stop, w};
 }
 
