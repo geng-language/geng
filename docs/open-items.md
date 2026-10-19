@@ -6547,7 +6547,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       once before, in D634's run), and read `<<"slow done">>`. It takes the
       same minute, and its driver waits for "busy acquired" where it slept
       50 ms.*
-- [ ] **`interop/otp-state-machine`'s press-4 row fails under load.**
+- [x] **`interop/otp-state-machine`'s press-4 row fails under load.**
       "press 4 while open: …, answered after the lock closed" read `false`
       in D780's gate run, all thirteen beside each other, and passed with
       `beam` alone (`m3-closeout.md` §CL20.6). The driver reads `status` as
@@ -6557,6 +6557,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       locked and was answered in under 50 ms. The 2026-10-09 fix above left
       this row. The fix is an event, not a margin: open the door and press
       in one step the machine sees, or have the reply say it was postponed.
+      *Fixed 2026-10-19: the driver suspends the machine, sends 1, 2, 3, 4
+      and `status` as requests, and resumes it, so all five are in its
+      mailbox before it handles the 1. The 4 and the status then reach it
+      while the door is open, and no digit's 30 ms event timeout finds the
+      mailbox empty, the same race between the code's three calls, which had
+      not failed. `Waited` is timed from before the sends, so the 100 ms
+      timer only lengthens it. With 300 ms slept before each send, the
+      driver passes; with the suspension taken out it fails, the 3 answered
+      `locked`. `beam` passes alone, and beside 16 busy loops, one a
+      thread. The rows it prints are unchanged.*
 - [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
       family of optimisations natively and on JavaScript, never on the BEAM
       and never a complexity contract. The first case is a `Dict` threaded

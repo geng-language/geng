@@ -11,13 +11,24 @@ main() ->
     io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
     io:format("an update of the machine: ~0tp~n", [update(lock, geng_statem)]),
     io:format("and after it: ~0p~n", [gen_statem:call(lock, status)]),
-    io:format("press 1, 2, 3: ~0p~n", [[gen_statem:call(lock, {press, D}) || D <- [1, 2, 3]]]),
-    io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
 
     %% A press while the door is open waits until the state timeout locks it.
+    %% The code, the 4 and the status are sent while the machine is
+    %% suspended, so all five are in its mailbox before it handles the 1: the
+    %% event timeout each digit sets never finds the mailbox empty, the 4 and
+    %% the status reach the machine while the door is open, however loaded it
+    %% is, and the 4 is answered no sooner than the open state's 100 ms timer,
+    %% which `T0` comes before. Pressing 4 after a status call read `open`
+    %% lost the race under all the gates at once.
+    Lock = whereis(lock),
+    true = erlang:suspend_process(Lock),
     T0 = erlang:monotonic_time(millisecond),
-    Postponed = gen_statem:call(lock, {press, 4}),
+    Sent = [gen_statem:send_request(Lock, R) || R <- [{press, 1}, {press, 2}, {press, 3}, {press, 4}, status]],
+    true = erlang:resume_process(Lock),
+    [P1, P2, P3, Postponed, Status] = [element(2, {reply, _} = gen_statem:receive_response(R)) || R <- Sent],
     Waited = erlang:monotonic_time(millisecond) - T0,
+    io:format("press 1, 2, 3: ~0p~n", [[P1, P2, P3]]),
+    io:format("status: ~0p~n", [Status]),
     io:format("press 4 while open: ~0p, answered after the lock closed: ~0p~n", [Postponed, Waited >= 50]),
     io:format("status: ~0p~n", [gen_statem:call(lock, status)]),
 
