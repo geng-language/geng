@@ -34,8 +34,10 @@ modules does not compile", and only the variable prints the errors
 - **Pushes are the user's.** The sandbox has no ssh agent and `gh`'s PAT is 403
   on `gilramir/gren-compiler`, so `git push` does not work here. Commit, say
   what is unpushed, and leave it. `scripts/push.sh` is what the user runs to
-  push all of it — this repo, every vendored fork with commits on `geng`, and
-  `~/prj/gren-bug-reports` — so name it rather than listing `git push` commands.
+  push all of it — this repo and every vendored fork with commits on `geng` —
+  so name it rather than listing `git push` commands. `~/prj/gren-bug-reports`
+  is not in it: the user pushes that one by hand, so say when it has
+  unpushed commits.
   `scripts/push.sh --dry-run` does work here and is a way to check that a
   checkout with new work has a backup remote.
 - The commit message says what changed and why, in the style of the log already

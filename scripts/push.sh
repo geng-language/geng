@@ -2,8 +2,9 @@
 # Push every repository this project has commits in, for backup.
 #
 # The work is spread over several git repositories that are not submodules and
-# do not know about each other: this one, the vendored forks under `vendor/`,
-# and the standalone upstream reproductions. `scripts/vendor.sh` can rebuild a
+# do not know about each other: this one and the vendored forks under `vendor/`.
+# `~/prj/gren-bug-reports`, the standalone upstream reproductions, is pushed by
+# hand and is not listed here. `scripts/vendor.sh` can rebuild a
 # vendored checkout from its backup remote, but only if the backup has the
 # commits — until they are pushed, a `geng` branch exists on exactly one
 # machine. This script is how they get there.
@@ -27,10 +28,8 @@ backup_remote="gilramir"
 
 # Repositories outside this checkout that are part of the same work. They are
 # ordinary clones with an `origin` the user owns, so the branch they are on is
-# what gets pushed.
-siblings=(
-    "$HOME/prj/gren-bug-reports"
-)
+# what gets pushed. None at present.
+siblings=()
 
 dry_run=0
 do_siblings=1
