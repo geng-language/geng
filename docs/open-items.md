@@ -7729,6 +7729,21 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       ×11.9 on `nesting` `lambda` from 16, and ×9.2 on `if-chain` from
       1,000, while the same programs' front end and passes stay under ×6.
       Which of the native target's passes grows was not looked into.
+      *Located 2026-10-19 (`m3-closeout.md` §CL19.3): the `inline` pass,
+      ×8.3 with it and ×4.1 without on `if-chain`; part of it is `thinned`'s
+      `freeLocals` and whole comparison at every case (guarding them took
+      4.26 GB to 2.80 at 4,000, ×6.6); the rest not located. How to fix it
+      waits on Gilbert.*
+- [ ] **Natively, a local's C name is its path, so deep nesting writes
+      quadratic C** (`m3-closeout.md` §CL19.3, 2026-10-19): `Low` names a
+      local or a switch's scrutinee by `ctx.path`, one character a step, and
+      the n-th `else if` is n levels down. `if-chain`'s `program.c` is 6.9 MB
+      at 1,000 and 99.3 MB at 4,000, names of 100 characters or more 96.2 MB
+      of it; clang takes 8.3 s of a 10.9 s build there. At 16,000 the
+      backend fails in `String.append`, past node's longest string, on a
+      program JavaScript builds. D652 took the nesting and indentation out
+      and left the names. Fix: a counter per function in place of the path.
+      How to fix it waits on Gilbert.
 - [x] **Both Geng backends are quadratic in a string literal's length**
       (§SW30.2 item 7): *done, D648 (§SW31).* `Print.utf8`'s `acc ++ encode …` natively (a
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per
@@ -7891,11 +7906,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       one is refused, but a module whose first declaration is indented parses,
       and `geng fmt` writes it at column 1, where the compiler refuses the
       module.
-- [ ] **Natively, the formatter's `custom-type` and `when` `nested` grow
+- [x] **Natively, the formatter's `custom-type` and `when` `nested` grow
       faster than linearly** (§SW38.3): slopes 1.41 and 1.54 to 64,000;
       `custom-type` 1.73 s at 16,000 and 12.3 s at 64,000, `when` `nested`
       2.28 s and 19.3 s. Node grows 4.5 and 4.3 times over the same range.
-      Not profiled.
+      Not profiled. *Re-measured 2026-10-19 (`m3-closeout.md` §CL19.1):
+      linear, ×4.1 in time; 4.42 s and 6.34 s at 64,000 against node's
+      19.07 and 31.41.*
 - [x] **`compiler-common`'s parser takes a block comment glued in front of an
       import, or of a definition under its signature** (§SW38.2): *done, D685
       (`m3-sweep.md` §SW39): an import starts at column 1 and a definition in
@@ -8263,7 +8280,12 @@ survey, every open item read for what bears on native.
       the wrong type natively. Reached only by a hand-written instance whose
       context recurses, which no shipped package writes and no user package
       may. Fix with user-defined classes, with a case that reaches it.
-- [ ] **The re-measures** of §CL3.3's last paragraph.
+- [x] **The re-measures** of §CL3.3's last paragraph. *Done 2026-10-19
+      (§CL19): the formatter's slopes are linear; the front end's memory on
+      `custom-type` and `derive-types` is linear and re-recorded; the native
+      build on `if-chain` and `nesting` `lambda` still grows, located in the
+      `inline` pass and in `Low`'s path names, and `if-chain` fails at
+      16,000. Both registered under M3.*
 - [ ] **The documents** (§CL3.5): `warts.md` §4, §5.2 and §6 for native,
       `state-of-geng.md` with M3 built, `docs/user/native.md`, the two
       ordering sentences in `Task`; and §CL4's items ticked.

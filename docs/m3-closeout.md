@@ -979,3 +979,98 @@ with 7 skipped. What moved, and why:
   flagged in two runs of three with the old `repeat` as well, and one run's
   count there was below the empty run's. The new `math-fns` probe's 33 series
   are sized.
+
+## CL19 · The re-measures, 2026-10-19
+
+§CL6's ninth item: §CL3.3's last paragraph named three measurements taken
+before the fixes that might have moved them. Each was run again at compiler
+`23fb3a6e`, this repository's `bb6d0d0d`, on an idle machine
+(`bench/sweep/results/2026-10-19-cl6-remeasure.tsv`,
+`2026-10-19-cl6-ifchain-native.tsv`,
+`bench/scaling/results/2026-10-19-cl6-compile.tsv`). Two are ticked. The third
+is worse than it was recorded: `if-chain` cannot be built natively at 16,000.
+
+### CL19.1 · The native formatter's slopes: linear
+
+§SW38.3 recorded `custom-type` at slope 1.41 and `when` `nested` at 1.54 to
+64,000, before D733–D735 and D741. Both are linear now, and native is four to
+five times ahead of node:
+
+| series | size | §SW38 native | now native | now node |
+|---|---|---|---|---|
+| `custom-type` | 16,000 | 1.73 s, 376 MB | 1.09 s, 364 MB | 4.63 s, 814 MB |
+| `custom-type` | 64,000 | 12.27 s, 1,089 MB | 4.42 s, 1,348 MB | 19.07 s, 1,409 MB |
+| `when` `nested` | 16,000 | 2.28 s, 370 MB | 1.53 s, 247 MB | 6.78 s, 849 MB |
+| `when` `nested` | 64,000 | 19.26 s, 1,534 MB | 6.34 s, 1,521 MB | 31.41 s, 2,008 MB |
+
+Both step ×4.1 in time. The sweep raises two memory flags. One is `growth-rss`
+on `when` `nested` natively, slope 1.34, because 16,000 now takes 247 MB where
+it took 370 and 64,000 takes the same as before. The other is
+`native-larger` on `custom-type` at 64,000, 1,337 MB net against node's
+1,337 MB, a few hundred kilobytes apart. Both are Boehm's heap growing in
+steps, and neither is a slope in the work.
+
+### CL19.2 · The front end's memory: linear, and about as recorded
+
+§SW41.8 recorded `custom-type` at 64,000 as 3.5 GB in the front end and 2.4
+GB in the passes, and `derive-types` at 16,000 as 2.6 GB, before D743–D749.
+Now, as peak RSS:
+
+| series | size | front | passes |
+|---|---|---|---|
+| `custom-type` | 16,000 | 4.51 s, 903 MB | 3.96 s, 609 MB |
+| `custom-type` | 64,000 | 17.21 s, 3,206 MB | 14.32 s, 2,260 MB |
+| `derive-types` | 4,000 | 4.76 s, 773 MB | 3.79 s, 552 MB |
+| `derive-types` | 16,000 | 19.11 s, 3,010 MB | 13.66 s, 1,591 MB |
+
+Every step is ×2.9 to ×3.9. D743–D749 moved `custom-type` little: 3.2 GB
+against §SW41.5's 3.4 in the front end, 2.26 against 2.3 in the passes.
+§SW41.8's 2.6 GB for `derive-types` does not name its stage. The front end
+now takes 3.0 GB and the passes 1.6. Linear, and re-recorded here.
+
+### CL19.3 · A native build on `if-chain` and `nesting` `lambda`: two causes
+
+§SG6 found the Haskell binary's bytes in a native `geng make` stepping ×9.2
+on `if-chain` from 1,000, and ×7.5 then ×11.9 on `nesting` `lambda` from 16,
+while the front end and the passes stepped under ×6. Measured again they
+step ×8.3, and ×7.05 then ×11.94. The binary is not the larger part of
+it. Each phase of a native build of `if-chain`, net of the size-2 build:
+
+| size | whole | binary | clang | Geng backend | `program.c` |
+|---|---|---|---|---|---|
+| 1,000 | 0.89 s | 0.11 s | 0.62 s | 0.16 s | 6.9 MB |
+| 4,000 | 10.93 s | 1.32 s | 8.26 s | 1.35 s | 99.3 MB |
+| 16,000 | fails after 34.9 s | | | `RangeError: Invalid string length` | |
+
+**The C's local names are the path from the function's root** (`Low`'s
+`ctx.path`, one character a step). An `else if` is a `Bool` case in the
+`False` branch of the one before it, so the n-th test's scrutinee is
+`geng_w_` and about 2n characters (`121212…`). D652 took out the nesting and
+the indentation, and the names were left. The file's lines grow ×3.6, and
+names of 100 characters or more are 6.0 of its 6.9 MB at 1,000 and 96.2 of
+99.3 MB at 4,000. clang's time and the backend's follow the bytes. At 16,000
+the file passes node's longest string, and the build fails in
+`String.append`. That is the compiler refusing a program it accepts on
+JavaScript, a 16,000-branch `if`. `nesting` `lambda`'s C, with `inline`
+off, steps ×1.5 and then ×4.7 at depths of 16, 64 and 256, which is the same
+shape, though its names were not counted.
+
+**The binary's growth is the `inline` pass.** The native target runs two
+passes the sweep's `passes` stage, built for JavaScript, does not: `mono`
+and `inline` (`Core.Pass.defaults`). With `GENG_CORE_PASSES` the native list less
+`inline`, `if-chain`'s bytes above size 2 step ×4.1 (0.151 to 0.616 GB). With
+it they step ×8.3 (0.259 to 2.146). On `nesting` `lambda`, `inline` adds
+2.112, 2.134 and 2.408 GB at 16, 64 and 256, against a flat 1.52 to 1.59
+without it. Part of it is `thinned`. At every case it takes `Refs.freeLocals`
+of each branch's body and then compares the thinned branches with the old
+ones whole (`alts' /= alts`), and both are the subtree's size at every level
+of a chain. Thinning only a pattern that binds a name, and comparing patterns,
+took `if-chain` at 4,000 from 4.26 to 2.80 GB and the step from ×8.3 to
+×6.6. The rest was not located. The experiment was taken back out, and
+nothing is changed.
+
+Both stay registered, with the cause found. Neither was §CL3's list, so how
+to fix them waits on Gilbert. The names want a short counter per function
+in place of the path. That is the larger change, since `Low`'s paths are
+also how two lowered copies stay apart. The pass wants its per-level walks
+cached or guarded.
