@@ -7861,6 +7861,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       linear; every scavenge scanning the whole stack is the likely cause. A
       256 MB young generation takes 16,000 from 17.5 to 15.0 s and is not
       taken. A lowering that does not recurse per level would end it.
+      *Measured 2026-10-19, D785 (`m3-closeout.md` §CL25): the stack it is,
+      about 55 ns a frame a scavenge; 4.04 s of 9.5 at 16,000 and 44.4 of
+      60.8 at 64,000. Lowering is the smaller part: 60% is `Protobuf.Decode`
+      reading the stage, a message a level. Only every pass from the decoder
+      to `Print` run as heap-held continuations ends it; a larger young
+      generation costs every build about 100 MB and is not taken. Left until
+      a program needs it.*
 - [x] **Both Geng backends are quadratic in a string literal's length**
       (§SW30.2 item 7): *done, D648 (§SW31).* `Print.utf8`'s `acc ++ encode …` natively (a
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per

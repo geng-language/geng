@@ -1684,3 +1684,100 @@ lines of its own, and passed once it was formatted. `beam` failed on
 "a source sent to a process on this node, which drops it, is freed", the
 timing row of §CL22.4, and passed alone with `fmt`. `wire`'s reports gain
 the case's nodes.
+
+## CL25 · node's collections over the backend's deep stack, D785, 2026-10-19
+
+The fifth of §CL20.5's leftovers, §CL20.3's second host: the C backend's
+worker collects for longer than it works on a deep program. This section
+measures it and decides to leave it registered; nothing is changed. Measured
+on node v22.23.2, the fork at `2e45b52d`, this repository at `53b20414`,
+every build a native `geng make` of the sweep's `if-chain` with the scaling
+gate's stub C compiler, under an 8 GB cap.
+
+### CL25.1 · What it costs
+
+After D784, with node's `--trace-gc`, split by isolate:
+
+| `if-chain` | worker's scavenges | worker's scavenging | whole build |
+|---|---|---|---|
+| 1,000 | 203 | 0.17 s | 2.4 s |
+| 4,000 | 268 | 0.52 s | 3.4 s |
+| 16,000 | 511 | 4.04 s | 9.5 s |
+| 64,000 | 1,606 | 44.4 s | 60.8 s |
+
+The main thread's collections are under 0.15 s at every size, and the
+worker's mark-compacts 0.60 s at 64,000. Each scavenge grows dearer as the
+program grows, 0.84 ms at 1,000 and 27.6 ms at 64,000, while what it frees
+stays about the same.
+
+### CL25.2 · The cause: the stack, measured
+
+`--trace-gc-nvp` at 16,000 puts 3.08 s of the worker's 3.76 s of scavenge
+pause in `scavenge.roots`, where V8 scans the stack, and 0.46 s in
+`scavenge.parallel`, the copying. §CL20.3 called the stack the likely cause;
+a worker of plain JavaScript, started with the backend's 1,024 MB stack, that
+recurses d deep and then allocates 40 million small objects at the bottom,
+measures it:
+
+| depth | 2,022 scavenges' roots |
+|---|---|
+| 10 | 0.06 s |
+| 16,000 | 1.77 s |
+| 64,000 | 6.83 s |
+| 256,000 | 26.9 s |
+
+About 55 ns a frame a scavenge, linear in the depth, whatever is allocated.
+A recursion d deep that allocates in proportion to d is d² on node, the shape
+`m3-scaling.md` §SG10.3 named for the native runtime's minor collections. It is
+any Geng program's on node, not the backend's alone; the backend is the one
+the sweep reaches.
+
+### CL25.3 · Where it is: reading the stage, not lowering
+
+A `--cpu-prof` of the worker at 16,000, each `(garbage collector)` sample
+given to the backend function sampled just before it:
+
+| running when the scavenge began | scavenging | running |
+|---|---|---|
+| `Protobuf.Decode`, `Protobuf.Wire` | 2.42 s | 1.00 s |
+| `Geng.Core.Wire`, `Link`, `Geng.C.Low`, `Print` | 1.60 s | 1.59 s |
+
+The register said a lowering that did not recurse a level would end it; the
+larger part is the decoder reading the stage the front end wrote, in C10's
+canonical mode. It recurses `readValue` into `diagnoseFields` once a message,
+and an `else if` is three messages, an `Expr` holding an `ECase` holding an
+`Alt`, allocating for every field it reads at that depth. The BEAM backend
+reads the stage the same way and was not measured.
+
+### CL25.4 · What would end it, and what would only shrink it
+
+Only work kept off the JavaScript stack ends the shape. A continuation on
+the heap is promoted once and not scanned again, where the stack is scanned
+whole at every scavenge. That is every pass from the decoder to `Print`
+written as continuations run by a trampoline: the decoder, a user-facing
+library, slower at every ordinary decode for it, and `Low` and `Print`'s
+9,000 lines. Ending only the decoder's share leaves the other 40%.
+
+A larger young generation makes the scavenges fewer and leaves the shape
+(peak RSS, three runs each):
+
+| | 10 lines | `if-chain` 16,000 | 64,000 |
+|---|---|---|---|
+| as it is | 2.2 s, 296 MB | 9.5 s, 660 MB | 60.8 s |
+| the worker's `maxYoungGenerationSizeMb` 48 | 2.3 s, 297 MB | 9.3 s, 655 MB | |
+| the same, 192 | 2.2 s, 393 MB | 6.9 s, 800 MB | |
+| the same, 768 | 2.2 s, 393 MB | 6.7 s, 1,210 MB | |
+| `--max-semi-space-size=256`, the whole process | 2.3 s, ~400 MB | 7.4 s, 1,240 MB | 22.4 s, scavenging 5.0 s |
+
+Every size that helps costs every native build about 100 MB, a program of 10
+lines among them. Giving the worker the larger young generation only when the
+stage is large would spare a small build, but the stage's bytes say nothing of
+how deep it nests.
+
+### CL25.5 · Decided
+
+**D785**: neither is taken, and the item stays registered with this section's
+measurement. At 1,000 deep the whole cost is 0.17 s; a flat 100 MB on every build for programs 16,000 deep
+and more is the wrong trade, and does not change the shape. What would change
+it is heap-held continuations through the backend, which waits for a program
+that needs it.
