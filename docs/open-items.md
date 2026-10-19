@@ -7807,13 +7807,18 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       neither saw the worker's heap grow ×6.7 a step, since a rope costs no
       instructions. Counting it needs the worker to report its own peak, or
       the build to be run at a fixed `--max-old-space-size` per size.
-- [ ] **clang crashes on a record nested 768 deep** (`m3-closeout.md`
+- [x] **clang crashes on a record nested 768 deep** (`m3-closeout.md`
       §CL20.5, 2026-10-19): `nesting` `record` builds natively at 512 and
       at 768 clang 21 overflows its parser's stack, `stack nearly exhausted`
       and signal 11, on one C expression as deep as the record. gcc compiles
       1,024 in 1.47 s and 4,096 in 4.87. JavaScript builds it. `array` at
       the same depth is not one expression and builds. Fix: `Low` binds an
       argument past some depth to a temporary, as it binds a `let`.
+      *Fixed 2026-10-19, D783 (`m3-closeout.md` §CL23): `Low`'s last pass
+      binds a value's child to a temporary where it reaches 64 levels of C,
+      so no expression is deeper; clang's limits are 600 field reads and
+      1,480 nested calls. 768 and 4,096 build with clang; the corpus's C is
+      unchanged; `corpus/accept/deep-record` holds it.*
 - [x] **Natively, a local's C name is its path, so deep nesting writes
       quadratic C** (`m3-closeout.md` §CL19.3, 2026-10-19): `Low` names a
       local or a switch's scrutinee by `ctx.path`, one character a step, and

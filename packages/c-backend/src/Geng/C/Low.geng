@@ -51,7 +51,9 @@ top-level binding's and its path, and a layout's is spelled from its key; so
 the lowering is a pure function of the tree, with no state threaded through
 it, and the same program always prints the same C. A path deeper than
 [`pathLimit`](#pathLimit) characters is spelled as its hash, so a name stays
-short however deep its node is (D780).
+short however deep its node is (D780). Nor is any C expression, however deep its
+Geng, deeper than [`depthLimit`](#depthLimit): a deeper child is bound to a
+temporary first (D783).
 
 **What it cannot lower it says, in the tree.** An `XCannot` stands where the
 node it could not lower stood, with the reason, and [`cannots`](#cannots)
@@ -1228,11 +1230,344 @@ lower how linked =
                 else
                     []
                )
-    , cafs = Array.mapAndKeepJust .caf lowered
+            |> Array.map shallowFun
+    , cafs = Array.mapAndKeepJust .caf lowered |> Array.map (\c -> { c | body = (shallow pathRoot c.body).expr })
     , groups = groups
     , entry = entry
     , defines = tags program.declared
     }
+
+
+-- DEPTH
+
+
+{-| The deepest C expression one node may print as, in levels of
+[`Geng.C.Print`](Geng-C-Print)'s `value`. clang 21 overflows its parser's stack
+on a chain of 600 field reads, `((struct r *) x)->f`, and on 1,480 calls
+nested in each other's arguments, while gcc takes 16,384 of either
+(`m3-closeout.md` §CL23); so a record 768 deep, which JavaScript builds, was a
+program clang crashed on. 64 is a tenth of the shallower one.
+-}
+depthLimit : Int
+depthLimit =
+    64
+
+
+{-| A function whose every C expression is at most `depthLimit` deep (D783).
+-}
+shallowFun : Fun -> Fun
+shallowFun f =
+    { f | body = (shallow pathRoot f.body).expr }
+
+
+{-| An expression whose every node prints at most `depthLimit` deep, and how
+deep it prints.
+
+A node `Print` writes as one C expression is as deep as its deepest child and
+one more, a child D506 takes into a temporary of its own counting one; a
+statement is one deep, since `Print` writes it into a temporary. Where a
+child of a value reaches the limit, the child is bound to a temporary first,
+as a `let` is, and the node reads the temporary; so a chain of any depth
+prints as `let`s each 64 levels deep. Every child before it that could print
+anything before itself is bound too, in order, since a child's calls run
+before its parent's and a log or a crash in two siblings would otherwise be
+seen in another order (D506). A temporary is named by the child's path from
+the function's root, as every other name `Low` gives is, and spelled
+`geng_d_`, which no other name starts with.
+
+The walk is bottom-up and once over the tree, so it is linear in it at any
+depth.
+-}
+shallow : Path -> Expr -> { expr : Expr, depth : Int }
+shallow path expr =
+    let
+        sub i e =
+            (shallow (step i path) e).expr
+
+        statement e =
+            { expr = e, depth = 1 }
+
+        -- `own` is whether D506 writes the child into a temporary, which
+        -- `Print.value` does for every call in an argument list.
+        node kids rebuild =
+            let
+                done =
+                    Array.indexedMap
+                        (\i k ->
+                            let
+                                r =
+                                    shallow (step i path) k.expr
+                            in
+                            { expr = r.expr
+                            , depth =
+                                if k.own && ownTemp r.expr then
+                                    1
+
+                                else
+                                    r.depth
+                            , path = step i path
+                            }
+                        )
+                        kids
+
+                deepest =
+                    Array.foldl (\d acc -> max d.depth acc) 0 done
+            in
+            if deepest < depthLimit then
+                { expr = rebuild (Array.map .expr done), depth = deepest + 1 }
+
+            else
+                let
+                    last =
+                        Array.indexedMap (\i d -> { i = i, deep = d.depth >= depthLimit }) done
+                            |> Array.foldl
+                                (\d acc ->
+                                    if d.deep then
+                                        d.i
+
+                                    else
+                                        acc
+                                )
+                                0
+
+                    bound =
+                        Array.indexedMap
+                            (\i d ->
+                                if i <= last && not (isLeaf d.expr) then
+                                    { expr = d.expr, name = Just ("geng_d_" ++ spellPath d.path) }
+
+                                else
+                                    { expr = d.expr, name = Nothing }
+                            )
+                            done
+
+                    read b =
+                        when b.name is
+                            Just name ->
+                                XVar { name = name, shape = shapeOfExpr b.expr }
+
+                            Nothing ->
+                                b.expr
+                in
+                { expr =
+                    Array.foldr
+                        (\b acc ->
+                            when b.name is
+                                Just name ->
+                                    XLet { name = name, shape = shapeOfExpr b.expr, value = b.expr, body = acc }
+
+                                Nothing ->
+                                    acc
+                        )
+                        (rebuild (Array.map read bound))
+                        bound
+                , depth = 1
+                }
+
+        own es =
+            Array.map (\e -> { expr = e, own = True }) es
+
+        one e =
+            [ { expr = e, own = False } ]
+
+        only es =
+            when Array.first es is
+                Just e ->
+                    e
+
+                Nothing ->
+                    XCannot { why = "a node lost its child", shape = shapeOfExpr expr }
+    in
+    when expr is
+        XAt a ->
+            let
+                r =
+                    shallow path a.body
+            in
+            { expr = XAt { a | body = r.expr }, depth = r.depth }
+
+        XCallTop c ->
+            node (own c.args) (\args -> XCallTop { c | args = args })
+
+        XCallExtern c ->
+            node (own c.args) (\args -> XCallExtern { c | args = args })
+
+        XSlot l ->
+            node (own [ l.value ]) (\es -> XSlot { l | value = only es })
+
+        XUnslot u ->
+            node (own [ u.slot ]) (\es -> XUnslot { u | slot = only es })
+
+        XPrim p ->
+            node (own p.args) (\args -> XPrim { p | args = args })
+
+        XDict d ->
+            node (own d.args) (\args -> XDict { d | args = args })
+
+        XApply ap ->
+            node (Array.pushFirst { expr = ap.fn, own = False } (own ap.args))
+                (\es -> XApply { ap | fn = only es, args = Array.dropFirst 1 es })
+
+        XClosure c ->
+            node (own c.captures) (\captures -> XClosure { fun = shallowFun c.fun, captures = captures })
+
+        XPap p ->
+            node (own p.args) (\args -> XPap { p | args = args })
+
+        XRecord r ->
+            node (own r.fields) (\fields -> XRecord { r | fields = fields })
+
+        XField f ->
+            node (one f.base) (\es -> XField { f | base = only es })
+
+        XData d ->
+            node (own d.args) (\args -> XData { d | args = args })
+
+        XTag t ->
+            node (one t.on) (\es -> XTag { on = only es })
+
+        XPayload p ->
+            node (one p.on) (\es -> XPayload { p | on = only es })
+
+        XArrayLength a ->
+            node (one a.on) (\es -> XArrayLength { on = only es })
+
+        XArrayItem a ->
+            node (one a.on) (\es -> XArrayItem { a | on = only es })
+
+        XLet l ->
+            statement (XLet { l | value = sub 0 l.value, body = sub 1 l.body })
+
+        XLetRec l ->
+            statement
+                (XLetRec
+                    { l
+                        | closures =
+                            Array.indexedMap
+                                (\i c -> { c | fun = shallowFun c.fun, captures = Array.indexedMap (\k e -> (shallow (step k (step i path)) e).expr) c.captures })
+                                l.closures
+                        , body = sub (Array.length l.closures) l.body
+                    }
+                )
+
+        XSwitch s ->
+            statement
+                (XSwitch
+                    { s
+                        | on = sub 0 s.on
+                        , arms = Array.indexedMap (\i arm -> { arm | body = sub (i + 2) arm.body }) s.arms
+                        , default = sub 1 s.default
+                    }
+                )
+
+        XStrCases s ->
+            statement
+                (XStrCases
+                    { s
+                        | on = sub 0 s.on
+                        , arms = Array.indexedMap (\i arm -> { arm | body = sub (i + 2) arm.body }) s.arms
+                        , default = sub 1 s.default
+                    }
+                )
+
+        XUpdate u ->
+            statement
+                (XUpdate
+                    { u
+                        | base = sub 0 u.base
+                        , fields = Array.indexedMap (\i f -> { f | value = sub (i + 1) f.value }) u.fields
+                    }
+                )
+
+        XArray a ->
+            statement (XArray { a | items = Array.indexedMap sub a.items })
+
+        XJoin j ->
+            statement
+                (XJoin
+                    { j
+                        | joins = Array.indexedMap (\i k -> { k | body = sub (i + 1) k.body }) j.joins
+                        , rest = sub 0 j.rest
+                    }
+                )
+
+        XJump j ->
+            statement (XJump { j | args = Array.indexedMap sub j.args })
+
+        XBounce b ->
+            statement (XBounce { b | args = Array.indexedMap sub b.args })
+
+        XCrash c ->
+            when c.crash is
+                Todo t ->
+                    statement (XCrash { c | crash = Todo { t | message = sub 0 t.message } })
+
+                Because _ ->
+                    statement expr
+
+        _ ->
+            statement expr
+
+
+{-| `Print.callId`: a node D506 writes into a temporary of its own when it is
+an argument. The two have to agree, or `shallow` counts a chain of calls
+`Print` writes one at a time as one deep expression, and binds what it need
+not.
+-}
+ownTemp : Expr -> Bool
+ownTemp expr =
+    when expr is
+        XAt a ->
+            ownTemp a.body
+
+        XCallTop _ ->
+            True
+
+        XCallExtern _ ->
+            True
+
+        XApply _ ->
+            True
+
+        XCaf _ ->
+            True
+
+        XPrim p ->
+            String.startsWith "debug_log" p.name
+
+        _ ->
+            False
+
+
+{-| A node that prints nothing before itself and does nothing when it is
+read, which `shallow` can leave where it is when it binds a later sibling.
+-}
+isLeaf : Expr -> Bool
+isLeaf expr =
+    when expr is
+        XAt a ->
+            isLeaf a.body
+
+        XLit _ ->
+            True
+
+        XVar _ ->
+            True
+
+        XCapture _ ->
+            True
+
+        XTopClosure _ ->
+            True
+
+        XStaticData _ ->
+            True
+
+        XAdapter _ ->
+            True
+
+        _ ->
+            False
 
 
 -- LIBRARIES
