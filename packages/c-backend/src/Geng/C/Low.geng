@@ -53,7 +53,9 @@ it, and the same program always prints the same C. A path deeper than
 [`pathLimit`](#pathLimit) characters is spelled as its hash, so a name stays
 short however deep its node is (D780). Nor is any C expression, however deep its
 Geng, deeper than [`depthLimit`](#depthLimit): a deeper child is bound to a
-temporary first (D783).
+temporary first (D783). Nor does any C function's tail hold many more than
+[`returnLimit`](#returnLimit) returns: past it, part of the tail is moved into
+a function of its own and tail-called (D784).
 
 **What it cannot lower it says, in the tree.** An `XCannot` stands where the
 node it could not lower stood, with the reason, and [`cannots`](#cannots)
@@ -1221,6 +1223,19 @@ lower how linked =
 
                             _ ->
                                 EntryNone ("the root " ++ Link.key q ++ " is not a value")
+
+        -- A CAF is not a function, but the lambdas it lifts are, and are cut
+        -- as any is (D784).
+        cafs =
+            Array.mapAndKeepJust .caf lowered
+                |> Array.map
+                    (\c ->
+                        let
+                            r =
+                                nonTailOf c.name pathRoot c.body
+                        in
+                        { caf = { c | body = r.expr }, helpers = r.helpers }
+                    )
     in
     { funs =
         bounce groups funs
@@ -1230,12 +1245,615 @@ lower how linked =
                 else
                     []
                )
+            |> splitFuns groups
+            |> (\split -> split ++ Array.mapAndFlatten .helpers cafs)
             |> Array.map shallowFun
-    , cafs = Array.mapAndKeepJust .caf lowered |> Array.map (\c -> { c | body = (shallow pathRoot c.body).expr })
+    , cafs = Array.map (\c -> c.caf) cafs |> Array.map (\c -> { c | body = (shallow pathRoot c.body).expr })
     , groups = groups
     , entry = entry
     , defines = tags program.declared
     }
+
+
+-- SIZE
+
+
+{-| The most returns one C function's tail holds before part of it is moved
+into a function of its own (D784). clang 21 is quadratic in a function's
+returns, which all meet in one block, and in the branches on one value: a
+chain of 16,000 `if (k == i) return …;` takes it 29 s, and as a `switch` 14 s,
+where gcc takes 0.46 (`m3-closeout.md` §CL24). Cut into functions of 64
+links, each calling the next, the 16,000 take 0.65 s and 64,000 2.7.
+-}
+returnLimit : Int
+returnLimit =
+    128
+
+
+{-| How many arms a `when` past `returnLimit` keeps in each switch, the rest
+going to the switch in its default.
+-}
+armChunk : Int
+armChunk =
+    64
+
+
+{-| Every function whose tail holds more than `returnLimit` returns, and every
+lambda it lifts, cut into functions that each hold at most about that many;
+the members of a trampolined group are left whole, since their tail positions
+are bounces, not returns (D784).
+
+A function's tail is walked bottom-up, counting the returns under each tail
+position. Where a position's count passes the limit, its largest children
+are moved, one at a time, into functions of their own, until it fits: each
+is named for its function and its path, `__o` between them, as a lifted
+lambda's are with `__l`, takes the locals and the captured variables it reads
+as parameters, and is called where it was, as the position's value, so in C
+`return helper(…);`. An `else if` chain of n is then n / 64 functions, each
+calling the next. A child is moved only when it jumps to no join outside
+itself and bounces nowhere, since neither crosses a C function; one that does
+is counted and left. A `when` on a scalar or a string of more than
+`returnLimit` arms is first written as switches of `armChunk` arms, each
+holding the next in its default, so that it can be cut the same way; its
+scrutinee is bound once, outside the first.
+
+Each node is visited once, and each moved child is walked once more for what
+it reads, after what it moved was taken out of it, so the pass is linear in
+the function.
+-}
+splitFuns : Array Group -> Array Fun -> Array Fun
+splitFuns groups funs =
+    let
+        members =
+            Set.fromArray (Array.mapAndFlatten (\g -> Array.map .fn g.members) groups)
+    in
+    Array.mapAndFlatten
+        (\f ->
+            if Set.member f.name members then
+                [ f ]
+
+            else
+                let
+                    s =
+                        splitFun f
+                in
+                Array.pushFirst s.fun s.helpers
+        )
+        funs
+
+
+splitFun : Fun -> { fun : Fun, helpers : Array Fun }
+splitFun f =
+    let
+        r =
+            tails f.name Nothing pathRoot f.body
+    in
+    { fun = { f | body = r.expr }, helpers = r.helpers }
+
+
+{-| A tail position: the expression with what was moved out of it, how many
+returns it holds, and the functions made from what was moved. -}
+tails : String -> Maybe Where -> Path -> Expr -> { expr : Expr, returns : Int, helpers : Array Fun }
+tails top here path expr =
+    when expr is
+        XAt a ->
+            let
+                r =
+                    tails top (Just { file = a.file, row = a.row }) path a.body
+            in
+            { r | expr = XAt { a | body = r.expr } }
+
+        XLet l ->
+            let
+                v =
+                    nonTailOf top (step 0 path) l.value
+
+                r =
+                    tails top here (step 1 path) l.body
+            in
+            { expr = XLet { l | value = v.expr, body = r.expr }, returns = r.returns, helpers = v.helpers ++ r.helpers }
+
+        XLetRec l ->
+            let
+                c =
+                    splitClosures top path l.closures
+
+                r =
+                    tails top here (step (Array.length l.closures) path) l.body
+            in
+            { expr = XLetRec { l | closures = c.closures, body = r.expr }, returns = r.returns, helpers = c.helpers ++ r.helpers }
+
+        XSwitch s ->
+            if Array.length s.arms > returnLimit && (freeOf expr).ok then
+                tails top here path (chunkArms s.id s.onShape s.on s.arms (\on arms default -> XSwitch { s | on = on, arms = arms, default = default }) (\i -> s.id ++ "_" ++ String.fromInt i) s.default)
+
+            else
+                branch top
+                    here
+                    path
+                    [ s.on ]
+                    (Array.pushFirst s.default (Array.map .body s.arms))
+                    (\ns ts -> XSwitch { s | on = firstOf expr ns, default = firstOf expr ts, arms = Array.map2 (\arm body -> { arm | body = body }) s.arms (Array.dropFirst 1 ts) })
+
+        XStrCases s ->
+            if Array.length s.arms > returnLimit && (freeOf expr).ok then
+                tails top here path (chunkArms s.id P s.on s.arms (\on arms default -> XStrCases { s | on = on, arms = arms, default = default }) (\i -> s.id ++ "_" ++ String.fromInt i) s.default)
+
+            else
+                branch top
+                    here
+                    path
+                    [ s.on ]
+                    (Array.pushFirst s.default (Array.map .body s.arms))
+                    (\ns ts -> XStrCases { s | on = firstOf expr ns, default = firstOf expr ts, arms = Array.map2 (\arm body -> { arm | body = body }) s.arms (Array.dropFirst 1 ts) })
+
+        XJoin j ->
+            branch top
+                here
+                path
+                []
+                (Array.pushFirst j.rest (Array.map .body j.joins))
+                (\_ ts -> XJoin { j | rest = firstOf expr ts, joins = Array.map2 (\k body -> { k | body = body }) j.joins (Array.dropFirst 1 ts) })
+
+        _ ->
+            let
+                r =
+                    nonTailOf top path expr
+            in
+            { expr = r.expr, returns = 1, helpers = r.helpers }
+
+
+{-| A node with children that are not tail positions, walked for the lambdas
+they lift, and children that are, counted; and the tail children moved out,
+largest first, while the node holds more than `returnLimit` returns. -}
+branch : String -> Maybe Where -> Path -> Array Expr -> Array Expr -> (Array Expr -> Array Expr -> Expr) -> { expr : Expr, returns : Int, helpers : Array Fun }
+branch top here path heads tail rebuild =
+    let
+        a =
+            Array.length heads
+
+        ns =
+            Array.indexedMap (\i e -> nonTailOf top (step i path) e) heads
+
+        ts =
+            Array.indexedMap
+                (\i e ->
+                    let
+                        p =
+                            step (a + i) path
+
+                        r =
+                            tails top here p e
+                    in
+                    { i = i, expr = r.expr, returns = r.returns, helpers = r.helpers, path = p }
+                )
+                tail
+
+        total =
+            Array.foldl (\t acc -> acc + t.returns) 0 ts
+
+        moved =
+            Array.sortBy (\t -> 0 - t.returns) ts
+                |> Array.foldl
+                    (\t acc ->
+                        if acc.total <= returnLimit || t.returns <= 1 then
+                            acc
+
+                        else
+                            when outline top here t.path t.expr is
+                                Just o ->
+                                    { total = acc.total - t.returns + 1
+                                    , exprs = Array.set t.i o.call acc.exprs
+                                    , helpers = Array.pushLast o.helper acc.helpers
+                                    }
+
+                                Nothing ->
+                                    acc
+                    )
+                    { total = total, exprs = Array.map .expr ts, helpers = [] }
+    in
+    { expr = rebuild (Array.map .expr ns) moved.exprs
+    , returns = moved.total
+    , helpers = Array.mapAndFlatten .helpers ns ++ Array.mapAndFlatten .helpers ts ++ moved.helpers
+    }
+
+
+{-| A `when` of many arms as switches of `armChunk`, each holding the next in
+its default; the scrutinee bound once when it is not a variable already. -}
+chunkArms : String -> Shape -> Expr -> Array Arm -> (Expr -> Array Arm -> Expr -> Expr) -> (Int -> String) -> Expr -> Expr
+chunkArms id shape on arms make chunkId default =
+    let
+        bound =
+            when on is
+                XVar _ ->
+                    { read = on, wrap = identity }
+
+                _ ->
+                    let
+                        name =
+                            "geng_on_" ++ id
+                    in
+                    { read = XVar { name = name, shape = shape }
+                    , wrap = \body -> XLet { name = name, shape = shape, value = on, body = body }
+                    }
+
+        count =
+            (Array.length arms + armChunk - 1) // armChunk
+
+        nest =
+            Array.foldr
+                (\i acc ->
+                    let
+                        sw =
+                            make bound.read (Array.slice (i * armChunk) ((i + 1) * armChunk) arms) acc
+                    in
+                    if i == 0 then
+                        sw
+
+                    else
+                        renameSwitch (chunkId i) sw
+                )
+                default
+                (Array.range 0 (count - 1))
+    in
+    bound.wrap nest
+
+
+renameSwitch : String -> Expr -> Expr
+renameSwitch id expr =
+    when expr is
+        XSwitch s ->
+            XSwitch { s | id = id }
+
+        XStrCases s ->
+            XStrCases { s | id = id }
+
+        _ ->
+            expr
+
+
+{-| A tail child moved into a function of its own, and the call that stands
+where it was: `Nothing` when it jumps out of itself or bounces. -}
+outline : String -> Maybe Where -> Path -> Expr -> Maybe { call : Expr, helper : Fun }
+outline top here path expr =
+    let
+        free =
+            freeOf expr
+    in
+    if not free.ok then
+        Nothing
+
+    else
+        let
+            name =
+                top ++ "__o" ++ spellPath path
+
+            vars =
+                Dict.foldl (\n s acc -> Array.pushLast { name = n, shape = s } acc) [] free.vars
+
+            caps =
+                Dict.foldl (\n s acc -> Array.pushLast { name = n, shape = s } acc) [] free.captures
+
+            shape =
+                shapeOfExpr expr
+        in
+        Just
+            { call =
+                XCallTop
+                    { id = "o" ++ spellPath path
+                    , fn = name
+                    , args = Array.map (\v -> XVar v) vars ++ Array.map (\c -> XCapture c) caps
+                    , shape = shape
+                    }
+            , helper =
+                { name = name
+                , captures = []
+                , params = vars ++ Array.map (\c -> { c | name = capturedName c.name }) caps
+                , result = shape
+                , body = located here (uncapture expr)
+                }
+            }
+
+
+{-| A captured variable's name as a moved function's parameter: not its own,
+which a local of a lambda's body could share, since the two are named from
+different roots. -}
+capturedName : String -> String
+capturedName name =
+    "geng_c_" ++ name
+
+
+{-| What an expression reads that it does not bind: its locals, by C name and
+shape, and its captured variables; and whether it can stand in a function of
+its own, which it cannot when it jumps to a join it does not hold or bounces.
+A lifted lambda's body is its own function and is not walked; what it
+captures is.
+-}
+freeOf : Expr -> { vars : Dict String Shape, captures : Dict String Shape, ok : Bool }
+freeOf expr =
+    let
+        walk e acc =
+            when e is
+                XVar v ->
+                    { acc | uses = Dict.set v.name v.shape acc.uses }
+
+                XCapture c ->
+                    { acc | captures = Dict.set c.name c.shape acc.captures }
+
+                XLet l ->
+                    walk l.body (walk l.value { acc | bound = Set.set l.name acc.bound })
+
+                XLetRec l ->
+                    walk l.body
+                        (Array.foldl (\c acc2 -> Array.foldl walk acc2 c.captures)
+                            { acc | bound = Array.foldl (\c b -> Set.set c.name b) acc.bound l.closures }
+                            l.closures
+                        )
+
+                XClosure c ->
+                    Array.foldl walk acc c.captures
+
+                XJoin j ->
+                    Array.foldl walk
+                        { acc
+                            | labels = Array.foldl (\k b -> Set.set k.label b) acc.labels j.joins
+                            , bound = Array.foldl (\k b -> Array.foldl (\p b2 -> Set.set p.name b2) b k.params) acc.bound j.joins
+                        }
+                        (children e)
+
+                XJump j ->
+                    Array.foldl walk { acc | jumps = Set.set j.label acc.jumps } j.args
+
+                XBounce b ->
+                    Array.foldl walk { acc | bounces = True } b.args
+
+                _ ->
+                    Array.foldl walk acc (children e)
+
+        found =
+            walk expr { uses = Dict.empty, captures = Dict.empty, bound = Set.empty, labels = Set.empty, jumps = Set.empty, bounces = False }
+    in
+    { vars =
+        Dict.foldl
+            (\n s acc ->
+                if Set.member n found.bound then
+                    acc
+
+                else
+                    Dict.set n s acc
+            )
+            Dict.empty
+            found.uses
+    , captures = found.captures
+    , ok = not found.bounces && Set.isEmpty (Set.diff found.jumps found.labels)
+    }
+
+
+{-| An expression moved out of a lambda's body, reading its captured
+variables from its parameters. -}
+uncapture : Expr -> Expr
+uncapture expr =
+    when expr is
+        XCapture c ->
+            XVar { name = capturedName c.name, shape = c.shape }
+
+        XClosure c ->
+            XClosure { c | captures = Array.map uncapture c.captures }
+
+        XLetRec l ->
+            XLetRec { l | closures = Array.map (\c -> { c | captures = Array.map uncapture c.captures }) l.closures, body = uncapture l.body }
+
+        _ ->
+            mapChildren uncapture expr
+
+
+{-| A position that is not a tail, walked for the lambdas it lifts, whose
+bodies are functions of their own and are cut as any is. -}
+nonTailOf : String -> Path -> Expr -> { expr : Expr, helpers : Array Fun }
+nonTailOf top path expr =
+    when expr is
+        XClosure c ->
+            let
+                s =
+                    splitFun c.fun
+
+                caps =
+                    Array.indexedMap (\i e -> nonTailOf top (step i path) e) c.captures
+            in
+            { expr = XClosure { fun = s.fun, captures = Array.map .expr caps }, helpers = s.helpers ++ Array.mapAndFlatten .helpers caps }
+
+        XLetRec l ->
+            let
+                c =
+                    splitClosures top path l.closures
+
+                r =
+                    nonTailOf top (step (Array.length l.closures) path) l.body
+            in
+            { expr = XLetRec { l | closures = c.closures, body = r.expr }, helpers = c.helpers ++ r.helpers }
+
+        _ ->
+            let
+                kids =
+                    Array.indexedMap (\i e -> nonTailOf top (step i path) e) (children expr)
+            in
+            { expr = withChildren (Array.map .expr kids) expr, helpers = Array.mapAndFlatten .helpers kids }
+
+
+splitClosures : String -> Path -> Array { name : String, fun : Fun, captures : Array Expr } -> { closures : Array { name : String, fun : Fun, captures : Array Expr }, helpers : Array Fun }
+splitClosures top path cs =
+    let
+        done =
+            Array.indexedMap
+                (\i c ->
+                    let
+                        s =
+                            splitFun c.fun
+
+                        caps =
+                            Array.indexedMap (\k e -> nonTailOf top (step k (step i path)) e) c.captures
+                    in
+                    { closure = { c | fun = s.fun, captures = Array.map .expr caps }, helpers = s.helpers ++ Array.mapAndFlatten .helpers caps }
+                )
+                cs
+    in
+    { closures = Array.map .closure done, helpers = Array.mapAndFlatten .helpers done }
+
+
+{-| An expression with its children, in [`children`](#children)'s order,
+replaced. -}
+withChildren : Array Expr -> Expr -> Expr
+withChildren kids expr =
+    let
+        kid i =
+            Array.get i kids |> Maybe.withDefault (XCannot { why = "a node lost a child", shape = shapeOfExpr expr })
+
+        from i =
+            Array.dropFirst i kids
+    in
+    when expr is
+        XAt a ->
+            XAt { a | body = kid 0 }
+
+        XLet l ->
+            XLet { l | value = kid 0, body = kid 1 }
+
+        XLetRec l ->
+            let
+                placed =
+                    Array.foldl
+                        (\c acc ->
+                            let
+                                n =
+                                    Array.length c.captures
+                            in
+                            { at = acc.at + 1 + n
+                            , closures =
+                                Array.pushLast
+                                    { c
+                                        | fun = (\f -> { f | body = kid acc.at }) c.fun
+                                        , captures = Array.slice (acc.at + 1) (acc.at + 1 + n) kids
+                                    }
+                                    acc.closures
+                            }
+                        )
+                        { at = 0, closures = [] }
+                        l.closures
+            in
+            XLetRec { l | closures = placed.closures, body = kid placed.at }
+
+        XSwitch s ->
+            XSwitch { s | on = kid 0, default = kid (Array.length s.arms + 1), arms = Array.map2 (\arm body -> { arm | body = body }) s.arms (from 1) }
+
+        XStrCases s ->
+            XStrCases { s | on = kid 0, default = kid (Array.length s.arms + 1), arms = Array.map2 (\arm body -> { arm | body = body }) s.arms (from 1) }
+
+        XCallTop c ->
+            XCallTop { c | args = kids }
+
+        XCallExtern c ->
+            XCallExtern { c | args = kids }
+
+        XSlot l ->
+            XSlot { l | value = kid 0 }
+
+        XUnslot u ->
+            XUnslot { u | slot = kid 0 }
+
+        XPrim p ->
+            XPrim { p | args = kids }
+
+        XDict d ->
+            XDict { d | args = kids }
+
+        XApply a ->
+            XApply { a | fn = kid 0, args = from 1 }
+
+        XClosure c ->
+            XClosure { fun = (\f -> { f | body = kid 0 }) c.fun, captures = from 1 }
+
+        XPap p ->
+            XPap { p | args = kids }
+
+        XRecord r ->
+            XRecord { r | fields = kids }
+
+        XUpdate u ->
+            XUpdate { u | base = kid 0, fields = Array.map2 (\f v -> { f | value = v }) u.fields (from 1) }
+
+        XField f ->
+            XField { f | base = kid 0 }
+
+        XData d ->
+            XData { d | args = kids }
+
+        XTag _ ->
+            XTag { on = kid 0 }
+
+        XPayload p ->
+            XPayload { p | on = kid 0 }
+
+        XArray a ->
+            XArray { a | items = kids }
+
+        XArrayLength _ ->
+            XArrayLength { on = kid 0 }
+
+        XArrayItem a ->
+            XArrayItem { a | on = kid 0 }
+
+        XJoin j ->
+            XJoin { j | joins = Array.map2 (\k body -> { k | body = body }) j.joins kids, rest = kid (Array.length j.joins) }
+
+        XJump j ->
+            XJump { j | args = kids }
+
+        XBounce b ->
+            XBounce { b | args = kids }
+
+        XCrash c ->
+            when c.crash is
+                Todo t ->
+                    XCrash { c | crash = Todo { t | message = kid 0 } }
+
+                Because _ ->
+                    expr
+
+        _ ->
+            expr
+
+
+mapChildren : (Expr -> Expr) -> Expr -> Expr
+mapChildren f expr =
+    withChildren (Array.map f (children expr)) expr
+
+
+{-| A node's first child, from an array that has one. -}
+firstOf : Expr -> Array Expr -> Expr
+firstOf expr es =
+    Array.first es |> Maybe.withDefault (XCannot { why = "a node lost a child", shape = shapeOfExpr expr })
+
+
+{-| A Geng location, which `XAt` sets for what is under it. -}
+type alias Where =
+    { file : String
+    , row : Int
+    }
+
+
+{-| A moved child at the location it was under, which its new function would
+otherwise not be, so that its lines keep their `#line`s (D511). -}
+located : Maybe Where -> Expr -> Expr
+located here expr =
+    when { here = here, expr = expr } is
+        { expr = XAt _ } ->
+            expr
+
+        { here = Just w } ->
+            XAt { file = w.file, row = w.row, body = expr }
+
+        { here = Nothing } ->
+            expr
 
 
 -- DEPTH

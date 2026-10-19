@@ -1528,3 +1528,159 @@ and none failing. `core-golden` and `fmt` failed on the new case alone, one
 for its missing goldens and one on the formatter's stack; with its goldens
 recorded and the case listed in `fmt-known.txt`, both pass. `wire`'s
 reports gain the case's nodes.
+
+## CL24 · A long tail cut into functions, D784, 2026-10-19
+
+The fourth of §CL20.5's leftovers, §CL20.3's first host: clang 21 takes
+`if-chain` at 16,000 past the sweep's 120 s, where gcc takes 17.1 s.
+
+### CL24.1 · What it was
+
+Two of LLVM's costs, both quadratic in a function's tail, and neither in
+the C's size:
+
+- **InstCombine over branches on one value.** `computeKnownBitsFromContext`
+  and `foldICmpWithDominatingICmp` look, for each compare, at the compares
+  that dominate it on the same value, and in a chain of n tests on `k` that
+  is every earlier one. `-ftime-report` put 6.4 of 7.3 s there at 4,000
+  (§CL20.3).
+- **SimplifyCFG's one return block.** Every `return` meets in one block, and
+  `TryToSimplifyUncondBranchFromEmptyBlock` walks its predecessors for each
+  of the n returns it folds. It is LLVM issue #90419, open, where the
+  maintainers' advice is smaller functions.
+
+Neither of the C ways round that §CL20.3 named is one. Measured on plain C,
+one function `int pick(int k)` of n tests, `-O2`, clang 21:
+
+| C shape | 4,000 | 16,000 | 64,000 |
+|---|---|---|---|
+| `if (k == i) return …;` chain | 1.6–1.8 s | 25–33 s | |
+| `switch` of n `case`s | 0.7–0.8 s | 13–15.6 s | |
+| a binary search tree of tests | 1.41 s | 28.1 s | |
+| the chain, an empty `asm` barrier every 64 | 0.31 s | 3.82 s | 56.7 s |
+| the chain cut into `noinline` functions of 64, each calling the next | 0.16 s | 0.65 s | 2.72 s |
+| the same, functions of 256 | 0.23 s | 0.92 s | 3.86 s |
+
+A switch halves the constant and keeps the shape; a barrier ends the
+InstCombine cost and not the return block's; only smaller functions end
+both. gcc is linear on all of them (the barrier chain at 64,000, 7.09 s).
+
+### CL24.2 · What was done
+
+**D784**: `Low` ends with a second pass, `splitFuns`, before D783's, over
+every function and every lambda it lifts, CAFs' among them. It walks a
+function's tail bottom-up, counting the returns under each tail position,
+the arms of a `when`, the branches of an `if` and a join's body and rest.
+Where a position's count passes `returnLimit`, 128, its largest children are
+moved one at a time into functions of their own until it fits. Each is named
+for its function and its path, `top__o<path>`, as a lifted lambda is with
+`__l`; takes as parameters the locals it reads, sorted by name, and the
+captured variables it reads, as `geng_c_<name>`; and is called where it was,
+`return top__o…(…);`. Its body keeps the Geng location of the place it came
+from, so its `#line`s are the ones it had. An `else if` chain of n is then
+n / 64 functions, each calling the next: `if-chain` at 16,000 is 254.
+
+A child is moved only when it jumps to no join outside itself and bounces
+nowhere, since neither crosses a C function; one that does is counted and
+left. The members of a trampolined group are not walked, their tail
+positions being bounces. A `when` on a scalar or a `String` of more
+than `returnLimit` arms is first written as switches of `armChunk`, 64,
+arms, each holding the next in its default, so that it can be cut the same
+way; a scrutinee that is not a variable is bound once, outside the first.
+Each node is visited once and each moved child walked once more for what it
+reads, so the pass is linear in the function.
+
+What it costs at run time is a tail call per 64 links, not measured. No
+`noinline` and no `asm`: a helper is an ordinary function.
+
+| native build, clang | before, clang on `program.c` | D784 | D784, whole build |
+|---|---|---|---|
+| `if-chain` 1,000 | 1.99 s | 1.48 s | 5.1 s |
+| `if-chain` 4,000 | 9.54 s | 1.85 s | 6.4 s |
+| `if-chain` 16,000 | 137.4 s | 3.42 s | 13.9 s |
+| `if-chain` 64,000 | not built | 9.90 s | 81.2 s |
+| `when` on `Int`, 4,000 | 2.08 s | 1.45 s | 5.07 s |
+| `when` on `Int`, 16,000 | 14.3 s | 1.71 s | 5.90 s |
+| `when` on `Int`, 64,000 | 252.3 s | 2.85 s | 8.99 s |
+| `when` on `String`, 4,000 | 2.74 s | 1.94 s | 5.60 s |
+| `when` on `String`, 16,000 | clang crashes | 3.70 s | 7.90 s |
+| `when` on `String`, 64,000 | clang crashes | 11.2 s | 17.7 s |
+
+"Before" is the same fork with `returnLimit` set past every probe. A
+`when` on a `String` is printed as one `else if` chain, each `else` nesting
+the next, and at 16,000 arms clang's parser says `stack nearly exhausted`
+and dies with signal 11, D783's failure on statements; written as switches
+of 64 and cut, no chain is longer than 64. An `Int` `when` is a C `switch`,
+which never nested.
+
+The rest of a whole build is the backend and the front end, and at
+`if-chain` 64,000 most of it is §CL20.3's second host, node's collections
+over the backend's deep stack, still registered. Each program prints what
+it printed: `if-chain` 502500, 8010000, 128040000 and 2048160000.
+
+Of the 180 `geng-c` accept cases' `program.c`, saved before and after as in
+§CL23.2, two change: `derive-ord-many-ctors`, whose derived `compare` gains
+one helper, and `deep-else-if-chain`, whose `pick` is 57 helpers, its C
+without `#line`s 625,094 bytes to 630,666. A first build gave the helpers no
+Geng location and took that case's `#line`s from 18,723 to 3,165; each
+helper's body is now wrapped in the location of the place it was cut from,
+and the case has 18,837.
+
+`corpus/accept/long-tail-split` holds it on every target: `when`s of 300
+arms on an `Int`, on a `String` and on `k * 2`, each written as five
+switches and cut, and `else if` chains of 200 in a `let` lambda reading a
+captured variable and in a lambda a top-level value holds, each three
+helpers, the captured one's reading it through 200 uses of `geng_c_`
+parameters. It passes on all twelve targets. `k * 2` is not where the `geng_on_`
+binding is reached: Core had bound it to a variable already, and no program
+the corpus has reaches that path. The module's header, `results` and
+`sumOver` are written by hand, and the rest is generated by:
+
+```python
+def when(name, sig, on, arms):
+    out = [f"{name} : {sig}", f"{name} {on[0]} =", f"    when {on[1]} is"]
+    for label, value in arms:
+        out += [f"        {label} ->", f"            {value}", ""]
+    return out + ["        _ ->", "            -1", "", ""]
+
+def chain(indent, test, body, rest):
+    p = " " * indent
+    out = []
+    for i in range(200):
+        out += [p + ("if" if i == 0 else "else if") + f" {test(i)} then",
+                p + "    " + body(i), ""]
+    return out + [p + "else", p + "    " + rest]
+
+lines = when("onInt", "Int -> Int", ("k", "k"), [(k, k * 7 % 1009) for k in range(300)])
+lines += when("onString", "String -> Int", ("s", "s"), [(f'"s{k}"', k * 11 % 1013) for k in range(300)])
+lines += when("onTwice", "Int -> Int", ("k", "k * 2"), [(2 * k, k + 1) for k in range(300)])
+lines += ["captured : Int -> Int", "captured offset =", "    let", "        pick k ="]
+lines += chain(12, lambda i: f"k == {i}", lambda i: "offset" if i == 0 else f"offset + {3 * i}", "-1")
+lines += ["    in", "    sumOver 210 pick", "", "", "held : Array Int", "held =", "    Array.map", "        (\\k ->"]
+lines += chain(12, lambda i: f"k == {i}", lambda i: str(5 * i + 5), "0")
+lines += ["        )", "        (Array.range 0 209)"]
+```
+
+### CL24.3 · What it leaves
+
+Only a tail is cut. A `when` or an `if` chain whose value is used where it
+stands, an argument or a `let`'s value, ends in a jump to the code after it,
+and is left whole: `wh-string` at 16,000 with its `when` given to a lambda,
+`(\v -> v * 2 + k2 v) <| when k is …`, crashes clang's parser as it did
+before, and an `Int` `when` there keeps the switch's quadratic constant.
+Writing it as switches of 64 in place is not enough on its own, since each
+holds the next in its `else` and 64,000 arms would nest 1,000 blocks, past
+clang's default bracket depth of 256. Registered.
+
+### CL24.4 · Gates
+
+All thirteen beside each other: `run`'s 3,456 case-runs with the same 55
+diverges, `optimize`'s 621 with 4, suites 38 of 38, embed 137 of 144 with 7
+skipped, `native`'s 11 programs, `core-golden` 193 with the new case's
+goldens recorded, `cache` 193, `proto` 31, `resolve` 10, `wire`, and
+`scaling` 1,508 counts with the same 87 expected flags and none failing.
+`fmt` failed on `Low.geng` itself, a lambda the formatter lays out on
+lines of its own, and passed once it was formatted. `beam` failed on
+"a source sent to a process on this node, which drops it, is freed", the
+timing row of §CL22.4, and passed alone with `fmt`. `wire`'s reports gain
+the case's nodes.

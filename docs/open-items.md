@@ -7833,14 +7833,28 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       a counter, which would have threaded state through the whole lowering;
       a collision is a C error, the program's C making a shadowed name one.
       `program.c` 99.3 MB to 3.73 at 4,000; 16,000 builds.*
-- [ ] **clang is quadratic on a long chain of `if`s** (`m3-closeout.md`
+- [x] **clang is quadratic on a long chain of `if`s** (`m3-closeout.md`
       §CL20.3, 2026-10-19): a plain C chain of `if (k == i) return …;` takes
       clang 21 0.15, 1.42 and 23.2 s at 1,000, 4,000 and 16,000, and gcc 0.04,
       0.07 and 0.46; `InstCombinePass` is 6.4 of 7.3 s on `if-chain`'s C at
       4,000. A 16,000-branch `if` passes the sweep's 120 s natively with clang,
       17.1 s with gcc. LLVM's; its tracker not searched. Emitting a `switch`
       for a chain over one value is the backend's way round, if a program
-      needs it.
+      needs it. *Fixed 2026-10-19, D784 (§CL24): a `switch` was not the way
+      round, quadratic too at half the constant, and the return block's cost
+      is LLVM #90419, open, whose advice is smaller functions. `Low` moves a
+      tail past 128 returns into tail-called functions of about 64, and a
+      `when` past 128 arms into switches of 64 first; `if-chain` at 16,000
+      is 3.42 s of clang, 64,000 is 9.90.*
+- [ ] **A long `when` or `if` chain outside a tail is left whole natively**
+      (`m3-closeout.md` §CL24.3, 2026-10-19): D784 cuts only tail positions,
+      so a `when` on a `String` of 16,000 arms whose value is an argument
+      still crashes clang 21's parser (`stack nearly exhausted`, signal 11),
+      its `else if`s nesting one in the next, and an `Int` one there keeps a
+      switch's quadratic InstCombine. Switches of 64 in place would nest
+      n / 64 blocks, past clang's bracket depth of 256 at 16,384 arms; a
+      tree of chunks, or the `when` moved whole into a function returning
+      its value to a join, are the shapes to measure.
 - [ ] **The backend's deep recursion makes node's collections quadratic**
       (§CL20.3, 2026-10-19): the C backend's worker collects for 0.20, 0.50 and
       3.33 s on `if-chain` at 1,000, 4,000 and 16,000, the rest of its time
