@@ -1513,11 +1513,13 @@ readings =
             same$s0
             "indices of €é"
             \x ->
-              let
-                $n41 =
-                  prim str_end
-                    "€é"
-                $n42 =
+              app
+                Case.ints
+                let
+                  $n41 =
+                    prim str_end
+                      "€é"
+                in
                   let
                     $m11 =
                       prim i32_lt
@@ -1543,134 +1545,82 @@ readings =
                           prim tr_new
                             0i32
 
-              in
-                app
-                  String.join
-                  ","
-                  let
-                    $n43 =
-                      String.fromInt
-                  in
-                    let
-                      $n44 =
-                        prim arr_length
-                          $n42
-                    in
-                      let
-                        $n45 =
-                          app
-                            Array.mapHelp
-                            $n43
-                            $n42
-                            0i32
-                            $n44
-                            prim tr_new
-                              $n44
-                      in
-                        prim tr_to_array
-                          $n45
           app
             same$s0
             "first and last €"
             \x ->
-              let
-                $n49 =
-                  app
-                    Array.mapAndKeepJust
-                    Basics.identity
-                    array
-                      let
-                        $n46 =
-                          prim str_find
-                            x
-                            "€"
-                            0i32
-                      in
-                        let
-                          $m12 =
-                            prim i32_lt
-                              $n46
-                              0i32
-                        in
-                          case
-                            $m12
-                          of
-                            Basics.True#0 ->
-                              Maybe.Nothing#1
-                            Basics.False#1 ->
-                              Maybe.Just#0
-                                prim str_offset_to_index
-                                  x
-                                  $n46
-
-                      let
-                        $n47 =
-                          prim str_end
-                            x
-                        $n48 =
-                          prim str_find_last
-                            x
-                            "€"
-                            $n47
-                      in
-                        let
-                          $m13 =
-                            prim i32_lt
-                              $n48
-                              0i32
-                        in
-                          case
-                            $m13
-                          of
-                            Basics.True#0 ->
-                              Maybe.Nothing#1
-                            Basics.False#1 ->
-                              Maybe.Just#0
-                                prim str_offset_to_index
-                                  x
-                                  $n48
-
-              in
+              app
+                Case.ints
                 app
-                  String.join
-                  ","
-                  let
-                    $n50 =
-                      String.fromInt
-                  in
+                  Array.mapAndKeepJust
+                  Basics.identity
+                  array
                     let
-                      $n51 =
-                        prim arr_length
-                          $n49
+                      $n42 =
+                        prim str_find
+                          x
+                          "€"
+                          0i32
                     in
                       let
-                        $n52 =
-                          app
-                            Array.mapHelp
-                            $n50
-                            $n49
+                        $m12 =
+                          prim i32_lt
+                            $n42
                             0i32
-                            $n51
-                            prim tr_new
-                              $n51
                       in
-                        prim tr_to_array
-                          $n52
+                        case
+                          $m12
+                        of
+                          Basics.True#0 ->
+                            Maybe.Nothing#1
+                          Basics.False#1 ->
+                            Maybe.Just#0
+                              prim str_offset_to_index
+                                x
+                                $n42
+
+                    let
+                      $n43 =
+                        prim str_end
+                          x
+                      $n44 =
+                        prim str_find_last
+                          x
+                          "€"
+                          $n43
+                    in
+                      let
+                        $m13 =
+                          prim i32_lt
+                            $n44
+                            0i32
+                      in
+                        case
+                          $m13
+                        of
+                          Basics.True#0 ->
+                            Maybe.Nothing#1
+                          Basics.False#1 ->
+                            Maybe.Just#0
+                              prim str_offset_to_index
+                                x
+                                $n44
+
           let
-            $n57 =
+            $n49 =
               prim str_append
                 name
                 ", how many €é"
           in
             let
-              $n53 =
+              $n45 =
                 prim str_end
                   "€é"
-              $n54 =
+              $n46 =
                 let
                   $m14 =
                     prim i32_lt
-                      $n53
+                      $n45
                       1i32
                 in
                   case
@@ -1682,7 +1632,7 @@ readings =
                       app
                         String.indicesHelp
                         "€é"
-                        $n53
+                        $n45
                         s
                         String.Offset#0
                           0i32
@@ -1692,14 +1642,14 @@ readings =
                         prim tr_new
                           0i32
 
-              $n55 =
+              $n47 =
                 prim arr_length
-                  $n54
-              $n58 =
+                  $n46
+              $n50 =
                 let
                   $m15 =
                     prim i32_lt
-                      $n55
+                      $n47
                       0i32
                 in
                   case
@@ -1707,43 +1657,43 @@ readings =
                   of
                     Basics.True#0 ->
                       let
-                        $n56 =
+                        $n48 =
                           app
                             String.intDigits
-                            $n55
+                            $n47
                       in
                         prim str_append
                           "-"
-                          $n56
+                          $n48
                     Basics.False#1 ->
                       app
                         String.intDigits
                         prim i32_neg
-                          $n55
+                          $n47
 
             in
               record
                 .name =
-                  $n57
+                  $n49
                 .value =
-                  $n58
+                  $n50
           let
-            $n74 =
+            $n66 =
               prim str_append
                 name
                 ", contains, starts, ends"
           in
             let
-              $n59 =
+              $n51 =
                 prim str_find
                   s
                   "😀€éa"
                   0i32
-              $n60 =
+              $n52 =
                 let
                   $m16 =
                     prim i32_lt
-                      $n59
+                      $n51
                       0i32
                 in
                   case
@@ -1754,16 +1704,16 @@ readings =
                     Basics.False#1 ->
                       Basics.True#0
 
-              $n72 =
+              $n64 =
                 case
-                  $n60
+                  $n52
                 of
                   Basics.True#0 ->
                     "yes"
                   Basics.False#1 ->
                     "no"
 
-              $n61 =
+              $n53 =
                 app
                   String.startsWith
                   app
@@ -1772,37 +1722,37 @@ readings =
                     5i32
                     f
                   s
-              $n69 =
+              $n61 =
                 case
-                  $n61
+                  $n53
                 of
                   Basics.True#0 ->
                     "yes"
                   Basics.False#1 ->
                     "no"
 
-              $n62 =
+              $n54 =
                 app
                   String.slice
                   -5i32
                   prim str_length
                     f
                   f
-              $n63 =
+              $n55 =
                 prim str_end
                   s
-              $n64 =
+              $n56 =
                 prim str_end
-                  $n62
-              $n65 =
+                  $n54
+              $n57 =
                 prim i32_sub
-                  $n63
-                  $n64
-              $n67 =
+                  $n55
+                  $n56
+              $n59 =
                 let
                   $m17 =
                     prim i32_lt
-                      $n65
+                      $n57
                       0i32
                 in
                   case
@@ -1812,90 +1762,90 @@ readings =
                       Basics.False#1
                     Basics.False#1 ->
                       let
-                        $n66 =
+                        $n58 =
                           prim str_slice
                             s
-                            $n65
-                            $n63
+                            $n57
+                            $n55
                       in
                         prim str_eq
-                          $n66
-                          $n62
+                          $n58
+                          $n54
 
-              $n68 =
+              $n60 =
                 case
-                  $n67
+                  $n59
                 of
                   Basics.True#0 ->
                     "yes"
                   Basics.False#1 ->
                     "no"
 
-              $n70 =
+              $n62 =
                 prim str_append
                   " "
-                  $n68
-              $n71 =
+                  $n60
+              $n63 =
                 prim str_append
-                  $n69
-                  $n70
-              $n73 =
+                  $n61
+                  $n62
+              $n65 =
                 prim str_append
                   " "
-                  $n71
-              $n75 =
+                  $n63
+              $n67 =
                 prim str_append
-                  $n72
-                  $n73
+                  $n64
+                  $n65
             in
               record
                 .name =
-                  $n74
+                  $n66
                 .value =
-                  $n75
+                  $n67
           let
-            $n80 =
+            $n72 =
               prim str_append
                 name
                 ", the middle"
           in
             let
-              $n81 =
+              $n73 =
                 app
                   String.slice
                   let
-                    $n76 =
+                    $n68 =
                       app
                         String.count
                         s
-                    $n77 =
+                    $n69 =
                       prim i32_div
-                        $n76
+                        $n68
                         2i32
                   in
                     prim i32_sub
-                      $n77
+                      $n69
                       3i32
                   let
-                    $n78 =
+                    $n70 =
                       app
                         String.count
                         s
-                    $n79 =
+                    $n71 =
                       prim i32_div
-                        $n78
+                        $n70
                         2i32
                   in
                     prim i32_add
-                      $n79
+                      $n71
                       3i32
                   s
             in
               record
                 .name =
-                  $n80
+                  $n72
                 .value =
-                  $n81
+                  $n73
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -2134,24 +2084,24 @@ results =
                           $q103
                   in
                     let
-                      $n106 =
+                      $n103 =
                         app
                           Case.readings
                           "from the front"
                           front
                     in
                       let
-                        $n104 =
+                        $n101 =
                           app
                             Case.readings
                             "at both ends"
                             both
-                        $n102 =
+                        $n99 =
                           app
                             Case.readings
                             "from the front, then the back"
                             mixed
-                        $n103 =
+                        $n100 =
                           array
                             let
                               $n23 =
@@ -2602,7 +2552,7 @@ results =
                               $n61 =
                                 prim arr_length
                                   missing
-                              $n65 =
+                              $n62 =
                                 let
                                   $m12 =
                                     prim i32_eq
@@ -2616,108 +2566,86 @@ results =
                                       "yes"
                                     Basics.False#1 ->
                                       app
-                                        String.join
-                                        ","
-                                        let
-                                          $n62 =
-                                            String.fromInt
-                                        in
-                                          let
-                                            $n63 =
-                                              prim arr_length
-                                                missing
-                                          in
-                                            let
-                                              $n64 =
-                                                app
-                                                  Array.mapHelp
-                                                  $n62
-                                                  missing
-                                                  0i32
-                                                  $n63
-                                                  prim tr_new
-                                                    $n63
-                                            in
-                                              prim tr_to_array
-                                                $n64
+                                        Case.ints
+                                        missing
 
                             in
                               record
                                 .name =
                                   "keys built from the front, all found by a copy"
                                 .value =
-                                  $n65
+                                  $n62
                             let
-                              $n92 =
+                              $n89 =
                                 app
                                   String.join
                                   " "
                                   let
-                                    $n88 =
+                                    $n85 =
                                       app
                                         String.takeFirst
                                         4i32
                                   in
                                     let
-                                      $n83 =
+                                      $n80 =
                                         Case.keyed
-                                      $n84 =
+                                      $n81 =
                                         app
                                           Dict.foldl$q205
                                           prim tr_new
                                             0i32
-                                          $n83
-                                      $n85 =
+                                          $n80
+                                      $n82 =
                                         prim tr_to_array
-                                          $n84
-                                      $n86 =
+                                          $n81
+                                      $n83 =
                                         prim arr_length
-                                          $n85
-                                      $n87 =
+                                          $n82
+                                      $n84 =
                                         app
                                           Array.keepIfHelp
                                           \k ->
                                             let
-                                              $n66 =
+                                              $n63 =
                                                 Case.keyed
-                                              $n67 =
+                                              $n64 =
                                                 app
                                                   Dict.foldl$q205
                                                   prim tr_new
                                                     0i32
-                                                  $n66
-                                              $n68 =
+                                                  $n63
+                                              $n65 =
                                                 prim tr_to_array
-                                                  $n67
-                                              $n69 =
+                                                  $n64
+                                              $n66 =
                                                 prim arr_length
-                                                  $n68
-                                              $n70 =
+                                                  $n65
+                                              $n67 =
                                                 prim i32_lt
                                                   0i32
-                                                  $n69
-                                              $n71 =
+                                                  $n66
+                                              $n68 =
                                                 case
-                                                  $n70
+                                                  $n67
                                                 of
                                                   Basics.True#0 ->
                                                     Maybe.Just#0
                                                       prim arr_get
-                                                        $n68
+                                                        $n65
                                                         0i32
                                                   Basics.False#1 ->
                                                     Maybe.Nothing#1
 
-                                              $n73 =
+                                              $n70 =
                                                 case
-                                                  $n71
+                                                  $n68
                                                 of
                                                   (Maybe.Just#0 _) ->
                                                     case
-                                                      $n71
+                                                      $n68
                                                     of
-                                                      (Maybe.Just#0 $n72) ->
-                                                        $n72
+                                                      (Maybe.Just#0 $n69) ->
+                                                        $n69
 
                                                   Maybe.Nothing#1 ->
                                                     ""
@@ -2727,7 +2655,7 @@ results =
                                                 $m14 =
                                                   prim str_eq
                                                     k
-                                                    $n73
+                                                    $n70
                                               in
                                                 case
                                                   $m14
@@ -2736,29 +2664,29 @@ results =
                                                     Basics.True#0
                                                   Basics.False#1 ->
                                                     let
-                                                      $n74 =
+                                                      $n71 =
                                                         Case.keyed
-                                                      $n75 =
+                                                      $n72 =
                                                         app
                                                           Dict.foldl$q205
                                                           prim tr_new
                                                             0i32
-                                                          $n74
-                                                      $n76 =
+                                                          $n71
+                                                      $n73 =
                                                         prim tr_to_array
-                                                          $n75
-                                                      $n77 =
+                                                          $n72
+                                                      $n74 =
                                                         prim arr_length
-                                                          $n76
-                                                      $n78 =
+                                                          $n73
+                                                      $n75 =
                                                         prim i32_add
-                                                          $n77
+                                                          $n74
                                                           -1i32
-                                                      $n80 =
+                                                      $n77 =
                                                         let
                                                           $m13 =
                                                             prim i32_lt
-                                                              $n78
+                                                              $n75
                                                               0i32
                                                         in
                                                           case
@@ -2768,33 +2696,33 @@ results =
                                                               Maybe.Nothing#1
                                                             Basics.False#1 ->
                                                               let
-                                                                $n79 =
+                                                                $n76 =
                                                                   prim i32_lt
-                                                                    $n78
-                                                                    $n77
+                                                                    $n75
+                                                                    $n74
                                                               in
                                                                 case
-                                                                  $n79
+                                                                  $n76
                                                                 of
                                                                   Basics.True#0 ->
                                                                     Maybe.Just#0
                                                                       prim arr_get
-                                                                        $n76
-                                                                        $n78
+                                                                        $n73
+                                                                        $n75
                                                                   Basics.False#1 ->
                                                                     Maybe.Nothing#1
 
 
-                                                      $n82 =
+                                                      $n79 =
                                                         case
-                                                          $n80
+                                                          $n77
                                                         of
                                                           (Maybe.Just#0 _) ->
                                                             case
-                                                              $n80
+                                                              $n77
                                                             of
-                                                              (Maybe.Just#0 $n81) ->
-                                                                $n81
+                                                              (Maybe.Just#0 $n78) ->
+                                                                $n78
 
                                                           Maybe.Nothing#1 ->
                                                             ""
@@ -2802,47 +2730,47 @@ results =
                                                     in
                                                       prim str_eq
                                                         k
-                                                        $n82
+                                                        $n79
 
-                                          $n85
+                                          $n82
                                           0i32
-                                          $n86
+                                          $n83
                                           prim tr_new
-                                            $n86
-                                      $n89 =
+                                            $n83
+                                      $n86 =
                                         prim tr_to_array
-                                          $n87
+                                          $n84
                                     in
                                       let
-                                        $n90 =
+                                        $n87 =
                                           prim arr_length
-                                            $n89
+                                            $n86
                                       in
                                         let
-                                          $n91 =
+                                          $n88 =
                                             app
                                               Array.mapHelp
-                                              $n88
-                                              $n89
+                                              $n85
+                                              $n86
                                               0i32
-                                              $n90
+                                              $n87
                                               prim tr_new
-                                                $n90
+                                                $n87
                                         in
                                           prim tr_to_array
-                                            $n91
+                                            $n88
                             in
                               record
                                 .name =
                                   "keys built from the front, first and last"
                                 .value =
-                                  $n92
+                                  $n89
                             let
-                              $n94 =
+                              $n91 =
                                 app
                                   Maybe.$i$Eq$Maybe$eq$s66c50f39
                                   let
-                                    $n93 =
+                                    $n90 =
                                       prim str_append
                                         "0."
                                         digits
@@ -2850,7 +2778,7 @@ results =
                                     let
                                       $m16 =
                                         prim str_eq
-                                          $n93
+                                          $n90
                                           "NaN"
                                     in
                                       case
@@ -2866,7 +2794,7 @@ results =
                                             $m15 =
                                               app
                                                 String.isDecimal
-                                                $n93
+                                                $n90
                                           in
                                             case
                                               $m15
@@ -2874,16 +2802,16 @@ results =
                                               Basics.True#0 ->
                                                 Maybe.Just#0
                                                   prim f64_from_decimal
-                                                    $n93
+                                                    $n90
                                               Basics.False#1 ->
                                                 Maybe.Nothing#1
 
 
                                   Maybe.Just#0
                                     1.0e-81f64
-                              $n95 =
+                              $n92 =
                                 case
-                                  $n94
+                                  $n91
                                 of
                                   Basics.True#0 ->
                                     "yes"
@@ -2895,43 +2823,43 @@ results =
                                 .name =
                                   "a number built from the front"
                                 .value =
-                                  $n95
+                                  $n92
                             let
-                              $n96 =
+                              $n93 =
                                 String.fromInt
-                              $n97 =
+                              $n94 =
                                 app
                                   String.toInt
                                   prim str_append
                                     "-"
                                     zeros
-                              $n99 =
+                              $n96 =
                                 case
-                                  $n97
+                                  $n94
                                 of
                                   (Maybe.Just#0 _) ->
                                     case
-                                      $n97
+                                      $n94
                                     of
-                                      (Maybe.Just#0 $n98) ->
+                                      (Maybe.Just#0 $n95) ->
                                         Maybe.Just#0
                                           app
-                                            $n96
-                                            $n98
+                                            $n93
+                                            $n95
 
                                   Maybe.Nothing#1 ->
                                     Maybe.Nothing#1
 
-                              $n101 =
+                              $n98 =
                                 case
-                                  $n99
+                                  $n96
                                 of
                                   (Maybe.Just#0 _) ->
                                     case
-                                      $n99
+                                      $n96
                                     of
-                                      (Maybe.Just#0 $n100) ->
-                                        $n100
+                                      (Maybe.Just#0 $n97) ->
+                                        $n97
 
                                   Maybe.Nothing#1 ->
                                     "-"
@@ -2941,24 +2869,24 @@ results =
                                 .name =
                                   "an integer built from the front"
                                 .value =
-                                  $n101
+                                  $n98
                             record
                               .name =
                                 "the string itself"
                               .value =
                                 both
-                        $n105 =
+                        $n102 =
                           prim arr_append
+                            $n99
+                            $n100
+                        $n104 =
+                          prim arr_append
+                            $n101
                             $n102
-                            $n103
-                        $n107 =
-                          prim arr_append
-                            $n104
-                            $n105
                       in
                         prim arr_append
-                          $n106
-                          $n107
+                          $n103
+                          $n104
 
 tens : (Basics.Int -> String.String)
 tens =

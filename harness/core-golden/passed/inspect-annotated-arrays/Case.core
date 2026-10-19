@@ -6,11 +6,13 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Dict
-  4 Inspect
-  5 Set
-  6 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Dict
+  6 Inspect
+  7 Set
+  8 String
 
 data Case.Field
   | 0 Case.Varint Basics.UInt64
@@ -170,87 +172,55 @@ $i$Inspect$Field$inspect =
           $0
         of
           (Case.Varint#0 $c0) ->
-            let
-              $n6 =
-                array
-                  let
-                    $n0 =
-                      app
-                        String.fromUInt64
-                        $c0
-                    $n1 =
-                      prim str_append
-                        "UInt64"
-                        ")"
-                    $n2 =
-                      prim str_append
-                        " : "
-                        $n1
-                    $n3 =
-                      prim str_append
-                        $n0
-                        $n2
-                    $n4 =
-                      prim str_append
-                        "("
-                        $n3
-                  in
-                    let
-                      $m0 =
-                        app
-                          Inspect.hasTopLevelSpace
-                          0i32
-                          Maybe.Nothing#1
-                          $n4
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n5 =
-                              prim str_append
-                                $n4
-                                ")"
-                          in
-                            prim str_append
-                              "("
-                              $n5
-                        Basics.False#1 ->
-                          $n4
-
-            in
-              let
-                $n7 =
-                  prim arr_length
-                    $n6
-              in
+            app
+              Inspect.ctor
+              "Varint"
+              array
                 let
-                  $m1 =
-                    prim i32_eq
-                      $n7
-                      0i32
+                  $n0 =
+                    app
+                      String.fromUInt64
+                      $c0
+                  $n1 =
+                    prim str_append
+                      "UInt64"
+                      ")"
+                  $n2 =
+                    prim str_append
+                      " : "
+                      $n1
+                  $n3 =
+                    prim str_append
+                      $n0
+                      $n2
+                  $n4 =
+                    prim str_append
+                      "("
+                      $n3
                 in
-                  case
-                    $m1
-                  of
-                    Basics.True#0 ->
-                      "Varint"
-                    Basics.False#1 ->
-                      let
-                        $n8 =
-                          app
-                            String.join
-                            " "
-                            $n6
-                        $n9 =
+                  let
+                    $m0 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n4
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n5 =
+                            prim str_append
+                              $n4
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n8
-                      in
-                        prim str_append
-                          "Varint"
-                          $n9
+                            "("
+                            $n5
+                      Basics.False#1 ->
+                        $n4
 
 
       (Case.Named#1 _) ->
@@ -258,87 +228,55 @@ $i$Inspect$Field$inspect =
           $0
         of
           (Case.Named#1 $c0) ->
-            let
-              $n12 =
-                array
-                  let
-                    $n10 =
-                      app
-                        Inspect.record
-                        array
-                          record
-                            .name =
-                              "tag"
-                            .value =
-                              app
-                                Inspect.$i$Inspect$UInt8$inspect
-                                access .tag
-                                  $c0
-                          record
-                            .name =
-                              "weight"
-                            .value =
-                              app
-                                Inspect.$i$Inspect$Float32$inspect
-                                access .weight
-                                  $c0
-                  in
-                    let
-                      $m2 =
-                        app
-                          Inspect.hasTopLevelSpace
-                          0i32
-                          Maybe.Nothing#1
-                          $n10
-                    in
-                      case
-                        $m2
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n11 =
-                              prim str_append
-                                $n10
-                                ")"
-                          in
-                            prim str_append
-                              "("
-                              $n11
-                        Basics.False#1 ->
-                          $n10
-
-            in
-              let
-                $n13 =
-                  prim arr_length
-                    $n12
-              in
+            app
+              Inspect.ctor
+              "Named"
+              array
                 let
-                  $m3 =
-                    prim i32_eq
-                      $n13
-                      0i32
+                  $n6 =
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "tag"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$UInt8$inspect
+                              access .tag
+                                $c0
+                        record
+                          .name =
+                            "weight"
+                          .value =
+                            app
+                              Inspect.$i$Inspect$Float32$inspect
+                              access .weight
+                                $c0
                 in
-                  case
-                    $m3
-                  of
-                    Basics.True#0 ->
-                      "Named"
-                    Basics.False#1 ->
-                      let
-                        $n14 =
-                          app
-                            String.join
-                            " "
-                            $n12
-                        $n15 =
+                  let
+                    $m1 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n6
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n7 =
+                            prim str_append
+                              $n6
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n14
-                      in
-                        prim str_append
-                          "Named"
-                          $n15
+                            "("
+                            $n7
+                      Basics.False#1 ->
+                        $n6
 
 
 
@@ -726,15 +664,13 @@ results =
       .name =
         "a Set"
       .value =
-        app
-          Set.$i$Inspect$Set$inspect$s77ca0d70
-          let
-            $n5 =
-              array
-                3i32
-                1i32
-                2i32
-          in
+        let
+          $n5 =
+            array
+              3i32
+              1i32
+              2i32
+          $n6 =
             app
               Set.foldlHelp$q556
               Set.empty
@@ -742,24 +678,63 @@ results =
               0i32
               prim arr_length
                 $n5
+        in
+          app
+            Inspect.ctor
+            "Set"
+            array
+              app
+                Inspect.$i$Inspect$Array$inspect$s3dd3a9aa
+                case
+                  $n6
+                of
+                  (Set.Set_gren_builtin#0 $n7) ->
+                    let
+                      $n8 =
+                        app
+                          Dict.foldl$q139
+                          prim tr_new
+                            0i32
+                          $n7
+                    in
+                      prim tr_to_array
+                        $n8
+
     record
       .name =
         "a Dict"
       .value =
-        app
-          Dict.$i$Inspect$Dict$inspect$sf4b04527
-          Dict.RBNode_gren_builtin#0
-            record
-              .color =
-                Dict.Black#1
-              .key =
-                1u32
-              .left =
-                Dict.RBEmpty_gren_builtin#1
-              .right =
-                Dict.RBEmpty_gren_builtin#1
-              .value =
-                2i64
+        let
+          $n9 =
+            Dict.RBNode_gren_builtin#0
+              record
+                .color =
+                  Dict.Black#1
+                .key =
+                  1u32
+                .left =
+                  Dict.RBEmpty_gren_builtin#1
+                .right =
+                  Dict.RBEmpty_gren_builtin#1
+                .value =
+                  2i64
+        in
+          app
+            Inspect.ctor
+            "Dict"
+            array
+              app
+                Inspect.record
+                let
+                  $n10 =
+                    app
+                      Dict.foldl$q92
+                      prim tr_new
+                        0i32
+                      $n9
+                in
+                  prim tr_to_array
+                    $n10
     record
       .name =
         "non-finite Float32"
@@ -774,12 +749,12 @@ results =
               1.0f32
               0.0f32
             let
-              $n6 =
+              $n11 =
                 prim f32_neg
                   1.0f32
             in
               prim f32_div
-                $n6
+                $n11
                 0.0f32
             prim f32_neg
               0.0f32

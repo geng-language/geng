@@ -7790,11 +7790,23 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       the C backend and the BEAM backend; the hard part is a cheap collision
       check across modules. `native-make` for the series is unjudged until
       then.
-- [ ] **Natively, a 4,096,000-line string literal exhausts the backend's
+- [x] **Natively, a 4,096,000-line string literal exhausts the backend's
       heap** (§CL20.5, 2026-10-19): `strings` `multiline` is linear in the
       native build up to 1,024,000 lines (7.4 s), and at 4,096,000 the
       worker stops on node's heap limit, where `escapes` at the same size
       builds in 8.2 s. A limit, not a growth, and JavaScript builds it.
+      *Fixed 2026-10-19, D782 (`m3-closeout.md` §CL22): it was a growth.
+      The heap needed went ×6.7 for ×4 of literal, 610 MB to 4,114, since
+      `String.join` on JavaScript was a rope of one 32-byte cell a piece and
+      `Print.utf8` joined one piece a byte. `join` is a JavaScript extern
+      writing runs of short pieces flat, and `utf8` keeps one array; 191 MB
+      and 735 MB, and 4,096,000 lines build in 14.5 s.*
+- [ ] **No gate counts the backend worker's heap** (`m3-closeout.md`
+      §CL22, 2026-10-19): `scaling.py`'s `native-make` counts a native
+      build's instructions and `native-bin` the Haskell binary's bytes, and
+      neither saw the worker's heap grow ×6.7 a step, since a rope costs no
+      instructions. Counting it needs the worker to report its own peak, or
+      the build to be run at a fixed `--max-old-space-size` per size.
 - [ ] **clang crashes on a record nested 768 deep** (`m3-closeout.md`
       §CL20.5, 2026-10-19): `nesting` `record` builds natively at 512 and
       at 768 clang 21 overflows its parser's stack, `stack nearly exhausted`

@@ -26,72 +26,70 @@ codes =
         Basics.True#0 ->
           "(empty)"
         Basics.False#1 ->
-          app
-            String.join
-            "+"
-            let
-              $n2 =
-                Array.Builder.pushLast$kI4
-              $n3 =
-                prim tr_new
-                  0i32
-              $n4 =
-                prim str_foldl
-                  s
-                  $n3
-                  $n2
-              $n5 =
-                prim tr_to_array
-                  $n4
-            in
-              let
-                $n6 =
-                  prim arr_length
-                    $n5
-              in
-                let
-                  $n7 =
-                    app
-                      Array.mapHelp$kI4P
-                      \c ->
-                        let
-                          $n0 =
-                            prim char_to_i32
-                              c
-                        in
+          let
+            $n2 =
+              Array.Builder.pushLast$kI4
+            $n3 =
+              prim tr_new
+                0i32
+            $n4 =
+              prim str_foldl
+                s
+                $n3
+                $n2
+            $n5 =
+              prim tr_to_array
+                $n4
+            $n6 =
+              prim arr_length
+                $n5
+            $n7 =
+              app
+                Array.mapHelp$kI4P
+                \c ->
+                  let
+                    $n0 =
+                      prim char_to_i32
+                        c
+                  in
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n0
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
                           let
-                            $m0 =
-                              prim i32_lt
+                            $n1 =
+                              app
+                                String.intDigits
                                 $n0
-                                0i32
                           in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                let
-                                  $n1 =
-                                    app
-                                      String.intDigits
-                                      $n0
-                                in
-                                  prim str_append
-                                    "-"
-                                    $n1
-                              Basics.False#1 ->
-                                app
-                                  String.intDigits
-                                  prim i32_neg
-                                    $n0
+                            prim str_append
+                              "-"
+                              $n1
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n0
 
-                      $n5
-                      0i32
-                      $n6
-                      prim tr_new
-                        $n6
-                in
-                  prim tr_to_array
-                    $n7
+                $n5
+                0i32
+                $n6
+                prim tr_new
+                  $n6
+            $n8 =
+              prim tr_to_array
+                $n7
+          in
+            app
+              String.join
+              "+"
+              $n8
 
 
 notWs : (String.String, String.String -> { name : String.String, value : String.String })
@@ -120,6 +118,32 @@ notWs =
               app
                 String.trimLeft
                 $n1
+
+wordsOf : (String.String -> String.String)
+wordsOf =
+  \s ->
+    let
+      $m0 =
+        app
+          String.words
+          s
+    in
+      case
+        $m0
+      of
+        [] ->
+          "(none)"
+        _ ->
+          case
+            $m0
+          of
+            found ->
+              app
+                String.join
+                "|"
+                found
+
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -848,160 +872,39 @@ results =
       .name =
         "words"
       .value =
-        let
-          $m0 =
-            app
-              String.words
-              "How are 	 you? 
+        app
+          Case.wordsOf
+          "How are 	 you? 
  Good?"
-        in
-          case
-            $m0
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m0
-              of
-                $n58 ->
-                  app
-                    String.join
-                    "|"
-                    $n58
-
-
     record
       .name =
         "words of nothing"
       .value =
-        let
-          $m1 =
-            app
-              String.words
-              ""
-        in
-          case
-            $m1
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m1
-              of
-                $n59 ->
-                  app
-                    String.join
-                    "|"
-                    $n59
-
-
+        app
+          Case.wordsOf
+          ""
     record
       .name =
         "words of only whitespace"
       .value =
-        let
-          $m2 =
-            app
-              String.words
-              " 　
+        app
+          Case.wordsOf
+          " 　
  "
-        in
-          case
-            $m2
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m2
-              of
-                $n60 ->
-                  app
-                    String.join
-                    "|"
-                    $n60
-
-
     record
       .name =
         "words split at U+0085 NEL"
       .value =
-        let
-          $m3 =
-            app
-              String.words
-              "ab"
-        in
-          case
-            $m3
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m3
-              of
-                $n61 ->
-                  app
-                    String.join
-                    "|"
-                    $n61
-
-
+        app
+          Case.wordsOf
+          "ab"
     record
       .name =
         "words do not split at U+FEFF"
       .value =
-        let
-          $m4 =
-            app
-              String.words
-              "a﻿b"
-        in
-          case
-            $m4
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m4
-              of
-                $n62 ->
-                  app
-                    String.join
-                    "|"
-                    $n62
-
-
-
-wordsOf : (String.String -> String.String)
-wordsOf =
-  \s ->
-    let
-      $m0 =
         app
-          String.words
-          s
-    in
-      case
-        $m0
-      of
-        [] ->
-          "(none)"
-        _ ->
-          case
-            $m0
-          of
-            found ->
-              app
-                String.join
-                "|"
-                found
-
-
+          Case.wordsOf
+          "a﻿b"
 
 ws : (String.String, String.String -> { name : String.String, value : String.String })
 ws =

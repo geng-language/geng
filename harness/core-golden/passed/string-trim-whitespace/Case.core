@@ -120,6 +120,32 @@ notWs =
                 String.trimLeft
                 $n1
 
+wordsOf : (String.String -> String.String)
+wordsOf =
+  \s ->
+    let
+      $m0 =
+        app
+          String.words
+          s
+    in
+      case
+        $m0
+      of
+        [] ->
+          "(none)"
+        _ ->
+          case
+            $m0
+          of
+            found ->
+              app
+                String.join
+                "|"
+                found
+
+
+
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
@@ -847,160 +873,39 @@ results =
       .name =
         "words"
       .value =
-        let
-          $m0 =
-            app
-              String.words
-              "How are 	 you? 
+        app
+          Case.wordsOf
+          "How are 	 you? 
  Good?"
-        in
-          case
-            $m0
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m0
-              of
-                $n58 ->
-                  app
-                    String.join
-                    "|"
-                    $n58
-
-
     record
       .name =
         "words of nothing"
       .value =
-        let
-          $m1 =
-            app
-              String.words
-              ""
-        in
-          case
-            $m1
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m1
-              of
-                $n59 ->
-                  app
-                    String.join
-                    "|"
-                    $n59
-
-
+        app
+          Case.wordsOf
+          ""
     record
       .name =
         "words of only whitespace"
       .value =
-        let
-          $m2 =
-            app
-              String.words
-              " 　
+        app
+          Case.wordsOf
+          " 　
  "
-        in
-          case
-            $m2
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m2
-              of
-                $n60 ->
-                  app
-                    String.join
-                    "|"
-                    $n60
-
-
     record
       .name =
         "words split at U+0085 NEL"
       .value =
-        let
-          $m3 =
-            app
-              String.words
-              "ab"
-        in
-          case
-            $m3
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m3
-              of
-                $n61 ->
-                  app
-                    String.join
-                    "|"
-                    $n61
-
-
+        app
+          Case.wordsOf
+          "ab"
     record
       .name =
         "words do not split at U+FEFF"
       .value =
-        let
-          $m4 =
-            app
-              String.words
-              "a﻿b"
-        in
-          case
-            $m4
-          of
-            [] ->
-              "(none)"
-            _ ->
-              case
-                $m4
-              of
-                $n62 ->
-                  app
-                    String.join
-                    "|"
-                    $n62
-
-
-
-wordsOf : (String.String -> String.String)
-wordsOf =
-  \s ->
-    let
-      $m0 =
         app
-          String.words
-          s
-    in
-      case
-        $m0
-      of
-        [] ->
-          "(none)"
-        _ ->
-          case
-            $m0
-          of
-            found ->
-              app
-                String.join
-                "|"
-                found
-
-
+          Case.wordsOf
+          "a﻿b"
 
 ws : (String.String, String.String -> { name : String.String, value : String.String })
 ws =

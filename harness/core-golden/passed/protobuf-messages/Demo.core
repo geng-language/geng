@@ -15,12 +15,16 @@ module Demo
 -- files
   0 Demo
   1 Array
-  2 Basics
-  3 Inspect
-  4 Maybe
-  5 Protobuf.Decode
-  6 Protobuf.Encode
-  7 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Bytes
+  6 Dict
+  7 Inspect
+  8 Maybe
+  9 Protobuf.Decode
+  10 Protobuf.Encode
+  11 String
 
 data Demo.Color
   | 0 Demo.ColorUnspecified
@@ -874,208 +878,80 @@ $i$Inspect$Color$inspect =
       $0
     of
       Demo.ColorUnspecified#0 ->
-        let
-          $n0 =
-            array
-        in
-          let
-            $n1 =
-              prim arr_length
-                $n0
-          in
-            let
-              $m0 =
-                prim i32_eq
-                  $n1
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  "ColorUnspecified"
-                Basics.False#1 ->
-                  let
-                    $n2 =
-                      app
-                        String.join
-                        " "
-                        $n0
-                    $n3 =
-                      prim str_append
-                        " "
-                        $n2
-                  in
-                    prim str_append
-                      "ColorUnspecified"
-                      $n3
-
+        app
+          Inspect.ctor
+          "ColorUnspecified"
+          array
       Demo.ColorRed#1 ->
-        let
-          $n4 =
-            array
-        in
-          let
-            $n5 =
-              prim arr_length
-                $n4
-          in
-            let
-              $m1 =
-                prim i32_eq
-                  $n5
-                  0i32
-            in
-              case
-                $m1
-              of
-                Basics.True#0 ->
-                  "ColorRed"
-                Basics.False#1 ->
-                  let
-                    $n6 =
-                      app
-                        String.join
-                        " "
-                        $n4
-                    $n7 =
-                      prim str_append
-                        " "
-                        $n6
-                  in
-                    prim str_append
-                      "ColorRed"
-                      $n7
-
+        app
+          Inspect.ctor
+          "ColorRed"
+          array
       Demo.ColorGreen#2 ->
-        let
-          $n8 =
-            array
-        in
-          let
-            $n9 =
-              prim arr_length
-                $n8
-          in
-            let
-              $m2 =
-                prim i32_eq
-                  $n9
-                  0i32
-            in
-              case
-                $m2
-              of
-                Basics.True#0 ->
-                  "ColorGreen"
-                Basics.False#1 ->
-                  let
-                    $n10 =
-                      app
-                        String.join
-                        " "
-                        $n8
-                    $n11 =
-                      prim str_append
-                        " "
-                        $n10
-                  in
-                    prim str_append
-                      "ColorGreen"
-                      $n11
-
+        app
+          Inspect.ctor
+          "ColorGreen"
+          array
       (Demo.Color_Unrecognized#3 _) ->
         case
           $0
         of
           (Demo.Color_Unrecognized#3 $c0) ->
-            let
-              $n15 =
-                array
-                  let
-                    $n13 =
-                      let
-                        $m3 =
-                          prim i32_lt
-                            $c0
-                            0i32
-                      in
-                        case
-                          $m3
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n12 =
-                                app
-                                  String.intDigits
-                                  $c0
-                            in
-                              prim str_append
-                                "-"
-                                $n12
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                $c0
-
-                  in
+            app
+              Inspect.ctor
+              "Color_Unrecognized"
+              array
+                let
+                  $n1 =
                     let
-                      $m4 =
-                        app
-                          Inspect.hasTopLevelSpace
+                      $m0 =
+                        prim i32_lt
+                          $c0
                           0i32
-                          Maybe.Nothing#1
-                          $n13
                     in
                       case
-                        $m4
+                        $m0
                       of
                         Basics.True#0 ->
                           let
-                            $n14 =
-                              prim str_append
-                                $n13
-                                ")"
+                            $n0 =
+                              app
+                                String.intDigits
+                                $c0
                           in
                             prim str_append
-                              "("
-                              $n14
+                              "-"
+                              $n0
                         Basics.False#1 ->
-                          $n13
-
-            in
-              let
-                $n16 =
-                  prim arr_length
-                    $n15
-              in
-                let
-                  $m5 =
-                    prim i32_eq
-                      $n16
-                      0i32
-                in
-                  case
-                    $m5
-                  of
-                    Basics.True#0 ->
-                      "Color_Unrecognized"
-                    Basics.False#1 ->
-                      let
-                        $n17 =
                           app
-                            String.join
-                            " "
-                            $n15
-                        $n18 =
+                            String.intDigits
+                            prim i32_neg
+                              $c0
+
+                in
+                  let
+                    $m1 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n1
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n2 =
+                            prim str_append
+                              $n1
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n17
-                      in
-                        prim str_append
-                          "Color_Unrecognized"
-                          $n18
+                            "("
+                            $n2
+                      Basics.False#1 ->
+                        $n1
 
 
 
@@ -1110,171 +986,75 @@ $i$Inspect$Shape_Kind$inspect =
       $0
     of
       Demo.Shape_KindUnspecified#0 ->
-        let
-          $n0 =
-            array
-        in
-          let
-            $n1 =
-              prim arr_length
-                $n0
-          in
-            let
-              $m0 =
-                prim i32_eq
-                  $n1
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  "Shape_KindUnspecified"
-                Basics.False#1 ->
-                  let
-                    $n2 =
-                      app
-                        String.join
-                        " "
-                        $n0
-                    $n3 =
-                      prim str_append
-                        " "
-                        $n2
-                  in
-                    prim str_append
-                      "Shape_KindUnspecified"
-                      $n3
-
+        app
+          Inspect.ctor
+          "Shape_KindUnspecified"
+          array
       Demo.Shape_KindCircle#1 ->
-        let
-          $n4 =
-            array
-        in
-          let
-            $n5 =
-              prim arr_length
-                $n4
-          in
-            let
-              $m1 =
-                prim i32_eq
-                  $n5
-                  0i32
-            in
-              case
-                $m1
-              of
-                Basics.True#0 ->
-                  "Shape_KindCircle"
-                Basics.False#1 ->
-                  let
-                    $n6 =
-                      app
-                        String.join
-                        " "
-                        $n4
-                    $n7 =
-                      prim str_append
-                        " "
-                        $n6
-                  in
-                    prim str_append
-                      "Shape_KindCircle"
-                      $n7
-
+        app
+          Inspect.ctor
+          "Shape_KindCircle"
+          array
       (Demo.Shape_Kind_Unrecognized#2 _) ->
         case
           $0
         of
           (Demo.Shape_Kind_Unrecognized#2 $c0) ->
-            let
-              $n11 =
-                array
-                  let
-                    $n9 =
-                      let
-                        $m2 =
-                          prim i32_lt
-                            $c0
-                            0i32
-                      in
-                        case
-                          $m2
-                        of
-                          Basics.True#0 ->
-                            let
-                              $n8 =
-                                app
-                                  String.intDigits
-                                  $c0
-                            in
-                              prim str_append
-                                "-"
-                                $n8
-                          Basics.False#1 ->
-                            app
-                              String.intDigits
-                              prim i32_neg
-                                $c0
-
-                  in
+            app
+              Inspect.ctor
+              "Shape_Kind_Unrecognized"
+              array
+                let
+                  $n1 =
                     let
-                      $m3 =
-                        app
-                          Inspect.hasTopLevelSpace
+                      $m0 =
+                        prim i32_lt
+                          $c0
                           0i32
-                          Maybe.Nothing#1
-                          $n9
                     in
                       case
-                        $m3
+                        $m0
                       of
                         Basics.True#0 ->
                           let
-                            $n10 =
-                              prim str_append
-                                $n9
-                                ")"
+                            $n0 =
+                              app
+                                String.intDigits
+                                $c0
                           in
                             prim str_append
-                              "("
-                              $n10
+                              "-"
+                              $n0
                         Basics.False#1 ->
-                          $n9
-
-            in
-              let
-                $n12 =
-                  prim arr_length
-                    $n11
-              in
-                let
-                  $m4 =
-                    prim i32_eq
-                      $n12
-                      0i32
-                in
-                  case
-                    $m4
-                  of
-                    Basics.True#0 ->
-                      "Shape_Kind_Unrecognized"
-                    Basics.False#1 ->
-                      let
-                        $n13 =
                           app
-                            String.join
-                            " "
-                            $n11
-                        $n14 =
+                            String.intDigits
+                            prim i32_neg
+                              $c0
+
+                in
+                  let
+                    $m1 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n1
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n2 =
+                            prim str_append
+                              $n1
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n13
-                      in
-                        prim str_append
-                          "Shape_Kind_Unrecognized"
-                          $n14
+                            "("
+                            $n2
+                      Basics.False#1 ->
+                        $n1
 
 
 
@@ -1286,183 +1066,195 @@ $i$Inspect$Shape$inspect =
       $0
     of
       (Demo.Shape#0 $c0) ->
-        let
-          $n2 =
-            array
-              let
-                $n0 =
-                  app
-                    Inspect.record
-                    array
-                      record
-                        .name =
-                          "body"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Maybe$inspect$s1529a9eb
-                            access .body
-                              $c0
-                      record
-                        .name =
-                          "children"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Array$inspect$s6c3a6ae7
-                            access .children
-                              $c0
-                      record
-                        .name =
-                          "color"
-                        .value =
-                          app
-                            Demo.$i$Inspect$Color$inspect
-                            access .color
-                              $c0
-                      record
-                        .name =
-                          "data"
-                        .value =
-                          app
-                            Bytes.$i$Inspect$Bytes$inspect
+        app
+          Inspect.ctor
+          "Shape"
+          array
+            let
+              $n5 =
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "body"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s1529a9eb
+                          access .body
+                            $c0
+                    record
+                      .name =
+                        "children"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$s6c3a6ae7
+                          access .children
+                            $c0
+                    record
+                      .name =
+                        "color"
+                      .value =
+                        app
+                          Demo.$i$Inspect$Color$inspect
+                          access .color
+                            $c0
+                    record
+                      .name =
+                        "data"
+                      .value =
+                        let
+                          $n0 =
                             access .data
                               $c0
-                      record
-                        .name =
-                          "kind"
-                        .value =
+                        in
                           app
-                            Demo.$i$Inspect$Shape_Kind$inspect
-                            access .kind
-                              $c0
-                      record
-                        .name =
-                          "name"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$String$inspect
-                            access .name
-                              $c0
-                      record
-                        .name =
-                          "origin"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Maybe$inspect$s73f59ad0
-                            access .origin
-                              $c0
-                      record
-                        .name =
-                          "places"
-                        .value =
-                          app
-                            Dict.$i$Inspect$Dict$inspect$sa330f498
+                            Inspect.ctor
+                            "Bytes"
+                            array
+                              app
+                                Inspect.$i$Inspect$Array$inspect$s481937b7
+                                app
+                                  Bytes.toArray
+                                  $n0
+                    record
+                      .name =
+                        "kind"
+                      .value =
+                        app
+                          Demo.$i$Inspect$Shape_Kind$inspect
+                          access .kind
+                            $c0
+                    record
+                      .name =
+                        "name"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$String$inspect
+                          access .name
+                            $c0
+                    record
+                      .name =
+                        "origin"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s73f59ad0
+                          access .origin
+                            $c0
+                    record
+                      .name =
+                        "places"
+                      .value =
+                        let
+                          $n1 =
                             access .places
                               $c0
-                      record
-                        .name =
-                          "points"
-                        .value =
+                        in
                           app
-                            Inspect.$i$Inspect$Array$inspect$se316b535
-                            access .points
-                              $c0
-                      record
-                        .name =
-                          "ratio"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Float$inspect
-                            access .ratio
-                              $c0
-                      record
-                        .name =
-                          "sizes"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Array$inspect$s481937b7
-                            access .sizes
-                              $c0
-                      record
-                        .name =
-                          "tags"
-                        .value =
-                          app
-                            Dict.$i$Inspect$Dict$inspect$sa695c16e
+                            Inspect.ctor
+                            "Dict"
+                            array
+                              app
+                                Inspect.record
+                                let
+                                  $n2 =
+                                    app
+                                      Dict.foldl$q81
+                                      prim tr_new
+                                        0i32
+                                      $n1
+                                in
+                                  prim tr_to_array
+                                    $n2
+                    record
+                      .name =
+                        "points"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$se316b535
+                          access .points
+                            $c0
+                    record
+                      .name =
+                        "ratio"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Float$inspect
+                          access .ratio
+                            $c0
+                    record
+                      .name =
+                        "sizes"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$s481937b7
+                          access .sizes
+                            $c0
+                    record
+                      .name =
+                        "tags"
+                      .value =
+                        let
+                          $n3 =
                             access .tags
                               $c0
-                      record
-                        .name =
-                          "unknown_fields"
-                        .value =
+                        in
                           app
-                            Inspect.$i$Inspect$Array$inspect$sbd991ef4
-                            access .unknown_fields
-                              $c0
-                      record
-                        .name =
-                          "weight"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Maybe$inspect$s74b18397
-                            access .weight
-                              $c0
-              in
-                let
-                  $m0 =
-                    app
-                      Inspect.hasTopLevelSpace
-                      0i32
-                      Maybe.Nothing#1
-                      $n0
-                in
-                  case
-                    $m0
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n1 =
-                          prim str_append
-                            $n0
-                            ")"
-                      in
-                        prim str_append
-                          "("
-                          $n1
-                    Basics.False#1 ->
-                      $n0
-
-        in
-          let
-            $n3 =
-              prim arr_length
-                $n2
-          in
-            let
-              $m1 =
-                prim i32_eq
-                  $n3
-                  0i32
+                            Inspect.ctor
+                            "Dict"
+                            array
+                              app
+                                Inspect.record
+                                let
+                                  $n4 =
+                                    app
+                                      Dict.foldl$q92
+                                      prim tr_new
+                                        0i32
+                                      $n3
+                                in
+                                  prim tr_to_array
+                                    $n4
+                    record
+                      .name =
+                        "unknown_fields"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$sbd991ef4
+                          access .unknown_fields
+                            $c0
+                    record
+                      .name =
+                        "weight"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s74b18397
+                          access .weight
+                            $c0
             in
-              case
-                $m1
-              of
-                Basics.True#0 ->
-                  "Shape"
-                Basics.False#1 ->
-                  let
-                    $n4 =
-                      app
-                        String.join
-                        " "
-                        $n2
-                    $n5 =
+              let
+                $m0 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n5
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n6 =
+                        prim str_append
+                          $n5
+                          ")"
+                    in
                       prim str_append
-                        " "
-                        $n4
-                  in
-                    prim str_append
-                      "Shape"
-                      $n5
+                        "("
+                        $n6
+                  Basics.False#1 ->
+                    $n5
 
 
 
@@ -1485,71 +1277,39 @@ $i$Inspect$Shape_Body$inspect =
           $0
         of
           (Demo.Shape_Child#0 $c0) ->
-            let
-              $n2 =
-                array
-                  let
-                    $n0 =
-                      app
-                        Demo.$i$Inspect$Shape$inspect
-                        $c0
-                  in
-                    let
-                      $m0 =
-                        app
-                          Inspect.hasTopLevelSpace
-                          0i32
-                          Maybe.Nothing#1
-                          $n0
-                    in
-                      case
-                        $m0
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n1 =
-                              prim str_append
-                                $n0
-                                ")"
-                          in
-                            prim str_append
-                              "("
-                              $n1
-                        Basics.False#1 ->
-                          $n0
-
-            in
-              let
-                $n3 =
-                  prim arr_length
-                    $n2
-              in
+            app
+              Inspect.ctor
+              "Shape_Child"
+              array
                 let
-                  $m1 =
-                    prim i32_eq
-                      $n3
-                      0i32
+                  $n0 =
+                    app
+                      Demo.$i$Inspect$Shape$inspect
+                      $c0
                 in
-                  case
-                    $m1
-                  of
-                    Basics.True#0 ->
-                      "Shape_Child"
-                    Basics.False#1 ->
-                      let
-                        $n4 =
-                          app
-                            String.join
-                            " "
-                            $n2
-                        $n5 =
+                  let
+                    $m0 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            prim str_append
+                              $n0
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n4
-                      in
-                        prim str_append
-                          "Shape_Child"
-                          $n5
+                            "("
+                            $n1
+                      Basics.False#1 ->
+                        $n0
 
 
       (Demo.Shape_Label#1 _) ->
@@ -1557,71 +1317,39 @@ $i$Inspect$Shape_Body$inspect =
           $0
         of
           (Demo.Shape_Label#1 $c0) ->
-            let
-              $n8 =
-                array
-                  let
-                    $n6 =
-                      app
-                        Inspect.$i$Inspect$String$inspect
-                        $c0
-                  in
-                    let
-                      $m2 =
-                        app
-                          Inspect.hasTopLevelSpace
-                          0i32
-                          Maybe.Nothing#1
-                          $n6
-                    in
-                      case
-                        $m2
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n7 =
-                              prim str_append
-                                $n6
-                                ")"
-                          in
-                            prim str_append
-                              "("
-                              $n7
-                        Basics.False#1 ->
-                          $n6
-
-            in
-              let
-                $n9 =
-                  prim arr_length
-                    $n8
-              in
+            app
+              Inspect.ctor
+              "Shape_Label"
+              array
                 let
-                  $m3 =
-                    prim i32_eq
-                      $n9
-                      0i32
+                  $n2 =
+                    app
+                      Inspect.$i$Inspect$String$inspect
+                      $c0
                 in
-                  case
-                    $m3
-                  of
-                    Basics.True#0 ->
-                      "Shape_Label"
-                    Basics.False#1 ->
-                      let
-                        $n10 =
-                          app
-                            String.join
-                            " "
-                            $n8
-                        $n11 =
+                  let
+                    $m1 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n2
+                  in
+                    case
+                      $m1
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n3 =
+                            prim str_append
+                              $n2
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n10
-                      in
-                        prim str_append
-                          "Shape_Label"
-                          $n11
+                            "("
+                            $n3
+                      Basics.False#1 ->
+                        $n2
 
 
 
@@ -1654,147 +1382,115 @@ $i$Inspect$Shape_Point$inspect =
       $0
     of
       (Demo.Shape_Point#0 $c0) ->
-        let
-          $n6 =
-            array
-              let
-                $n4 =
-                  app
-                    Inspect.record
-                    array
-                      record
-                        .name =
-                          "unknown_fields"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$Array$inspect$sbd991ef4
-                            access .unknown_fields
-                              $c0
-                      record
-                        .name =
-                          "x"
-                        .value =
-                          let
-                            $n0 =
-                              access .x
-                                $c0
-                          in
-                            let
-                              $m0 =
-                                prim i32_lt
-                                  $n0
-                                  0i32
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n1 =
-                                      app
-                                        String.intDigits
-                                        $n0
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n1
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n0
-
-                      record
-                        .name =
-                          "y"
-                        .value =
-                          let
-                            $n2 =
-                              access .y
-                                $c0
-                          in
-                            let
-                              $m1 =
-                                prim i32_lt
-                                  $n2
-                                  0i32
-                            in
-                              case
-                                $m1
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n3 =
-                                      app
-                                        String.intDigits
-                                        $n2
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n3
-                                Basics.False#1 ->
-                                  app
-                                    String.intDigits
-                                    prim i32_neg
-                                      $n2
-
-              in
-                let
-                  $m2 =
-                    app
-                      Inspect.hasTopLevelSpace
-                      0i32
-                      Maybe.Nothing#1
-                      $n4
-                in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      let
-                        $n5 =
-                          prim str_append
-                            $n4
-                            ")"
-                      in
-                        prim str_append
-                          "("
-                          $n5
-                    Basics.False#1 ->
-                      $n4
-
-        in
-          let
-            $n7 =
-              prim arr_length
-                $n6
-          in
+        app
+          Inspect.ctor
+          "Shape_Point"
+          array
             let
-              $m3 =
-                prim i32_eq
-                  $n7
-                  0i32
+              $n4 =
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "unknown_fields"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$sbd991ef4
+                          access .unknown_fields
+                            $c0
+                    record
+                      .name =
+                        "x"
+                      .value =
+                        let
+                          $n0 =
+                            access .x
+                              $c0
+                        in
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $n0
+                                0i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n1 =
+                                    app
+                                      String.intDigits
+                                      $n0
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n1
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n0
+
+                    record
+                      .name =
+                        "y"
+                      .value =
+                        let
+                          $n2 =
+                            access .y
+                              $c0
+                        in
+                          let
+                            $m1 =
+                              prim i32_lt
+                                $n2
+                                0i32
+                          in
+                            case
+                              $m1
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n3 =
+                                    app
+                                      String.intDigits
+                                      $n2
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n3
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n2
+
             in
-              case
-                $m3
-              of
-                Basics.True#0 ->
-                  "Shape_Point"
-                Basics.False#1 ->
-                  let
-                    $n8 =
-                      app
-                        String.join
-                        " "
-                        $n6
-                    $n9 =
+              let
+                $m2 =
+                  app
+                    Inspect.hasTopLevelSpace
+                    0i32
+                    Maybe.Nothing#1
+                    $n4
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    let
+                      $n5 =
+                        prim str_append
+                          $n4
+                          ")"
+                    in
                       prim str_append
-                        " "
-                        $n8
-                  in
-                    prim str_append
-                      "Shape_Point"
-                      $n9
+                        "("
+                        $n5
+                  Basics.False#1 ->
+                    $n4
 
 
 

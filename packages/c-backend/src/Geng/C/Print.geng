@@ -2576,12 +2576,40 @@ utf8 : String -> { text : String, length : Int }
 utf8 s =
     let
         -- A builder: `acc ++` copied the bytes so far for every character, so
-        -- a literal of n cost n² (geng-lang `m3-sweep.md` D648).
-        bytes =
-            String.foldl (\c acc -> Builder.append (encode (Char.toCode c)) acc) (Builder.empty (String.count s)) s
+        -- a literal of n cost n² (geng-lang `m3-sweep.md` D648). One piece a
+        -- character, and no array of the bytes beside the array of pieces: on
+        -- node each was about 8 bytes a byte (`m3-closeout.md` §CL22, D782).
+        pieces =
+            String.foldl (\c acc -> Builder.pushLast (character (Char.toCode c)) acc) (Builder.empty (String.count s)) s
                 |> Builder.toArray
     in
-    { text = "\"" ++ String.join "" (Array.map byte bytes) ++ "\"", length = Array.length bytes }
+    { text = "\"" ++ String.join "" pieces ++ "\""
+    , length = String.foldl (\c n -> n + width (Char.toCode c)) 0 s
+    }
+
+
+width : Int -> Int
+width code =
+    if code < 0x80 then
+        1
+
+    else if code < 0x800 then
+        2
+
+    else if code < 0x10000 then
+        3
+
+    else
+        4
+
+
+character : Int -> String
+character code =
+    if code < 0x80 then
+        byte code
+
+    else
+        String.join "" (Array.map byte (encode code))
 
 
 encode : Int -> Array Int

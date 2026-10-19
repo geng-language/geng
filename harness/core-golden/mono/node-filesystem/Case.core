@@ -725,99 +725,101 @@ run =
                                                 app
                                                   Task.map$kPPP
                                                   \entries ->
-                                                    app
-                                                      String.join
-                                                      ", "
-                                                      let
-                                                        $n30 =
-                                                          prim arr_length
-                                                            entries
-                                                        $n31 =
-                                                          app
-                                                            Array.mapHelp$kPP
-                                                            \e ->
-                                                              let
-                                                                $n21 =
-                                                                  access .path
-                                                                    e
-                                                                $n22 =
-                                                                  access .extension
-                                                                    $n21
-                                                                $n28 =
-                                                                  let
-                                                                    $m3 =
-                                                                      prim str_eq
-                                                                        $n22
-                                                                        ""
-                                                                  in
-                                                                    case
-                                                                      $m3
-                                                                    of
-                                                                      Basics.True#0 ->
-                                                                        access .filename
-                                                                          $n21
-                                                                      Basics.False#1 ->
-                                                                        let
-                                                                          $n23 =
-                                                                            access .filename
-                                                                              $n21
-                                                                        in
-                                                                          let
-                                                                            $n24 =
-                                                                              access .extension
-                                                                                $n21
-                                                                            $n25 =
-                                                                              prim str_append
-                                                                                "."
-                                                                                $n24
-                                                                          in
-                                                                            prim str_append
-                                                                              $n23
-                                                                              $n25
-
-                                                              in
+                                                    let
+                                                      $n30 =
+                                                        prim arr_length
+                                                          entries
+                                                      $n31 =
+                                                        app
+                                                          Array.mapHelp$kPP
+                                                          \e ->
+                                                            let
+                                                              $n21 =
+                                                                access .path
+                                                                  e
+                                                              $n22 =
+                                                                access .extension
+                                                                  $n21
+                                                              $n28 =
                                                                 let
-                                                                  $n26 =
-                                                                    access .entityType
-                                                                      e
-                                                                  $n27 =
-                                                                    case
-                                                                      $n26
-                                                                    of
-                                                                      FileSystem.File#0 ->
-                                                                        "file"
-                                                                      FileSystem.Directory#1 ->
-                                                                        "directory"
-                                                                      FileSystem.Socket#2 ->
-                                                                        "socket"
-                                                                      FileSystem.Symlink#3 ->
-                                                                        "symlink"
-                                                                      FileSystem.Device#4 ->
-                                                                        "device"
-                                                                      FileSystem.Pipe#5 ->
-                                                                        "pipe"
-
-                                                                  $n29 =
-                                                                    prim str_append
-                                                                      " "
-                                                                      $n27
+                                                                  $m3 =
+                                                                    prim str_eq
+                                                                      $n22
+                                                                      ""
                                                                 in
+                                                                  case
+                                                                    $m3
+                                                                  of
+                                                                    Basics.True#0 ->
+                                                                      access .filename
+                                                                        $n21
+                                                                    Basics.False#1 ->
+                                                                      let
+                                                                        $n23 =
+                                                                          access .filename
+                                                                            $n21
+                                                                      in
+                                                                        let
+                                                                          $n24 =
+                                                                            access .extension
+                                                                              $n21
+                                                                          $n25 =
+                                                                            prim str_append
+                                                                              "."
+                                                                              $n24
+                                                                        in
+                                                                          prim str_append
+                                                                            $n23
+                                                                            $n25
+
+                                                            in
+                                                              let
+                                                                $n26 =
+                                                                  access .entityType
+                                                                    e
+                                                                $n27 =
+                                                                  case
+                                                                    $n26
+                                                                  of
+                                                                    FileSystem.File#0 ->
+                                                                      "file"
+                                                                    FileSystem.Directory#1 ->
+                                                                      "directory"
+                                                                    FileSystem.Socket#2 ->
+                                                                      "socket"
+                                                                    FileSystem.Symlink#3 ->
+                                                                      "symlink"
+                                                                    FileSystem.Device#4 ->
+                                                                      "device"
+                                                                    FileSystem.Pipe#5 ->
+                                                                      "pipe"
+
+                                                                $n29 =
                                                                   prim str_append
-                                                                    $n28
-                                                                    $n29
-                                                            entries
-                                                            0i32
+                                                                    " "
+                                                                    $n27
+                                                              in
+                                                                prim str_append
+                                                                  $n28
+                                                                  $n29
+                                                          entries
+                                                          0i32
+                                                          $n30
+                                                          prim tr_new
                                                             $n30
-                                                            prim tr_new
-                                                              $n30
-                                                        $n32 =
-                                                          prim tr_to_array
-                                                            $n31
-                                                      in
+                                                      $n32 =
+                                                        prim tr_to_array
+                                                          $n31
+                                                      $n34 =
                                                         app
                                                           Array.sortWith$kP
                                                           String.$i$Ord$String$compare
                                                           $n32
+                                                    in
+                                                      app
+                                                        String.join
+                                                        ", "
+                                                        $n34
                                                   app
                                                     FileSystem.listDirectory
                                                     fs
@@ -884,12 +886,12 @@ run =
                                                           Task.map$kPPP
                                                           \m ->
                                                             let
-                                                              $n34 =
+                                                              $n36 =
                                                                 access .entityType
                                                                   m
-                                                              $n37 =
+                                                              $n39 =
                                                                 case
-                                                                  $n34
+                                                                  $n36
                                                                 of
                                                                   FileSystem.File#0 ->
                                                                     "file"
@@ -906,14 +908,14 @@ run =
 
                                                             in
                                                               let
-                                                                $n35 =
+                                                                $n37 =
                                                                   access .byteSize
                                                                     m
-                                                                $n36 =
+                                                                $n38 =
                                                                   let
                                                                     $m4 =
                                                                       prim i64_eq
-                                                                        $n35
+                                                                        $n37
                                                                         11i64
                                                                   in
                                                                     case
@@ -924,14 +926,14 @@ run =
                                                                       Basics.False#1 ->
                                                                         "False"
 
-                                                                $n38 =
+                                                                $n40 =
                                                                   prim str_append
                                                                     ", 11 bytes: "
-                                                                    $n36
+                                                                    $n38
                                                               in
                                                                 prim str_append
-                                                                  $n37
-                                                                  $n38
+                                                                  $n39
+                                                                  $n40
                                                           app
                                                             FileSystem.metadata
                                                             fs
@@ -1005,14 +1007,14 @@ run =
                 app
                   write
                   let
-                    $n39 =
+                    $n41 =
                       app
                         Case.failure
                         error
                   in
                     prim str_append
                       "no temporary directory: "
-                      $n39
+                      $n41
             app
               Task.map$kPPP
               steps

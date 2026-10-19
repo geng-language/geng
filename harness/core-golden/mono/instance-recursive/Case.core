@@ -6,6 +6,7 @@ module Case
 -- files
   0 Case
   1 Array
+  2 Basics
 
 noInts : Array.Array Basics.Int
 noInts =
@@ -28,52 +29,50 @@ show =
 shown : (Array.Array (Array.Array Basics.Int) -> String.String)
 shown =
   \arrays ->
-    app
-      String.join
-      " | "
-      let
-        $n3 =
-          prim arr_length
-            arrays
-      in
-        let
-          $n4 =
-            app
-              Array.mapHelp$kPP
-              \each ->
+    let
+      $n5 =
+        prim arr_length
+          arrays
+      $n6 =
+        app
+          Array.mapHelp$kPP
+          \each ->
+            let
+              $n0 =
+                String.fromInt
+              $n1 =
+                prim arr_length
+                  each
+              $n2 =
                 app
-                  String.join
-                  ","
-                  let
-                    $n0 =
-                      String.fromInt
-                  in
-                    let
-                      $n1 =
-                        prim arr_length
-                          each
-                    in
-                      let
-                        $n2 =
-                          app
-                            Array.mapHelp$kI4P
-                            $n0
-                            each
-                            0i32
-                            $n1
-                            prim tr_new
-                              $n1
-                      in
-                        prim tr_to_array
-                          $n2
-              arrays
-              0i32
-              $n3
-              prim tr_new
+                  Array.mapHelp$kI4P
+                  $n0
+                  each
+                  0i32
+                  $n1
+                  prim tr_new
+                    $n1
+              $n3 =
+                prim tr_to_array
+                  $n2
+            in
+              app
+                String.join
+                ","
                 $n3
-        in
-          prim tr_to_array
-            $n4
+          arrays
+          0i32
+          $n5
+          prim tr_new
+            $n5
+      $n7 =
+        prim tr_to_array
+          $n6
+    in
+      app
+        String.join
+        " | "
+        $n7
 
 results : Array.Array { name : String.String, value : String.String }
 results =

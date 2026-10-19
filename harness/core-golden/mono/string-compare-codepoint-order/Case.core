@@ -27,93 +27,91 @@ bmp =
 codes : (Array.Array String.String -> String.String)
 codes =
   \strings ->
-    app
-      String.join
-      ","
-      let
-        $n8 =
-          prim arr_length
-            strings
-      in
-        let
-          $n9 =
-            app
-              Array.mapHelp$kPP
-              \s ->
+    let
+      $n10 =
+        prim arr_length
+          strings
+      $n11 =
+        app
+          Array.mapHelp$kPP
+          \s ->
+            let
+              $n2 =
+                Array.Builder.pushLast$kI4
+              $n3 =
+                prim tr_new
+                  0i32
+              $n4 =
+                prim str_foldl
+                  s
+                  $n3
+                  $n2
+              $n5 =
+                prim tr_to_array
+                  $n4
+              $n6 =
+                prim arr_length
+                  $n5
+              $n7 =
                 app
-                  String.join
-                  "+"
-                  let
-                    $n2 =
-                      Array.Builder.pushLast$kI4
-                    $n3 =
-                      prim tr_new
-                        0i32
-                    $n4 =
-                      prim str_foldl
-                        s
-                        $n3
-                        $n2
-                    $n5 =
-                      prim tr_to_array
-                        $n4
-                  in
+                  Array.mapHelp$kI4P
+                  \c ->
                     let
-                      $n6 =
-                        prim arr_length
-                          $n5
+                      $n0 =
+                        prim char_to_i32
+                          c
                     in
                       let
-                        $n7 =
-                          app
-                            Array.mapHelp$kI4P
-                            \c ->
-                              let
-                                $n0 =
-                                  prim char_to_i32
-                                    c
-                              in
-                                let
-                                  $m0 =
-                                    prim i32_lt
-                                      $n0
-                                      0i32
-                                in
-                                  case
-                                    $m0
-                                  of
-                                    Basics.True#0 ->
-                                      let
-                                        $n1 =
-                                          app
-                                            String.intDigits
-                                            $n0
-                                      in
-                                        prim str_append
-                                          "-"
-                                          $n1
-                                    Basics.False#1 ->
-                                      app
-                                        String.intDigits
-                                        prim i32_neg
-                                          $n0
-
-                            $n5
+                        $m0 =
+                          prim i32_lt
+                            $n0
                             0i32
-                            $n6
-                            prim tr_new
-                              $n6
                       in
-                        prim tr_to_array
-                          $n7
-              strings
-              0i32
-              $n8
-              prim tr_new
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n1 =
+                                app
+                                  String.intDigits
+                                  $n0
+                            in
+                              prim str_append
+                                "-"
+                                $n1
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n0
+
+                  $n5
+                  0i32
+                  $n6
+                  prim tr_new
+                    $n6
+              $n8 =
+                prim tr_to_array
+                  $n7
+            in
+              app
+                String.join
+                "+"
                 $n8
-        in
-          prim tr_to_array
-            $n9
+          strings
+          0i32
+          $n10
+          prim tr_new
+            $n10
+      $n12 =
+        prim tr_to_array
+          $n11
+    in
+      app
+        String.join
+        ","
+        $n12
 
 foldlHelp$q61$tr : (Basics.Int, Dict.Dict String.String Basics.Int, Array.Array String.String, Basics.Int, Basics.Int -> Dict.Dict String.String Basics.Int)
 foldlHelp$q61$tr =

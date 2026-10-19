@@ -18,72 +18,70 @@ row =
       .name =
         name
       .value =
-        app
-          String.join
-          "+"
-          let
-            $n2 =
-              Array.Builder.pushLast$kI4
-            $n3 =
-              prim tr_new
-                0i32
-            $n4 =
-              prim str_foldl
-                text
-                $n3
-                $n2
-            $n5 =
-              prim tr_to_array
-                $n4
-          in
-            let
-              $n6 =
-                prim arr_length
-                  $n5
-            in
-              let
-                $n7 =
-                  app
-                    Array.mapHelp$kI4P
-                    \char ->
-                      let
-                        $n0 =
-                          prim char_to_i32
-                            char
-                      in
+        let
+          $n2 =
+            Array.Builder.pushLast$kI4
+          $n3 =
+            prim tr_new
+              0i32
+          $n4 =
+            prim str_foldl
+              text
+              $n3
+              $n2
+          $n5 =
+            prim tr_to_array
+              $n4
+          $n6 =
+            prim arr_length
+              $n5
+          $n7 =
+            app
+              Array.mapHelp$kI4P
+              \char ->
+                let
+                  $n0 =
+                    prim char_to_i32
+                      char
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        $n0
+                        0i32
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
                         let
-                          $m0 =
-                            prim i32_lt
+                          $n1 =
+                            app
+                              String.intDigits
                               $n0
-                              0i32
                         in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n1 =
-                                  app
-                                    String.intDigits
-                                    $n0
-                              in
-                                prim str_append
-                                  "-"
-                                  $n1
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n0
+                          prim str_append
+                            "-"
+                            $n1
+                      Basics.False#1 ->
+                        app
+                          String.intDigits
+                          prim i32_neg
+                            $n0
 
-                    $n5
-                    0i32
-                    $n6
-                    prim tr_new
-                      $n6
-              in
-                prim tr_to_array
-                  $n7
+              $n5
+              0i32
+              $n6
+              prim tr_new
+                $n6
+          $n8 =
+            prim tr_to_array
+              $n7
+        in
+          app
+            String.join
+            "+"
+            $n8
 
 results : Array.Array { name : String.String, value : String.String }
 results =

@@ -1344,3 +1344,103 @@ since the change is the backend's. `scaling` judges 1,508 counts, one more
 than §CL20.6's, the new one `update`'s `native-bin`, with the same 87
 expected flags and no failure. Nothing outside `Low` and `Print` spells a
 record's struct name, the embedding's header included.
+
+## CL22 · A long string literal's heap, D782, 2026-10-19
+
+The second of §CL20.5's leftovers: a native build of `strings` `multiline`,
+one literal of n lines, built to 1,024,000 lines and stopped at 4,096,000 on
+the backend worker's heap limit. That is a 52 MB literal, and node gives the
+worker 4,144 MB.
+
+### CL22.1 · What it was
+
+A heap reading after a forced collection at each step of the worker
+(an instrumented copy of the bundle, not kept) put it in one place:
+
+| live heap, 4,096,000 lines | before |
+|---|---|
+| the stage read | 18 MB |
+| linked | 70 MB |
+| lowered | 71 MB |
+| `Print.utf8`, its bytes collected | 562 MB |
+| the C printed, before `lineDirectives` | 1,755 MB |
+| after `lineDirectives` | 131 MB |
+
+The C, 64.5 MB of text, held 1.7 GB while it was a rope. `String.join` is
+a Geng fold of `primAppend` in the fork (§SW12.3, D206–D211), and on
+JavaScript that makes a cons cell of 32 bytes for every piece until
+something reads the string. `utf8` joins one piece a byte, 52 million of
+them. `lineDirectives`' `split` flattens it, and the heap falls back. Before
+that, `utf8` held an array of the literal's bytes and a second of their
+pieces, 8 bytes a byte each, which is why its own reading is 491 MB above
+the one before it.
+
+The smallest `--max-old-space-size` that builds the program, found by
+halving, was 610 MB at 1,024,000 lines and 4,114 MB at 4,096,000, ×6.7 for
+×4 of literal. `escapes` at 4,096,000 needs 406 MB: its literal is 4 MB
+decoded, so it has a tenth of the pieces.
+
+### CL22.2 · What was done
+
+**D782**, in two places:
+
+- **`String.join` on JavaScript** is an extern of `core`'s `Ext/String.js`,
+  as `split` is (D484), and the Geng body stays for the other targets and
+  `geng-hs-bodies`. A piece under 64 characters joins a run that
+  `Array.join` writes flat, at most 4,096 to a run, and a longer piece goes
+  onto the rope as it is. A short piece is copied once and a long one never,
+  so every pattern stays linear, `join "" [ acc, piece ]` in a loop among
+  them, which is what made stock's `strs.join(sep)` quadratic (§SW12.3). The
+  rope gets one cell for each long piece or run. `String`'s Costs section
+  now says what a rope costs to hold, and `join`'s says what it does by
+  target.
+- **`Print.utf8`** pushes one piece a character onto a builder and counts
+  the bytes in a second fold, where it built an array of the bytes and
+  mapped it to a second array of pieces.
+
+The C is byte for byte what it was for `multiline`, `escapes` and `long` at
+1,000 and 1,024,000.
+
+| `multiline`, native build, stub C compiler | before | D782 |
+|---|---|---|
+| heap needed at 1,024,000 | 610 MB | 191 MB |
+| heap needed at 4,096,000 | 4,114 MB | 735 MB |
+| build at 4,096,000, node's default heap | out of heap after 24.5 s | 14.5 s |
+| peak resident at 4,096,000 | 3.34 GB (heap raised) | 2.10 GB |
+
+With clang the 4,096,000-line build takes 19.1 s and the program prints
+4096001, one more than the lines, each holding one `e`.
+
+The `join` half reaches every Geng program built for JavaScript, the
+backends and the node formatter among them.
+
+On node, the sweep's `library/string-build` (net of the empty program, three
+runs each, the outputs alike):
+
+| at 4,096,000 | before | D782 |
+|---|---|---|
+| `join`, one call of 4,096,000 pieces | 0.380 s, 224 MB | 0.224 s, 96 MB |
+| `join-fold-pieces`, `[ acc, piece ]` in a fold | 0.509 s, 206 MB | 0.541 s, 207 MB |
+
+### CL22.3 · What it moves
+
+`Inline` never inlines a body that names an extern (it is how the pass keeps
+out of a call a backend reads by name), and the pass runs before any backend.
+So a function that calls `join` is no longer inlined, on any target, as one
+that calls `split` already was. `core-golden` moved for that and nothing
+else: each of the 158 links gains `String.join` among its externs with the
+bindings its body reached gone, 44 modules after the passes and 202
+monomorphized keep a call to a small function that calls `join` where they
+had its body, and the three dependency hashes move with `core`. Re-recorded.
+`fmt` reads the same goldens, and `beam`'s check of its linker against the
+compiler's link did too; both pass on the new ones.
+
+### CL22.4 · Gates
+
+Ten of the thirteen passed beside each other: `run`'s 3,432 case-runs with
+55 recorded diverges, `optimize`'s 615 with 4, suites 38 of 38, embed 135 of
+142 with 7 skipped, `native`'s 11 programs, and `scaling` 1,508 counts with
+the same 87 expected flags. `core-golden`, `fmt` and `beam` failed on the
+stale goldens, as above, and `beam` also on its known row "a source sent to
+a process on this node, which drops it, is freed" (`{2,0}` for `{1,0}`,
+`m3-sweep.md` §SW39.1). With the goldens re-recorded, the three pass.

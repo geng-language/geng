@@ -6,11 +6,13 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Dict
-  4 Inspect
-  5 Set
-  6 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Dict
+  6 Inspect
+  7 Set
+  8 String
 
 abstract data Case.Shape
   | 0 Case.Dot
@@ -100,180 +102,116 @@ $i$Inspect$Shape$inspect =
       $0
     of
       Case.Dot#0 ->
-        let
-          $n0 =
-            array
-        in
-          let
-            $n1 =
-              prim arr_length
-                $n0
-          in
-            let
-              $m0 =
-                prim i32_eq
-                  $n1
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  "Dot"
-                Basics.False#1 ->
-                  let
-                    $n2 =
-                      app
-                        String.join
-                        " "
-                        $n0
-                    $n3 =
-                      prim str_append
-                        " "
-                        $n2
-                  in
-                    prim str_append
-                      "Dot"
-                      $n3
-
+        app
+          Inspect.ctor
+          "Dot"
+          array
       (Case.Line#1 _) ->
         case
           $0
         of
           (Case.Line#1 $c0) ->
-            let
-              $n10 =
-                array
-                  let
-                    $n8 =
-                      app
-                        Inspect.record
-                        array
-                          record
-                            .name =
-                              "a"
-                            .value =
-                              let
-                                $n4 =
-                                  access .a
-                                    $c0
-                              in
-                                let
-                                  $m1 =
-                                    prim i32_lt
-                                      $n4
-                                      0i32
-                                in
-                                  case
-                                    $m1
-                                  of
-                                    Basics.True#0 ->
-                                      let
-                                        $n5 =
-                                          app
-                                            String.intDigits
-                                            $n4
-                                      in
-                                        prim str_append
-                                          "-"
-                                          $n5
-                                    Basics.False#1 ->
-                                      app
-                                        String.intDigits
-                                        prim i32_neg
-                                          $n4
-
-                          record
-                            .name =
-                              "b"
-                            .value =
-                              let
-                                $n6 =
-                                  access .b
-                                    $c0
-                              in
-                                let
-                                  $m2 =
-                                    prim i32_lt
-                                      $n6
-                                      0i32
-                                in
-                                  case
-                                    $m2
-                                  of
-                                    Basics.True#0 ->
-                                      let
-                                        $n7 =
-                                          app
-                                            String.intDigits
-                                            $n6
-                                      in
-                                        prim str_append
-                                          "-"
-                                          $n7
-                                    Basics.False#1 ->
-                                      app
-                                        String.intDigits
-                                        prim i32_neg
-                                          $n6
-
-                  in
-                    let
-                      $m3 =
-                        app
-                          Inspect.hasTopLevelSpace
-                          0i32
-                          Maybe.Nothing#1
-                          $n8
-                    in
-                      case
-                        $m3
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n9 =
-                              prim str_append
-                                $n8
-                                ")"
-                          in
-                            prim str_append
-                              "("
-                              $n9
-                        Basics.False#1 ->
-                          $n8
-
-            in
-              let
-                $n11 =
-                  prim arr_length
-                    $n10
-              in
+            app
+              Inspect.ctor
+              "Line"
+              array
                 let
-                  $m4 =
-                    prim i32_eq
-                      $n11
-                      0i32
+                  $n4 =
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "a"
+                          .value =
+                            let
+                              $n0 =
+                                access .a
+                                  $c0
+                            in
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    $n0
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n1 =
+                                        app
+                                          String.intDigits
+                                          $n0
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n1
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n0
+
+                        record
+                          .name =
+                            "b"
+                          .value =
+                            let
+                              $n2 =
+                                access .b
+                                  $c0
+                            in
+                              let
+                                $m1 =
+                                  prim i32_lt
+                                    $n2
+                                    0i32
+                              in
+                                case
+                                  $m1
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n3 =
+                                        app
+                                          String.intDigits
+                                          $n2
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n3
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n2
+
                 in
-                  case
-                    $m4
-                  of
-                    Basics.True#0 ->
-                      "Line"
-                    Basics.False#1 ->
-                      let
-                        $n12 =
-                          app
-                            String.join
-                            " "
-                            $n10
-                        $n13 =
+                  let
+                    $m2 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n4
+                  in
+                    case
+                      $m2
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n5 =
+                            prim str_append
+                              $n4
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n12
-                      in
-                        prim str_append
-                          "Line"
-                          $n13
+                            "("
+                            $n5
+                      Basics.False#1 ->
+                        $n4
 
 
 
@@ -298,112 +236,48 @@ $i$Inspect$Tree$inspect =
       $0
     of
       Case.Leaf#0 ->
-        let
-          $n0 =
-            array
-        in
-          let
-            $n1 =
-              prim arr_length
-                $n0
-          in
-            let
-              $m0 =
-                prim i32_eq
-                  $n1
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  "Leaf"
-                Basics.False#1 ->
-                  let
-                    $n2 =
-                      app
-                        String.join
-                        " "
-                        $n0
-                    $n3 =
-                      prim str_append
-                        " "
-                        $n2
-                  in
-                    prim str_append
-                      "Leaf"
-                      $n3
-
+        app
+          Inspect.ctor
+          "Leaf"
+          array
       (Case.Node#1 _) ->
         case
           $0
         of
           (Case.Node#1 $c0) ->
-            let
-              $n6 =
-                array
-                  let
-                    $n4 =
-                      app
-                        Case.$i$Inspect$Tree$inspect
-                        $c0
-                  in
-                    let
-                      $m1 =
-                        app
-                          Inspect.hasTopLevelSpace
-                          0i32
-                          Maybe.Nothing#1
-                          $n4
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n5 =
-                              prim str_append
-                                $n4
-                                ")"
-                          in
-                            prim str_append
-                              "("
-                              $n5
-                        Basics.False#1 ->
-                          $n4
-
-            in
-              let
-                $n7 =
-                  prim arr_length
-                    $n6
-              in
+            app
+              Inspect.ctor
+              "Node"
+              array
                 let
-                  $m2 =
-                    prim i32_eq
-                      $n7
-                      0i32
+                  $n0 =
+                    app
+                      Case.$i$Inspect$Tree$inspect
+                      $c0
                 in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      "Node"
-                    Basics.False#1 ->
-                      let
-                        $n8 =
-                          app
-                            String.join
-                            " "
-                            $n6
-                        $n9 =
+                  let
+                    $m0 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n1 =
+                            prim str_append
+                              $n0
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n8
-                      in
-                        prim str_append
-                          "Node"
-                          $n9
+                            "("
+                            $n1
+                      Basics.False#1 ->
+                        $n0
 
 
 
@@ -1061,23 +935,21 @@ d	e"
       .name =
         "Dict"
       .value =
-        app
-          Dict.$i$Inspect$Dict$inspect$sa695c16e
-          let
-            $n43 =
-              Dict.RBNode_gren_builtin#0
-                record
-                  .color =
-                    Dict.Black#1
-                  .key =
-                    "a"
-                  .left =
-                    Dict.RBEmpty_gren_builtin#1
-                  .right =
-                    Dict.RBEmpty_gren_builtin#1
-                  .value =
-                    1i32
-          in
+        let
+          $n43 =
+            Dict.RBNode_gren_builtin#0
+              record
+                .color =
+                  Dict.Black#1
+                .key =
+                  "a"
+                .left =
+                  Dict.RBEmpty_gren_builtin#1
+                .right =
+                  Dict.RBEmpty_gren_builtin#1
+                .value =
+                  1i32
+          $n49 =
             let
               $m0 =
                 app
@@ -1131,49 +1003,117 @@ d	e"
                   _ ->
                     jump $j1
 
+        in
+          app
+            Inspect.ctor
+            "Dict"
+            array
+              app
+                Inspect.record
+                let
+                  $n50 =
+                    app
+                      Dict.foldl$q81
+                      prim tr_new
+                        0i32
+                      $n49
+                in
+                  prim tr_to_array
+                    $n50
     record
       .name =
         "Dict, empty"
       .value =
         app
-          Dict.$i$Inspect$Dict$inspect$sa695c16e
-          Dict.RBEmpty_gren_builtin#1
+          Inspect.ctor
+          "Dict"
+          array
+            app
+              Inspect.record
+              let
+                $n51 =
+                  app
+                    Dict.foldl$q81
+                    prim tr_new
+                      0i32
+                    Dict.RBEmpty_gren_builtin#1
+              in
+                prim tr_to_array
+                  $n51
     record
       .name =
         "Set"
       .value =
-        app
-          Set.$i$Inspect$Set$inspect$s1ac32b26
-          let
-            $n49 =
-              array
-                2i32
-                1i32
-          in
-            let
-              $n50 =
-                Set.empty$kI4
-            in
-              let
-                $n51 =
-                  prim arr_length
-                    $n49
-              in
-                app
-                  Set.foldlHelp$q556$tr
-                  prim dict_owner
-                    record
-                  $n50
-                  $n49
-                  0i32
-                  $n51
+        let
+          $n52 =
+            array
+              2i32
+              1i32
+          $n53 =
+            Set.empty$kI4
+          $n54 =
+            prim arr_length
+              $n52
+          $n55 =
+            app
+              Set.foldlHelp$q556$tr
+              prim dict_owner
+                record
+              $n53
+              $n52
+              0i32
+              $n54
+        in
+          app
+            Inspect.ctor
+            "Set"
+            array
+              app
+                Inspect.$i$Inspect$Array$inspect$s481937b7
+                case
+                  $n55
+                of
+                  (Set.Set_gren_builtin#0 $n56) ->
+                    let
+                      $n57 =
+                        app
+                          Dict.foldl$q139$kI4U
+                          prim tr_new
+                            0i32
+                          $n56
+                    in
+                      prim tr_to_array
+                        $n57
+
     record
       .name =
         "Set, empty"
       .value =
-        app
-          Set.$i$Inspect$Set$inspect$s1ac32b26
-          Case.noMembers
+        let
+          $n58 =
+            Case.noMembers
+        in
+          app
+            Inspect.ctor
+            "Set"
+            array
+              app
+                Inspect.$i$Inspect$Array$inspect$s481937b7
+                case
+                  $n58
+                of
+                  (Set.Set_gren_builtin#0 $n59) ->
+                    let
+                      $n60 =
+                        app
+                          Dict.foldl$q139$kI4U
+                          prim tr_new
+                            0i32
+                          $n59
+                    in
+                      prim tr_to_array
+                        $n60
+
     record
       .name =
         "a Dict inside a constructor"

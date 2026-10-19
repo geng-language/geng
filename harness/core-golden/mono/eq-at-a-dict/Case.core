@@ -6,12 +6,14 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Dict
-  4 Inspect
-  5 Maybe
-  6 Set
-  7 String
+  2 Array.Builder
+  3 Array.Transient
+  4 Basics
+  5 Dict
+  6 Inspect
+  7 Maybe
+  8 Set
+  9 String
 
 data Case.Env
   | 0 Case.Inherit
@@ -81,112 +83,61 @@ $i$Inspect$Env$inspect =
       $0
     of
       Case.Inherit#0 ->
-        let
-          $n0 =
-            array
-        in
-          let
-            $n1 =
-              prim arr_length
-                $n0
-          in
-            let
-              $m0 =
-                prim i32_eq
-                  $n1
-                  0i32
-            in
-              case
-                $m0
-              of
-                Basics.True#0 ->
-                  "Inherit"
-                Basics.False#1 ->
-                  let
-                    $n2 =
-                      app
-                        String.join
-                        " "
-                        $n0
-                    $n3 =
-                      prim str_append
-                        " "
-                        $n2
-                  in
-                    prim str_append
-                      "Inherit"
-                      $n3
-
+        app
+          Inspect.ctor
+          "Inherit"
+          array
       (Case.Merge#1 _) ->
         case
           $0
         of
           (Case.Merge#1 $c0) ->
-            let
-              $n6 =
-                array
-                  let
-                    $n4 =
-                      app
-                        Dict.$i$Inspect$Dict$inspect$sf75ae0c7
-                        $c0
-                  in
-                    let
-                      $m1 =
-                        app
-                          Inspect.hasTopLevelSpace
-                          0i32
-                          Maybe.Nothing#1
-                          $n4
-                    in
-                      case
-                        $m1
-                      of
-                        Basics.True#0 ->
-                          let
-                            $n5 =
-                              prim str_append
-                                $n4
-                                ")"
-                          in
-                            prim str_append
-                              "("
-                              $n5
-                        Basics.False#1 ->
-                          $n4
-
-            in
-              let
-                $n7 =
-                  prim arr_length
-                    $n6
-              in
+            app
+              Inspect.ctor
+              "Merge"
+              array
                 let
-                  $m2 =
-                    prim i32_eq
-                      $n7
-                      0i32
+                  $n1 =
+                    app
+                      Inspect.ctor
+                      "Dict"
+                      array
+                        app
+                          Inspect.record
+                          let
+                            $n0 =
+                              app
+                                Dict.foldl$q108
+                                prim tr_new
+                                  0i32
+                                $c0
+                          in
+                            prim tr_to_array
+                              $n0
                 in
-                  case
-                    $m2
-                  of
-                    Basics.True#0 ->
-                      "Merge"
-                    Basics.False#1 ->
-                      let
-                        $n8 =
-                          app
-                            String.join
-                            " "
-                            $n6
-                        $n9 =
+                  let
+                    $m0 =
+                      app
+                        Inspect.hasTopLevelSpace
+                        0i32
+                        Maybe.Nothing#1
+                        $n1
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        let
+                          $n2 =
+                            prim str_append
+                              $n1
+                              ")"
+                        in
                           prim str_append
-                            " "
-                            $n8
-                      in
-                        prim str_append
-                          "Merge"
-                          $n9
+                            "("
+                            $n2
+                      Basics.False#1 ->
+                        $n1
 
 
 

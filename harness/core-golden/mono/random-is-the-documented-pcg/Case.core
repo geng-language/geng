@@ -95,32 +95,34 @@ foldlHelp$q61 =
 floats : (Random.Seed -> String.String)
 floats =
   \seed0 ->
-    app
-      String.join
-      " "
-      let
-        $q58 =
-          record
-            .out =
-              array
-            .seed =
-              seed0
-        $q59 =
-          array
-            1i32
-            2i32
-            3i32
-        $n0 =
-          app
-            Case.foldlHelp$q61
-            $q58
+    let
+      $q58 =
+        record
+          .out =
+            array
+          .seed =
+            seed0
+      $q59 =
+        array
+          1i32
+          2i32
+          3i32
+      $n0 =
+        app
+          Case.foldlHelp$q61
+          $q58
+          $q59
+          0i32
+          prim arr_length
             $q59
-            0i32
-            prim arr_length
-              $q59
-      in
+      $n1 =
         access .out
           $n0
+    in
+      app
+        String.join
+        " "
+        $n1
 
 foldlHelp$q74 : (Random.Generator Basics.Int, { out : Array.Array String.String, seed : Random.Seed }, Array.Array Basics.Int, Basics.Int, Basics.Int -> { out : Array.Array String.String, seed : Random.Seed })
 foldlHelp$q74 =
@@ -230,38 +232,40 @@ foldlHelp$q74 =
 ints : (Random.Generator Basics.Int, Random.Seed -> String.String)
 ints =
   \generator, seed0 ->
-    app
-      String.join
-      " "
-      let
-        $q71 =
-          record
-            .out =
-              array
-            .seed =
-              seed0
-        $q72 =
-          array
-            1i32
-            2i32
-            3i32
-            4i32
-            5i32
-            6i32
-            7i32
-            8i32
-        $n0 =
-          app
-            Case.foldlHelp$q74
-            generator
-            $q71
+    let
+      $q71 =
+        record
+          .out =
+            array
+          .seed =
+            seed0
+      $q72 =
+        array
+          1i32
+          2i32
+          3i32
+          4i32
+          5i32
+          6i32
+          7i32
+          8i32
+      $n0 =
+        app
+          Case.foldlHelp$q74
+          generator
+          $q71
+          $q72
+          0i32
+          prim arr_length
             $q72
-            0i32
-            prim arr_length
-              $q72
-      in
+      $n1 =
         access .out
           $n0
+    in
+      app
+        String.join
+        " "
+        $n1
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -335,38 +339,11 @@ results =
       .name =
         "floats"
       .value =
-        let
-          $n0 =
-            app
-              Random.initialSeed
-              3u32
-        in
+        app
+          Case.floats
           app
-            String.join
-            " "
-            let
-              $n1 =
-                record
-                  .out =
-                    array
-                  .seed =
-                    $n0
-              $n2 =
-                array
-                  1i32
-                  2i32
-                  3i32
-              $n3 =
-                app
-                  Case.foldlHelp$q61
-                  $n1
-                  $n2
-                  0i32
-                  prim arr_length
-                    $n2
-            in
-              access .out
-                $n3
+            Random.initialSeed
+            3u32
     record
       .name =
         "the whole Int range"

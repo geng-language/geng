@@ -5,8 +5,9 @@ module Case
 
 -- files
   0 Case
-  1 Inspect
-  2 String
+  1 Bytes
+  2 Inspect
+  3 String
 
 extern pure bool : (String.String -> Basics.Bool)
   js "Normalize" "give"
@@ -454,11 +455,21 @@ results =
       .name =
         "Bytes, a Buffer"
       .value =
-        app
-          Bytes.$i$Inspect$Bytes$inspect
+        let
+          $n26 =
+            app
+              Case.bytes
+              "a Buffer"
+        in
           app
-            Case.bytes
-            "a Buffer"
+            Inspect.ctor
+            "Bytes"
+            array
+              app
+                Inspect.$i$Inspect$Array$inspect$s481937b7
+                app
+                  Bytes.toArray
+                  $n26
     record
       .name =
         "Bytes, a plain array"
@@ -466,11 +477,21 @@ results =
         app
           Case.catching
           \$0 ->
-            app
-              Bytes.$i$Inspect$Bytes$inspect
+            let
+              $n27 =
+                app
+                  Case.bytes
+                  "a plain array"
+            in
               app
-                Case.bytes
-                "a plain array"
+                Inspect.ctor
+                "Bytes"
+                array
+                  app
+                    Inspect.$i$Inspect$Array$inspect$s481937b7
+                    app
+                      Bytes.toArray
+                      $n27
     record
       .name =
         "Array Int, [2^32 + 1]"
@@ -534,14 +555,14 @@ results =
                   of
                     Basics.True#0 ->
                       let
-                        $n26 =
+                        $n28 =
                           app
                             String.intDigits
                             n
                       in
                         prim str_append
                           "-"
-                          $n26
+                          $n28
                     Basics.False#1 ->
                       app
                         String.intDigits

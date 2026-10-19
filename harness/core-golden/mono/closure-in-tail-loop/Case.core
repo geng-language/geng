@@ -404,58 +404,58 @@ overWhen =
 show : (Array.Array (({  } -> Basics.Int)) -> String.String)
 show =
   \thunks ->
-    app
-      String.join
-      ","
-      let
-        $n2 =
-          prim arr_length
-            thunks
-      in
-        let
-          $n3 =
-            app
-              Array.mapHelp$kPP
-              \f ->
-                let
-                  $n0 =
-                    app
-                      f
-                      record
-                in
-                  let
-                    $m0 =
-                      prim i32_lt
-                        $n0
-                        0i32
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n1 =
-                            app
-                              String.intDigits
-                              $n0
-                        in
-                          prim str_append
-                            "-"
-                            $n1
-                      Basics.False#1 ->
+    let
+      $n2 =
+        prim arr_length
+          thunks
+      $n3 =
+        app
+          Array.mapHelp$kPP
+          \f ->
+            let
+              $n0 =
+                app
+                  f
+                  record
+            in
+              let
+                $m0 =
+                  prim i32_lt
+                    $n0
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n1 =
                         app
                           String.intDigits
-                          prim i32_neg
-                            $n0
+                          $n0
+                    in
+                      prim str_append
+                        "-"
+                        $n1
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n0
 
-              thunks
-              0i32
-              $n2
-              prim tr_new
-                $n2
-        in
-          prim tr_to_array
-            $n3
+          thunks
+          0i32
+          $n2
+          prim tr_new
+            $n2
+      $n4 =
+        prim tr_to_array
+          $n3
+    in
+      app
+        String.join
+        ","
+        $n4
 
 throughPipe : (Basics.Int, Basics.Int, Array.Array (({  } -> Basics.Int)) -> Array.Array (({  } -> Basics.Int)))
 throughPipe =
