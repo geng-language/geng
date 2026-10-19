@@ -1,0 +1,84 @@
+module Case exposing (results)
+
+{-| Strings with escapes, which natively `Json.Value.unescapeWith`'s `c` row
+decodes (D776), and on JavaScript `JSON.parse`: what each one decodes to, as
+codepoints, or the failure, which natively is the Geng scan's after the row
+gives up. The rows are the row's own edges: a run of more than sixteen bytes
+between escapes, which it copies by a call and not byte by byte; text of two,
+three and four bytes beside an escape; every one-character escape; a surrogate
+pair, half of one and a high half followed by another escape; `\u0000`; a key
+with an escape, which the decoder reads twice; a string nested in arrays and
+objects; and each way the scan fails.
+-}
+
+import Dict
+import Json.Decode as D
+
+
+codes : String -> String
+codes s =
+    String.join "," (String.foldl (\c acc -> Array.pushLast (String.fromInt (Char.toCode c)) acc) [] s)
+
+
+answer : (a -> String) -> Result D.Error a -> String
+answer toText result =
+    when result is
+        Ok v ->
+            "Ok " ++ toText v
+
+        Err e ->
+            "Err " ++ String.replace "\n" "\\n" (D.errorToString e)
+
+
+string : String -> String
+string text =
+    answer codes (D.decodeString D.string text)
+
+
+row : String -> String -> { name : String, value : String }
+row name value =
+    { name = name, value = value }
+
+
+long : String
+long =
+    String.repeat 40 "abc"
+
+
+around : String -> String
+around s =
+    String.fromInt (String.count s) ++ " " ++ codes (String.slice 118 123 s) ++ " ... " ++ codes (String.slice 238 241 s)
+
+
+results : Array { name : String, value : String }
+results =
+    [ row "every one-character escape" (string "\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"")
+    , row "text, escape, text" (string "\"ab\\ncd\"")
+    , row "a run longer than sixteen bytes each side: its length, around the escape and its end" (answer around (D.decodeString D.string ("\"" ++ long ++ "\\t" ++ long ++ "\"")))
+    , row "two, three and four byte text by escapes" (string "\"é\\n€\\n😀\\né€😀\"")
+    , row "\\u escapes of one, two and three bytes" (string "\"\\u0041\\u00e9\\u20AC\\uFFFF\"")
+    , row "\\u0000" (string "\"a\\u0000b\"")
+    , row "a surrogate pair" (string "\"x\\uD83D\\uDE00y\"")
+    , row "a lone high surrogate" (string "\"x\\uD83Dy\"")
+    , row "a lone low surrogate" (string "\"x\\uDE00y\"")
+    , row "a high surrogate then \\n" (string "\"\\uD800\\n\"")
+    , row "a high surrogate then a high one" (string "\"\\uD800\\uD800\"")
+    , row "a high surrogate at the end" (string "\"\\uD800\"")
+    , row "upper and lower case hex" (string "\"\\u00Ea\\u00eA\"")
+    , row "an escape first" (string "\"\\nabc\"")
+    , row "an escape last" (string "\"abc\\n\"")
+    , row "escapes only" (string "\"\\n\\n\\n\\n\"")
+    , row "a key with an escape" (answer (Dict.keys >> Array.map codes >> String.join " ") (D.decodeString (D.dict D.int) "{\"a\\nb\": 1, \"c\\u00e9\": 2}"))
+    , row "a value under a key with an escape" (answer codes (D.decodeString (D.field "kA" D.string) "{\"k\\u0041\": \"v\\tw\"}"))
+    , row "strings with escapes in an array" (answer (Array.map codes >> String.join " ") (D.decodeString (D.array D.string) "[\"a\\nb\", \"plain\", \"\\u00e9\"]"))
+    , row "the text after the string is read" (answer (Array.map codes >> String.join " ") (D.decodeString (D.array D.string) "[\"a\\\"]\" , \"b\"]"))
+    , row "an unknown escape" (string "\"ab\\xcd\"")
+    , row "an unknown escape after a good one" (string "\"\\nab\\qcd\"")
+    , row "a control character after an escape" (string "\"\\nab\tcd\"")
+    , row "unterminated after an escape" (string "\"\\nabc")
+    , row "a backslash at the end" (string "\"abc\\")
+    , row "\\u with three hex digits" (string "\"\\u00e\"")
+    , row "\\u with a bad digit" (string "\"\\u00eg\"")
+    , row "\\u at the end" (string "\"\\u00")
+    , row "a high surrogate then a bad \\u" (string "\"\\uD800\\u12\"")
+    ]

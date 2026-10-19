@@ -251,6 +251,10 @@ typedef struct geng_bytes {
     void *block;
 } geng_bytes;
 
+/* The 128 strings of one ASCII character, each a literal of the runtime's
+ * that every slice of one returns (D779, geng.c). */
+extern geng_bytes geng_one_ascii[128];
+
 static inline int geng_string_equal(void *a, void *b) {
     geng_bytes *x = a;
     geng_bytes *y = b;

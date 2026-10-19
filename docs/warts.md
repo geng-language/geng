@@ -1542,8 +1542,8 @@ usually because A9, R5 or D331 require the same bits on every backend.
 
 The rule for a row: a measured ratio against the host with its record, or
 **unmeasured** said in that word. Two JavaScript rows were measured against
-the old kernel instead, which is JavaScript calling the host, and say so. Rows are added as backends arrive; C (M3),
-WasmGC (M5) and the JVM (M6) have no rows yet.
+the old kernel instead, which is JavaScript calling the host, and say so. Rows are added as backends arrive; WasmGC (M5)
+and the JVM (M6) have no rows yet.
 
 ### 9.1 · JavaScript (node 22)
 
@@ -1623,7 +1623,8 @@ first:
   meet X1 and X7: an extern with a C implementation is a shape the FFI does not
   have on either backend yet.
 - **The future backends change the picture.** Native C (M3) compiles the Geng
-  port to C and should land near fdlibm's own speed with no library at all;
+  port to C and lands within 1 to 4 times glibc's libm with no library at all
+  (§9.4, measured 2026-10-18);
   WasmGC (M5) and the JVM (M6) — whose `StrictMath` *is* fdlibm — are to be
   measured when they exist, and the browser, where no addon loads, is where a
   WebAssembly build of the same C would be the only native option.
@@ -1631,3 +1632,34 @@ first:
 When a backend is measured, its rows go into §9.1 or §9.2's successors, and the
 question is taken up again with all of them (`open-items.md`, "Numbers that
 cost more than the host").
+
+### 9.4 · Native C (M3)
+
+Measured 2026-10-18 (`m3-closeout.md` §CL18): `bench/sweep`'s `math-fns` and
+`string-numbers` natively, net of the empty run and divided by the calls, and
+the same loops over glibc and V8 in `bench/native-numbers`. Nanoseconds a
+call, at 16,384,000 calls for `Math` and 4,096,000 for the strings. Each
+Geng loop calls its function through a closure, which `sqrt`, the host's own
+on every target, shows: about 2 ns of each native row is the loop's.
+
+| operation | native | libm | native against libm | node (Geng) | V8 | why | record |
+|---|---|---|---|---|---|---|---|
+| `sqrt` (the control) | 2.9 | 0.85 | 3.4× | 5.6 | 1.95 | the host's on both; the loop's 2 ns | §CL18 |
+| `Math.log` (`logBase e`) | 11.1 | 3.51 | 3.2× | 65.3 | 14.53 | fdlibm in Geng (A9) against glibc's table-driven `log` | §CL18 |
+| `logBase 10` | 11.7 | 6.24 | 1.9× | 52.2 | 18.35 | the same | §CL18 |
+| `sin`, `cos`, `tan` | 10.3, 10.1, 15.1 | 7.59, 7.29, 8.11 | 1.4×, 1.4×, 1.9× | 46.8, 44.5, 73.7 | 15.6, 15.5, 19.3 | the same | §CL18 |
+| `asin`, `acos` | 8.7, 8.1 | 5.43, 5.38 | 1.6×, 1.5× | 44.1, 23.6 | 12.5, 12.2 | the same | §CL18 |
+| `atan`, `atan2` | 6.3, 9.2 | 7.02, 9.93 | 0.9×, 0.9× | 40.7, 89.9 | 12.3, 15.7 | the same; at parity | §CL18 |
+| `Float`'s `^` | 39.7 | 9.38 | **4.2×** | 236.8 | 42.2 | the same; fdlibm's `pow` against glibc's | §CL18 |
+| `String.fromFloat` | 334 | 501–541 | 0.6× | 717 | 73 | Ryu compiled from Geng, against `snprintf`'s shortest of `%.15g`–`%.17g` | §CL18 |
+| `String.fromInt` | 71 | 26–27 | 2.6× | 151 | — | the digits a character at a time, against `snprintf("%ld")` | §CL18 |
+| `String.toInt` of `fromInt` | 64 | 32 | 2.0× | 175 | — | Geng over the string primitives, against `snprintf` and `strtol` | §CL18 |
+
+What the native rows share: **native is 4 to 9 times node on every row, and
+within 1 to 4 times of the C library**, with `atan` and `atan2` at parity
+and `String.fromFloat` ahead of `snprintf`. §9.3's prediction, "near fdlibm's
+own speed", holds as far as fdlibm goes: glibc's `log`, `pow` and `exp` are
+not fdlibm but table-driven rewrites, which is what `log` at 3.2× and `^` at
+4.2× are against. No row is a native-slower point (D758): V8's `Math` is
+behind native on all of them and its `toString` ahead only on `fromFloat`,
+where Geng's own Ryu on node is 717 ns.

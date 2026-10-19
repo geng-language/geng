@@ -5160,6 +5160,9 @@ and the examples. Added 2026-09-13.
       answers — **recorded, not decided**. Each new backend adds its rows;
       the NIF and Node-API call costs and the BEAM's `String.fromFloat` are
       unmeasured.
+      *Native's rows measured 2026-10-18 (§9.4, `m3-closeout.md` §CL18):
+      within 0.9–4.2× of glibc's libm, `^` the widest, and 4–9× node on
+      every row; `String.fromFloat` 0.6× `snprintf`.*
 - [x] **D372's divergence record** for `accept/main-stalled-exit-status`,
       written when the BEAM target exists in the harness. *Done 2026-09-20
       (`m2-beam.md` §BM19.10): `corpus/accept/main-stalled-exit-status/divergence.txt`,
@@ -6927,7 +6930,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `accept/string-promoted` holds it. Two of §SW19.3's smaller numbers
       were run-to-run noise, which §SW21.2 says. JSON decoding's gap is its
       own entry, below.*
-- [ ] **Native: JSON decoding is slower than node** (§SW12.2 item 7,
+- [x] **Native: JSON decoding is slower than node** (§SW12.2 item 7,
       §SW19.3): `json` `decode-string` takes 0.164 s and 94 MB at 4,096,000
       with §SW19's patches, against node's 0.105 s and 81 MB. The decoder
       appends a slice for every run between escapes
@@ -6935,6 +6938,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       decoding is taken up, see whether simdjson's techniques help, with
       SIMD instructions finding the quotes, backslashes and structural
       characters many bytes at a time rather than one. Not surveyed.
+      *Done otherwise 2026-10-18, D776 (`m3-closeout.md` §CL18.1): a string
+      with an escape is decoded by a `c` row, one string made; 0.144 s → 0.060
+      at 4,096,000 against node's 0.042, the rest and the memory being the
+      probe's input, copied natively and a rope on node (§CL18.2). simdjson
+      is not taken up: no measured JSON row asks for it.*
 - [ ] **The embedding ABI** (§NA16 step 10, `m3-embed.md`). Surveyed
       2026-10-08 with prototypes in `bench/embed/`: a library built from a
       native program's C, loaded by C and Go hosts. Six of the decisions'
@@ -8177,9 +8185,19 @@ survey, every open item read for what bears on native.
       *Built 2026-10-18, D774 and D775 (`m3-os.md` §OS24, §CL17): a quiet
       wait on each child's pidfd reaps it; `open` is non-blocking, a FIFO's
       read waits first and its open to write retries until a reader comes.*
-- [ ] **Where native is slower than node, explained** (D758, §CL3.3):
+- [x] **Where native is slower than node, explained** (D758, §CL3.3):
       `decode-string`, `SplitCount`, and native's number rows in `warts.md`
       §9; each fixed or decided with Gilbert.
+      *Done 2026-10-18 (§CL18): every `library` probe against node. Fixed:
+      `memchr` searches, atomic strings and bytes, D776 (`decode-string`'s
+      `c` row), D777 (`repeatsKey` and a short decimal by one division;
+      `json-field` 51.0 s → 11.8 against node's 27–34), D778 (a string's
+      count kept, the ASCII index loops linear and ahead of node), D779 (one
+      static table of the 128 one-byte strings) and `String.repeat`'s last
+      doubling. Explained: the non-ASCII index loops, quadratic on both;
+      the 48-byte string, which `SplitCount` (8.2 ms against 7.4) and the
+      memory rows are, an M7 note; UTF-8 against UTF-16; `int-div` noise.
+      `warts.md` §9.4 holds native's number rows, none slower than node.*
 - [x] **Remembered slots at pinned objects, a survey** (D760, §CL3.3).
       *Written 2026-10-17, D765 (`m3-remset.md`); Gilbert's answer: build
       the fix, D766–D768 (§RS11), and fix the formatter eventually.*
@@ -8212,6 +8230,8 @@ survey, every open item read for what bears on native.
       0.22 at 16,000) and native-larger (116 MB against 100 at 64,000,
       Boehm growing its heap to about 100 MB before its first collections),
       with or without a pin: `canary/remembered-pinned` shows both.*
+      *Explained for D758 (`m3-closeout.md` §CL18.2) and left open with
+      option H, young large objects, as its design.*
 - [x] **`comments` `line` at 64,000 does not pile up, and 24,000 and
       32,000 do** (`m3-remset.md` §RS3, 2026-10-17): at 64,000 a minor's
       slots name 26 arrays and Boehm collects 763 times; at 16,000–32,000
@@ -8504,6 +8524,14 @@ platforms as they are by then.
         the release frees (D639, `m3-embed.md` §EM21). A host keeping a
         String lent pays its bytes once more, in `malloc`'s memory, until it
         releases it.
+      - *Native:* a `String` costs 48 bytes before its text, a 40-byte
+        `geng_bytes` and its header, against V8's 16 to 20, so a program
+        holding many short strings (a split, an array of words, a `Dict` of
+        string keys) takes up to 1.4 times node's memory, and its strings'
+        promotion is most of `SplitCount`'s time (D779, `m3-closeout.md`
+        §CL18.2). Single ASCII characters are shared. A smaller layout is a
+        change through the runtime, its views and buffers and the embedding
+        ABI, taken up when something needs it.
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

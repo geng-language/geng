@@ -205,8 +205,11 @@ def plt_path() -> Path:
 # twice more, in `Task.Context.toDict` and in `Dict.set` at `String`. 10 since
 # D638 (m3-sweep.md §SW23): `Json.Decode`'s array decoder hands its count to
 # `Array.Transient.new` and no longer to `Builder.empty`, whose `clamp` tested
-# an `Array.length` against 0, the clause `Decode.geng` was named for.
-DEAD_CLAUSES = 10
+# an `Array.length` against 0, the clause `Decode.geng` was named for. 11 since
+# D777 (m3-closeout.md §CL18): `Json.Value.repeatsKey`'s body, which the BEAM
+# compiles, folds an array of keys into a `Dict String {}`, and the catch-all
+# clause D449's kind leaves is reached once more, in that `Array.foldl`.
+DEAD_CLAUSES = 11
 
 
 def on_a_deep_stack(app: Path) -> list[str]:

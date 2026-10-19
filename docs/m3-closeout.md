@@ -818,3 +818,164 @@ failing with its rule broken, and three more scenarios in
 `harness/c-runtime/loop.c`. `spawn`'s cost is unchanged (0.55 to 0.61 ms a
 child). Left: the whole-file calls on a FIFO, in the register.
 
+
+## CL18 · Where native is slower than node, D776–D779, 2026-10-18
+
+§CL6's sixth item, under D758: every place native does not beat node is
+fixed or explained, and the hard ones decided with Gilbert. The survey was
+every `library` probe on `native` and `node`
+(`bench/sweep/results/2026-10-18-cl18-native-node.tsv`), with a new
+`math-fns` probe and `bench/native-numbers` for `warts.md` §9's rows: 20
+`native-slower` and 52 `native-larger` flags, net of each target's smallest
+run. The `source` family's failures are the compiler's, held by the scaling
+gate (§SG10), not native against node. Each fix was measured probe by probe
+afterwards (`results/2026-10-18-cl18-{after,final,final2,final3}-*.tsv`);
+the last runs shared the machine with another session's workload, so times
+below a tenth of a second are only read where they moved several times over,
+and memory is read throughout.
+
+### CL18.1 · Fixed
+
+- **A search finds the first byte with `memchr`** and compares the rest
+  there, where it was a byte loop (`geng_prim_str_find`). `contains`, `count`,
+  `indices` and `lines` on Greek and CJK text are no longer slower than node.
+  Still O(n·m) at worst, which `String`'s comments say.
+- **A string or bytes with no buffer or block is atomic.** `geng_bytes_new`
+  allocates its inline data with `geng_alloc_atomic`, and a promotion past
+  the free lists of one that points only into itself is atomic too, so
+  Boehm neither clears nor scans it. `bytes-flatten` was 55% `GC_mark_from`
+  and 21% `memset`; at 256,000 it took 0.138 s against node's 0.046, and
+  takes 0.035 against node's 0.049, flag gone.
+- **D776 · `Json`'s string with an escape is decoded by a `c` row**
+  (`geng_core_json_unescape`, core's `src/Ext/geng_core_json.c`): two passes
+  over the bytes, one string made, where the Geng scan appended a slice and a
+  piece at every escape. Where the scan would fail the row answers
+  `notFound` and the scan runs to say why. `accept/json-unescape-row` holds
+  29 strings (every escape, both halves of a pair alone, each failure) on
+  every target; stock Gren diverges on D209's lone surrogates and D217's
+  messages, recorded. `decode-string` at 4,096,000: 0.144 s and 90 MB, then
+  0.060 s and 80 MB, against node's 0.042 and 33.
+- **D777 · Whether a JSON object's keys repeat is a `c` row with a hash
+  set** (`repeatsKey`, `geng_core_json_repeats_key`), and the runtime reads
+  a short decimal by one division. The profile of `json-field` was 56%
+  `dedupe`, building a `Dict` of every key (the 32-bit bloom fills past about
+  8 keys), and 10% `strtod`. The row is open addressing over the keys'
+  indices, nothing allocated from the collector; the body the row replaces is
+  what JavaScript and the BEAM compile. The decimal path takes at most 15
+  digits, a `-` and one point and no exponent, an integer below 2^53 divided
+  by a power of ten up to 10^15, both exact, so the one division is
+  correctly rounded (Clinger's fast path); fuzzed against `strtod` over 20
+  million strings, 13.3 million taken by the path and every answer the same
+  bits, signed zeros included. `json-field` at 1,024,000: 51.0 s, then 18.4
+  with the row, then 11.8 with the decimal path, against node's 27 to 34. It
+  is quadratic on both targets, the probe reading a wide object field by
+  field. `string-numbers`' `toFloat` did not move (0.461 s, then 0.486), its
+  cost being the check before the parse.
+- **D778 · A string's count of characters is kept in `geng_bytes.pad`**:
+  0 until something counts it, the count plus one after, written relaxed
+  since a literal is shared by a library's threads. A slice of a string
+  counted to be all ASCII knows its own count, an append of two counted
+  strings the sum, and an offset into an all-ASCII string is its index. So
+  `slice` and its family cost O(1) on ASCII text after its first count, as V8's
+  one-byte strings make them on node. At their largest sizes before:
+
+  | loop (ASCII) | size | native before | native after | node |
+  |---|---|---|---|---|
+  | `dropFirst-loop` | 1,024,000 | 74.98 s | 0.024 s | 0.041 s |
+  | `slice-loop` | 1,024,000 | 74.41 s | 0.019 s | 0.079 s |
+  | `startsWith-loop` | 1,024,000 | 14.72 s | 0.012 s | 0.015 s |
+  | `takeFirst-loop` | 256,000 | 11.56 s | 0.025 s | 0.082 s |
+  | `firstIndexOf-loop` | 4,096,000 | 58.49 s | 0.012 s | 0.021 s |
+
+  All five are linear, and the scaling gate's five expected native flags
+  for them (D750) are gone from `harness/scaling/expected.tsv`.
+- **D779 · The 128 one-byte strings are one static table**
+  (`geng_one_ascii`), which `slice` of one ASCII character and
+  `fromCodepoints` of one answer, as V8 shares its single-character strings.
+  `graphemes` at 4,096,000: ASCII 287 → 75 MB (node 107), emoji 228 → 100
+  (node 126), combining 198 → 140 (node 114), its clusters being two code
+  points each. `bytes_slice` still makes a view, a bytes transient being
+  written in place.
+- **`String.repeat` no longer doubles its chunk past the last bit of the
+  count**, where it made a string twice the result's length that nothing
+  read; on every target. `make` at 4,096,000: CJK 38 → 28 MB, Greek 26 →
+  16, combining 23 → 12 and unflagged; `decode-string`, whose input it
+  builds, 80 → 61 MB.
+
+### CL18.2 · Explained
+
+- **`int-div` was noise**: best of seven, native 50 ms net against node's
+  52.
+- **The index loops on text that is not ASCII are quadratic on both
+  targets.** Each step's view is a new string nobody has counted, so `slice`
+  counts it again, natively by reading UTF-8 and on node by scanning UTF-16
+  for surrogates, which V8 skips only below U+0100. Native's constant is 1.0
+  to 1.6 times node's on CJK and combining text, and ahead on emoji, where
+  node times out first. `String`'s comments send a walk along a string to
+  `popFirst`, O(1) on both; a vectorized count would shrink the constant and
+  not the shape, so nothing is built.
+- **A string costs 48 bytes before its text**: `geng_bytes`' 40 (length,
+  count, data, buffer, block) and the 8-byte header, against V8's 16 to 20 for
+  a flat or sliced string. Every flag that is many strings is this:
+  `array-builder-hint` at `ELEM=string` (943–1,011 MB against node's 545–797
+  at 16,384,000), `equality` `array-string` (503 against 362), `lines` and
+  `split` (17–41 against 17–33), `graphemes` on combining text, and
+  `SplitCount` in `bench/native-languages`, 8.2 ms a round against node's
+  7.4 (`--runs 5`), whose profile is 26% `forward`, the promotion of each
+  piece's view, and 14% Boehm's marking, against 6% for the search. A
+  smaller string is a layout change through the runtime, its views, its
+  buffers and the embedding ABI, and is left to M7 as a note.
+- **Text that is not ASCII is larger in UTF-8 than in V8's UTF-16**: three
+  bytes a CJK character against two, and V8 holds `repeat`'s appends as a
+  rope. `make` on CJK text is 28 MB against 9, and every CJK row that makes
+  its text first (`contains`, `count`, `foldl`, `popFirst-loop`, `trim`)
+  carries it.
+- **`decode-string`'s memory is its input's**: 20 MB built by `repeat` and
+  two appends, each a copy natively and a rope on node, for a 12 MB answer;
+  61 MB against node's 33. Its time, 0.060 s against 0.042 in the quieter
+  run, is the same copies.
+- **A large array copy costs more natively even unpinned** (the register's
+  item from `m3-remset.md` §RS7): a copy over a chunk is allocated old, so it
+  is scanned whole at the next minor, dead or not, and Boehm grows its heap to
+  about 100 MB before its first collections. After D768, 0.62 s against 0.22
+  at 16,000 and 116 MB against 100 at 64,000, `canary/remembered-pinned`
+  showing both; young large objects (§RS7's option H) would take the dead
+  copies' scan away. Left registered with that design.
+- **Native's number rows** (`warts.md` §9.4): within 0.9 to 4.2 times
+  glibc's libm, and 4 to 9 times faster than node on every `Math` row;
+  `String.fromFloat`, `fromInt`, `toFloat` and `toInt` are 2.1 to 2.7 times
+  faster than node. None is a native-slower point.
+
+### CL18.3 · What is left flagged, at the last runs
+
+`core-loops` `bytes-flatten` at 256,000 (0.078 against 0.076, under the load)
+and `string-scan` `split` on ASCII at 4,096,000 (0.096 against 0.070, not
+flagged before and under the load) are within noise; the memory rows above;
+the non-ASCII loops. Nothing else in `library` flags native against node.
+
+### CL18.4 · Gates
+
+The thirteen pass, run beside each other under another session's load:
+`run`'s 3,432 case-runs with 55 recorded diverges, the new case's stock-Gren
+run among them; `optimize`'s 615 with 4; suites 38 of 38; embed 135 of 142
+with 7 skipped. What moved, and why:
+
+- **`core-golden`**: 21 items, every line a renumbered `$q` name, a
+  `bindings` count two to four higher where `Json` is linked (the two new
+  rows' bindings), or the hashes of `core.String` and `core.Json.Value`;
+  `json-unescape-row`'s goldens are new.
+- **`beam`**: `dialyzer` finds 11 dead clauses where 10 were recorded. The
+  11th is a third `Array.geng:223`, the catch-all D449's kind leaves, reached
+  by `repeatsKey`'s body folding the keys into a `Dict String {}`; recorded
+  in `harness/beam.py`.
+- **`scaling`**: D750's five native ASCII loop flags are not raised, and
+  their rows are out of `expected.tsv` (92 → 87), the five series judged
+  from 256,000 as linear. `make` and `count` on ASCII natively are not
+  judged (`-` in `sizes.tsv`): with the text's count known their counted work
+  is under an instruction a character, most of it `memcpy`, whose
+  instructions do not grow with its bytes (glibc moves a large copy with
+  `rep movsb`), and they stepped ×5.5 to ×7.5 a ×4 in either `repeat`.
+  `toArray` on CJK text on the BEAM is judged from 64,000: at 16,000 it
+  flagged in two runs of three with the old `repeat` as well, and one run's
+  count there was below the empty run's. The new `math-fns` probe's 33 series
+  are sized.

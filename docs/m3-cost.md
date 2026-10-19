@@ -213,7 +213,10 @@ series take one code point a step for the whole text:
 So the string functions that take an index or a prefix cost the string's
 length at every call on every target, ASCII included natively and on the
 BEAM, and `popFirst` is the one way along a string that is linear
-everywhere. `string-graphemes`' nine series are linear on all three.
+everywhere. *Since D778 (`m3-closeout.md` §CL18.1, 2026-10-18) native keeps
+a string's count, and passes it to a slice of an all-ASCII string, so every
+loop series natively is linear on ASCII, as on node; the other scripts are
+as above, and `str_find` finds the first byte with `memchr`.* `string-graphemes`' nine series are linear on all three.
 
 ### CO4.1 · In the scaling gate
 

@@ -51,6 +51,20 @@
 #include <string.h>
 #include <unistd.h>
 
+/* ONE ASCII CHARACTER (D779, m3-closeout.md §CL18): a string for each, which
+ * `str_slice` and `str_from_codepoints` return for one, as literals are made
+ * (geng.h), its count already known. */
+#define ONE_BYTE(c) (uint8_t) (c)
+#define ONE_BYTE4(c) ONE_BYTE(c), ONE_BYTE(c + 1), ONE_BYTE(c + 2), ONE_BYTE(c + 3)
+#define ONE_BYTE16(c) ONE_BYTE4(c), ONE_BYTE4(c + 4), ONE_BYTE4(c + 8), ONE_BYTE4(c + 12)
+#define ONE_BYTE64(c) ONE_BYTE16(c), ONE_BYTE16(c + 16), ONE_BYTE16(c + 32), ONE_BYTE16(c + 48)
+static uint8_t one_ascii_bytes[128] = {ONE_BYTE64(0), ONE_BYTE64(64)};
+#define ONE(c) {1, 2, one_ascii_bytes + (c), NULL, NULL}
+#define ONE4(c) ONE(c), ONE(c + 1), ONE(c + 2), ONE(c + 3)
+#define ONE16(c) ONE4(c), ONE4(c + 4), ONE4(c + 8), ONE4(c + 12)
+#define ONE64(c) ONE16(c), ONE16(c + 16), ONE16(c + 32), ONE16(c + 48)
+geng_bytes geng_one_ascii[128] = {ONE64(0), ONE64(64)};
+
 /* CATCHING (D764): the catch `geng_catch` is inside on this thread, if any,
  * and how deep in the runtime's slow path the thread is, where a crash may
  * leave a collection half done and so is never caught. */
@@ -685,8 +699,8 @@ static void check_object(const char *p) {
  * (`GC_malloc_many`): allocating each through `GC_malloc` was a sixth of a
  * collection's time. The lists' heads are this file's statics, which Boehm
  * scans, and its objects link through their first words. */
-#ifndef GENG_GC_STRESS
 #define LISTS 16
+#ifndef GENG_GC_STRESS
 static void *lists[LISTS + 1];
 #endif
 
@@ -785,7 +799,7 @@ static void *forward(void *p) {
             size_t own = sizeof(geng_bytes) + (size_t) b->length;
             geng_bytes *copy = copy_alloc(own, GENG_HEADER_BYTES(own), 0);
             copy->length = b->length;
-            copy->pad = 0;
+            copy->pad = b->pad;
             copy->data = (uint8_t *) (copy + 1);
             copy->buffer = NULL;
             copy->block = NULL;
@@ -819,8 +833,13 @@ static void *forward(void *p) {
             return copy;
         }
     }
+    /* A string or bytes in neither a buffer nor a block points only into
+     * itself or at a literal's bytes, so one past the free lists is not
+     * scanned (m3-closeout.md §CL18). */
     int atomic = GENG_HEADER_KIND(h) == GENG_KIND_RAW ||
-                 (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers && ((geng_array *) object)->form != GENG_ARRAY_VIEW);
+                 (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY && !((geng_array *) object)->pointers && ((geng_array *) object)->form != GENG_ARRAY_VIEW) ||
+                 (GENG_HEADER_KIND(h) == GENG_KIND_BYTES && body > LISTS * 16 && ((geng_bytes *) object)->buffer == NULL &&
+                  ((geng_bytes *) object)->block == NULL);
     char *copy = copy_alloc(body, h, atomic);
     copy_body(copy, object, body);
     if (GENG_HEADER_KIND(h) == GENG_KIND_ARRAY) {

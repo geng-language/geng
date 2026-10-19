@@ -263,8 +263,10 @@ static inline double geng_prim_f64_from_words(int32_t high, int32_t low) {
  * and `str_find` needs no boundary check, a needle's first byte being a lead
  * byte. */
 
+/* Atomic: its one pointer is `data`, into itself, so Boehm neither clears nor
+ * scans one too large for the nursery (m3-closeout.md §CL18). */
 static inline geng_bytes *geng_bytes_new(int32_t length) {
-    geng_bytes *it = geng_alloc(sizeof *it + (size_t) length, GENG_HEADER_BYTES(sizeof *it + (size_t) length));
+    geng_bytes *it = geng_alloc_atomic(sizeof *it + (size_t) length, GENG_HEADER_BYTES(sizeof *it + (size_t) length));
     it->length = length;
     it->pad = 0;
     it->data = (uint8_t *) (it + 1);
@@ -273,10 +275,25 @@ static inline geng_bytes *geng_bytes_new(int32_t length) {
     return it;
 }
 
+/* A string's `pad` is its count of characters plus one once something has
+ * counted them, and 0 until then (D778, m3-closeout.md §CL18): `str_length`
+ * counts once, and a slice of a string whose every character is one byte
+ * knows its own count, so that `String.slice`'s test of whether an index is
+ * an offset costs O(1) on ASCII text, as V8's one-byte strings make it on
+ * node. Written relaxed, since a literal is shared by every thread of a
+ * library (m3-embed.md). Bytes never read it. */
+static inline int32_t geng_str_counted(geng_bytes *x) {
+    return (int32_t) ((uint32_t) __atomic_load_n(&x->pad, __ATOMIC_RELAXED) - 1u);
+}
+
+static inline void geng_str_set_count(geng_bytes *x, int32_t count) {
+    __atomic_store_n(&x->pad, (int32_t) ((uint32_t) count + 1u), __ATOMIC_RELAXED);
+}
+
 static inline geng_bytes *geng_bytes_view(geng_bytes *of, int32_t from, int32_t to) {
     geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
     it->length = to - from;
-    it->pad = 0;
+    it->pad = geng_str_counted(of) == of->length ? (int32_t) ((uint32_t) (to - from) + 1u) : 0;
     it->data = of->data + from;
     it->buffer = NULL;
     /* The start of the block, whichever holds the bytes (geng.h); a
@@ -324,7 +341,11 @@ static inline int32_t geng_utf8_encode(uint32_t c, uint8_t *out) {
 
 static inline int32_t geng_prim_str_length(void *s) {
     geng_bytes *x = s;
-    return geng_utf8_count(x->data, x->length);
+    int32_t known = geng_str_counted(x);
+    if (known >= 0) return known;
+    int32_t count = geng_utf8_count(x->data, x->length);
+    geng_str_set_count(x, count);
+    return count;
 }
 
 /* An append writes in place when the left string ends where its buffer's
@@ -374,14 +395,23 @@ static inline void *geng_prim_str_append(void *a, void *b) {
      * sees it half built (D561). */
     geng_bytes *it = geng_alloc(sizeof *it, GENG_HEADER_BYTES(sizeof *it));
     it->length = n;
-    it->pad = 0;
+    int32_t xs = geng_str_counted(x), ys = geng_str_counted(y);
+    it->pad = xs >= 0 && ys >= 0 ? (int32_t) ((uint32_t) (xs + ys) + 1u) : 0;
     it->data = data;
     it->buffer = buf;
     it->block = NULL;
     return it;
 }
 
-static inline void *geng_prim_str_slice(void *s, int32_t from, int32_t to) { return geng_bytes_view(s, from, to); }
+/* A string of one ASCII character is the runtime's own, one of 128 (D779),
+ * as V8 shares its one-character strings: `String.toArray`'s and
+ * `graphemes`' results cost a slot each. Bytes' slices are views still, a
+ * bytes transient's being written in place. */
+static inline void *geng_prim_str_slice(void *s, int32_t from, int32_t to) {
+    geng_bytes *x = s;
+    if (to - from == 1 && x->data[from] < 0x80) return &geng_one_ascii[x->data[from]];
+    return geng_bytes_view(x, from, to);
+}
 static inline int32_t geng_prim_str_eq(void *a, void *b) { return GENG_BOOL(geng_string_equal(a, b)); }
 
 /* UTF-8's byte order is codepoint order (D8, §T13), a prefix first. */
@@ -397,6 +427,7 @@ static inline int32_t geng_prim_str_cmp(void *a, void *b) {
 static inline void *geng_prim_str_from_codepoints(void *array) {
     geng_array *a = array;
     const int32_t *cs = (const int32_t *) GENG_ITEMS(a);
+    if (a->length == 1 && (uint32_t) cs[0] < 0x80) return &geng_one_ascii[cs[0]];
     int32_t n = 0;
     uint8_t scratch[4];
     for (int32_t k = 0; k < a->length; k++) n += geng_utf8_encode((uint32_t) cs[k], scratch);
@@ -450,8 +481,16 @@ static inline int32_t geng_prim_str_find(void *s, void *needle, int32_t from) {
     geng_bytes *y = needle;
     int32_t at = geng_clamp(from, x->length);
     if (y->length == 0) return at;
-    for (int32_t k = at; k + y->length <= x->length; k++) {
-        if (geng_bytes_at(x, y, k)) return k;
+    if (y->length > x->length - at) return -1;
+    /* memchr finds each place the first byte is, and only there are the rest
+     * compared (m3-closeout.md §CL18). */
+    const uint8_t *p = x->data + at;
+    const uint8_t *last = x->data + (x->length - y->length);
+    while (p <= last) {
+        p = memchr(p, y->data[0], (size_t) (last - p) + 1);
+        if (p == NULL) return -1;
+        if (memcmp(p + 1, y->data + 1, (size_t) y->length - 1) == 0) return (int32_t) (p - x->data);
+        p++;
     }
     return -1;
 }
@@ -472,6 +511,8 @@ static inline int32_t geng_prim_str_find_last(void *s, void *needle, int32_t fro
 
 /* §Z3's one conversion, to the codepoint index D8's API speaks in. */
 static inline int32_t geng_prim_str_offset_to_index(void *s, int32_t offset) {
+    /* A string counted to be all ASCII has its index at its offset (D778). */
+    if (geng_str_counted(s) == ((geng_bytes *) s)->length) return offset;
     return geng_utf8_count(((geng_bytes *) s)->data, offset);
 }
 
@@ -499,6 +540,34 @@ static inline int32_t geng_prim_str_char_at(void *s, int32_t offset) {
  * underflow, as `Number` does. */
 static inline double geng_prim_f64_from_decimal(void *s) {
     geng_bytes *x = s;
+    /* At most 15 digits, an optional `-`, at most one point and no exponent:
+     * the digits are an integer below 2^53 and the power of ten at most 10^15,
+     * both exact as doubles, so one division is the correctly rounded answer
+     * (Clinger's fast path) and the copy and `strtod` are skipped, which were
+     * a tenth of a wide JSON object's decode (D777, m3-closeout.md §CL18). */
+    if (x->length <= 17) {
+        static const double tens[16] = {1e0, 1e1, 1e2,  1e3,  1e4,  1e5,  1e6,  1e7,
+                                        1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15};
+        const uint8_t *p = x->data, *end = p + x->length;
+        int negative = p < end && *p == '-';
+        p += negative;
+        uint64_t digits = 0;
+        int count = 0, point = -1;
+        for (; p < end; p++) {
+            if (*p >= '0' && *p <= '9') {
+                digits = digits * 10 + (uint64_t) (*p - '0');
+                count++;
+            } else if (*p == '.' && point < 0) {
+                point = count;
+            } else {
+                break;
+            }
+        }
+        if (p == end && count > 0 && count <= 15) {
+            double it = (double) digits / tens[point < 0 ? 0 : count - point];
+            return negative ? -it : it;
+        }
+    }
     char *text = geng_alloc_atomic((size_t) x->length + 1, GENG_HEADER_RAW((size_t) x->length + 1));
     memcpy(text, x->data, (size_t) x->length);
     text[x->length] = 0;

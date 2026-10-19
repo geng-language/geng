@@ -1,0 +1,358 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+answer : ((a -> String.String), Result.Result Json.Decode.Error a -> String.String)
+answer =
+  \toText, result ->
+    case
+      result
+    of
+      (Result.Ok#0 v) ->
+        app
+          String.$i$Appendable$String$append
+          "Ok "
+          app
+            toText
+            v
+      (Result.Err#1 e) ->
+        app
+          String.$i$Appendable$String$append
+          "Err "
+          app
+            String.replace
+            "
+"
+            "\n"
+            app
+              Json.Decode.errorToString
+              e
+
+
+codes : (String.String -> String.String)
+codes =
+  \s ->
+    app
+      String.join
+      ","
+      app
+        String.foldl
+        \c, acc ->
+          app
+            Array.pushLast
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+            acc
+        array
+        s
+
+around : (String.String -> String.String)
+around =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      app
+        String.fromInt
+        app
+          String.count
+          s
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.codes
+            app
+              String.slice
+              118i32
+              123i32
+              s
+          app
+            String.$i$Appendable$String$append
+            " ... "
+            app
+              Case.codes
+              app
+                String.slice
+                238i32
+                241i32
+                s
+
+long : String.String
+long =
+  app
+    String.repeat
+    40i32
+    "abc"
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, value ->
+    record
+      .name =
+        name
+      .value =
+        value
+
+string : (String.String -> String.String)
+string =
+  \text ->
+    app
+      Case.answer
+      Case.codes
+      app
+        Json.Decode.decodeString
+        Json.Decode.string
+        text
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "every one-character escape"
+      app
+        Case.string
+        ""\"\\\/\b\f\n\r\t""
+    app
+      Case.row
+      "text, escape, text"
+      app
+        Case.string
+        ""ab\ncd""
+    app
+      Case.row
+      "a run longer than sixteen bytes each side: its length, around the escape and its end"
+      app
+        Case.answer
+        Case.around
+        app
+          Json.Decode.decodeString
+          Json.Decode.string
+          app
+            String.$i$Appendable$String$append
+            """
+            app
+              String.$i$Appendable$String$append
+              Case.long
+              app
+                String.$i$Appendable$String$append
+                "\t"
+                app
+                  String.$i$Appendable$String$append
+                  Case.long
+                  """
+    app
+      Case.row
+      "two, three and four byte text by escapes"
+      app
+        Case.string
+        ""é\n€\n😀\né€😀""
+    app
+      Case.row
+      "\u escapes of one, two and three bytes"
+      app
+        Case.string
+        ""\u0041\u00e9\u20AC\uFFFF""
+    app
+      Case.row
+      "\u0000"
+      app
+        Case.string
+        ""a\u0000b""
+    app
+      Case.row
+      "a surrogate pair"
+      app
+        Case.string
+        ""x\uD83D\uDE00y""
+    app
+      Case.row
+      "a lone high surrogate"
+      app
+        Case.string
+        ""x\uD83Dy""
+    app
+      Case.row
+      "a lone low surrogate"
+      app
+        Case.string
+        ""x\uDE00y""
+    app
+      Case.row
+      "a high surrogate then \n"
+      app
+        Case.string
+        ""\uD800\n""
+    app
+      Case.row
+      "a high surrogate then a high one"
+      app
+        Case.string
+        ""\uD800\uD800""
+    app
+      Case.row
+      "a high surrogate at the end"
+      app
+        Case.string
+        ""\uD800""
+    app
+      Case.row
+      "upper and lower case hex"
+      app
+        Case.string
+        ""\u00Ea\u00eA""
+    app
+      Case.row
+      "an escape first"
+      app
+        Case.string
+        ""\nabc""
+    app
+      Case.row
+      "an escape last"
+      app
+        Case.string
+        ""abc\n""
+    app
+      Case.row
+      "escapes only"
+      app
+        Case.string
+        ""\n\n\n\n""
+    app
+      Case.row
+      "a key with an escape"
+      app
+        Case.answer
+        app
+          Basics.composeR
+          Dict.keys
+          app
+            Basics.composeR
+            app
+              Array.map
+              Case.codes
+            app
+              String.join
+              " "
+        app
+          Json.Decode.decodeString
+          app
+            Json.Decode.dict
+            Json.Decode.int
+          "{"a\nb": 1, "c\u00e9": 2}"
+    app
+      Case.row
+      "a value under a key with an escape"
+      app
+        Case.answer
+        Case.codes
+        app
+          Json.Decode.decodeString
+          app
+            Json.Decode.field
+            "kA"
+            Json.Decode.string
+          "{"k\u0041": "v\tw"}"
+    app
+      Case.row
+      "strings with escapes in an array"
+      app
+        Case.answer
+        app
+          Basics.composeR
+          app
+            Array.map
+            Case.codes
+          app
+            String.join
+            " "
+        app
+          Json.Decode.decodeString
+          app
+            Json.Decode.array
+            Json.Decode.string
+          "["a\nb", "plain", "\u00e9"]"
+    app
+      Case.row
+      "the text after the string is read"
+      app
+        Case.answer
+        app
+          Basics.composeR
+          app
+            Array.map
+            Case.codes
+          app
+            String.join
+            " "
+        app
+          Json.Decode.decodeString
+          app
+            Json.Decode.array
+            Json.Decode.string
+          "["a\"]" , "b"]"
+    app
+      Case.row
+      "an unknown escape"
+      app
+        Case.string
+        ""ab\xcd""
+    app
+      Case.row
+      "an unknown escape after a good one"
+      app
+        Case.string
+        ""\nab\qcd""
+    app
+      Case.row
+      "a control character after an escape"
+      app
+        Case.string
+        ""\nab	cd""
+    app
+      Case.row
+      "unterminated after an escape"
+      app
+        Case.string
+        ""\nabc"
+    app
+      Case.row
+      "a backslash at the end"
+      app
+        Case.string
+        ""abc\"
+    app
+      Case.row
+      "\u with three hex digits"
+      app
+        Case.string
+        ""\u00e""
+    app
+      Case.row
+      "\u with a bad digit"
+      app
+        Case.string
+        ""\u00eg""
+    app
+      Case.row
+      "\u at the end"
+      app
+        Case.string
+        ""\u00"
+    app
+      Case.row
+      "a high surrogate then a bad \u"
+      app
+        Case.string
+        ""\uD800\u12""
+
