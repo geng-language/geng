@@ -843,11 +843,45 @@ dataName q shapes =
 
 {-| A record layout's struct: each field's escaped name and its shape. An
 escape is `_` and a lowercase letter and a shape's code is uppercase, so the
-name spells one layout.
+spelling is one layout's.
+
+Past `recordLimit` characters the name is `H` and the spelling's hash, as a
+path's is ([`Path`](#Path)): every read of a field casts to the struct, so a
+name of every field written at every read made an update of all `n` fields n²
+bytes of C (D781). `H` is in no spelling, so a hashed name is never a spelled
+one. Two layouts whose spellings hash alike would share a struct, so
+[`Geng.C.Print`](Geng-C-Print) compares the layouts each name is given and
+writes an `#error` for a name given two.
 -}
 recordName : Array Field -> String
 recordName layout =
-    "geng_r_" ++ String.join "__" (Array.map (\f -> escape f.field ++ "_" ++ shapeCode f.shape) layout)
+    let
+        spelled =
+            String.join "__" (Array.map (\f -> escape f.field ++ "_" ++ shapeCode f.shape) layout)
+    in
+    if String.count spelled <= recordLimit then
+        "geng_r_" ++ spelled
+
+    else
+        "geng_r_H" ++ hashText spelled
+
+
+{-| The longest record name spelled out. -}
+recordLimit : Int
+recordLimit =
+    64
+
+
+{-| A text's 64-bit hash in sixteen hex digits, each character's code mixed
+into the two lanes a path's steps are.
+-}
+hashText : String -> String
+hashText text =
+    let
+        lanes =
+            String.foldl (\c h -> { a = mixA h.a (Char.toCode c), b = mixB h.b (Char.toCode c) }) { a = pathRoot.a, b = pathRoot.b } text
+    in
+    hex8 lanes.a ++ hex8 lanes.b
 
 
 escape : String -> String
@@ -2621,14 +2655,19 @@ lowerNode ctx expr =
                         XLit { lit = LUnit, shape = U }
 
                     else
+                        let
+                            -- By name, not searched for at each field (D781).
+                            given =
+                                Array.foldl (\v acc -> Dict.set v.field v.value acc) Dict.empty r.fields
+                        in
                         XRecord
                             { layout = layout
                             , fields =
                                 Array.indexedMap
                                     (\i f ->
-                                        when Array.findFirst (\v -> v.field == f.field) r.fields is
-                                            Just found ->
-                                                lowerExpr (at i ctx) found.value.value
+                                        when Dict.get f.field given is
+                                            Just value ->
+                                                lowerExpr (at i ctx) value
 
                                             Nothing ->
                                                 XCannot { why = "a record with no value for ." ++ f.field, shape = f.shape }
@@ -2654,14 +2693,18 @@ lowerNode ctx expr =
                         -- built with the new fields in place of those
                         -- payloads, rather than built and then copied (D522).
                         Just _ ->
+                            let
+                                updated =
+                                    Array.foldl (\n acc -> Dict.set n.field n.value acc) Dict.empty fields
+                            in
                             XRecord
                                 { layout = layout
                                 , fields =
                                     Array.map
                                         (\f ->
-                                            when Array.findFirst (\n -> n.field == f.field) fields is
-                                                Just found ->
-                                                    found.value.value
+                                            when Dict.get f.field updated is
+                                                Just value ->
+                                                    value
 
                                                 Nothing ->
                                                     fieldOf base layout f.field f.shape

@@ -1274,3 +1274,73 @@ row assumes press 4 reaches the machine within 100 ms of `status` reading
 already locked, and the press was answered at once. D780 changes no BEAM code.
 It is the 2026-10-09 kind, a time where an event is wanted, on a row that
 fix left; registered.
+
+## CL21 · A record's struct name, D781, 2026-10-19
+
+The first of §CL20.5's leftovers: a native build of `records` `update`, one
+update of every field of an n-field record, was quadratic, and out of the
+backend's heap at 4,000 fields. The cause was not the update itself.
+
+### CL21.1 · What it was
+
+`Low.recordName` names a record's struct by spelling every field and its
+shape, `geng_r_f0_I4__f1_I4__…`, about 9 KB at 1,000 fields. Every field
+read casts to that struct, so the name was written once a read: `program.c`
+was 9.48 MB at 1,000 fields, nearly all of it the name. A read also pays
+O(n) before it is printed: `Low` rebuilds the record's layout from its type
+(`recordLayout`, a shape a field) and `Print` spells the name from the
+layout. A profile at 4,000 put most of the backend's 17.5 s on that
+spelling and its garbage. The same cost reaches an ordinary program: a
+30-field record read in 10,000 places wrote its 250-character name 10,000
+times.
+
+### CL21.2 · What was done (option A)
+
+Gilbert chose the cheap fix, **D781**:
+
+- **The struct's name** is its spelling while that is at most 64 characters,
+  and past that `H` and the spelling's 64-bit hash, through the two lanes a
+  path is hashed with (§CL20.1). `H` is in no spelling.
+- **A clash is refused.** Two layouts whose spellings hash alike would share
+  one struct. `Print` keeps the layout each name was given, and a name given
+  a second, different layout becomes an `#error` naming it. With the hash
+  forced to a constant, two 8-field records of different fields stop clang at
+  `#error "two record layouts hash to the struct name geng_r_H0000000000000000"`.
+- **A record literal and an update in place** find each field's value in a
+  `Dict` by name, where each layout field searched the given fields.
+
+| `update`, native build | before | D781 |
+|---|---|---|
+| `program.c` at 1,000 fields | 9.48 MB | 0.49 MB |
+| `program.c` at 4,000 fields | out of heap | 1.28 MB |
+| build at 4,000, stub C compiler | out of heap after 23 s | 18.9 s |
+| instructions above size 2, 250 / 1,000 / 4,000 | 1.7 / 13.2 billion / — | 3.4 / 18.1 / 259.8 billion |
+
+The real build at 1,000 fields, clang included, takes 6.7 s.
+
+### CL21.3 · What is left (option B, registered)
+
+The work is still quadratic, ×5.4 then ×14.4 a step: each read still
+rebuilds the layout and the spelling, O(n) a read. Making a read O(1) needs a
+record type to carry an identity that `Low` can key a table of layouts by.
+The wire sends each type once in a type table, but the decoder resolves the
+indices into shared values and keeps no key. Registered with these numbers.
+
+The scaling gate judges `update`'s `native-bin` from 250, linear. Its
+`native-make` stays unjudged: the steps are 5.58 and 14.34, the first under
+the bound of 6 by less than the instructions vary run to run against a
+28.6-billion baseline, so judging it would flag on some runs and not others.
+The size whose first step would clear the bound takes longer than the cap.
+`pattern` is linear natively, 0.37, 1.9 and 8.6 billion above size 2 at
+250, 1,000 and 4,000. It is unjudged because at 16,000 its one line passes
+65,535 columns, which is registered (`m3-sweep.md` §SW45.3).
+
+### CL21.4 · Gates
+
+The thirteen pass beside each other: `run`'s 3,432 case-runs with 55
+recorded diverges, `optimize`'s 615 with 4, suites 38 of 38, embed 135 of
+142 with 7 skipped, `native`'s 11 programs. `core-golden` does not move,
+since the change is the backend's. `scaling` judges 1,508 counts, one more
+than §CL20.6's, the new one `update`'s `native-bin`, with the same 87
+expected flags and no failure. Nothing outside `Low` and `Print` spells a
+record's struct name, the embedding's header included.

@@ -7764,7 +7764,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       from 4,000 branches, 84% of the backend in `Low`'s `Array.any` over the
       arms so far. *Fixed the same day, D780: an `Int`, `Char` or `String`
       label is looked up in a set. 64,000 branches 18.1 s to 4.8.*
-- [ ] **Natively, a record update's lowering is quadratic in its fields**
+- [x] **Natively, a record update's lowering is quadratic in its fields**
       (`m3-closeout.md` §CL20.5, 2026-10-19): `records` `update`, one
       update of every field of an n-field record, takes a native build's
       instructions 1.7 and 13.2 billion above size 2 at 250 and 1,000, and
@@ -7773,6 +7773,23 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       update looks every layout field up in the updated fields with
       `findFirst`, and the fields' reads may search the layout too. Not
       located further. JavaScript builds it.
+      *Fixed 2026-10-19, D781 (`m3-closeout.md` §CL21): it was the struct's
+      name, every field spelled, written at each read, 9.48 MB of C at
+      1,000. Past 64 characters the name is a hash, and a name given two
+      layouts is an `#error`; 0.49 MB at 1,000, and 4,000 builds in 18.9 s.
+      The O(n) left at each read is the next item.*
+- [ ] **Natively, a record field read rebuilds the record's layout and name**
+      (`m3-closeout.md` §CL21.3, D781's option B): `Low` builds the layout
+      from the record's type and `Print` spells the struct name from it at
+      every read, O(n) a read, so `records` `update` stays quadratic in
+      instructions: 3.4, 18.1 and 259.8 billion above size 2 at 250, 1,000
+      and 4,000 (×5.4, ×14.4). Fix: give a record type an identity, a key
+      from the wire's type table or a fingerprint made when the type is
+      decoded, and key a table of layouts and names built once. That changes
+      `Geng.Core`'s `TRecord` and its ten or so constructions in `core-wire`,
+      the C backend and the BEAM backend; the hard part is a cheap collision
+      check across modules. `native-make` for the series is unjudged until
+      then.
 - [ ] **Natively, a 4,096,000-line string literal exhausts the backend's
       heap** (§CL20.5, 2026-10-19): `strings` `multiline` is linear in the
       native build up to 1,024,000 lines (7.4 s), and at 4,096,000 the

@@ -90,6 +90,7 @@ type alias Sig =
 
 type alias Found =
     { records : Dict String (Array Low.Field)
+    , clashes : Set String
     , ctors : Dict String Low.Ctor
     , statics : Set String
     , lifted : Dict String Low.Fun
@@ -107,6 +108,7 @@ type alias Found =
 nothingFound : Found
 nothingFound =
     { records = Dict.empty
+    , clashes = Set.empty
     , ctors = Dict.empty
     , statics = Set.empty
     , lifted = Dict.empty
@@ -131,19 +133,41 @@ sigName sig =
     String.join "" (Array.map Low.shapeCode sig.args) ++ "_" ++ Low.shapeCode sig.result
 
 
+{-| A record layout, under its struct's name. A name given a second, different
+layout is a clash of two hashed spellings (`Low.recordName`), which the
+program refuses with an `#error` rather than build both as one struct.
+-}
+record : Array Low.Field -> Found -> Found
+record layout found =
+    let
+        name =
+            Low.recordName layout
+    in
+    when Dict.get name found.records is
+        Just known ->
+            if known == layout then
+                found
+
+            else
+                { found | clashes = Set.set name found.clashes }
+
+        Nothing ->
+            { found | records = Dict.set name layout found.records }
+
+
 collect : Low.Expr -> Found -> Found
 collect expr found =
     let
         here =
             when expr is
                 Low.XRecord r ->
-                    { found | records = Dict.set (Low.recordName r.layout) r.layout found.records }
+                    record r.layout found
 
                 Low.XUpdate u ->
-                    { found | records = Dict.set (Low.recordName u.layout) u.layout found.records }
+                    record u.layout found
 
                 Low.XField f ->
-                    { found | records = Dict.set (Low.recordName f.layout) f.layout found.records }
+                    record f.layout found
 
                 Low.XData d ->
                     { found | ctors = Dict.set (ctorStruct d.ctor) d.ctor found.ctors }
@@ -441,6 +465,7 @@ program options low =
             -- with the same flags. The names `Low` hashes past its path
             -- limit rely on it (D780).
             , "#pragma GCC diagnostic error \"-Wshadow\"\n"
+            , String.join "" (Array.map (\name -> "#error \"two record layouts hash to the struct name " ++ name ++ "\"\n") (Set.toArray found.clashes))
             , if options.primPrototypes then
                 "\n/* the primitives, declared by the signatures they are called at */\n"
                     ++ String.join ""
