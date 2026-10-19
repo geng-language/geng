@@ -66,7 +66,7 @@ corpus entry changes colour on its own.
 | `compiler-dependency-failure-says-nothing.md` | `gren-lang/compiler` | `reject/dependency-missing-import` (the fork's report) | not to be filed — known to the maintainer, though no issue is open (Gilbert, 2026-09-26) |
 | `compiler-mutual-let-fixes-type-variable.md` | `gren-lang/compiler` | — | [compiler#389](https://github.com/gren-lang/compiler/issues/389); open in Elm as [elm/compiler#1766](https://github.com/elm/compiler/issues/1766) |
 | `core-binding-task-runs-once.md` | `gren-lang/core` | — | [core#174](https://github.com/gren-lang/core/issues/174), closed 2026-10-11, fixed in 7.6.0 by `e7ac919` |
-| `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not to be filed — Robin opened it from the reproduction as [compiler-common#40](https://github.com/gren-lang/compiler-common/issues/40), fixed on `main` by `fbb5972` (2026-10-16, unreleased); `recordInnerLoop` is left, posted as a [comment](https://github.com/gren-lang/compiler-common/issues/40#issuecomment-6250479200) on #40 (2026-10-18) |
+| `compiler-common-parser-loops-are-quadratic.md` | `gren-lang/compiler-common` | — | not to be filed — Robin opened it from the reproduction as [compiler-common#40](https://github.com/gren-lang/compiler-common/issues/40), fixed on `main` by `fbb5972` (2026-10-16, unreleased); `recordInnerLoop` is left, posted as a [comment](https://github.com/gren-lang/compiler-common/issues/40#issuecomment-6250479200) on #40 (2026-10-18); `358b45d` fixes it except for fields with a pattern, `{ a = x }`, still quadratic: a second note for #40, waiting for review (2026-10-19) |
 | `core-dict-keys-is-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-multiline-string-ending.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
 | `compiler-common-raw-line-break-in-string.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-06) |
@@ -75,13 +75,13 @@ corpus entry changes colour on its own.
 | `core-string-indices-ascii-answers-changed.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-08); 7.6.0's `1f44add` fixes the overlapping matches, and the empty needle is left, `lastIndexOf "" "abc"` now `Just 2` (2026-10-12) |
 | `compiler-long-chains-overflow-node.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10) |
 | `compiler-compile-time-quadratic.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-10; located and a fix added 2026-10-12) |
-| `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | [node#76](https://github.com/gren-lang/node/issues/76) |
+| `node-httpclient-crash-after-response-is-lost.md` | `gren-lang/node` | `accept/httpclient-crash-in-continuation` | [node#76](https://github.com/gren-lang/node/issues/76), still open, fixed in 6.2.1 by `b463a8d`: the reproduction crashes on 6.2.1 and exits 0 on 6.2.0 (2026-10-19) |
 | `compiler-common-import-and-definition-off-column.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-12) |
 | `compiler-addlocals-rebuilds-the-environment.md` | `gren-lang/compiler` | — | not yet filed — waiting for review (2026-10-12) |
 | `core-parser-loop-example-quadratic.md` | `gren-lang/core` | — | not yet filed — waiting for review (2026-10-14); the fork's `many` and `Result.sequenceMap` are D720 (`m3-pushlast.md` §PL22) |
 | `compiler-common-indentation-fix-incomplete.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#14`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
 | `compiler-common-type-arguments-are-whole-types.md` | `gren-lang/compiler-common` | — | not yet filed — waiting for review (2026-10-16); follows up `compiler-common#32`; the fork's parser is D738 (`m3-sweep.md` §SW42) |
-| `core-chompuntil-counts-its-offset-twice.md` | `gren-lang/core` | — | [core#175](https://github.com/gren-lang/core/issues/175); a regression from `d90f90d`, the fix for core#158, which the fork did not take (`m3-comments.md` §CM8.5) |
+| `core-chompuntil-counts-its-offset-twice.md` | `gren-lang/core` | — | [core#175](https://github.com/gren-lang/core/issues/175), closed 2026-10-18, fixed in 7.6.1 by `3fe20b3`; a regression from `d90f90d`, the fix for core#158, which the fork did not take (`m3-comments.md` §CM8.5) |
 
 Sixty-seven of the sixty-eight were found against **stock `gren` 0.6.6**, with
 the package releases each report's header names; the `erlang/otp` one against

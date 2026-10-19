@@ -137,8 +137,10 @@ SUITES = [
     # (m3-pushlast.md §PL22). 897 since 2026-10-16: D752's insert and remove at
     # either end, diff in both orders and == of two sizes, startsWith and
     # endsWith at their edges, and inspect of nested constructors (m3-cost.md).
-    # 908 since: D753's Array.Builder set, get and length.
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 908, "failed": 0})], beam=True, native=True),
+    # 908 since: D753's Array.Builder set, get and length. 910 since
+    # 2026-10-19: core 7.6.1's chompUntil and chompUntilEndOr after a token,
+    # core#175 (scripts/upstream-seen.tsv, 3fe20b3).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 910, "failed": 0})], beam=True, native=True),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

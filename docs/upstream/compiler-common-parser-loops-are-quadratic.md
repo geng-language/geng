@@ -10,6 +10,9 @@ repository, as [compiler-common#40](https://github.com/gren-lang/compiler-common
 (2026-10-11), and closed it as fixed on `main` by `fbb5972` (2026-10-16), not
 yet released. One loop is left, `Pattern.recordInnerLoop`, and is slower than
 before: see [After `fbb5972`](#after-fbb5972), posted as a comment on #40.
+`358b45d` (2026-10-18) fixes that loop for fields without a pattern of their
+own; a field with one, `{ a = x, ... }`, is still quadratic: see
+[After `358b45d`](#after-358b45d), a second note for #40, not yet posted.
 
 `Compiler.Parse.Module.parser` takes time quadratic in the number of top-level
 declarations in a module, and in the number of items in a list literal. A
@@ -261,3 +264,65 @@ where 3.0.0 takes 14,459.
 A record pattern with thousands of fields is rare, so this matters much less
 than the loops `fbb5972` fixed. It is a note for #40, not an issue of its own,
 and Gilbert posted it there as a [comment](https://github.com/gren-lang/compiler-common/issues/40#issuecomment-6250479200) (2026-10-18).
+
+## After `358b45d`
+
+`358b45d` (2026-10-18) moves the two `Done` branches' push and conversion
+behind their `}`, which makes `{ a0, a1, ... }` linear. A record pattern whose
+fields have patterns of their own, `{ a0 = x0, a1 = x1, ... }`, is still
+quadratic. This is a second note for #40, not yet posted; the reproduction
+carries it as `after-358b45d.sh`, `after-358b45d.patch` and its README's
+"After `358b45d`" section.
+
+### Measurements
+
+Measured 2026-10-19 by `after-358b45d.sh`: this reproduction's `src/Main.gren`
+built with `gren` 0.6.6 against `compiler-common` at `358b45d`'s parent
+(`48067b4`), at `358b45d`, and at `358b45d` with `after-358b45d.patch`, each as
+a `local:` package, with core 7.6.0 and node 6.2.0. `RpEqN.gren` is `RpN.gren`
+with ` = xK` after each field.
+
+| input | parent, ms | `358b45d`, ms | `358b45d` + patch, ms |
+|---|--:|--:|--:|
+| `Rp8000.gren` | 111 | 65 | 65 |
+| `Rp16000.gren` | 737 | 99 | 100 |
+| `Rp32000.gren` | 4,847 | 239 | 249 |
+| `Rp64000.gren` | 20,175 | 405 | 419 |
+| `RpEq8000.gren` | 274 | 187 | 141 |
+| `RpEq16000.gren` | 2,094 | 865 | 306 |
+| `RpEq32000.gren` | 14,656 | 5,261 | 539 |
+| `RpEq64000.gren` | 61,384 | 21,025 | 1,133 |
+
+At `358b45d` each doubling of `RpEq` multiplies the time by four to six; with
+the patch it doubles it.
+
+### Why fields with a pattern are still quadratic
+
+The two `Loop` branches, which match at a `,`, still push in the argument of
+`Parser.succeed`:
+
+```gren
+Parser.succeed (Parser.Loop <| Builder.pushLast { field = field, pattern = Nothing } acc)
+    |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+```
+
+The `oneOf` after a field name is built for every field, so that push runs for
+every field. For a field without a pattern it is the branch that matches, and
+`acc` is pushed to once. For a field with one, the `=` branch matches, and
+after the pattern the inner `oneOf`'s `,` branch pushes onto the same `acc`
+again, which copies every field collected so far.
+
+### Fix
+
+`after-358b45d.patch` moves both `Loop` pushes behind their `,`, as `358b45d`
+did for the `Done` pushes, which is the shape the fork's `recordInnerLoop` has
+had since D594 (`m3-array.md` §AR13):
+
+```gren
+Parser.succeed acc
+    |> Parser.skip (Parser.chompChar ',' (ExpectedChar ','))
+    |> Parser.map (\a -> Parser.Loop <| Builder.pushLast { field = field, pattern = Nothing } a)
+```
+
+It changes only when each push runs, not what is pushed; the ASTs were not
+compared.
