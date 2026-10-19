@@ -436,6 +436,11 @@ program options low =
         String.join ""
             [ prologue low
             , "#include \"geng_prim.h\"\n"
+            -- A local that shadows another is an error in the program's C,
+            -- and only there: `geng.c` and a package's own C are compiled
+            -- with the same flags. The names `Low` hashes past its path
+            -- limit rely on it (D780).
+            , "#pragma GCC diagnostic error \"-Wshadow\"\n"
             , if options.primPrototypes then
                 "\n/* the primitives, declared by the signatures they are called at */\n"
                     ++ String.join ""

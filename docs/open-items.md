@@ -6547,6 +6547,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       once before, in D634's run), and read `<<"slow done">>`. It takes the
       same minute, and its driver waits for "busy acquired" where it slept
       50 ms.*
+- [ ] **`interop/otp-state-machine`'s press-4 row fails under load.**
+      "press 4 while open: …, answered after the lock closed" read `false`
+      in D780's gate run, all thirteen beside each other, and passed with
+      `beam` alone (`m3-closeout.md` §CL20.6). The driver reads `status` as
+      `open` and then presses 4, expecting the press to be postponed until
+      the open state's 100 ms timeout locks the door; on a loaded machine the
+      100 ms ran out between the two calls, so the press found the door
+      locked and was answered in under 50 ms. The 2026-10-09 fix above left
+      this row. The fix is an event, not a margin: open the door and press
+      in one step the machine sees, or have the reply say it was postponed.
 - [ ] **Updating in place where a backend can mutate** (§NA33, D518): a
       family of optimisations natively and on JavaScript, never on the BEAM
       and never a complexity contract. The first case is a `Dict` threaded
@@ -7723,7 +7733,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       34.6 and 102 billion at 4,000 to 64,000, and its wall clock more (0.43
       to 49.9 s); the native fix leaves native's own instructions quadratic
       (1.0 to 211 billion), the formatter's copying.*
-- [ ] **A native build grows on `nesting` `lambda` and `if-chain` where the
+- [x] **A native build grows on `nesting` `lambda` and `if-chain` where the
       front end and the passes do not** (`m3-scaling.md` §SG6, 2026-10-15):
       the Haskell binary's bytes in a native `geng make` step ×7.5 then
       ×11.9 on `nesting` `lambda` from 16, and ×9.2 on `if-chain` from
@@ -7733,8 +7743,49 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       ×8.3 with it and ×4.1 without on `if-chain`; part of it is `thinned`'s
       `freeLocals` and whole comparison at every case (guarding them took
       4.26 GB to 2.80 at 4,000, ×6.6); the rest not located. How to fix it
-      waits on Gilbert.*
-- [ ] **Natively, a local's C name is its path, so deep nesting writes
+      waits on Gilbert.* *Fixed 2026-10-19, D780 (`m3-closeout.md` §CL20.2):
+      `thinned` leaves a pattern that binds nothing, and a large lambda
+      applied in place that no argument can fold into keeps its body; the
+      ×6.6 was a size-2 build that also rebuilt the packages, and the guard
+      alone gives ×4.06. `if-chain` ×4.06 and `nesting` `lambda` ×5.1 for
+      ×5 the levels. The applied lambda's parameters are kept only where the
+      definition binds each once: `record-witness-deep` caught a copy
+      shadowing its own copy. The scaling gate's new `native-make` stage holds
+      both, and found `mono` quadratic on `nesting` `record` and `array`,
+      fixed too (§CL20.4).*
+- [x] **`mono` rebuilds every node's type, closed or not** (`m3-closeout.md`
+      §CL20.4, 2026-10-19): `closeT` walked and re-interned a whole type at
+      every node, n² on a record or array nested n deep, `record` 0.68 GB
+      to 10.0 from 1,024 to 4,096. *Fixed the same day, D780: a closed type
+      is answered as it is. ×4.2 on both.*
+- [x] **Natively, a `when`'s labels are checked against every arm before
+      them** (`m3-closeout.md` §CL20.5, 2026-10-19): `when` on `Int` and
+      `String` stepped ×6.55 and ×12.41 in a native build's instructions
+      from 4,000 branches, 84% of the backend in `Low`'s `Array.any` over the
+      arms so far. *Fixed the same day, D780: an `Int`, `Char` or `String`
+      label is looked up in a set. 64,000 branches 18.1 s to 4.8.*
+- [ ] **Natively, a record update's lowering is quadratic in its fields**
+      (`m3-closeout.md` §CL20.5, 2026-10-19): `records` `update`, one
+      update of every field of an n-field record, takes a native build's
+      instructions 1.7 and 13.2 billion above size 2 at 250 and 1,000, and
+      at 4,000 the backend's worker runs out of heap after 23 s. The binary's
+      bytes are linear, so it is `Low` or `Print`: a flat constructor's
+      update looks every layout field up in the updated fields with
+      `findFirst`, and the fields' reads may search the layout too. Not
+      located further. JavaScript builds it.
+- [ ] **Natively, a 4,096,000-line string literal exhausts the backend's
+      heap** (§CL20.5, 2026-10-19): `strings` `multiline` is linear in the
+      native build up to 1,024,000 lines (7.4 s), and at 4,096,000 the
+      worker stops on node's heap limit, where `escapes` at the same size
+      builds in 8.2 s. A limit, not a growth, and JavaScript builds it.
+- [ ] **clang crashes on a record nested 768 deep** (`m3-closeout.md`
+      §CL20.5, 2026-10-19): `nesting` `record` builds natively at 512 and
+      at 768 clang 21 overflows its parser's stack, `stack nearly exhausted`
+      and signal 11, on one C expression as deep as the record. gcc compiles
+      1,024 in 1.47 s and 4,096 in 4.87. JavaScript builds it. `array` at
+      the same depth is not one expression and builds. Fix: `Low` binds an
+      argument past some depth to a temporary, as it binds a `let`.
+- [x] **Natively, a local's C name is its path, so deep nesting writes
       quadratic C** (`m3-closeout.md` §CL19.3, 2026-10-19): `Low` names a
       local or a switch's scrutinee by `ctx.path`, one character a step, and
       the n-th `else if` is n levels down. `if-chain`'s `program.c` is 6.9 MB
@@ -7743,7 +7794,25 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       backend fails in `String.append`, past node's longest string, on a
       program JavaScript builds. D652 took the nesting and indentation out
       and left the names. Fix: a counter per function in place of the path.
-      How to fix it waits on Gilbert.
+      How to fix it waits on Gilbert. *Fixed 2026-10-19, D780 (§CL20.1): a
+      path past 32 characters is spelled by a 64-bit hash of its steps, not
+      a counter, which would have threaded state through the whole lowering;
+      a collision is a C error, the program's C making a shadowed name one.
+      `program.c` 99.3 MB to 3.73 at 4,000; 16,000 builds.*
+- [ ] **clang is quadratic on a long chain of `if`s** (`m3-closeout.md`
+      §CL20.3, 2026-10-19): a plain C chain of `if (k == i) return …;` takes
+      clang 21 0.15, 1.42 and 23.2 s at 1,000, 4,000 and 16,000, and gcc 0.04,
+      0.07 and 0.46; `InstCombinePass` is 6.4 of 7.3 s on `if-chain`'s C at
+      4,000. A 16,000-branch `if` passes the sweep's 120 s natively with clang,
+      17.1 s with gcc. LLVM's; its tracker not searched. Emitting a `switch`
+      for a chain over one value is the backend's way round, if a program
+      needs it.
+- [ ] **The backend's deep recursion makes node's collections quadratic**
+      (§CL20.3, 2026-10-19): the C backend's worker collects for 0.20, 0.50 and
+      3.33 s on `if-chain` at 1,000, 4,000 and 16,000, the rest of its time
+      linear; every scavenge scanning the whole stack is the likely cause. A
+      256 MB young generation takes 16,000 from 17.5 to 15.0 s and is not
+      taken. A lowering that does not recurse per level would end it.
 - [x] **Both Geng backends are quadratic in a string literal's length**
       (§SW30.2 item 7): *done, D648 (§SW31).* `Print.utf8`'s `acc ++ encode …` natively (a
       16,000-line string 49.5 s), `Erl.binaryChar`'s `Array.pushLast` per

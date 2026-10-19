@@ -564,7 +564,10 @@ when both steps break it. What is counted is user-space instructions under
 `perf stat` on every target, the bytes the native runtime allocated
 (`GENG_NURSERY_STATS`, D727), and for the `source` family the Haskell binary's
 own bytes in the front end and the passes (`GHCRTS=-t`, D728) with the
-formatter's two drivers. `harness/scaling/expected.tsv` lists every flag the
+formatter's two drivers, and a native `geng make` through a C compiler that
+compiles nothing, by its instructions and the binary's bytes (`native-make`,
+D780): the native-only passes and the backend's lowering, which no other count
+reaches. `harness/scaling/expected.tsv` lists every flag the
 gate must raise, the quadratic canaries and the register's known-open steps;
 any other flag fails it, and so does a listed one that is not raised.
 

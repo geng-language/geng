@@ -20,6 +20,7 @@ What is counted, by target:
 | `native` | user-space instructions (`perf stat -e instructions:u`), and the bytes the runtime allocated (`GENG_NURSERY_STATS`'s `allocated_bytes`, D727) |
 | `node`, `beam` | user-space instructions |
 | `front`, `passes` | the Haskell binary's bytes allocated, from `GHCRTS=-t` (D728): the `source` family's front end and Core passes |
+| `native-make`, `native-bin` | a native `geng make` whose C compiler compiles nothing: the whole build's instructions, the backend's lowering among them, and the binary's bytes, its native passes among them (D780) |
 | `fmt-native` | the native formatter driver's instructions and bytes |
 | `fmt-node` | the formatter driver's instructions on node |
 
@@ -27,15 +28,17 @@ The baseline is the empty probe on the target for a program, the size-2 build
 of the same generator for a `source` probe, and a one-declaration input for a
 `fmt` probe. Every `kind = "program"` probe of the sweep is covered on native,
 node and the BEAM, every `fmt` probe on both drivers, and every `compile` probe
-by its front end, passes and formatter drivers; the backends wait for their
-phase to be split from clang's and `erlc`'s (D728), and the ported suites are
-not covered (D729, §SG7).
+by its front end, passes, native build and formatter drivers. The native
+build's C compiler is a stub, so clang's own growth is not counted (D780); the
+BEAM's backend waits for its phase to be split from `erlc`'s (D728), and the
+ported suites are not covered (D729, §SG7).
 
 `harness/scaling/sizes.tsv` records each series' smallest size per target,
 chosen by `choose` from a `measure` run (or `bench/scaling/survey.py`'s
 results): the largest three sizes in a row whose largest point took at most
-0.5 s (2 s for `front` and `passes`, whose smallest point must also be 1% above
-the baseline's bytes), or the smallest three when none is that fast.
+0.5 s (2 s for `front` and `passes` and 8 s for the native build, whose smallest
+point must also be clear of its baseline: 1% of its bytes for `front` and
+`passes`, 0.25% for `native-bin`, 5% of its instructions for `native-make`), or the smallest three when none is that fast.
 `harness/scaling/expected.tsv` is every flag the gate must raise: the quadratic
 canaries (D730), and the known-open steps of the register (D692's per-node
 types, §SW35.3's comment placement). A flag not on the list fails the gate, and
@@ -82,16 +85,24 @@ METRICS = {
     "beam": ("instructions",),
     "front": ("allocated",),
     "passes": ("allocated",),
+    "native-make": ("instructions",),
+    "native-bin": ("allocated",),
     "fmt-native": ("instructions", "allocated"),
     "fmt-node": ("instructions",),
 }
 PROGRAM_TARGETS = ("native", "node", "beam")
-COMPILE_STAGES = ("front", "passes", "fmt-native", "fmt-node")
+COMPILE_STAGES = ("front", "passes", "native-make", "native-bin", "fmt-native", "fmt-node")
+# The two counts of one native build: its instructions, and the binary's bytes.
+NATIVE_STAGES = ("native-make", "native-bin")
 # `choose`: the largest point of a series' three, in seconds, and the floor a
 # compile stage's smallest point must clear above its baseline's bytes.
-CAP = {"front": 2.0, "passes": 2.0}
+CAP = {"front": 2.0, "passes": 2.0, "native-make": 8.0, "native-bin": 8.0}
 CAP_DEFAULT = 0.5
-COMPILE_FLOOR = 0.01
+# `choose`: how far above its baseline a compile stage's smallest point must
+# be, by the count it is judged on. The binary's bytes repeat to 0.01%, and
+# its native build's are 2 GB that the probe does not change, hence 0.25%; a
+# whole native build's instructions vary by 1.7%, hence 5% (D780).
+COMPILE_FLOOR = {"front": ("allocated", 0.01), "passes": ("allocated", 0.01), "native-bin": ("allocated", 0.0025), "native-make": ("instructions", 0.05)}
 POINT_LIMIT = 120.0
 BASE_SIZE = {"fmt": 1, "compile": 2}
 
@@ -113,6 +124,14 @@ if code < 0:
 sys.exit(code)
 """
 
+STUB_CC = """#!/bin/sh
+# A C compiler that compiles nothing: what -o names is made empty.
+while [ $# -gt 0 ]; do
+  if [ "$1" = "-o" ]; then : > "$2"; shift; fi
+  shift
+done
+"""
+
 _counter = itertools.count()
 _lock = threading.Lock()
 
@@ -127,6 +146,17 @@ def ghc_wrapper() -> Path:
         if not (where.exists() and where.read_text() == text):
             WORK.mkdir(parents=True, exist_ok=True)
             where.write_text(text)
+            where.chmod(0o755)
+    return where
+
+
+def stub_cc() -> Path:
+    """The `native-make` stage's `GENG_CC`."""
+    where = WORK / "stub-cc"
+    with _lock:
+        if not (where.exists() and where.read_text() == STUB_CC):
+            WORK.mkdir(parents=True, exist_ok=True)
+            where.write_text(STUB_CC)
             where.chmod(0o755)
     return where
 
@@ -212,7 +242,7 @@ class Series:
 
     def targets(self) -> list[str]:
         if self.probe.kind == "compile":
-            return [s for s in COMPILE_STAGES if s in self.probe.targets]
+            return [s for s in COMPILE_STAGES if ("native" if s in NATIVE_STAGES else s) in self.probe.targets]
         return [self.target]
 
 
@@ -291,6 +321,20 @@ def run_point(s: Series, cmd: list[str] | None, size: int, stages: list[str], dr
             else:
                 passes = {"GENG_STAGE_READ": f"front:{project / 'stage-front'}", "GENG_STAGE_WRITE": f"passed:{project / 'stage-passed'}"}
                 out["passes"] = count(t.gren() + ["make", "Main"], p.cap, ghc=True, cwd=project, extra={**t.env(), **passes})
+        shutil.rmtree(project, ignore_errors=True)
+    # A native build, with a C compiler that compiles nothing: the binary's
+    # passes, `mono` and `inline` among them, and the backend's lowering, which
+    # no other stage runs (D780).
+    if any(t in stages for t in NATIVE_STAGES):
+        project = where / "native"
+        sweep.write_project(project, "native", files)
+        t = sweep.run.TARGETS["geng-c"]
+        env = {**t.env(), "GENG_CC": str(stub_cc()), "GENG_CFLAGS": ""}
+        env.pop("GENG_MONO_STRICT", None)
+        r = count(t.gren() + ["make", "Main", "--output=program"], p.cap, ghc=True, cwd=project, extra=env)
+        for stage in NATIVE_STAGES:
+            if stage in stages:
+                out[stage] = r
         shutil.rmtree(project, ignore_errors=True)
     wanted = [t for t in ("fmt-native", "fmt-node") if t in stages]
     if wanted:
@@ -621,10 +665,11 @@ def choose(args) -> int:
             trio = declared[i : i + 3]
             if not all(n in by_size and by_size[n]["state"] == "ok" for n in trio):
                 continue
-            if target in ("front", "passes"):
-                if base is None or not base["allocated"]:
+            if target in COMPILE_FLOOR:
+                metric, floor = COMPILE_FLOOR[target]
+                if base is None or not base[metric]:
                     continue
-                if float(by_size[trio[0]]["allocated"]) - float(base["allocated"]) < COMPILE_FLOOR * float(base["allocated"]):
+                if float(by_size[trio[0]][metric]) - float(base[metric]) < floor * float(base[metric]):
                     continue
             if float(by_size[trio[2]]["seconds"]) <= cap or best is None:
                 best = trio

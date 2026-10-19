@@ -1067,10 +1067,210 @@ ones whole (`alts' /= alts`), and both are the subtree's size at every level
 of a chain. Thinning only a pattern that binds a name, and comparing patterns,
 took `if-chain` at 4,000 from 4.26 to 2.80 GB and the step from ×8.3 to
 ×6.6. The rest was not located. The experiment was taken back out, and
-nothing is changed.
+nothing is changed. *(The ×6.6 was wrong: its size-2 build was the first after
+the binary was rebuilt, which also builds the packages the binary caches, and
+read 2.19 GB where it reads 2.11. Measured again, the guard alone makes the
+step ×4.06, §CL20.)*
 
 Both stay registered, with the cause found. Neither was §CL3's list, so how
 to fix them waits on Gilbert. The names want a short counter per function
 in place of the path. That is the larger change, since `Low`'s paths are
 also how two lowered copies stay apart. The pass wants its per-level walks
 cached or guarded.
+
+## CL20 · Deep nesting built linearly natively, D780, 2026-10-19
+
+Gilbert's answer to §CL19.3: fix both. **D780**: a path deeper than 32
+characters names its locals by a hash, and the `inline` pass stops walking a
+whole subtree at every level of a nest. The scaling gate now builds every
+`source` probe natively, which it did not. Its first runs found three more
+super-linear costs in a native build, fixed here too: `mono`'s and `inline`'s
+walks of whole types (§CL20.4), and `Low`'s check of a `when`'s labels
+(§CL20.5). Measured on the `-O2` binary on an idle
+machine. The `if-chain` and `nesting` builds are §CL19's projects; every size
+is a build from nothing.
+
+### CL20.1 · Names: the path's hash past 32 characters
+
+`Low` keeps a `Path` in place of the path's text (`Geng.C.Low.Path`). Its
+`text` is the path spelled as it always was while that is at most 32
+characters, so an ordinary program's C is the same byte for byte. Two 32-bit
+lanes take each step's code, an index or a negative tag, through murmur3's
+finalizer and Wellons's `lowbias32`, and a longer path is spelled `H` and their
+16 hex digits. `H` is in no path's text. A step costs the same at any depth, so
+the C of a node n deep no longer carries n characters in each of its names.
+
+Two paths hash alike about once in 2⁶⁴ pairs, and the program's C makes that
+an error rather than a wrong program. Two such names in one scope are a
+redefinition. Two in sibling scopes are two variables. One shadowing the other
+is the one silent case, and `Print` now writes
+`#pragma GCC diagnostic error "-Wshadow"` after the program's includes, so
+clang and gcc refuse it. The pragma is in the program's C only, since `geng.c`
+and a package's own C are compiled with the same flags. Before the change, the
+accept corpus built natively with the pragma and nothing in it shadowed:
+179 pass, 1 recorded diverge, 25 skips. A test file that shadows a local fails
+under both compilers.
+
+The C of `if-chain` at 1,000 is the same as before line for line, apart from
+the names past the limit, which are `H…`.
+
+| `if-chain` | before | D780 |
+|---|---|---|
+| `program.c` at 1,000 | 6.93 MB | 1.04 MB |
+| `program.c` at 4,000 | 99.3 MB | 3.73 MB |
+| at 16,000 | fails in the backend, `RangeError: Invalid string length` | builds, gcc 17.1 s in all; answers 128,040,000 |
+
+### CL20.2 · The `inline` pass: two whole-subtree walks a level
+
+- **`thinned`**, which drops the names a branch does not read from its
+  pattern, took `Refs.freeLocals` of every branch's body at every case and
+  compared the thinned branches with the old ones whole. It now leaves a
+  pattern that binds no name, which an `if`'s `True` and `False` do not, and
+  compares patterns only.
+- **A lambda applied in place** was opened by `bindAll`, which renames every
+  binder of its body and substitutes the arguments throughout, and then its
+  whole body was simplified again. In a nest of them that is both walks at
+  every level. The parameters are now bound by `let`s around the body as it
+  stands when three things hold. The body is at least 64 nodes (`openLimit`,
+  counted no further than that). No argument is atomic, a constructor, a lambda
+  or a value known itself: `bindAll` would substitute those, and a rule could
+  fold them. And every parameter's name is bound exactly once in the
+  definition when the pass starts on it (`boundOnce`, one walk), and is not a
+  name the pass's own `fresh` makes. The body is already simplified, and the
+  names it keeps then shadow nothing.
+- The last condition came from the gates. Without it, `record-witness-deep`
+  failed on `geng-hs-mono` with `Cannot read properties of undefined (reading
+  'inner')`. Specialization copies a witness's method with its names, one copy
+  a level, and a copy opened inside another bound `$el = access .inner $el`
+  under the outer `$el`. A first version also let a variable through as an
+  argument, which bound `$n15 = $n14` where `bindAll` substitutes. It moved
+  `array-transient`'s Core and `core.Maybe`'s hashes. With both conditions,
+  core-golden passes unchanged: the Core of the corpus and its packages is what
+  it was.
+
+The Haskell binary's bytes in a native `make`, above the size-2 build:
+
+| series | sizes | before | D780 |
+|---|---|---|---|
+| `if-chain` | 1,000 → 4,000 | ×8.3 | ×4.06 (0.169 to 0.685 GB) |
+| `nesting` `lambda` | 16 → 64 → 256, above 16 | +0.022, +0.27 GB (×12) | +0.0083, +0.042 GB (×5.1, for 48 and 240 levels) |
+
+`nesting` `lambda`'s C steps ×3.9 from 64 to 256, and its names stay short.
+
+### CL20.3 · What is left of a deep `if` chain natively: two hosts
+
+At 16,000, `if-chain` builds natively with gcc in 17.1 s, and with clang it
+passes the sweep's 120 s limit. Neither remaining cost is the C's size or a
+Geng pass:
+
+- **clang 21 is quadratic on a long chain of `if`s.** On a plain C function of
+  `if (k == i) return …;` lines it takes 0.15, 1.42 and 23.2 s at 1,000, 4,000
+  and 16,000, where gcc takes 0.04, 0.07 and 0.46. On Geng's C at 4,000, clang
+  takes 7.67 s at `-O2`, 7.55 at `-O1` and 0.38 at `-O0`, and gcc 0.60 at
+  `-O2`. `-ftime-report` puts 6.4 of the 7.3 s in `InstCombinePass`. This is
+  LLVM's, and LLVM's tracker was not searched.
+- **node collects the backend's deep stack at every minor collection.** The
+  backend's worker spends 0.20, 0.50 and 3.33 s collecting at 1,000, 4,000 and
+  16,000, and 1.12, 1.45 and 2.64 s on everything else, which is linear. The
+  lowering recurses once a level, and every scavenge scans the whole stack,
+  the shape `m3-scaling.md` §SG10.3 found in native's minor collections. That
+  is the likely cause, not a measured one. A 256 MB young generation for the worker
+  takes the build at 16,000 from 17.5 to 15.0 s. It is not taken: the saving
+  is the constant, and the shape stays.
+
+### CL20.4 · Types walked whole: `mono`'s `closeT`, `inline`'s `refine`
+
+The scaling gate's new native stage (§CL20.5) found `nesting` `record` and
+`array` quadratic in the binary's bytes, ×14.7 and ×14.4 from 1,024 to 4,096 deep.
+`record` went from 0.68 to 10.0 GB above the size-2 build. Leaving one pass
+out located it. Without `inline` it stays quadratic. Without `mono` it is
+×4.2.
+
+`mono` gives every node its type under the copy's substitution, with what is
+still free made `{}` (`fixT`, D493). `closeT` rebuilt the whole type to do it
+even when nothing in it is free. Since D743 a type is interned, so a rebuild
+looks up every level of it again: a node k from the bottom of a nest n deep
+cost about n − k. `closeT` and `substT` now answer a type that `typeIsClosed`
+says has no variable as it is, which is what rebuilding it interned anyway.
+`Specialize`'s substitution already did this.
+
+| native `make`, binary's bytes above size 2 | 1,024 | 4,096 | step |
+|---|---|---|---|
+| `nesting` `record`, before | 0.68 GB | 10.0 GB | ×14.7 |
+| `nesting` `record`, D780 | 0.076 GB | 0.318 GB | ×4.2 |
+| `nesting` `array`, before | 0.27 GB | 3.91 GB | ×14.4 |
+| `nesting` `array`, D780 | 0.046 GB | 0.191 GB | ×4.2 |
+
+JavaScript builds have no `mono`, so the `passes` stage could not see this.
+§CL3.3 never covered a native build of these probes, and §CL19 measured only
+`if-chain` and `lambda` natively.
+
+The same stage found `type-depth` steep natively, its bytes +0.24, +1.79 and
++20.6 GB at 256, 1,024 and 4,096 (×7.4, ×11.5) where the JavaScript passes
+grow ×4.1. `mono` makes `==` at `Maybe` n deep into n copies, one at each
+depth, and leaving `inline` out took the step to ×5.3. `refine`, which
+`bindAll` and `freshen` give a binder's and a variable's type, walked both
+types whole even when they were the same type. It now answers an interned
+type equal to the other, by id, as it is: `refine a a` was `a` on every
+path of the walk. `type-depth` is +0.74 and +3.89 GB at 1,024 and 4,096,
+×5.3, what the build without `inline` steps.
+
+Both changes leave every type as it was, and core-golden passes unchanged.
+
+### CL20.5 · The scaling gate builds natively
+
+`m3-scaling.md` §SG10's gate counted a `source` probe's front end, its
+JavaScript passes and the formatter. A native build's own passes and its
+backend were counted nowhere, which is how §CL19.3's two defects reached
+§CL6 unflagged. `harness/scaling.py` now builds every `source` probe natively
+too. Each point is a `geng make` from nothing, through a C compiler that only
+makes empty files, so clang's own growth (§CL20.3) is not counted. The build
+gives two counts, each with its own sizes in `sizes.tsv`:
+
+- **`native-bin`**: the Haskell binary's bytes, which hold the native passes.
+  A project's size-2 build repeats to 0.01% and is about 2.07 GB, nearly all
+  of it the packages. A series is judged where its smallest point is 0.25%
+  above that.
+- **`native-make`**: the whole build's instructions, the backend's lowering
+  among them. These vary by about 1.7% from run to run, so the floor is 5%.
+
+`front` and `passes` keep their 1% floor of bytes. `choose` reads all three
+floors from one table. A `measure` of the `source` family
+(`.harness-work`, not kept) chose 35 series for `native-bin` and 26 for
+`native-make`. The `nesting` series are judged on `native-bin` only, at 64
+for `lambda` and 256 for `record` and `array`, since their instructions do
+not clear 5% below the sizes the front end can build.
+
+What the first runs found, besides §CL20.4:
+
+- **`when` on `Int` and `String`**: the instructions step ×6.55 and ×12.41
+  from 4,000, and 64,000 branches take 18.1 s. 84% of the backend's time was
+  `Low`'s check that an arm's label is not an earlier arm's, an `Array.any`
+  over every arm so far. A label of an `Int`, a `Char` or a `String` is now
+  looked up in a set by a key. A float's label still takes the scan, since
+  `==` on floats is not its spelling's. 64,000 branches now take 4.8 s,
+  and the C is the same size.
+- **`records` `update`** is quadratic in the backend, and at 4,000 fields
+  out of node's heap. **`strings` `multiline`** is linear to 1,024,000 lines
+  and out of heap at 4,096,000. **clang** crashes on `nesting` `record` 768
+  deep, on one C expression that deep. All three are registered and left.
+  The first two have no three sizes that build, so they are not judged.
+
+### CL20.6 · Gates
+
+Twelve of the thirteen pass beside each other: `run`'s 3,432 case-runs with 55
+recorded diverges, `optimize`'s 615 with 4, suites 38 of 38, embed 135 of 142
+with 7 skipped, `native`'s 11 programs under clang, gcc and UBSan with the
+`-Wshadow` pragma in each. `core-golden` does not move: neither the `inline`
+guards nor `closeT`'s and `refine`'s shortcuts change a pass's output.
+`scaling` judges 978 series and 1,507 counts, the native stages among them,
+with 0 failures and the same 87 expected flags: `when` on `Int` and `String`
+is no longer flagged, and nothing new is.
+
+`beam` failed on one row, `interop/otp-state-machine`'s "press 4 while open
+… answered after the lock closed", which read `false`, and passed alone. The
+row assumes press 4 reaches the machine within 100 ms of `status` reading
+`open`, when the open state's timeout locks it again; under load the door was
+already locked, and the press was answered at once. D780 changes no BEAM code.
+It is the 2026-10-09 kind, a time where an event is wanted, on a row that
+fix left; registered.

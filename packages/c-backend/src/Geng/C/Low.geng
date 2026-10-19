@@ -49,7 +49,9 @@ struct whose fields are laid out by their shapes. [`shapeOf`](#shapeOf) is
 its Core name and the path of the node that bound it, a lifted lambda's is its
 top-level binding's and its path, and a layout's is spelled from its key; so
 the lowering is a pure function of the tree, with no state threaded through
-it, and the same program always prints the same C.
+it, and the same program always prints the same C. A path deeper than
+[`pathLimit`](#pathLimit) characters is spelled as its hash, so a name stays
+short however deep its node is (D780).
 
 **What it cannot lower it says, in the tree.** An `XCannot` stands where the
 node it could not lower stood, with the reason, and [`cannots`](#cannots)
@@ -62,6 +64,7 @@ backend refuses one holding what it has no Erlang for.
 
 -}
 
+import Bitwise
 import Dict exposing (Dict)
 import Geng.Core as Core
 import Geng.Core.Link as Link
@@ -147,6 +150,25 @@ type alias Ctor =
     , tag : Int
     , fields : Array Shape
     }
+
+
+{-| A label's key in a set, for the literals whose `==` is their spelling's:
+not a float's, where `-0` is `0` and `NaN` is not itself.
+-}
+labelKey : Lit -> Maybe String
+labelKey lit =
+    when lit is
+        LInt n ->
+            Just ("i" ++ String.fromInt n)
+
+        LChar c ->
+            Just ("c" ++ String.fromInt c)
+
+        LString text ->
+            Just ("s" ++ text)
+
+        _ ->
+            Nothing
 
 
 {-| A constant, as Core spelled it. The shape it is used at is the node's. -}
@@ -867,24 +889,143 @@ escapeChar c =
             "_x" ++ String.fromInt (Char.toCode c) ++ "x"
 
 
-{-| A path step: one character for an index under 36, which is nearly every
-one, so a path stays short and two paths never spell one name.
--}
-step : Int -> String -> String
-step i path =
-    if i < 10 then
-        path ++ String.fromInt i
+{-| Where a node is in its function, which every name `Low` gives a local, a
+temporary or a label is spelled from (D780). A path is the steps from the
+function's root, and `text` spells them as they were always spelled while it is
+at most `pathLimit` characters, so two paths never spell one name. A deeper
+node's name is not its text, which grew with its depth and made a chain of `n`
+`else if`s n² bytes of C (`m3-closeout.md` §CL19.3), but `H` and two 32-bit
+lanes `a` and `b` that each step mixes its code into: 17 characters at any
+depth, and a step costs the same at any depth. `H` is in no path's text, so a
+hashed name is never a short one.
 
-    else if i < 36 then
-        path ++ String.slice i (i + 1) "0123456789abcdefghijklmnopqrstuvwxyz"
+Two paths could hash alike, about once in 2⁶⁴ pairs, and then two locals would
+have one name. That is never a wrong program: in one scope it is a
+redefinition, which C refuses, and in a nested one it is a shadowed name, which
+the program's `#pragma` makes an error ([`Geng.C.Print`](Geng-C-Print)). Two
+names in sibling scopes are two variables, as they would be with any name.
+-}
+type alias Path =
+    { text : String
+    , length : Int
+    , a : Int
+    , b : Int
+    }
+
+
+{-| The longest path spelled as its text. -}
+pathLimit : Int
+pathLimit =
+    32
+
+
+{-| A function's root. -}
+pathRoot : Path
+pathRoot =
+    { text = "", length = 0, a = 1779033703, b = -1150833019 }
+
+
+{-| A step's text, and its code mixed into the lanes. A tag's code is
+negative, so it is never an index's.
+-}
+extend : String -> Int -> Path -> Path
+extend piece code path =
+    let
+        length =
+            path.length + String.count piece
+    in
+    { text =
+        if length <= pathLimit then
+            path.text ++ piece
+
+        else
+            ""
+    , length = length
+    , a = mixA path.a code
+    , b = mixB path.b code
+    }
+
+
+{-| One lane: the state and the code, then murmur3's 32-bit finalizer. -}
+mixA : Int -> Int -> Int
+mixA h code =
+    let
+        x =
+            h * -1640531535 + code + 1795745351
+
+        y =
+            Bitwise.xor x (Bitwise.shiftRightZfBy 16 x) * -2048144789
+
+        z =
+            Bitwise.xor y (Bitwise.shiftRightZfBy 13 y) * -1028477387
+    in
+    Bitwise.xor z (Bitwise.shiftRightZfBy 16 z)
+
+
+{-| The other lane, with other constants and Wellons's `lowbias32`. -}
+mixB : Int -> Int -> Int
+mixB h code =
+    let
+        x =
+            h * 668265263 + code * 374761393 + 1013904223
+
+        y =
+            Bitwise.xor x (Bitwise.shiftRightZfBy 16 x) * 2146121005
+
+        z =
+            Bitwise.xor y (Bitwise.shiftRightZfBy 15 y) * -2073254261
+    in
+    Bitwise.xor z (Bitwise.shiftRightZfBy 16 z)
+
+
+{-| A path as a piece of a name: its text, or past `pathLimit` its hash. -}
+spellPath : Path -> String
+spellPath path =
+    if path.length <= pathLimit then
+        path.text
 
     else
-        path ++ "Z" ++ String.fromInt i ++ "Z"
+        "H" ++ hex8 path.a ++ hex8 path.b
 
 
-localName : String -> String -> String
+hex8 : Int -> String
+hex8 h =
+    Array.range 0 7
+        |> Array.map (\k -> nibble (Bitwise.and 15 (Bitwise.shiftRightZfBy (28 - 4 * k) h)))
+        |> String.join ""
+
+
+nibble : Int -> String
+nibble n =
+    String.slice n (n + 1) "0123456789abcdef"
+
+
+{-| A path step: one character for an index under 36, which is nearly every
+one, so a path's text stays short.
+-}
+step : Int -> Path -> Path
+step i path =
+    if i < 10 then
+        extend (String.fromInt i) i path
+
+    else if i < 36 then
+        extend (String.slice i (i + 1) "0123456789abcdefghijklmnopqrstuvwxyz") i path
+
+    else
+        extend ("Z" ++ String.fromInt i ++ "Z") i path
+
+
+{-| A tag on a path: one of the capital letters that name a node's second
+name, its partial call's or its pattern's.
+-}
+tag : Char -> Path -> Path
+tag c path =
+    extend (String.fromChar c) (0 - 1 - Char.toCode c) path
+
+
+localName : String -> Path -> String
 localName name path =
-    "v_" ++ escape name ++ "_" ++ path
+    "v_" ++ escape name ++ "_" ++ spellPath path
 
 
 -- LOWERING
@@ -909,7 +1050,7 @@ type alias Local =
 type alias Ctx =
     { tables : Tables
     , top : String
-    , path : String
+    , path : Path
     , locals : Dict String Local
     , joins : Dict String { label : String, params : Array Param }
     , home : Core.ModuleName
@@ -962,7 +1103,7 @@ lower how linked =
                 ctx =
                     { tables = t
                     , top = c
-                    , path = ""
+                    , path = pathRoot
                     , locals = Dict.empty
                     , joins = Dict.empty
                     , home = b.name.home
@@ -974,7 +1115,7 @@ lower how linked =
                 Just lam ->
                     let
                         params =
-                            Array.indexedMap (\i x -> { name = localName x.name (step i "P"), shape = shapeOf t x.type_ }) lam.binders
+                            Array.indexedMap (\i x -> { name = localName x.name (step i (tag 'P' pathRoot)), shape = shapeOf t x.type_ }) lam.binders
 
                         inner =
                             Array.foldl
@@ -2449,7 +2590,7 @@ lowerNode ctx expr =
 
                 _ ->
                     XApply
-                        { id = ctx.path
+                        { id = spellPath ctx.path
                         , fn = lowerExpr (at 0 ctx) app.fn
                         , args = Array.indexedMap (\i a -> lowerExpr (at (i + 1) ctx) a) app.args
                         , argShapes = Array.map (\a -> shapeOf ctx.tables a.type_) app.args
@@ -2530,7 +2671,7 @@ lowerNode ctx expr =
 
                         Nothing ->
                             XUpdate
-                                { id = ctx.path
+                                { id = spellPath ctx.path
                                 , layout = layout
                                 , base = base
                                 , fields = fields
@@ -2549,7 +2690,7 @@ lowerNode ctx expr =
 
         Core.EArray a ->
             XArray
-                { id = ctx.path
+                { id = spellPath ctx.path
                 , shape = elementShape ctx.tables expr.type_
                 , items = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) a.items
                 }
@@ -2557,7 +2698,7 @@ lowerNode ctx expr =
         Core.EPrim p ->
             when Prim.name p.op is
                 Just "dict_owner" ->
-                    XPrim { id = ctx.path, name = "dict_owner", args = [], argShapes = [], shape = shape }
+                    XPrim { id = spellPath ctx.path, name = "dict_owner", args = [], argShapes = [], shape = shape }
 
                 Just "dict_node" ->
                     dictPrim ctx "node" p.args expr.type_ shape
@@ -2577,7 +2718,7 @@ lowerNode ctx expr =
                             taskExtras ctx.tables name (Array.map .type_ p.args) expr.type_
                     in
                     XPrim
-                        { id = ctx.path
+                        { id = spellPath ctx.path
                         , name = name ++ primSuffix name argShapes shape ++ extra.suffix
                         , args = Array.indexedMap (\i x -> lowerExpr (at i ctx) x) p.args ++ extra.adapters
                         , argShapes = argShapes ++ Array.map (\_ -> P) extra.adapters
@@ -2850,7 +2991,7 @@ witnessApplied ctx fn args shape =
 
         _ ->
             XApply
-                { id = ctx.path
+                { id = spellPath ctx.path
                 , fn = lowerExpr (at 0 ctx) fn
                 , args = Array.indexedMap (\i a -> lowerExpr (at (i + 1) ctx) a) args
                 , argShapes = Array.map (\a -> shapeOf ctx.tables a.type_) args
@@ -2948,7 +3089,7 @@ crossing ctx kind type_ args shape =
             when kind is
                 Out ->
                     XCallExtern
-                        { id = ctx.path ++ "B"
+                        { id = spellPath (tag 'B' ctx.path)
                         , symbol = "geng_handle_box"
                         , task = False
                         , args = Array.map (\g -> XSlot { value = g.expr, from = g.shape }) given
@@ -2960,7 +3101,7 @@ crossing ctx kind type_ args shape =
                     XUnslot
                         { slot =
                             XCallExtern
-                                { id = ctx.path ++ "B"
+                                { id = spellPath (tag 'B' ctx.path)
                                 , symbol = "geng_handle_open_" ++ shapeCode subjectShape
                                 , task = False
                                 , args = Array.map .expr given
@@ -2986,7 +3127,7 @@ crossing ctx kind type_ args shape =
 
         else
             XApply
-                { id = ctx.path
+                { id = spellPath ctx.path
                 , fn = direct
                 , args = Array.map .expr (Array.dropFirst total args)
                 , argShapes = Array.map .shape (Array.dropFirst total args)
@@ -3103,7 +3244,7 @@ globalAt ctx q type_ args shape =
 
         rest m callee =
             XApply
-                { id = ctx.path
+                { id = spellPath ctx.path
                 , fn = callee
                 , args = Array.dropFirst m values
                 , argShapes = Array.dropFirst m (Array.map .shape args)
@@ -3132,20 +3273,20 @@ globalAt ctx q type_ args shape =
                         XTopClosure { fn = f.c }
 
                     else if n == m then
-                        XCallTop { id = ctx.path, fn = f.c, args = values, shape = shape }
+                        XCallTop { id = spellPath ctx.path, fn = f.c, args = values, shape = shape }
 
                     else if n > m then
-                        rest m (XCallTop { id = ctx.path ++ "C", fn = f.c, args = Array.takeFirst m values, shape = P })
+                        rest m (XCallTop { id = spellPath (tag 'C' ctx.path), fn = f.c, args = Array.takeFirst m values, shape = P })
 
                     else
                         XPap { fn = f.c, args = values }
 
                 Just (GCaf caf) ->
                     if n == 0 then
-                        XCaf { id = ctx.path, fn = caf.c, shape = caf.shape }
+                        XCaf { id = spellPath ctx.path, fn = caf.c, shape = caf.shape }
 
                     else
-                        rest 0 (XCaf { id = ctx.path ++ "C", fn = caf.c, shape = caf.shape })
+                        rest 0 (XCaf { id = spellPath (tag 'C' ctx.path), fn = caf.c, shape = caf.shape })
 
                 Just (GExtern e) ->
                     let
@@ -3159,10 +3300,10 @@ globalAt ctx q type_ args shape =
                     -- variable, which crosses as a slot (D515), so that one
                     -- row is one C function at every use.
                     if n == m then
-                        callExtern ctx.tables ctx.path e type_ args shape
+                        callExtern ctx.tables (spellPath ctx.path) e type_ args shape
 
                     else if n > m then
-                        rest m (callExtern ctx.tables (ctx.path ++ "C") e type_ (Array.takeFirst m args) P)
+                        rest m (callExtern ctx.tables (spellPath (tag 'C' ctx.path)) e type_ (Array.takeFirst m args) P)
 
                     else
                         let
@@ -3212,7 +3353,7 @@ construct ctx info type_ values shape =
                         _ ->
                             let
                                 name =
-                                    localName "flat" (ctx.path ++ "R")
+                                    localName "flat" (tag 'R' ctx.path)
 
                                 base =
                                     XVar { name = name, shape = P }
@@ -3465,7 +3606,7 @@ liftedFun : Ctx -> Array Core.Binder -> Core.Expr -> { fun : Fun, captures : Arr
 liftedFun ctx binders body =
     let
         name =
-            ctx.top ++ "__l" ++ ctx.path
+            ctx.top ++ "__l" ++ spellPath ctx.path
 
         bound =
             Set.fromArray (Array.map .name binders)
@@ -3477,7 +3618,7 @@ liftedFun ctx binders body =
                 |> Array.mapAndKeepJust (\n -> Dict.get n ctx.locals |> Maybe.map (\l -> { core = n, local = l }))
 
         params =
-            Array.indexedMap (\i x -> { name = localName x.name (step i (ctx.path ++ "P")), shape = shapeOf ctx.tables x.type_ }) binders
+            Array.indexedMap (\i x -> { name = localName x.name (step i (tag 'P' ctx.path)), shape = shapeOf ctx.tables x.type_ }) binders
 
         inner =
             { ctx
@@ -3487,7 +3628,7 @@ liftedFun ctx binders body =
                         (Array.foldl (\f acc -> Dict.set f.core { c = f.local.c, shape = f.local.shape, captured = True, inline = Nothing } acc) Dict.empty free)
                         (Array.map2 (\x p -> { binder = x, param = p }) binders params)
                 , top = name
-                , path = ""
+                , path = pathRoot
                 , joins = Dict.empty
             }
     in
@@ -3555,7 +3696,7 @@ letRec : Ctx -> Array Core.Bind -> Core.Expr -> Expr
 letRec ctx binds body =
     let
         names =
-            Array.indexedMap (\i b -> { core = b.binder.name, c = localName b.binder.name (step i ctx.path ++ "R") }) binds
+            Array.indexedMap (\i b -> { core = b.binder.name, c = localName b.binder.name (tag 'R' (step i ctx.path)) }) binds
 
         inner =
             Array.foldl (\n acc -> bindLocal n.core { c = n.c, shape = P, captured = False, inline = Nothing } acc) ctx names
@@ -3582,7 +3723,7 @@ letRec ctx binds body =
     in
     if Array.all (\c -> c /= Nothing) closures then
         XLetRec
-            { id = ctx.path
+            { id = spellPath ctx.path
             , closures = Array.mapAndKeepJust identity closures
             , body = lowerExpr (at (Array.length binds) inner) body
             }
@@ -3614,8 +3755,8 @@ join ctx binds body shape =
                                     []
                     in
                     { core = b.binder.name
-                    , label = "geng_join_" ++ here.path
-                    , params = Array.indexedMap (\k x -> { name = localName x.name (step k (here.path ++ "J")), shape = shapeOf ctx.tables x.type_ }) binders
+                    , label = "geng_join_" ++ spellPath here.path
+                    , params = Array.indexedMap (\k x -> { name = localName x.name (step k (tag 'J' here.path)), shape = shapeOf ctx.tables x.type_ }) binders
                     , binders = binders
                     , value = b.value
                     }
@@ -3644,7 +3785,7 @@ join ctx binds body shape =
                     lowerExpr withParams h.value
     in
     XJoin
-        { id = ctx.path
+        { id = spellPath ctx.path
         , joins = Array.indexedMap (\i h -> { label = h.label, params = h.params, body = joinBody i h }) heads
         , rest = lowerExpr (at (Array.length binds) inner) body
         , shape = shape
@@ -3683,7 +3824,7 @@ lowerCase ctx scrutinee alts fallback shape =
         fresh =
             let
                 name =
-                    "geng_s_" ++ ctx.path
+                    "geng_s_" ++ spellPath ctx.path
             in
             { on = XVar { name = name, shape = onShape }
             , wrap = \x -> XLet { name = name, shape = onShape, value = lowerExpr (at 0 ctx) scrutinee, body = x }
@@ -3717,7 +3858,7 @@ lowerCase ctx scrutinee alts fallback shape =
     in
     when destructuring is
         Just only ->
-            when irrefutable True bound.ctx (ctx.path ++ "D") only.pattern bound.on scrutinee.type_ is
+            when irrefutable True bound.ctx (tag 'D' ctx.path) only.pattern bound.on scrutinee.type_ is
                 Ok binds ->
                     bound.wrap (bindAll (at 1 bound.ctx) binds only.body)
 
@@ -3780,11 +3921,24 @@ cases ctx on onShape type_ alts fallback shape =
                         in
                         when armOf here kind on onShape type_ alt shape is
                             Labelled arm ->
-                                if Array.any (\a -> a.label == arm.label) acc.arms then
-                                    acc
+                                -- A label met before is an arm that cannot
+                                -- be reached. Looked up by its key, not
+                                -- against every arm so far, which was n² in
+                                -- a `when`'s branches (D780).
+                                when labelKey arm.label is
+                                    Just key ->
+                                        if Set.member key acc.seen then
+                                            acc
 
-                                else
-                                    { acc | arms = Array.pushLast arm acc.arms }
+                                        else
+                                            { acc | arms = Array.pushLast arm acc.arms, seen = Set.set key acc.seen }
+
+                                    Nothing ->
+                                        if Array.any (\a -> a.label == arm.label) acc.arms then
+                                            acc
+
+                                        else
+                                            { acc | arms = Array.pushLast arm acc.arms }
 
                             CatchAll body ->
                                 { acc | default = Just body }
@@ -3792,7 +3946,7 @@ cases ctx on onShape type_ alts fallback shape =
                             Refused why ->
                                 { acc | default = Just (XCannot { why = why, shape = shape }) }
                 )
-                { arms = [], default = Nothing }
+                { arms = [], default = Nothing, seen = Set.empty }
                 alts
 
         default =
@@ -3812,16 +3966,16 @@ cases ctx on onShape type_ alts fallback shape =
         default
 
     else if kind == "data" then
-        XSwitch { id = ctx.path, on = XTag { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
+        XSwitch { id = spellPath ctx.path, on = XTag { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
 
     else if kind == "array" then
-        XSwitch { id = ctx.path, on = XArrayLength { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
+        XSwitch { id = spellPath ctx.path, on = XArrayLength { on = on }, onShape = I4, arms = classified.arms, default = default, shape = shape }
 
     else if kind == "string" then
-        XStrCases { id = ctx.path, on = on, arms = classified.arms, default = default, shape = shape }
+        XStrCases { id = spellPath ctx.path, on = on, arms = classified.arms, default = default, shape = shape }
 
     else
-        XSwitch { id = ctx.path, on = on, onShape = onShape, arms = classified.arms, default = default, shape = shape }
+        XSwitch { id = spellPath ctx.path, on = on, onShape = onShape, arms = classified.arms, default = default, shape = shape }
 
 
 type ArmOf
@@ -3908,7 +4062,7 @@ armOf ctx kind on onShape type_ alt shape =
                                             (\found ->
                                                 when Array.get i reads is
                                                     Just r ->
-                                                        irrefutable False ctx (ctx.path ++ "F" ++ String.fromInt i) sub r.read r.type_
+                                                        irrefutable False ctx (extend (String.fromInt i) i (tag 'F' ctx.path)) sub r.read r.type_
                                                             |> Result.map (\more -> found ++ more)
 
                                                     Nothing ->
@@ -3927,7 +4081,7 @@ armOf ctx kind on onShape type_ alt shape =
                                 Labelled { label = LInt info.tag, body = bindAll ctx binds alt.body }
 
         Core.PRecord _ ->
-            when irrefutable False ctx (ctx.path ++ "S") alt.pattern on type_ is
+            when irrefutable False ctx (tag 'S' ctx.path) alt.pattern on type_ is
                 Err why ->
                     Refused why
 
@@ -3940,7 +4094,7 @@ armOf ctx kind on onShape type_ alt shape =
                     Refused "an array pattern with a rest, which a test on its length cannot decide"
 
                 Nothing ->
-                    when irrefutable False ctx (ctx.path ++ "Y") alt.pattern on type_ is
+                    when irrefutable False ctx (tag 'Y' ctx.path) alt.pattern on type_ is
                         Ok binds ->
                             Labelled { label = LInt (Array.length a.items), body = bindAll ctx binds alt.body }
 
@@ -3961,11 +4115,11 @@ of the value it matches: a variable, a wildcard, an `as`, and a record of
 those, to any depth. The case pass leaves these where they are, since there
 is no test to make, so `Just { first, rest }` arrives whole.
 -}
-irrefutable : Bool -> Ctx -> String -> Core.Pattern -> Expr -> Core.Type -> Result String (Array Binding)
+irrefutable : Bool -> Ctx -> Path -> Core.Pattern -> Expr -> Core.Type -> Result String (Array Binding)
 irrefutable known ctx path pattern read type_ =
     let
         nested i sub subRead subType found =
-            irrefutable known ctx (step i (path ++ "N")) sub subRead subType
+            irrefutable known ctx (step i (tag 'N' path)) sub subRead subType
                 |> Result.map (\more -> found ++ more)
     in
     when pattern is
@@ -4043,7 +4197,7 @@ irrefutable known ctx path pattern read type_ =
                 shape =
                     shapeOf ctx.tables type_
             in
-            irrefutable known ctx (path ++ "A") a.pattern (Maybe.withDefault (XVar { name = name, shape = shape }) (inlineRead read)) type_
+            irrefutable known ctx (tag 'A' path) a.pattern (Maybe.withDefault (XVar { name = name, shape = shape }) (inlineRead read)) type_
                 |> Result.map (\more -> Array.pushFirst { core = a.binder.name, c = name, shape = shape, read = read } more)
 
         Core.PRecord r ->
@@ -4071,7 +4225,7 @@ irrefutable known ctx path pattern read type_ =
                                                 |> Maybe.map (\x -> x.value.type_)
                                                 |> Maybe.withDefault (Core.TRecord { fields = [], row = Nothing })
                                     in
-                                    irrefutable known ctx (step i (path ++ "S")) f.pattern (fieldOf read layout f.field (shapeOf ctx.tables fieldType)) fieldType
+                                    irrefutable known ctx (step i (tag 'S' path)) f.pattern (fieldOf read layout f.field (shapeOf ctx.tables fieldType)) fieldType
                                         |> Result.map (\more -> found ++ more)
                                 )
                                 acc
