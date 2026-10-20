@@ -8732,6 +8732,8 @@ every milestone piece starts (a survey that is meant to find things):
       *Errors, 2026-10-20 (`m4-refine.md` §RF12): the Geng procedure gives
       counterexamples, all 1,513 checked by Z3 sound, nearest 0; four drafts
       on census sites; three questions for Gilbert (§RF12.5).*
+      *Answered: D811 (the five parts), D812 (Core carries the source text),
+      D813 (rewrites from a fixed list only).*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

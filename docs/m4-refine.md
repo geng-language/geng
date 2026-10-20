@@ -1090,3 +1090,14 @@ with the fact as a refinement, makes it one I can decide.
 3. **A rewrite is suggested only from a fixed list**, each one an
    equivalence the checker can prove (the difference for the sum, the safe
    midpoint), and otherwise none? Leaning: yes.
+
+*Answered 2026-10-20 (Gilbert): all three as leaned.*
+
+- **D811 · A refinement error has §RF12.1's five parts**, the requirement as
+  written, the call, the facts known with their origins, a counterexample
+  with each value the nearest 0 its bounds allow, and a rewrite when one
+  applies.
+- **D812 · Core carries each refinement's source text**, which errors and
+  the documentation print.
+- **D813 · A rewrite is suggested only from a fixed list** of equivalences
+  the checker proves; otherwise the error suggests none.
