@@ -663,3 +663,14 @@ almost every coefficient.
    nixpkgs as a development dependency only. Leaning: yes.
 3. **Sets after RT1?** Leaning: yes, as §RF7.5 said, since 45 rows is the
    next class by size but none of the census's defects was one.
+
+*Answered 2026-10-20 (Gilbert): all three as leaned.*
+
+- **D802 · The checker's decision procedure is written in Geng**, a
+  linear-integer-arithmetic procedure on §RF9.2's lines, not a Z3 or cvc5
+  dependency.
+- **D803 · Z3 is the oracle a gate holds it to**, from nixpkgs as a
+  development dependency only: every condition the checker decides is also
+  put to Z3, and a disagreement fails the gate.
+- **D804 · Set reasoning comes after the first design.** The census's
+  membership facts stay as they are until RT1 is built and measured.

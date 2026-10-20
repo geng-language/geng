@@ -8712,6 +8712,8 @@ every milestone piece starts (a survey that is meant to find things):
       2,000 random problems it decides, at 0.1 ms a condition natively and
       0.38 on node; Z3 is 40 MB. Three questions for Gilbert (§RF9.6): the
       procedure in Geng, Z3 as a gate's oracle, sets after RT1.*
+      *Answered: D802 (the procedure in Geng), D803 (Z3 as a gate's oracle,
+      a development dependency), D804 (sets after RT1).*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on
