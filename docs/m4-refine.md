@@ -10,7 +10,8 @@ prototype decision procedure written in Geng (D802–D804). §RF10 is the
 fourth, loops, measured by inferring invariants over the lowered Core
 (D805, D806). §RF11 is the fifth, refinements in a published interface
 (D807–D810). §RF12 is the sixth, the errors, with counterexamples from the
-Geng procedure. §RF6's item 7, the syntax, is not started.** D797 kept the Haskell
+Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax, and
+§RF14 the order the work would be built in.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -245,8 +246,8 @@ survey takes them:
 7. **The syntax**, once the above say what it must express: named arguments,
    refined aliases or not, refined record fields or not (§RF3's list).
 
-Item 1 is §RF7, item 2 §RF8, item 3 §RF9, item 4 §RF10, item 5 §RF11 and
-item 6 §RF12. Item 7 is not started. No unchecked form for programs is
+Item 1 is §RF7, item 2 §RF8, item 3 §RF9, item 4 §RF10, item 5 §RF11,
+item 6 §RF12 and item 7 §RF13. No unchecked form for programs is
 open to the survey: the register rules it out.
 
 ## RF7 · The census
@@ -1101,3 +1102,130 @@ with the fact as a refinement, makes it one I can decide.
   the documentation print.
 - **D813 · A rewrite is suggested only from a fixed list** of equivalences
   the checker proves; otherwise the error suggests none.
+
+## RF13 · The syntax
+
+**A refinement is written on a named argument or result, `(i : Int where 0
+<= i && i < Bytes.length b)`, and may name any argument of the same
+signature, so Gren's data-last order costs nothing: `getAt`'s index comes
+first and its fact names the bytes after it. The form is free today: both
+parsers refuse `(b : Bytes)` in a type at the colon, so no program that
+compiles now changes meaning. A predicate cannot be parsed by the expression
+parser from inside the type parser, since in both parsers the expression
+parser imports the type parser; a small predicate grammar in the type
+parser avoids the cycle and is D808's content exactly.**
+
+### RF13.1 · What both parsers do today
+
+A module with `getAt : (b : Bytes) -> (i : Int where 0
+<= i && i < Bytes.length b) -> Int`:
+
+- `geng make`, the Haskell parser (`compiler/src/Parse/Type.hs`):
+  "UNFINISHED PARENTHESES … I was expecting to see a closing parenthesis
+  next", at the colon after `b`.
+- `geng fmt`, the Geng parser (`compiler-common/src/Compiler/Parse/Type.geng`):
+  "Expected ')'", at the same colon.
+
+A parenthesised type is `(` type `)` in both, and a type that starts with a
+lowercase name is a type variable, which a colon never follows. Gren has no
+tuples, and a record type is written in braces, so `(name : Type ...)` reads
+one way. `where` is reserved in both (§RF3) and appears only in `class` and
+`instance` declarations.
+
+### RF13.2 · The form
+
+- **An argument**: `(name : Type)` names it; `(name : Type where predicate)`
+  refines it.
+- **The result**: the last arrow's target may be named and refined the same
+  way, `-> (r : Array x where Array.length r == Array.length a + 1)`.
+- **Scope**: a predicate may name any argument of the signature it is in,
+  before or after it, and the result only in the result's own predicate. A
+  call is checked when it is saturated, which Core makes explicit: a partial
+  application is a lambda (C3), and the check is made at the call inside it.
+- **Callbacks**: an argument of function type may name and refine its own
+  arguments, which is §RF10's `Array.initialize` case.
+- **Content**: arguments, integer literals, `core`'s measures applied to
+  arguments, `+`, `-`, `*` by a literal, `<`, `<=`, `>`, `>=`, `==`, `/=`,
+  `&&`, `||`, `not` and parentheses (D808); its arithmetic is exact (D809).
+- **Where**: a top-level signature or a `let`'s. A `let` loop's facts are
+  inferred (D805), so its author writes one only to state more.
+- **Not in the first design**: a refined type alias (§RF3: aliases are
+  expanded before Core), a refined record field (the census's `Queue`
+  invariant, §RF7.4), and a refinement on an expression's annotation (D358
+  drops it).
+
+### RF13.3 · The census's signatures, written
+
+| function | signature |
+|---|---|
+| `core`'s read, index first as `Bytes.get` is | `getAt : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> UInt8` |
+| `Array`'s | `getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array x) -> x` |
+| a non-empty array's first | `firstOf : (a : Array x where Array.length a > 0) -> x` |
+| `protobuf`'s fixed read (§RF7.4) | `fixed32 : (b : Bytes) -> (at : Int where 0 <= at && at + 4 <= Bytes.length b) -> Int` |
+| `gren-toml`'s key (§RF7.4) | `key : (parts : Array String where Array.length parts > 0) -> String` |
+| `gren-argparse`'s choice | `oneOfArgs : (parsers : Array (Parser a) where Array.length parsers > 0) -> Parser a` |
+| a result refinement | `pushLast : x -> (a : Array x) -> (r : Array x where Array.length r == Array.length a + 1)` |
+| a callback's index | `initialize : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i < n) -> x) -> Array x` |
+| `core`'s helper whose caller checks (§RF10.2) | `byte : (bites : Bytes) -> (offset : Int where 0 <= offset && offset < Bytes.length bites) -> Int` |
+
+`fixed32` writes the sum, which D809 makes the same refinement as the
+difference, since a refinement's arithmetic does not wrap. They run from 53
+to 96 columns; four fit in 80. `geng fmt` leaves a signature on one line
+whatever its length (a 160-column one stays as written), so whether a
+refined argument's predicate goes on a line of its own is the formatter's
+question to settle when it learns the syntax.
+
+### RF13.4 · The predicate grammar
+
+```
+predicate  = or
+or         = and ( "||" and )*
+and        = not ( "&&" not )*
+not        = "not" not | compare | "(" predicate ")" | "True" | "False"
+compare    = sum ( "<" | "<=" | ">" | ">=" | "==" | "/=" ) sum
+sum        = product ( ( "+" | "-" ) product )*
+product    = factor ( "*" factor )*        -- one side a literal, checked later
+factor     = integer | name | measure name | "(" sum ")" | "-" factor
+measure    = a qualified name: Array.length, Bytes.length, String.length,
+             Dict.count, Set.size
+```
+
+Parsed in the type parser, of either compiler, it builds the AST's own
+expression nodes (`Src.Expr`), so canonicalization, type checking and the
+lowering treat a predicate as the expression it is, and Core carries it as
+a `Bool` expression with its source text (D812). Writing it in the type
+parser rather than threading the expression parser in is what keeps the two
+modules acyclic; that it can say nothing D808 forbids is the other reason.
+`fmt.py`'s gate holds the two parsers to the same reading (D86), and
+`gren-format-lib` prints it.
+
+### RF13.5 · Questions for Gilbert
+
+1. **The form of §RF13.2**: a named argument or result with `where` inside
+   its parentheses, naming any argument of the signature, callbacks
+   included? Leaning: yes.
+2. **The predicate grammar of §RF13.4, in the type parser of both
+   compilers?** Leaning: yes.
+3. **Refined type aliases, record fields and expression annotations after
+   the first design?** Leaning: yes, after the native application has shown
+   whether they are wanted.
+
+## RF14 · The order of the work
+
+What building D797–D813 would take, in the order each step needs the one
+before it, so that the decisions can be weighed as one piece. Each step is
+held to the gates as the rest of the compiler is; none is started.
+
+| step | what | where |
+|---|---|---|
+| 1 | the syntax: §RF13's form and predicate grammar | both parsers, `gren-format-lib`; `fmt.py`, `fmt-fuzz.py` |
+| 2 | names and types: a predicate's names resolved, the predicate checked as a `Bool` | canonicalize, the type checker |
+| 3 | into Core: a refinement field on `Binder` with its expression and source text; schema v8 | the lowering, `Core.Wire`, `core-wire`, `wire.py`, `core-golden.py` |
+| 4 | the checker: conditions from lowered Core (§RF2's table), the Omega procedure (D802) with models, loop inference (D805, D806), D799's obligations | a Geng package the CLI runs after the Haskell process, over `.grenc` (§RF4) |
+| 5 | the oracle gate: every condition the checker decides put to Z3 (D803) | `harness/`, Z3 from nixpkgs |
+| 6 | the errors: D811's five parts, D813's rewrites | the checker |
+| 7 | `core`'s refined API: `getAt` for `Bytes` and `Array` and the rest, its primitives' refinements trusted | `core` |
+| 8 | semver: D807's rule in the CLI over two versions' Core (D810), and the documentation printing refinements | `geng package diff`, `bump`, `validate` |
+
+The census's defects (§RF7.4) are not in this list: each is fixed or left on
+its own, and the `Bytes.Decode` crash first.

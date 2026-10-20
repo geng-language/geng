@@ -8734,6 +8734,11 @@ every milestone piece starts (a survey that is meant to find things):
       on census sites; three questions for Gilbert (§RF12.5).*
       *Answered: D811 (the five parts), D812 (Core carries the source text),
       D813 (rewrites from a fixed list only).*
+      *Syntax, 2026-10-20 (`m4-refine.md` §RF13): `(name : Type where
+      predicate)` on any argument or the result, naming any argument; free
+      today in both parsers; a predicate grammar in the type parser avoids
+      the Expression → Type import cycle. Three questions (§RF13.5). §RF14
+      is the order of the work. The survey's seven items are all written.*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on
