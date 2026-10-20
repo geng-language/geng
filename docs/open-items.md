@@ -8698,6 +8698,12 @@ every milestone piece starts (a survey that is meant to find things):
       *The census, 2026-10-20 (`m4-refine.md` §RF7): 748 sites, 350
       impossible branches, RT1 removes 122 with or without a written
       invariant; the wrap is the finding (§RF7.5).*
+      *`Int`'s 32 bits, 2026-10-20 (`m4-refine.md` §RF8): unbounded `Int`
+      proves all five wrap defects safe; obligations on each `+` and `-` a
+      fact depends on refuse them in linear arithmetic at 0.2 ms a
+      condition; a length cap of 2³⁰ − 1 proves the cursor and midpoint
+      idioms again. Three questions for Gilbert (§RF8.5): obligations, the
+      cap and its value, obligations only where a refinement depends.*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

@@ -3,8 +3,9 @@
 Status: **started 2026-10-20. §RF1–§RF5 answer the first question, whether
 Core as lowered carries what a refinement checker written in Geng needs: it
 does. §RF7 is the census, §RF6's first item, the same day; it found a crash in
-`core` on every target and the other defects §RF7.4 lists. The rest of §RF6 is
-not started.** D797 kept the Haskell
+`core` on every target and the other defects §RF7.4 lists. §RF8 is §RF6's
+second item, `Int`'s 32 bits, measured with two solvers on the census's cases.
+§RF6's items 3 to 7 are not started.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -239,7 +240,7 @@ survey takes them:
 7. **The syntax**, once the above say what it must express: named arguments,
    refined aliases or not, refined record fields or not (§RF3's list).
 
-Item 1 is §RF7. The others are not started. No unchecked form for programs is
+Item 1 is §RF7 and item 2 is §RF8. The others are not started. No unchecked form for programs is
 open to the survey: the register rules it out.
 
 ## RF7 · The census
@@ -395,3 +396,135 @@ unwrapping a `TForall` that `recordLayout` beside it does unwrap.
   idiom and `SemanticVersion`'s dropped parts are errors thrown away; the
   formatter's double walk is `Array.get`'s negative index, which a refined
   `getAt` requiring `0 <= i` would have refused at the call.
+
+## RF8 · `Int`'s 32 bits
+
+**A checker that treats `Int` as unbounded, as Liquid Haskell does, proves
+every one of the census's five wrap defects safe. Holding `Int` to 32 bits and
+giving each `+` and `-` a fact depends on an obligation to stay inside them
+refuses all five, stays in linear integer arithmetic, and costs a fifth of a
+millisecond a condition; what it also refuses is the cursor and midpoint
+arithmetic of correct code, which a cap on lengths at 2³⁰ − 1 makes
+provable again. Leaning: obligations, with the cap, which is a question for
+Gilbert (§RF8.5).**
+
+Measured with Z3 5.1.0 and cvc5 1.4.0 from nixpkgs, fetched for the
+measurement and not a dependency of anything. `bench/refine/wrap/models.py`
+writes the cases and runs them; `bench/refine/wrap/compares.py` counts the
+comparisons in a Core dump.
+
+### RF8.1 · What the code tests
+
+`compares.py` over the lowered Core of 214 modules, the compiler's front end
+and its dependencies with `os`, `crypto` and `gren-diff` beside them, built
+cold with `GENG_DUMP_CORE`: 1,994 comparisons at `Int`, `core`'s
+one-primitive wrappers counted as the primitive. Of the 943 that are an
+order rather than an equality, **52 have arithmetic in an operand**: 32 a
+sum, 18 a difference, 2 a product. 14 of those compare against a measure:
+10 sums, `primLength bites < offset + n` and `at + width > Bytes.length data`
+among them, and 4 differences, `index < Array.length items - 1`. The
+census's TSVs mark 18 rows whose proof needs a sum not to wrap.
+
+So tests with arithmetic in them are rare, a twentieth of the orderings, and
+they are where the defects were. What is not counted here is arithmetic in an
+index, `get (at + 1)`, which the cases below hold.
+
+### RF8.2 · The four models
+
+| model | `Int` is | a `+` or `-` | logic |
+|---|---|---|---|
+| M0 | an unbounded integer | exact | linear integer arithmetic |
+| M1 | an integer held to [−2³¹, 2³¹ − 1] | must be shown in range from the facts where it is done, then exact | linear integer arithmetic |
+| M2 | a 32-bit two's-complement value | wraps | bit vectors |
+| M3 | as M1, and every length is at most 2³⁰ − 1 | as M1 | linear integer arithmetic |
+
+Each of 14 cases is a call site: what the refinements in scope say, the
+path's tests, and what it must show, a read in bounds, a recursive call's
+invariant, a slice's `start <= end <= length`. A case is proved under a model
+when no counterexample exists for any of its conditions. The two solvers
+agree on all 168 conditions.
+
+### RF8.3 · The verdicts
+
+| case | from | M0 | M1 | M2 | M3 |
+|---|---|---|---|---|---|
+| `at <= length - 4`, read `at` to `at + 3` | `bench/refine/lowered` | proved | proved | proved | proved |
+| `at + 4 <= length`, the same reads | as people write it | proved | refused | refused | refused |
+| a cursor in the input, `not (at + 8 > length)` | `Protobuf/Wire.geng:264` | proved | refused | refused | proved |
+| test, read, recurse `at + 1` under `0 <= at <= length` | the probe's `sumFrom` | proved | proved | proved | proved |
+| `index + 1 < count` under `index < count` | `core` `Bytes.geng:423` | proved | proved | proved | proved |
+| `(lo + hi) // 2` | `gren-format-lib` `RenderTree.geng:387` | proved | refused | refused | proved |
+| `lo + (hi - lo) // 2` | | proved | proved | proved | proved |
+| a read of `a ++ b` below `length a + length b` | | proved | refused | proved | proved |
+| **`not (length < offset + n)`**, then the slice | **`Bytes/Decode.geng:396`, the crash** | **proved** | refused | refused | refused |
+| `not (length - offset < n)`, the slice | the fix | proved | proved | proved | proved |
+| **`lengthEnd + length` against the input** | **`Protobuf/Decode.geng:955`** | **proved** | refused | refused | refused |
+| **three weights of at least 1 sum to at least the first** | **`Fuzz.geng:1212`** | **proved** | refused | refused | refused |
+| **a `\U` code under `0x10FFFF` is not negative** | **`Proto/Lexer.geng:455`** | **proved** | refused | refused | refused |
+| **`count + length piece` against a limit** | **`Os/Process.geng`** | **proved** | refused | refused | refused |
+
+The last is a fifth wrap the census did not list: the captured-output limit
+in `os` is passed by one piece of about 2 GiB, which a pipe does not deliver,
+so it is latent. The cursor and midpoint rows are the same kind: they wrap
+only on a buffer within a few bytes of 2³¹, so M1 is right to refuse them and
+M3 right to prove them once no buffer can be that long.
+
+**What the rows say:**
+
+- **M0 is unsound for Geng, by measurement.** It proves all five defects,
+  among them the one that segfaults.
+- **M1 and M2 refuse the same things except one**: a read of an append below
+  a length that is a sum of two lengths. M2 proves it because the wrapped
+  sum is negative and no index is below it, which is vacuous: it proves the
+  read by accepting a length that has already gone wrong. M1 refuses it, at
+  the sum, which is where the fault is.
+- **The common sum-form test is refused by every sound model**, `at + 4 <=
+  length` with nothing known about `at`. What the checker can say is
+  "cannot show `at + 4` stays within `Int`", with `at >= 0` as the only fact,
+  and the rewrite, `at <= length - 4`, is proved by all four. The census's
+  probe used that form, and so do `Wire.geng`'s varint loops (`end - at >
+  5`); its fixed-width reads use the sum (`at + 8 > Bytes.length data`,
+  `at + 4 > …`, lines 264 and 299), which M3 proves and M1 refuses.
+- **A cap on lengths turns the cursor and midpoint idioms back into proofs**
+  and lets two lengths be added, and still refuses all five defects, since
+  each adds a value read from input or built by the caller to a cursor, which
+  no cap bounds. A cap of 2³¹ − 2¹⁶ instead proves the cursor row (small
+  constants) but not the midpoint or the append, which need two lengths to
+  fit in one `Int`.
+
+### RF8.4 · What it costs
+
+- **Per condition**: 168 conditions run one solver process each take 14.1 ms
+  (Z3) and 8.1 ms (cvc5) on average, nearly all start-up (an empty Z3 run
+  takes 10 ms). In one session with `push` and `pop`, the 146 linear ones
+  take 25 ms in Z3 and 53 ms in cvc5, **0.17 and 0.36 ms a condition**; the
+  22 bit-vector ones take 113 and 211 ms, **5 and 10 ms a condition, about 30
+  times more**, on conditions a few terms long.
+- **How many**: the 214 modules hold 1,364 additions and subtractions at
+  `Int` (849 `$add`, 413 `$sub`, 102 through `core`'s wrappers). An
+  obligation is needed only where a refined fact depends on the value; at
+  0.2 ms a condition, all of them would be under a third of a second.
+- **The logic matters beyond speed.** M1 and M3 stay in linear integer
+  arithmetic, with division and remainder by a constant (§RF7.3's first
+  row), which a decision procedure written in Geng can decide; §RF6's third
+  question is whether to write one. M2 needs bit vectors, which means
+  bit-blasting to SAT, and a counterexample in wrapped values to explain.
+
+### RF8.5 · Questions for Gilbert
+
+1. **Obligations (M1) rather than unbounded integers (M0) or bit vectors
+   (M2)?** Leaning: yes. M0 is unsound by the census's own defects; M2 costs
+   30 times as much a condition, proves the append read vacuously, and needs
+   a solver this survey would not write in Geng.
+2. **A cap on every length, enforced where an `Array`, `Bytes`, `String` or
+   `Dict` is built, and its value?** At 2³⁰ − 1 the cursor, midpoint and
+   append idioms are proved; at 2³¹ − 2¹⁶ only the cursor. The cost is that
+   a program can no longer hold one value of 1 to 2 GiB, which `Int`'s
+   32-bit lengths allow today; reading a larger file would have to stream or split. Leaning:
+   2³⁰ − 1, with the runtime refusing a longer value as it refuses
+   allocation today. Not measured: how each target's own limits compare, to
+   be checked on node and the BEAM before deciding.
+3. **Obligations only where a refinement depends on the value?** Arithmetic
+   that feeds no refined fact, a hash or a checksum, keeps wrapping and is
+   checked for nothing. Leaning: yes; it is what makes M1 a cost on the code
+   that asks for proofs and on no other.

@@ -17,3 +17,9 @@
   It is kept out of `corpus/` while it fails on every Geng target; copy it to
   `corpus/accept/bytes-decode-length-wrap/` with a `case.json` when it is
   fixed.
+- `wrap/` is §RF8. `compares.py DIR…` counts the comparisons at `Int` in a
+  `GENG_DUMP_CORE` directory by the shape of their operands. `models.py`
+  writes the census's bounds facts as SMT-LIB under four models of `Int` and
+  runs them through Z3 and cvc5 (`--z3`, `--cvc5` name the binaries; `nix
+  build nixpkgs#z3 nixpkgs#cvc5` fetches both; `--cap` sets M3's largest
+  length).
