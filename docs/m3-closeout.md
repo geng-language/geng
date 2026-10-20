@@ -1781,3 +1781,80 @@ measurement. At 1,000 deep the whole cost is 0.17 s; a flat 100 MB on every buil
 and more is the wrong trade, and does not change the shape. What would change
 it is heap-held continuations through the backend, which waits for a program
 that needs it.
+
+## CL26 · `geng fmt` on D645's worker, D786, 2026-10-19
+
+The last of §CL20.5's leftovers to be taken up, and the half of §SW30.2 item 12
+that §SW33.2 left: on node's default stack, `geng fmt` overflowed on a record
+500 deep (§CL23), on `let`s one after another and on nesting about 1,000 deep.
+`gren-format-lib` recurses once for each level of the source, so the formatter
+is the backends' case again, and the leaning §SW33.2 wrote down is what was
+built. Measured on node v22, the fork at `2e45b52d` with this change, under a
+6 GB cap.
+
+### CL26.1 · What changed
+
+**D786: `geng fmt` finds its files on the main thread and reads, formats,
+checks and writes them on a worker with D645's 1 GiB stack.** `Terminal.Format`
+sends the worker one request, `--check` and every file's path, and the worker
+(`Terminal.Format.serve`, dispatched from `Main.serveBackend` as `"target":
+"fmt"`) runs the same `formatOne` fold the command always ran, stopping at the
+first file that fails. It answers the tally, or that failure as its kind, its
+path and what was said, from which the main thread rebuilds the `Error` and
+the report is the one it was. Finding the files stays where it was because it
+writes to standard output (a skipped symbolic link); nothing the worker does
+writes there.
+
+`BackendWorker.call` now takes the name of what ran, so a worker that ends
+without an answer is `THE FORMATTER STOPPED` here and `THE BACKEND STOPPED` for
+a build. Checked with a bundle edited to recurse forever in `serve`: node's
+`RangeError` on standard error, then that report, and status 1. `--check`'s
+exit status, a parse failure's report and a missing path's are as they were.
+
+Not done: trying the main thread first and the worker only on an overflow. It
+would save the worker's start on every run, about 90 ms, and needs a
+`RangeError` caught in the middle of Geng code. Under a second does not buy a
+second path.
+
+### CL26.2 · What it costs and what it reaches
+
+A one-file `geng fmt --check` of a 20-line module: 0.19 s and 104 MB before,
+0.29 s and 152 MB after, three runs each; a worker that loads the bundle and
+answers at once is 90 ms of it.
+
+Every source probe of the sweep at 1,000, 4,096 and 16,384, `geng fmt --check`
+on the generated project, the bundle before and after (time limit 180 s):
+
+| probe | before | after: 1,000 / 4,096 / 16,384 |
+|---|---|---|
+| `nesting` `parens` | overflow from 1,000 | 0.36 / 0.70 / 2.98 s |
+| `nesting` `lambda` | overflow from 1,000 | 0.86 / 3.10 / 22.69 s |
+| `nesting` `record` | overflow from 1,000 | 0.54 / 1.51 / 10.24 s |
+| `nesting` `array` | overflow from 1,000 | 0.38 / 0.81 / 3.98 s |
+| `let` `sequence` | overflow from 1,000 | 0.76 / 3.92 / 61.96 s |
+| `type-depth` | overflow from 1,000 | 0.61 / 1.84 / 10.88 s |
+| `comments` `nested` | overflow from 1,000 | 0.26 / 0.31 / 0.46 s |
+| `arity` `annotated` | overflow from 4,096 | 0.44 / 0.86 / 2.78 s |
+
+`corpus/accept/deep-record`, 1,000 deep, formats in 0.71 s. Every other probe
+and series passed before and passes after, each run about 0.1 s slower, except
+`modules` `chain` and `star` at 16,384, 21.2 and 21.1 s before and 10.8 after,
+not looked into; `module-mesh` passes the limit at 4,096 before and after.
+
+What the overflow hid: four of the shapes it stopped grow faster than the
+source. `let` `sequence` steps ×5.2 and ×15.8, `nesting` `lambda` ×3.6 and
+×7.3, `nesting` `record` and `type-depth` about ×3 and ×6. Those are the
+library's own costs and are registered (open-items, M3, "The formatter has a
+cubic").
+
+### CL26.3 · Gates
+
+`corpus/accept/deep-record` is out of `harness/fmt-known.txt`, which a comment
+there records, and the `fmt` gate formats it.
+
+All thirteen beside each other, 3,719 s: `run`'s 3,456 case-runs with the same
+55 diverges, `optimize`'s 621 with 4, suites 38 of 38, embed 137 of 144 with 7
+skipped, `native`'s 11 programs, `cache` and `core-golden` 193, `proto` 31,
+`resolve` 10, `wire`, `beam`, and `scaling` 1,508 counts with the same 87
+expected flags and none failing. `fmt` took 2,040 s of it, formatting 869
+sources one `geng fmt` each, every one now paying the worker's start.

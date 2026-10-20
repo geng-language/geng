@@ -7952,9 +7952,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       §SW30's `let` `wide` quadratic is done, D669 (§SW35): 16,000
       definitions 3.80 s where they took 7.53.
       Operator chains, one-row sums and pipelines no longer reach node's
-      stack, D672–D674 (§SW36). Left: node's stack for the other shapes, for
-      which the leaning is `geng fmt` on D645's worker
-      with its file I/O and exit status.* 1,000 consecutive line
+      stack, D672–D674 (§SW36). Node's stack for the other shapes done too,
+      D786 (`m3-closeout.md` §CL26): `geng fmt` formats on D645's worker with
+      its 1 GiB stack, and every sweep shape that overflowed formats at 16,384,
+      a record 1,000 deep in 0.71 s, at 0.1 s more for every run. Left: what the
+      overflow hid, four shapes faster than linear in the library, `let`
+      `sequence` 0.76, 3.92 and 61.96 s at 1,000, 4,096 and 16,384, `nesting`
+      `lambda` 0.86, 3.10 and 22.69, `nesting` `record` and `type-depth` about
+      ×3 and ×6 a step.* 1,000 consecutive line
       comments 28.9 s on node, 3.75 s natively, in
       `Formatter.Logical.Comments`; and on node a stack overflow from about
       1,000 deep (`let` chains, nesting, comments) or 4,000 long (operator
