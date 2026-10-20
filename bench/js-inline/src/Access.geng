@@ -1,0 +1,312 @@
+module Access exposing (main)
+
+{-| `bench/bytes-access`'s program less `Bytes.indexOf`, which `core` never
+took, for the narrow-inliner survey (D660): reading bytes one at a time,
+through `Bytes.Decode` against `Bytes.get` and `Bytes.slice`.
+Three workloads: the sum of a MiB, 200,000 varints as protobuf and the Core
+wire format read them, and 100,000 paths split at `/` as `Os.Path` splits
+one, with `String.split` on the same text beside it, which is what a `Text`
+path does. Each is run `rounds` times and the best is printed, with a check
+value that both ways must agree on.
+-}
+
+import Array.Builder
+import Bitwise
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode exposing (Decoder, Step(..))
+import Bytes.Encode as Encode
+import Console
+import Int64
+import Task exposing (Task)
+import Time
+import UInt8
+
+
+rounds : Int
+rounds =
+    7
+
+
+main : Task Never {}
+main =
+    let
+        mib =
+            Bytes.fromString (String.repeat 16384 "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+-")
+
+        varints =
+            Encode.encode (Encode.sequence (Array.initialize 200000 0 (\i -> varint (modBy 268435456 (i * 7919)))))
+
+        paths =
+            Array.initialize 100000 0 (\i -> "home/user" ++ String.fromInt (modBy 1000 i) ++ "/project/src/Module/File" ++ String.fromInt i ++ ".geng")
+
+        pathBytes =
+            Array.map Bytes.fromString paths
+    in
+    [ time "sum, Decode" (\_ -> sumDecode mib)
+    , time "sum, get" (\_ -> sumGet mib)
+    , time "sum x16, get" (\_ -> Array.foldl (\_ n -> n + sumGet mib) 0 (Array.repeat 16 {}))
+    , time "varint, Decode" (\_ -> varintsDecode varints)
+    , time "varint, get" (\_ -> varintsGet varints)
+    , time "split, Decode" (\_ -> Array.foldl (\path n -> n + Array.length (splitDecode path)) 0 pathBytes)
+    , time "split, get" (\_ -> Array.foldl (\path n -> n + Array.length (splitGet path)) 0 pathBytes)
+    , time "runs, get" (\_ -> Array.foldl (\path n -> n + countRuns path 0 1) 0 pathBytes)
+    , time "split, String" (\_ -> Array.foldl (\path n -> n + Array.length (String.split "/" path)) 0 paths)
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})
+
+
+time : String -> ({} -> Int) -> Task x {}
+time name work =
+    let
+        once best left =
+            if left == 0 then
+                Task.succeed best
+
+            else
+                Task.await Time.now <| \before ->
+                    let
+                        check =
+                            work {}
+                    in
+                    Task.await Time.now <| \after ->
+                        let
+                            ms =
+                                Int64.toInt (Time.inMilliseconds (Time.diff before after))
+                        in
+                        once
+                            (if ms < best.ms then
+                                { ms = ms, check = check }
+
+                             else
+                                best
+                            )
+                            (left - 1)
+    in
+    once { ms = 1000000, check = 0 } rounds
+        |> Task.andThen (\best -> Console.write (name ++ "\t" ++ String.fromInt best.ms ++ " ms\t" ++ String.fromInt best.check ++ "\n"))
+
+
+-- SUM
+
+
+sumDecode : Bytes -> Int
+sumDecode bytes =
+    Decode.decode
+        (Decode.loop { left = Bytes.length bytes, total = 0 }
+            (\s ->
+                if s.left == 0 then
+                    Decode.succeed (Done s.total)
+
+                else
+                    Decode.map (\b -> Loop { left = s.left - 1, total = s.total + UInt8.toInt b }) Decode.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.withDefault -1
+
+
+sumGet : Bytes -> Int
+sumGet bytes =
+    sumGetFrom bytes 0 0
+
+
+sumGetFrom : Bytes -> Int -> Int -> Int
+sumGetFrom bytes index total =
+    when Bytes.get index bytes is
+        Just b ->
+            sumGetFrom bytes (index + 1) (total + UInt8.toInt b)
+
+        Nothing ->
+            total
+
+
+-- VARINTS
+
+
+varint : Int -> Encode.Encoder
+varint n =
+    Encode.sequence (varintBytes n [])
+
+
+varintBytes : Int -> Array Encode.Encoder -> Array Encode.Encoder
+varintBytes n acc =
+    if Bitwise.shiftRightZfBy 7 n == 0 then
+        Array.pushLast (Encode.unsignedInt8 (UInt8.fromIntWrap n)) acc
+
+    else
+        varintBytes (Bitwise.shiftRightZfBy 7 n) (Array.pushLast (Encode.unsignedInt8 (UInt8.fromIntWrap (Bitwise.or (Bitwise.and n 0x7F) 0x80))) acc)
+
+
+varintDecoder : Decoder Int
+varintDecoder =
+    Decode.loop { shift = 0, value = 0 }
+        (\s ->
+            Decode.map
+                (\b ->
+                    let
+                        byte =
+                            UInt8.toInt b
+
+                        value =
+                            Bitwise.or s.value (Bitwise.shiftLeftBy s.shift (Bitwise.and byte 0x7F))
+                    in
+                    if byte < 128 then
+                        Done value
+
+                    else
+                        Loop { shift = s.shift + 7, value = value }
+                )
+                Decode.unsignedInt8
+        )
+
+
+varintsDecode : Bytes -> Int
+varintsDecode bytes =
+    Decode.decode
+        (Decode.loop { left = 200000, check = 0 }
+            (\s ->
+                if s.left == 0 then
+                    Decode.succeed (Done s.check)
+
+                else
+                    Decode.map (\v -> Loop { left = s.left - 1, check = Bitwise.xor s.check v }) varintDecoder
+            )
+        )
+        bytes
+        |> Maybe.withDefault -1
+
+
+varintsGet : Bytes -> Int
+varintsGet bytes =
+    varintsGetFrom bytes 0 0
+
+
+varintsGetFrom : Bytes -> Int -> Int -> Int
+varintsGetFrom bytes index check =
+    if index >= Bytes.length bytes then
+        check
+
+    else
+        when varintAt bytes index 0 0 is
+            Just { value, next } ->
+                varintsGetFrom bytes next (Bitwise.xor check value)
+
+            Nothing ->
+                -1
+
+
+varintAt : Bytes -> Int -> Int -> Int -> Maybe { value : Int, next : Int }
+varintAt bytes index shift value =
+    when Bytes.get index bytes is
+        Just raw ->
+            let
+                byte =
+                    UInt8.toInt raw
+
+                v =
+                    Bitwise.or value (Bitwise.shiftLeftBy shift (Bitwise.and byte 0x7F))
+            in
+            if byte < 128 then
+                Just { value = v, next = index + 1 }
+
+            else
+                varintAt bytes (index + 1) (shift + 7) v
+
+        Nothing ->
+            Nothing
+
+
+-- SPLIT
+
+
+{-| As `Os.Path`'s `Raw` does it today: every byte into an array through a
+decoder, the runs between separators found in the array, and each run sliced
+through a decoder.
+-}
+splitDecode : Bytes -> Array Bytes
+splitDecode bytes =
+    let
+        octets =
+            octetsDecode bytes
+    in
+    runs octets 0 0 []
+        |> Array.map (\run -> sliceDecode run.start run.length bytes)
+
+
+octetsDecode : Bytes -> Array Int
+octetsDecode bytes =
+    let
+        count =
+            Bytes.length bytes
+    in
+    Decode.decode
+        (Decode.loop { index = 0, found = Array.Builder.empty count }
+            (\state ->
+                if state.index == count then
+                    Decode.succeed (Done (Array.Builder.toArray state.found))
+
+                else
+                    Decode.map (\byte -> Loop { index = state.index + 1, found = Array.Builder.pushLast (UInt8.toInt byte) state.found }) Decode.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.withDefault []
+
+
+runs : Array Int -> Int -> Int -> Array { start : Int, length : Int } -> Array { start : Int, length : Int }
+runs octets start index found =
+    when Array.get index octets is
+        Nothing ->
+            Array.pushLast { start = start, length = index - start } found
+
+        Just byte ->
+            if byte == 47 then
+                runs octets (index + 1) (index + 1) (Array.pushLast { start = start, length = index - start } found)
+
+            else
+                runs octets start (index + 1) found
+
+
+sliceDecode : Int -> Int -> Bytes -> Bytes
+sliceDecode start length bytes =
+    Decode.decode (Decode.map2 (\_ taken -> taken) (Decode.bytes start) (Decode.bytes length)) bytes
+        |> Maybe.withDefault Bytes.empty
+
+
+{-| With `get` and `slice`: one walk, no array of bytes. -}
+splitGet : Bytes -> Array Bytes
+splitGet bytes =
+    splitGetFrom bytes 0 0 []
+
+
+splitGetFrom : Bytes -> Int -> Int -> Array Bytes -> Array Bytes
+splitGetFrom bytes start index found =
+    when Bytes.get index bytes is
+        Nothing ->
+            Array.pushLast (Bytes.slice start index bytes) found
+
+        Just byte ->
+            if UInt8.toInt byte == 47 then
+                splitGetFrom bytes (index + 1) (index + 1) (Array.pushLast (Bytes.slice start index bytes) found)
+
+            else
+                splitGetFrom bytes start (index + 1) found
+
+
+{-| `splitGet`'s walk without its slices: how many runs there are. -}
+countRuns : Bytes -> Int -> Int -> Int
+countRuns bytes index found =
+    when Bytes.get index bytes is
+        Nothing ->
+            found
+
+        Just byte ->
+            countRuns bytes
+                (index + 1)
+                (if UInt8.toInt byte == 47 then
+                    found + 1
+
+                 else
+                    found
+                )

@@ -7307,6 +7307,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *Decided 2026-10-10 as D660 (`m3-sweep.md` §SW32.2): the narrow
       inliner, surveyed; no unchecked read in `core`; the general answer is
       M4's refinement-typed `getAt`. The survey is not started.*
+      *Surveyed 2026-10-20, D791 (`m3-js-inline.md`): D660's rule as written
+      did not open `get` and made `WordCount` 9% slower; with three rules
+      (open only a call the `case` is then decided by, open `core`'s
+      one-primitive wrappers, fold a `case` of identical branches) and
+      §JS2's second way in the backend (a `let`'s block as statements),
+      prototyped, the byte loops are 3× faster (`sum x16` 160 → 53 ms), the
+      stage read 15%, `geng fmt` 2%, `fib` 22%, nothing measured slower, and
+      the front end 1% smaller. Five questions wait on Gilbert (§JI8).*
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker

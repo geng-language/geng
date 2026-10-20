@@ -1,0 +1,295 @@
+diff --git a/compiler/src/Core/Pass.hs b/compiler/src/Core/Pass.hs
+index 1183ea08..e61d52a8 100644
+--- a/compiler/src/Core/Pass.hs
++++ b/compiler/src/Core/Pass.hs
+@@ -147,7 +147,7 @@ run target cores =
+       transient = pass "transient" Transient.run folded
+       arrays = pass "arraypop" (ArrayTransient.run True) (pass "arraytr" (ArrayTransient.run False) transient)
+       monomorphized = pass "mono" (Mono.run (Target.language target) Dump.externBodies) arrays
+-      inlined = pass "inline" Inline.run monomorphized
++      inlined = pass "inlinematch" (Inline.runWith Inline.Matched) (pass "inline" Inline.run monomorphized)
+       floated = pass "float" (Map.map Float.run) inlined
+       grouped = pass "mutual" (Map.map Mutual.run) floated
+       tbl = Case.table (Map.elems grouped)
+diff --git a/compiler/src/Core/Pass/Inline.hs b/compiler/src/Core/Pass/Inline.hs
+index dbd4156c..6eeabc17 100644
+--- a/compiler/src/Core/Pass/Inline.hs
++++ b/compiler/src/Core/Pass/Inline.hs
+@@ -72,6 +72,8 @@
+ -- program's worth of plain cases.
+ module Core.Pass.Inline
+   ( run,
++    runWith,
++    Mode (..),
+ 
+     -- * For "Core.Pass.FoldSpec" (prototype)
+     Space,
+@@ -102,6 +104,8 @@ import Data.Name qualified as Name
+ import Data.Set (Set)
+ import Data.Set qualified as Set
+ import Gren.ModuleName qualified as ModuleName
++import System.Environment qualified as Env
++import System.IO.Unsafe (unsafePerformIO)
+ 
+ -- KNOBS
+ 
+@@ -111,6 +115,13 @@ import Gren.ModuleName qualified as ModuleName
+ sizeLimit :: Int
+ sizeLimit = 24
+ 
++-- | PROTOTYPE (D660's survey): 'sizeLimit' for 'Matched', from
++-- @GENG_INLINE_MATCH_LIMIT@.
++matchLimit :: Int
++matchLimit =
++  unsafePerformIO (maybe sizeLimit read <$> Env.lookupEnv "GENG_INLINE_MATCH_LIMIT")
++{-# NOINLINE matchLimit #-}
++
+ -- | The largest branch case-of-case will copy into more than one leaf.
+ copyLimit :: Int
+ copyLimit = 8
+@@ -123,8 +134,18 @@ fuelPerDefinition = 400
+ 
+ -- THE PASS
+ 
++-- | Which calls are opened: every candidate's ('Full', D442), or only a
++-- call that a @case@ matches, of a candidate every leaf of whose body is a
++-- constructor or a literal, so that case-of-case decides it ('Matched', the
++-- narrow inliner D660 surveys for JavaScript: @m3-js-inline.md@).
++data Mode = Full | Matched
++  deriving (Eq)
++
+ run :: Map ModuleName.Canonical Core.Module -> Map ModuleName.Canonical Core.Module
+-run cores =
++run = runWith Full
++
++runWith :: Mode -> Map ModuleName.Canonical Core.Module -> Map ModuleName.Canonical Core.Module
++runWith mode cores =
+   let space = fileSpace cores
+       defs =
+         Map.fromList
+@@ -150,14 +171,15 @@ run cores =
+       -- The knot: each definition optimized against the others' optimized
+       -- bodies. Lazy, and it ends because 'candidate' refuses a recursive name
+       -- before it forces anything.
+-      optimized = Map.map (optimize candidate constant) defs
++      optimized = Map.map (optimize mode candidate constant) defs
+       classified = Map.mapWithKey classify optimized
++      limit = if mode == Matched then matchLimit else sizeLimit
+       classify q (value, _)
+         | barred q = Nothing
+         | otherwise =
+             case value of
+               Core.Expr (Core.ELam params body) tipe _
+-                | inlinable externs body && (size body <= sizeLimit || Set.member (source q) marked) -> Just (Cand params body tipe)
++                | inlinable externs body && (size body <= limit || Set.member (source q) marked) -> Just (Cand params body tipe)
+               _ -> Nothing
+       candidate q = Maybe.fromMaybe Nothing (Map.lookup q classified)
+       constants = Map.mapWithKey constantOf optimized
+@@ -241,7 +263,8 @@ type M a = State St a
+ -- cases on it over every width), and the dead branches it keeps are what
+ -- @erlc@ and @dialyzer@ warn about.
+ data Ctx = Ctx
+-  { _candidate :: Core.QualName -> Maybe Cand,
++  { _mode :: Mode,
++    _candidate :: Core.QualName -> Maybe Cand,
+     -- | A top-level binding whose value is a literal or a nullary
+     -- constructor, by name: @Ryu.mantissaBits@ is 52, and a guard on it is a
+     -- branch @dialyzer@ can see is dead.
+@@ -254,9 +277,9 @@ data Ctx = Ctx
+     _once :: Set Name
+   }
+ 
+-optimize :: (Core.QualName -> Maybe Cand) -> (Core.QualName -> Maybe Core.Expr) -> Core.Expr -> (Core.Expr, Bool)
+-optimize candidate constant value =
+-  let (out, St _ _ changed) = runState (simplify (Ctx candidate constant Map.empty (boundOnce value)) value) (St 0 fuelPerDefinition False)
++optimize :: Mode -> (Core.QualName -> Maybe Cand) -> (Core.QualName -> Maybe Core.Expr) -> Core.Expr -> (Core.Expr, Bool)
++optimize mode candidate constant value =
++  let (out, St _ _ changed) = runState (simplify (Ctx mode candidate constant Map.empty (boundOnce value)) value) (St 0 fuelPerDefinition False)
+    in (out, changed)
+ 
+ fresh :: M Name
+@@ -352,6 +375,7 @@ node ctx e@(Core.Expr value tipe sp) =
+             node ctx (Core.Expr call tipe sp)
+     Core.EApp (Core.Expr (Core.EGlobal q) siteType _) args
+       | Just cand <- _candidate ctx q,
++        _mode ctx == Full || onePrim cand,
+         length args == length (_candParams cand) ->
+           do
+             ok <- spend
+@@ -777,6 +801,34 @@ thin free p =
+ caseOf :: Ctx -> Core.Expr -> Core.Expr -> [Core.Alt] -> Maybe Core.Expr -> M Core.Expr
+ caseOf ctx e scrut alts fallback =
+   case known of
++    Nothing
++      | _mode ctx == Matched,
++        Core.EApp (Core.Expr (Core.EGlobal q) siteType _) args <- Core._exprValue scrut,
++        Just cand <- _candidate ctx q,
++        length args == length (_candParams cand),
++        answersKnown (_candBody cand) ->
++          do
++            ok <- spend
++            if not ok
++              then return e
++              else do
++                inlined <- beta cand siteType args (Core.typeOf scrut) (Core.spanOf scrut)
++                scrut' <- simplify ctx inlined
++                -- Only when the case is then decided: a body case-of-case
++                -- will not push into (a branch too large to copy, a name it
++                -- would capture) stays a call, since opened it is the same
++                -- constructor built in place of the call.
++                if decides scrut'
++                  then do
++                    markFired
++                    node ctx (Core.Expr (Core.ECase scrut' alts fallback) (Core.typeOf e) (Core.spanOf e))
++                  else return e
++    Nothing
++      | _mode ctx == Matched,
++        Just same <- sameBranches scrut alts fallback ->
++          do
++            markFired
++            return same
+     Just (Chosen binds body) ->
+       do
+         markFired
+@@ -813,6 +865,12 @@ caseOf ctx e scrut alts fallback =
+             return (Core.Expr (Core.ECase scrut thinnedAlts fallback) (Core.typeOf e) (Core.spanOf e))
+       | otherwise -> return e
+   where
++    decides s =
++      case Core._exprValue s of
++        Core.ELet _ inner ->
++          Maybe.isJust (letOfCase e s alts fallback) && decides inner
++        _ -> Maybe.isJust (select s alts fallback) || Maybe.isJust (caseOfCase e s alts fallback)
++
+     -- A known value whose branch cannot be taken whole (its pattern binds a
+     -- field that is not atomic) still rules out every branch of another
+     -- constructor, and those are dropped: they are the clauses @erlc@ says
+@@ -1033,6 +1091,48 @@ leaves e =
+       ]
+     _ -> [(e, Set.empty)]
+ 
++-- | A body that is one primitive of the parameters, as @core@'s @\@prim@
++-- declarations are: opened anywhere by the narrow inliner too, since the call
++-- is what makes a test of it look effectful to 'pure_' (D660).
++onePrim :: Cand -> Bool
++onePrim (Cand params body _) =
++  case Core._exprValue body of
++    Core.EPrim _ args -> all isParam args
++    _ -> False
++  where
++    names = Set.fromList (map Core._binderName params)
++    isParam a =
++      case Core._exprValue a of
++        Core.EVar v -> Set.member v names
++        Core.ELit _ -> True
++        _ -> False
++
++-- | A body every leaf of which is a constructor, a literal or a crash: a
++-- @case@ of a call to it always takes 'caseOfCase' (D660's narrow inliner).
++answersKnown :: Core.Expr -> Bool
++answersKnown body =
++  all (known . fst) (leaves body)
++  where
++    known leaf =
++      case Core._exprValue leaf of
++        Core.ECtor _ _ _ -> True
++        Core.ELit _ -> True
++        Core.ECrash _ -> True
++        _ -> False
++
++-- | Every branch the same expression, nothing bound, of a scrutinee with no
++-- effect: case-of-case leaves @case b < a of True -> x; False -> x@ when it
++-- copies one branch into two leaves (D660's narrow inliner).
++sameBranches :: Core.Expr -> [Core.Alt] -> Maybe Core.Expr -> Maybe Core.Expr
++sameBranches scrut alts fallback =
++  case map Core._altBody alts ++ maybe [] pure fallback of
++    first : rest@(_ : _)
++      | pure_ scrut,
++        all (Set.null . Refs.patternBinders . Core._altPattern) alts,
++        all (== first) rest ->
++          Just first
++    _ -> Nothing
++
+ -- | Every branch the same nullary constructor or literal, and nothing bound.
+ allSame :: Core.Expr -> [Core.Alt] -> Maybe Core.Expr -> Maybe Core.Expr
+ allSame scrut alts fallback =
+diff --git a/compiler/src/Generate/CoreJS/Expression.hs b/compiler/src/Generate/CoreJS/Expression.hs
+index 2c18b85b..a4267e6f 100644
+--- a/compiler/src/Generate/CoreJS/Expression.hs
++++ b/compiler/src/Generate/CoreJS/Expression.hs
+@@ -64,6 +64,9 @@ import Generate.Mode qualified as Mode
+ import Gren.ModuleName qualified as ModuleName
+ import Gren.Package qualified as Pkg
+ import Reporting.Annotation qualified as A
++import Data.Monoid (All (..))
++import System.Environment qualified as Env
++import System.IO.Unsafe (unsafePerformIO)
+ 
+ -- ENVIRONMENT
+ 
+@@ -290,12 +293,59 @@ globalRef env pos (Core.QualName home@(ModuleName.Canonical pkg raw) name)
+ localBind :: Env -> Core.Bind -> JS.Stmt
+ localBind env (Core.Bind binder body) =
+   let name = Core._binderName binder
+-   in JS.TrackedVar
+-        (_home env)
+-        (start (Core._binderSpan binder))
+-        (JsName.fromLocalHumanReadable name)
+-        (JsName.fromLocal name)
+-        (jsExpr env body)
++      var = JS.TrackedVar (_home env) (start (Core._binderSpan binder)) (JsName.fromLocalHumanReadable name) (JsName.fromLocal name)
++   in case generate env body of
++        JsBlock stmts
++          | hoistBlocks,
++            Nothing <- conditional stmts,
++            hoistable body ->
++              -- PROTOTYPE (D660's survey, pre-m3-js.md §JS2's second way): the
++              -- block as statements of the enclosing function, each @return e@
++              -- the @var@ and a break out of a labelled block, where it was a
++              -- function made and called on the spot.
++              let label = JsName.makeLabel name 9
++               in -- 'JS.Block' prints without braces; a labelled @if (true)@ is
++                  -- a statement a @break@ leaves.
++                  JS.Labelled label (JS.IfStmt (JS.Bool True) (JS.Block (map (assignReturns (\e -> JS.Block [var e, JS.Break (Just label)])) stmts)) JS.EmptyStmt)
++        code -> var (codeToExpr code)
++
++-- | PROTOTYPE: @GENG_JS_HOIST=1@.
++hoistBlocks :: Bool
++hoistBlocks =
++  unsafePerformIO ((== Just "1") <$> Env.lookupEnv "GENG_JS_HOIST")
++{-# NOINLINE hoistBlocks #-}
++
++-- | A block that may be statements of the function around it: it makes no
++-- function, so no closure can capture a variable the enclosing function
++-- shares between iterations, and every name it binds is one the passes made
++-- ($m, $n, $j), fresh per definition, so it rebinds nothing around it.
++hoistable :: Core.Expr -> Bool
++hoistable e =
++  ok (Core._exprValue e) && getAll (Specialize.children_ (All . hoistable) e)
++  where
++    ok v =
++      case v of
++        Core.ELam _ _ -> False
++        Core.ELetRec _ _ -> False
++        Core.ETyLam _ _ -> False
++        Core.EWitLam _ _ -> False
++        Core.ELet binds _ -> all (made . Core._binderName . Core._bindBinder) binds
++        Core.ECase _ alts _ -> all (all made . Set.toList . Refs.patternBinders . Core._altPattern) alts
++        Core.EJoin _ _ -> False
++        _ -> True
++    made n = take 1 (Name.toChars n) == "$"
++
++-- | Every @return@ of a block, not inside a function, replaced.
++assignReturns :: (JS.Expr -> JS.Stmt) -> JS.Stmt -> JS.Stmt
++assignReturns f stmt =
++  case stmt of
++    JS.Return e -> f e
++    JS.Block ss -> JS.Block (map (assignReturns f) ss)
++    JS.IfStmt c a b -> JS.IfStmt c (assignReturns f a) (assignReturns f b)
++    JS.Labelled l s' -> JS.Labelled l (assignReturns f s')
++    JS.While c s' -> JS.While c (assignReturns f s')
++    JS.Switch c cases -> JS.Switch c [case k of JS.Case x ss -> JS.Case x (map (assignReturns f) ss); JS.Default ss -> JS.Default (map (assignReturns f) ss) | k <- cases]
++    other -> other
+ 
+ -- LITERALS
+ 
