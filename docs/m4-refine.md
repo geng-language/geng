@@ -6,8 +6,9 @@ does. §RF7 is the census, §RF6's first item, the same day; it found a crash in
 `core` on every target and the other defects §RF7.4 lists. §RF8 is §RF6's
 second item, `Int`'s 32 bits, measured with two solvers on the census's cases,
 and Gilbert's answers are D799–D801. §RF9 is the third, the solver, with a
-prototype decision procedure written in Geng. §RF6's items 4 to 7 are not
-started.** D797 kept the Haskell
+prototype decision procedure written in Geng (D802–D804). §RF10 is the
+fourth, loops, measured by inferring invariants over the lowered Core.
+§RF6's items 5 to 7 are not started.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -242,7 +243,8 @@ survey takes them:
 7. **The syntax**, once the above say what it must express: named arguments,
    refined aliases or not, refined record fields or not (§RF3's list).
 
-Item 1 is §RF7, item 2 §RF8 and item 3 §RF9. The others are not started. No unchecked form for programs is
+Item 1 is §RF7, item 2 §RF8, item 3 §RF9 and item 4 §RF10. The others are
+not started. No unchecked form for programs is
 open to the survey: the register rules it out.
 
 ## RF7 · The census
@@ -674,3 +676,133 @@ almost every coefficient.
   put to Z3, and a disagreement fails the gate.
 - **D804 · Set reasoning comes after the first design.** The census's
   membership facts stay as they are until RT1 is built and measured.
+
+## RF10 · Loops
+
+**Over the lowered Core of 214 modules, liquid inference with nine kinds of
+candidate fact finds the invariant for most of `core`'s loops by itself:
+of the 34 reads `core` makes without a bounds check, 23 are proved, 2 by the
+path's own tests and 21 once the loop's inferred invariant is added, with no
+annotation written. Of the 11 left, 3 are helpers whose caller makes the
+check, so their argument needs a refinement an author writes; the other 8
+are one callback and two loops whose bound is a `min` the inference does not
+follow. In the rest of the code, a read in a loop is mostly `Array.get`
+used as the loop's own test: 38 of 72 end the loop on `Nothing`, which is
+right and needs no refinement. The whole run, 6,813 solver calls, takes 2.3
+seconds.**
+
+`bench/refine/loops/loops.py` is the measurement; it reads a
+`GENG_DUMP_CORE` directory and asks Z3 (D803's oracle; the procedure itself
+would be §RF9's). It is a model of a checker, not one: §RF10.4 says what it
+does not see.
+
+### RF10.1 · What is measured
+
+A **read** is `Array.get i a` or `Bytes.get i b`, which answer `Maybe`, or
+`core`'s unchecked `arr_get`, `bytes_get_u8` and `tr_get`, directly or
+through a one-primitive wrapper such as `Array.unsafeGet`. Its goal is
+`0 <= i < length c`, what a refined `getAt` would ask.
+
+**Facts** are read as a checker would read them from Core:
+
+- the path: each `case` on a `Bool` above the read, its test as linear
+  arithmetic where it is one, `&&`, `||` and `not` included, through `core`'s
+  wrappers; each `let` that binds an `Int` to a linear term or to a `min` or
+  `max` of two; containers named through `let`s and record fields;
+- a loop's **inferred invariant**, by Houdini's method: for a function that
+  calls itself, every candidate fact over its parameters from a fixed set,
+  kept only while every call that enters the loop establishes it and every
+  recursive call keeps it, until nothing changes. An entry that is itself
+  inside a loop has that loop's invariant too. The candidates, for `Int`
+  parameters `x`, `y` and container parameters `c`, `d`: `0 <= x`, `0 < x`,
+  `x <= length c`, `x < length c`, `x == length c`, `x <= y`, `x < y`,
+  `x == y`, `length c == length d`. `0 < x` was added after the first run,
+  for `Array.runEnd`'s read at `at - 1`.
+
+Each read is `path`, `loop` or open, and an open read is classed by why.
+
+### RF10.2 · The unchecked reads
+
+These are the reads a refined primitive would have to see proved, since
+nothing checks them at run time.
+
+| | reads |
+|---|---|
+| proved by the path's own tests | 2 |
+| proved with the loop's inferred invariant | **21** |
+| open: the function is a helper whose caller checks (`Bytes.Decode.byte`, `Bytes.byteAt`, `Array.Builder.get`) | 3 |
+| open: the read is in an `Array.initialize` callback (`Bytes.toArray`) | 1 |
+| open: the loop's bound is a `min` of three lengths (`Array.map3Help`) | 3 |
+| open: the bound comes through an inline `min` at an entry inside another loop (`Array.mergeRuns`) | 4 |
+| **all** | **34** |
+
+The 27 reads the invariant proves, unchecked and `Maybe` together, are in
+`Array`'s `foldlHelp`, `foldrHelp`, `indexedFoldlHelp`, `indexedFoldrHelp`,
+`mapHelp`, `indexedMapHelp`, `map2Help`, `keepIfHelp`, `indexedKeepIfHelp`,
+`partitionHelp`, `findFirstHelp`, `findLastHelp`, `reverseHelp`,
+`flattenHelp`, `mapAndFlattenHelp`, `pushAll`, `runEnd` and
+`Builder.appendHelp`, `Bytes.flattenFrom`, `Json.Decode`'s `arrayHelp`,
+`oneOfHelp` and `pairsHelp`, `Json.Value`'s `hasDuplicate` and `seenBefore`,
+and `Os.Path.lastDot`; the inferred invariant is what an author
+would write, `0 <= index`, `index <= len`, `len == length array`.
+
+The 3 helpers are the census's "the caller checked" case (§RF7.2), and an
+argument refinement is the design's answer for them, not inference. The 8
+others are within reach of a richer reader: `min` of three as two `min`s,
+and a `min` in an argument as in a `let`; and a callback's index refined
+from `Array.initialize`'s signature.
+
+### RF10.3 · The reads that answer `Maybe`
+
+| | reads |
+|---|---|
+| proved by the path | 5 |
+| proved with the loop's invariant | 6 |
+| in a loop, and its `Nothing` ends the loop | 38 |
+| in a loop, open for another reason | 28 |
+| index or container not linear (a call, a `String` position) | 28 |
+| not in a loop | 131 |
+| **all** | **236** |
+
+**The Gren idiom is to let `get` be the loop's test**: `when Array.get i a
+is Nothing -> done`. A refined `getAt` does not apply to those and is not
+wanted; the program stays as it is. Of the 28 open for another reason, most
+are the same idiom with two reads matched at once (`{ a = get i xs, b = get
+i ys }`), which the measurement does not recognise; the rest look ahead
+(`get (index + 1)`, where `Nothing` is truncated input, a real case) or read
+fixed positions of an argument array, a structural fact.
+
+**One of them is the census's formatter defect.** For
+`compareBinopLevels` the inference keeps `level < length levelsA` and cannot
+keep `0 <= level`, because the loop counts below 0, which is why
+`Array.get -1` let it run on (§RF7.4). A refined read there would have been
+refused, at that call, with that fact missing.
+
+The 131 outside loops are reads whose index comes from the function's
+arguments or from another function's result: what makes them safe, when they
+are, is an argument refinement or a result refinement, the census's subject.
+
+### RF10.4 · What the measurement does not see
+
+- **Facts across functions** other than a loop's entries in the same module:
+  a result's refinement, a caller's argument, a measure of a result
+  (`Array.pushLast` adding one to a length).
+- **Qualifiers from the program**: Liquid Haskell also draws candidates from
+  the comparisons the code makes; this uses a fixed set. That would reach
+  `mergeRuns`' `hi <= length src`.
+- **Overflow obligations** (D799): the arithmetic here is exact within
+  `Int`'s range, which §RF8 measured separately.
+- Mutual recursion, and loops written with `Array.foldl` or `Array.range`
+  rather than recursion, which have no index to infer for.
+
+### RF10.5 · Questions for Gilbert
+
+1. **Infer loop invariants, and ask authors only for argument and result
+   refinements?** The measurement says inference over a fixed set of
+   qualifiers finds what `core`'s loops need, with an entry that starts the
+   loop in the same module. Leaning: yes, for a function that calls itself
+   and is not exposed; an exposed function's arguments are its contract, so
+   the author writes them.
+2. **Candidates from the program's own comparisons as well as the fixed
+   set?** Leaning: yes, as Liquid Haskell does, measured when the checker
+   exists; it costs solver calls, which are 0.1 ms each in-session.

@@ -8714,6 +8714,11 @@ every milestone piece starts (a survey that is meant to find things):
       procedure in Geng, Z3 as a gate's oracle, sets after RT1.*
       *Answered: D802 (the procedure in Geng), D803 (Z3 as a gate's oracle,
       a development dependency), D804 (sets after RT1).*
+      *Loops, 2026-10-20 (`m4-refine.md` §RF10): inferred invariants prove
+      23 of `core`'s 34 unchecked reads with no annotation; the open 11 are
+      3 caller-checked helpers and 8 a richer reader reaches; 38 of 72
+      `Maybe` reads in loops use `Nothing` as the loop's end. Two questions
+      for Gilbert (§RF10.5).*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on
