@@ -8035,12 +8035,14 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       on node, linear, and 3.97 s natively, where the rest is §CL27.5's
       collections; the output byte for byte the old one's over 20,000 random
       modules.*
-- [ ] **On the library's `main`, a nested `let` still restacks its lines**
+- [x] **On the library's `main`, a nested `let` still restacks its lines**
       (`m3-closeout.md` §CL30, D789): the line tree is on `geng` alone, so
       the stock CLI keeps the quadratic (not timed on `main`; `geng`'s CLI
       took 15.29 s at 8,192 before it). The change uses only
       `Array.Builder`, which stock core 7.4.2 has, so it would port as D788
-      did.
+      did. *Fixed 2026-10-20 (§CL30.4, 769af79): the same patch; the stock
+      CLI takes 7.37 s at 8,192 where 15.18, linear, and all 20,000 random
+      modules format the same.*
 - [x] **The AST comparison builds its context eagerly** (`m3-closeout.md`
       §CL27.3, `gren-format-lib`): one string per level, 40 bytes a level
       longer each time; free on node, quadratic natively, 6.86 GB of `let`

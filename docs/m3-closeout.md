@@ -2098,8 +2098,9 @@ changes.
 
 - **D789 · `Box.Stack` keeps its first and last lines and a tree of the lines
   between, flattened once by `render`**, on `gren-format-lib`'s `geng`
-  (104e9d1) (§CL27.6 item 3). Gilbert: "The line copying, fix it." `main` keeps
-  the copy and is registered.
+  (104e9d1) (§CL27.6 item 3). Gilbert: "The line copying, fix it." On `main`
+  too (769af79, §CL30.4): "Fix the gren-format-lib main branch Box performance
+  problem as you did the geng branch".
 
 ### CL30.1 · The change
 
@@ -2160,3 +2161,31 @@ is.
 
 Gates: 13 of 13 in 3,716 s, `fmt` formatting the corpus with the fork rebuilt
 on the new `Box`.
+
+### CL30.4 · On the library's `main`, 2026-10-20
+
+`main`'s `Box.gren` at 8ea510a was `geng`'s `Box.geng` at a853794 byte for
+byte, so D789's patch applies to it unchanged (769af79); it uses only
+`Array.Builder`, which stock core 7.4.2 has.
+
+- The library's 415 tests pass, and the `gren-format` CLI's 93 pass on it.
+- `gen-random.py -n 20000 --diff-against` the stock CLI built from `main` at
+  8ea510a finds all 20,000 modules clean.
+- `let` `sequence` gives the same bytes under both CLIs at 2,000, 4,096 and
+  8,192.
+
+The stock CLI (`gren-format --show`, Gren 0.6.6, node 22 with a 60,000 KB
+stack), best of two, before (8ea510a) and after:
+
+| | 2,000 | 4,096 | 8,192 |
+|---|---|---|---|
+| before | 2.06 s, 283 MB | 4.88 s, 484 MB | 15.18 s, 950 MB |
+| after | 1.81 s, 190 MB | 3.55 s, 276 MB | 7.37 s, 427 MB |
+
+It is linear now, as on `geng`. The stock CLI takes about twice `geng`'s at
+every size after the change, and more than `geng`'s before it too (2.06 s
+where 1.29 at 2,000), so the difference is the stock build's, not `Box`'s;
+it is not looked into here. At 16,384 both builds die with signal 11 in
+6.8 s, node's 60,000 KB stack being more than the 8 MB the shell gives the
+main thread, the depth D786 moved `geng fmt` onto a worker for; the stock CLI
+has no worker.
