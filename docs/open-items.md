@@ -8026,10 +8026,21 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       before `push_nursery` runs, and every range it pushes now goes through
       `geng_gc_push_range`, eager when the mark stack is near full;
       `harness/native/deep-old-roots` holds it.*
-- [ ] **A nested `let` restacks every line under it** (`m3-closeout.md`
+- [x] **A nested `let` restacks every line under it** (`m3-closeout.md`
       §CL27.2, `gren-format-lib`): `Box.stack1` copies a child's lines at
       every level, so `let` `sequence` is quadratic on both targets, 18.6 s
       natively and 15.2 on node at 8,192. A `Box` of line trees would end it.
+      *Fixed 2026-10-20, D789 (§CL30), on `geng`: a `Stack` keeps its first
+      and last lines and a tree of the rest; `let` `sequence` at 8,192 3.61 s
+      on node, linear, and 3.97 s natively, where the rest is §CL27.5's
+      collections; the output byte for byte the old one's over 20,000 random
+      modules.*
+- [ ] **On the library's `main`, a nested `let` still restacks its lines**
+      (`m3-closeout.md` §CL30, D789): the line tree is on `geng` alone, so
+      the stock CLI keeps the quadratic (not timed on `main`; `geng`'s CLI
+      took 15.29 s at 8,192 before it). The change uses only
+      `Array.Builder`, which stock core 7.4.2 has, so it would port as D788
+      did.
 - [x] **The AST comparison builds its context eagerly** (`m3-closeout.md`
       §CL27.3, `gren-format-lib`): one string per level, 40 bytes a level
       longer each time; free on node, quadratic natively, 6.86 GB of `let`

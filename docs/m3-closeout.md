@@ -2093,3 +2093,70 @@ all 111 three runs of three; `run` failed on `reject/escape-surrogate` on
 order under load (§CO10), and alone passes. Both are in the register, seen a
 second time. The runtime and the compiler's error text are not what this
 changes.
+
+## CL30 · A nested `let` no longer restacks its lines, D789, 2026-10-20
+
+- **D789 · `Box.Stack` keeps its first and last lines and a tree of the lines
+  between, flattened once by `render`**, on `gren-format-lib`'s `geng`
+  (104e9d1) (§CL27.6 item 3). Gilbert: "The line copying, fix it." `main` keeps
+  the copy and is registered.
+
+### CL30.1 · The change
+
+`Stack (Array Line)` is `Stack { first : Line, middle : Lines, last : Line,
+height : Int }`, and `Lines` is `Run (Array Line) | Join (Array Lines)`.
+`stack1` folds its children once: a `SingleLine` child's line, and a `Stack`
+child's first line, join a run of the lines met one at a time; a `Stack`
+child's `middle` goes under a new `Join` as it is, its last line held back until
+the next child shows whether it goes between or last. Nothing is copied but the
+runs, so a `let` k deep is one node a level where it was every line under it,
+k²/2 line copies.
+
+`first` and `last` are kept because the combinators work there: `addSuffixBox`
+glues onto `last`, `endsOpen` reads it, and `prefix` and `indent` map `first`
+apart from the rest (`mapLinesTree` keeps the tree's shape). `height` is kept in
+the node, where it was the array's length. `render`, `toJson` and `destructure`
+flatten through one `Builder`; `destructure`'s one caller,
+`BoxOps.glueLeadingCommentPrefix`, does it once per comment glued to a
+declaration, which is not the nesting shape, and is left. `stackPrime` is gone.
+No module outside `Box` matches its constructors.
+
+### CL30.2 · The output is the same
+
+- The library's 391 tests pass, and `gen-random.py -n 20000 --diff-against`
+  the CLI built at a853794 finds no `layout-drift`: 19,985 clean, and the 15
+  `break-ignored` findings are the seeds §CL29.2's run found, the old
+  formatter's.
+- The deep shapes give the same bytes under both CLIs: `let` `sequence` at
+  1,000, 2,000, 4,096 and 8,192, and `nesting` `lambda`, `record`, `parens`
+  and `type-depth` at 4,096.
+
+### CL30.3 · What it saves
+
+`let` `sequence`, best of two, with the library before (a853794) and after; the
+outputs are the same:
+
+| | 2,000 | 4,096 | 8,192 |
+|---|---|---|---|
+| the CLI on node, before | 1.29 s, 258 MB | 3.84 s, 511 MB | 15.29 s, 930 MB |
+| the CLI on node, after | 0.97 s, 193 MB | 1.79 s, 274 MB | 3.61 s, 366 MB |
+| natively, before | 0.73 s, 175 MB | 2.78 s, 325 MB | 13.57 s, 604 MB |
+| natively, after | 0.38 s, 143 MB | 1.08 s, 259 MB | 3.97 s, 576 MB |
+
+The CLI is `gren-format --show` under node 22 with a 60,000 KB stack; natively
+it is `bench/native-fmt`'s driver. On node it is now linear. Natively it still
+grows faster than the source, and a profile at 8,192 finds no `Box` frame:
+`minor_scan` is 62% of it and the collector's other parts most of the rest,
+the nursery collections over the deep stack that §CL27.5 left registered under
+D737. `nesting` `lambda`, `record`, `parens` and `type-depth` take the same time
+as before; their cost was not in `stack1`.
+
+`geng fmt --check`, best of two on node, takes 1.06, 1.92 and 3.56 s at 2,000,
+4,096 and 8,192, where §CL27.2 measured 15.2 s at 8,192.
+
+`indent` and `prefix` still map every line of the box they are given
+(§CL27.2's second half); no shape measured here pays for it, and it stays as it
+is.
+
+Gates: 13 of 13 in 3,716 s, `fmt` formatting the corpus with the fork rebuilt
+on the new `Box`.
