@@ -7,8 +7,9 @@ does. §RF7 is the census, §RF6's first item, the same day; it found a crash in
 second item, `Int`'s 32 bits, measured with two solvers on the census's cases,
 and Gilbert's answers are D799–D801. §RF9 is the third, the solver, with a
 prototype decision procedure written in Geng (D802–D804). §RF10 is the
-fourth, loops, measured by inferring invariants over the lowered Core.
-§RF6's items 5 to 7 are not started.** D797 kept the Haskell
+fourth, loops, measured by inferring invariants over the lowered Core
+(D805, D806). §RF11 is the fifth, refinements in a published interface.
+§RF6's items 6 and 7 are not started.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -243,8 +244,8 @@ survey takes them:
 7. **The syntax**, once the above say what it must express: named arguments,
    refined aliases or not, refined record fields or not (§RF3's list).
 
-Item 1 is §RF7, item 2 §RF8, item 3 §RF9 and item 4 §RF10. The others are
-not started. No unchecked form for programs is
+Item 1 is §RF7, item 2 §RF8, item 3 §RF9, item 4 §RF10 and item 5 §RF11.
+The others are not started. No unchecked form for programs is
 open to the survey: the register rules it out.
 
 ## RF7 · The census
@@ -816,3 +817,114 @@ are, is an argument refinement or a result refinement, the census's subject.
 - **D806 · Candidate facts come from the program's own comparisons as well
   as a fixed set**, as Liquid Haskell's qualifiers do, measured when the
   checker exists.
+
+## RF11 · Refinements in a published interface
+
+**Few refinements reach a package's interface: of the 119 census sites the
+first design reaches, 14 are inside an exposed function and the other 105 in
+private functions, unexposed modules or applications. Those that do are a
+contract other packages are checked against, so a release that changes one
+has a semver magnitude, and the solver decides it by entailment: an argument
+refinement that asks no more, or a result refinement that promises no less,
+is compatible. Nine before-and-after cases come out as the rules intend.
+Today's check calls any changed signature MAJOR and would see none of
+this, since the erased types are the same.**
+
+### RF11.1 · How the interface is compared today
+
+`geng package diff`, `bump` and `validate` compare two versions'
+documentation (`builder/src/Deps/Diff.hs`): each exposed value's type,
+union, alias and operator, matched by name. A value whose type changed at all
+is MAJOR, an added one MINOR, and a type variable renamed is not a change.
+There is no ordering between two types, so no change to a signature is
+compatible: it is equal or it is MAJOR. A refinement is erased before the
+types this compares (§RF3), so a refinement could tighten and the check
+would say PATCH.
+
+### RF11.2 · How much of the surface is published
+
+For each census site (§RF7) that RT1 reaches, the function it is in, and
+whether that function is part of a package's interface:
+
+| where | sites |
+|---|---|
+| a module the package does not expose | 61 |
+| a private function of an exposed module | 36 |
+| an exposed function | 14 |
+| application code | 8 |
+| **all** | **119** |
+
+The 14 are a ceiling. In some the fact is about the function's own
+argument, which makes it a published refinement: `Toml.Literal.key` and
+`Toml.Edit.set` need a non-empty path, `oneOfArgs` a non-empty array. In
+others it is internal to the body: `PackageName.fromString`'s comes from its
+own `String.split`. Add to them the new APIs refinements exist for, such as
+`Bytes.getAt` (§RF1). The measures the 119 use are all `core`'s:
+`Array.length`, `Bytes.length`, `String.length`, `Dict.count`.
+
+### RF11.3 · What a published refinement is
+
+- **It lives in the package's Core**, as every refinement does (§RF3), and
+  a caller in another package is checked against the callee's Core, which
+  the shared cache holds for every version (D101). `.greni` is unchanged.
+- **The package's own build proves its body** against it, as the checker
+  proves any function; a dependency is compiled from source by the user's
+  compiler, so nothing published is taken on trust.
+- **It may name only the function's arguments, literals and `core`'s
+  measures** in the first design. A predicate naming a private function
+  could not be checked by a caller who cannot see it, and one naming a
+  package's own function as a measure would need that function's meaning
+  frozen across releases, which semver has no way to say.
+- **Its arithmetic is exact.** A refinement is erased and never run, so its
+  `+` cannot wrap; D799's obligations are on the program's arithmetic, which
+  the checker proves meets the refinement. So `at + 4 <= length b` and
+  `at <= length b - 4` are the same refinement, and an author writes the
+  one that reads best.
+- **The documentation shows it**, as written in the signature, since it is
+  the call's precondition.
+
+### RF11.4 · The semver rule, by entailment
+
+| change | compatible when | magnitude |
+|---|---|---|
+| an argument refinement | old implies new: it asks no more of a caller | MINOR, or PATCH when each implies the other; otherwise MAJOR |
+| a result refinement | new implies old: it promises no less | MINOR, or PATCH both ways; otherwise MAJOR |
+| an argument refinement added | never (`true` implies nothing) | MAJOR |
+| an argument refinement removed | always | MINOR |
+| a result refinement added | always | MINOR |
+| a result refinement removed | never | MAJOR |
+| the solver cannot decide | | MAJOR |
+
+`bench/refine/semver/cases.py` decides nine cases with Z3 (which D802's
+procedure would replace):
+
+| case | old ⇒ new | new ⇒ old | magnitude |
+|---|---|---|---|
+| `getAt`'s `0 <= i && i < len` written `0 <= i && i <= len - 1` | yes | yes | PATCH |
+| `getAt` allowing a negative index from the end, `-len <= i` | yes | no | MINOR |
+| `getAt` keeping back the last four bytes, `i < len - 4` | no | yes | MAJOR |
+| an argument refinement added | no | yes | MAJOR |
+| an argument refinement removed | yes | no | MINOR |
+| `fixed32`'s `at <= len - 4` written `at + 4 <= len` | yes | yes | PATCH |
+| a result `1 <= r` strengthened to `1 <= r <= n` | no | yes | MINOR |
+| a result `1 <= r <= n` weakened to `0 <= r` | yes | no | MAJOR |
+| `i < len` replaced by `0 <= i` | no | no | MAJOR |
+
+**Where it runs.** The type diff stays in Haskell, where the
+documentation is; the refinement comparison runs in the Geng CLI, over both
+versions' Core, with the checker's own procedure, and raises the magnitude
+the Haskell diff reports. A value whose erased type changed is MAJOR
+already, so only values whose types are equal need comparing.
+
+### RF11.5 · Questions for Gilbert
+
+1. **The semver rule by entailment (§RF11.4), and MAJOR when it cannot be
+   decided?** Leaning: yes.
+2. **A published refinement names only arguments, literals and `core`'s
+   measures, in the first design?** Leaning: yes; the census needs nothing
+   more, and a package's own measures can come with a rule for their
+   stability later.
+3. **A refinement's arithmetic is exact, not wrapping?** Leaning: yes; it
+   follows from erasure, and it lets the form that reads best be written.
+4. **The refinement half of the diff in the Geng CLI, over Core, and the
+   documentation printing the refinement as written?** Leaning: yes.

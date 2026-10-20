@@ -8721,6 +8721,10 @@ every milestone piece starts (a survey that is meant to find things):
       for Gilbert (§RF10.5).*
       *Answered: D805 (invariants inferred, contracts written) and D806
       (candidates from the program's comparisons too).*
+      *Interfaces, 2026-10-20 (`m4-refine.md` §RF11): 14 of 119 reachable
+      sites are in an exposed function; semver by entailment (an argument
+      that asks no more, a result that promises no less) decides nine cases
+      as intended; four questions for Gilbert (§RF11.5).*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

@@ -33,3 +33,5 @@
   of candidate facts (Houdini's method), and says which reads the path, the
   invariant or neither proves; `--unchecked` lists `core`'s unchecked reads
   left open, `--only NAME` prints one function's facts.
+- `semver/cases.py --z3 Z3` is §RF11: refinements before and after a
+  release, and the magnitude entailment gives each.
