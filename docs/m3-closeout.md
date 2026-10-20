@@ -2023,3 +2023,73 @@ aborted.
 
 Gates: 13 of 13 in 3,745 s, `native` at 12 programs where it was 11, the new
 case among them; no other gate moved.
+
+## CL29 · The comparison's context is built only for an error, D788, 2026-10-20
+
+- **D788 · `Compiler.Ast.Compare` names where it is with a path, joined only
+  when something differs**, on `gren-format-lib`'s `geng` (a853794) and `main`
+  (8ea510a) (§CL27.6 item 2). Gilbert: "fix geng fmt and also fix the main branch on
+  gren-format-lib too".
+
+### CL29.1 · The change
+
+A context is `type Ctx = Root String | Within { parent : Ctx, part : String }`.
+Every `ctx ++ " lambda.body"` is `within ctx " lambda.body"`, one cell a level;
+every name a comparison starts from, `"module name"` or
+`"function '" ++ name ++ "'"`, is a `Root`; and every `Err (ctx ++ ": …")` is
+`Err (renderCtx ctx ++ ": …")`, which walks to the root pushing each part onto
+a `Builder`, reverses it and joins it. `compareArray`'s name is a `Ctx` too, and
+`compareBinops`' level contexts are `within ctx " binop.left"` and
+`within ctx (" binop.left*" ++ String.fromInt level)`. The few parts still built
+with `++`, `" let." ++ name ++ ".body"` and `" field '" ++ name ++ "'"`, join
+names to a constant and do not grow with depth.
+
+It was written as a script over the file, run on `geng`'s `Compare.geng` and on
+`main`'s `Compare.gren`, which is older (no classes or instances, the same binop
+loop); `main` has `Array.Builder` in stock core 7.4.2, so the code is the same.
+Its comment on `main` says that a string append is a rope on JavaScript, so the
+change there is for the two branches to stay alike rather than for a time.
+
+### CL29.2 · Every message is the same
+
+- A scratch program parses pairs of modules and prints `compareModules`' answer
+  for each: every `.formatted` fixture with six random tokens changed one at a
+  time (a string, a number, a name), and nested `let`s, records, lambdas, binop
+  chains and types up to 500 deep with a difference at the bottom. Built against
+  the library before and after, its output is byte for byte the same: on `geng`
+  2,330 pairs, 1,162 of them errors; on `main` with stock Gren 0.6.6, 2,414
+  pairs, 1,224 errors.
+- `geng`: the library's 391 tests pass. `gen-random.py -n 20000
+  --diff-against` the CLI built at 8c2088c finds no `layout-drift`; its 15
+  `break-ignored` findings are the old formatter's, as §CM7.1's were, and their
+  45 inputs, shrunk inputs and unbroken forms format the same under both CLIs
+  with `--show`.
+- `main`: the library's 415 tests pass and the `gren-format` CLI's 93 pass on
+  it, and `gen-random.py -n 20000 --diff-against` the stock CLI built from
+  `main` at 7a70183 finds all 20,000 modules clean.
+
+### CL29.3 · What it saves
+
+The native formatter (`bench/native-fmt`'s driver, clang, D787's runtime), best
+of two, with the library before and after; the outputs are the same:
+
+| natively | before | after |
+|---|---|---|
+| `let` `sequence` 8,192 | 16.92 s, 6.36 GB | 13.24 s, 638 MB |
+| `nesting` `lambda` 4,096 | 2.43 s, 695 MB | 1.76 s, 296 MB |
+| `nesting` `lambda` 8,192 | 7.47 s, 1.85 GB | 5.45 s, 619 MB |
+| `nesting` `record` 8,192 | 4.95 s, 734 MB | 4.76 s, 676 MB |
+| `type-depth` 4,096 | 1.37 s, 372 MB | 1.01 s, 195 MB |
+
+The stub of §CL27.3 measured 13.32 s and 622 MB on `let` `sequence`, so the
+contexts were the whole of it. What is left of `let` `sequence`'s time is
+§CL27.2's restacking (D789, next).
+
+Gates: 11 of 13 in 3,719 s, the other eleven as at D787. `beam` failed on
+`geng_rt_rules`' two rows that fail under load, a `sys` call during a declared
+sleep and a parent's shutdown answering `{ok,done}` (§SW45.3), and alone holds
+all 111 three runs of three; `run` failed on `reject/escape-surrogate` on
+`geng-hs` without its closing `Detected problems in 1 module.`, the two streams'
+order under load (§CO10), and alone passes. Both are in the register, seen a
+second time. The runtime and the compiler's error text are not what this
+changes.

@@ -7700,7 +7700,10 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Compiling ...` where the recording has `Detected problems in 1
       module.`, and alone it passes three runs of three. The harness joins
       the compiler's stdout and stderr, whose order under load is not the
-      program's to keep. Seen once.
+      program's to keep. Seen once. Seen again beside the gates of D788
+      (`m3-closeout.md` §CL29), `reject/escape-surrogate` on `geng-hs`
+      without its closing `Detected problems in 1 module.`, which passes
+      alone.
 - [ ] **Two BEAM runtime rules fail under load** (`m3-sweep.md` §SW45.3,
       2026-10-16): beside the other eleven gates, `geng_rt_rules`' "sys
       during a declared sleep is answered, and the sleep still ends" got
@@ -7708,7 +7711,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       tree releases and exits shutdown, unreported" got its tree's
       `{ok,done}` reported; `harness/beam.py` alone holds all 111 rows. A
       race in the rows' timing or in the runtime, not looked into. Seen
-      once.
+      once, and again, both rows, beside the gates of D788 (`m3-closeout.md`
+      §CL29), where `harness/beam.py` alone held all 111 three runs of
+      three.
 - [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
       2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
       stock does, so `type-depth` at 8,192, whose annotation is one line of
@@ -8025,10 +8030,13 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       §CL27.2, `gren-format-lib`): `Box.stack1` copies a child's lines at
       every level, so `let` `sequence` is quadratic on both targets, 18.6 s
       natively and 15.2 on node at 8,192. A `Box` of line trees would end it.
-- [ ] **The AST comparison builds its context eagerly** (`m3-closeout.md`
+- [x] **The AST comparison builds its context eagerly** (`m3-closeout.md`
       §CL27.3, `gren-format-lib`): one string per level, 40 bytes a level
       longer each time; free on node, quadratic natively, 6.86 GB of `let`
-      `sequence` at 8,192 where 622 MB without it.
+      `sequence` at 8,192 where 622 MB without it. *Fixed 2026-10-20, D788
+      (§CL29), on `geng` and `main`: a path of cells joined only for an
+      error; `let` `sequence` at 8,192 natively 13.24 s and 638 MB, every
+      message the same.*
 - [ ] **A binop chain on one row with inline comments nests when rendered**
       (§SW36.4): `binopChainFlow` composes a box per level from
       `rnNestBinopChain`, and overflows node's stack at 1,000 terms, as before
