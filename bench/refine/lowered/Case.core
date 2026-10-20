@@ -1,0 +1,136 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+byteAt : (Bytes.Bytes, Basics.Int -> Basics.Int)
+byteAt =
+  \b, at ->
+    case
+      app
+        Bytes.get
+        at
+        b
+    of
+      (Maybe.Just#0 v) ->
+        app
+          UInt8.toInt
+          v
+      Maybe.Nothing#1 ->
+        0i32
+
+
+fixed32 : (Bytes.Bytes, Basics.Int -> Basics.Int)
+fixed32 =
+  \b, at ->
+    case
+      case
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          at
+          0i32
+      of
+        Basics.True#0 ->
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            at
+            app
+              Basics.$i$Num$Int$sub
+              app
+                Bytes.length
+                b
+              4i32
+        Basics.False#1 ->
+          Basics.False#1
+
+    of
+      Basics.True#0 ->
+        app
+          Basics.$i$Num$Int$add
+          app
+            Case.byteAt
+            b
+            at
+          app
+            Basics.$i$Num$Int$mul
+            app
+              Case.byteAt
+              b
+              app
+                Basics.$i$Num$Int$add
+                at
+                1i32
+            256i32
+      Basics.False#1 ->
+        -1i32
+
+
+sumFrom : (Bytes.Bytes, Basics.Int, Basics.Int -> Basics.Int)
+sumFrom =
+  \b, at, acc ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        at
+        app
+          Bytes.length
+          b
+    of
+      Basics.True#0 ->
+        app
+          Case.sumFrom
+          b
+          app
+            Basics.$i$Num$Int$add
+            at
+            1i32
+          app
+            Basics.$i$Num$Int$add
+            acc
+            app
+              Case.byteAt
+              b
+              at
+      Basics.False#1 ->
+        acc
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    b =
+      app
+        Bytes.fromString
+        "abcd"
+  in
+    array
+      record
+        .name =
+          "x"
+        .value =
+          app
+            String.fromInt
+            app
+              Basics.apR
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Case.fixed32
+                  b
+                  0i32
+                app
+                  Case.sumFrom
+                  b
+                  0i32
+                  0i32
+              Basics.$i$Num$Int$negate
+

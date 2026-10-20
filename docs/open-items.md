@@ -8686,6 +8686,15 @@ every milestone piece starts (a survey that is meant to find things):
       - *The port comes after the application*, against a language that its
         refinements and the application's findings have settled, so it is
         done once.
+      *Answered 2026-10-20, D798 (`m4-refine.md` §RF1–§RF5): lowered Core
+      carries what the checker reads (spans on every node, written names,
+      `&&` and `if` as cases on `Bool`, `Int`'s comparisons and arithmetic as
+      a fixed table of instance names, measures as calls, no call opened),
+      so D797 holds. What it lacks is the refinements: a field on `Binder`,
+      schema v8, from both parsers through canonicalize and the type checker.
+      The checker runs after the Haskell process over the Core it already
+      writes to `.grenc`, not at a stage cut, which would redo the front end
+      (§DS6.6). The rest of the survey is §RF6, the census first.*
 
 ### M7 — before the public release (D439)
 

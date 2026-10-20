@@ -1,0 +1,41 @@
+module Case exposing (results)
+
+import Bytes exposing (Bytes)
+import UInt8
+
+
+byteAt : Bytes -> Int -> Int
+byteAt b at =
+    when Bytes.get at b is
+        Just v ->
+            UInt8.toInt v
+
+        Nothing ->
+            0
+
+
+fixed32 : Bytes -> Int -> Int
+fixed32 b at =
+    if at >= 0 && at <= Bytes.length b - 4 then
+        byteAt b at + byteAt b (at + 1) * 256
+
+    else
+        -1
+
+
+sumFrom : Bytes -> Int -> Int -> Int
+sumFrom b at acc =
+    if at < Bytes.length b then
+        sumFrom b (at + 1) (acc + byteAt b at)
+
+    else
+        acc
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        b =
+            Bytes.fromString "abcd"
+    in
+    [ { name = "x", value = String.fromInt (fixed32 b 0 + sumFrom b 0 0 |> negate) } ]
