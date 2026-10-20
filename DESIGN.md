@@ -1082,7 +1082,10 @@ gated on byte-identical Core.
   when the self-hosted, Geng-based compiler takes over, which may be the
   place for new language features such as these types (`open-items.md`,
   "M4 — refinement and dependent types, and the Haskell compiler's
-  lifetime").*
+  lifetime"). D797, 2026-10-20: the Haskell front end stays through
+  refinement types, whose checker is written in Geng over Core, and through a
+  difficult native application after them; the self-hosted front end is
+  ported after both.*
 - **M5 · WASM**, and the runtime/effect layer per target.
 - **M6 · JVM** (D173, `docs/jvm.md`). *Added 2026-09-13.* Deferred, not
   optional: every milestone before it is held to `jvm.md` §V5.

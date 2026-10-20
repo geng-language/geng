@@ -996,7 +996,7 @@ What is left, and where it may run:
 | publishing a first-party package; `core` in an install (D307) | registered |
 | one application for several runtimes (D519) | decided, not built |
 | native's registered costs: a stale stack word's leak (§RS13), a large array copy, the minor collection over a deep stack (D737), Boehm compiled on every build | registered; `docs/user/native.md` carries them meanwhile |
-| **M4 · refinement and dependent types, and the Haskell compiler's lifetime** — the second heading for a compiler written in Geng, which is why the Haskell front end's costs are not worth fixing (D761) | next, as a survey (`open-items.md` "M4") |
+| **M4 · refinement and dependent types, and the Haskell compiler's lifetime** — the Haskell front end stays through refinement types, whose checker is written in Geng over Core, and a difficult native application after them; the front end is ported to Geng after both (D797), which is why its costs are not worth fixing meanwhile (D761) | next: the refinement survey (`open-items.md` "M4") |
 | **M5 · WasmGC**, **M6 · the JVM** | after M4 |
 | **M7 · before the public release**: the `geng` command reviewed, the standard library reviewed as one large collection of packages, operating-system strings readable as bytes (D439), and each target's release notes, native's written (`docs/user/native.md`) | after M6, before Geng is public |
 

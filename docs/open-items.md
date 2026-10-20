@@ -8651,6 +8651,41 @@ every milestone piece starts (a survey that is meant to find things):
       going to replace the haskell compiler with a compiler written in geng";
       meanwhile its front end's costs are recorded, not fixed, as the
       rebuild importing 1,024 modules is.*
+      **D797, 2026-10-20 (Gilbert agreed): the Haskell front end stays
+      through refinement types and the native application that follows
+      them; the self-hosted front end is ported after both.** M4's work is
+      now refinement types, then a difficult native application (new
+      packages, many ports) to see how Geng holds up, then WASM or the JVM.
+      The reasons, measured or read off the code that day:
+      - *The port is large.* The fork's Haskell is 77,829 lines; what a Geng
+        front end would still have to write is canonicalize (5,002), type
+        inference (5,620), reporting (13,085), Core's lowering and passes
+        (16,025) and the JavaScript generator (5,612). The parser
+        (`compiler-common`), the Core wire reader and the BEAM and C backends
+        are already Geng. Porting first would put that, gated phase by phase
+        on byte-identical Core, in front of both pieces of work.
+      - *A new front end would confound the application.* The application is
+        there to find what Geng lacks; on an untested front end every
+        surprise has two suspects. Its ports, packages, runtime and backend
+        do not depend on which front end compiled it.
+      - *Refinements need not be Haskell work thrown away.* The refinement
+        checker is written in Geng, as the backends are: the Haskell side
+        parses the syntax (into both parsers, D86, as any syntax change
+        must), carries each predicate into Core and runs the checker over
+        Core as lowered, before any pass rewrites it; the refinements are
+        erased after it. The solver, the path-sensitive checking, the
+        32-bit wrap and the error messages then carry over to the
+        self-hosted compiler unchanged, and since erased Core is unchanged
+        the Haskell compiler stays a valid oracle for the port, which
+        answers this item's "stop being comparable" question.
+      - *To settle first in the survey:* whether lowered Core carries what
+        the checker needs (positions fine enough to name the call, the case
+        structure, the written names), and what the wire format must add if
+        not. If it cannot, the checker belongs in the Haskell type pass,
+        and this decision is to be looked at again.
+      - *The port comes after the application*, against a language that its
+        refinements and the application's findings have settled, so it is
+        done once.
 
 ### M7 — before the public release (D439)
 
