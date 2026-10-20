@@ -8707,6 +8707,11 @@ every milestone piece starts (a survey that is meant to find things):
       *Answered: D799 (obligations, M1) and D800 (only where a refinement
       depends); D801, no cap on lengths for now, to look at again after
       the native application with its count of refused sums.*
+      *The solver, 2026-10-20 (`m4-refine.md` §RF9): a 1,078-line Omega test
+      in Geng agrees with Z3 on §RF8's 146 conditions and on all 1,981 of
+      2,000 random problems it decides, at 0.1 ms a condition natively and
+      0.38 on node; Z3 is 40 MB. Three questions for Gilbert (§RF9.6): the
+      procedure in Geng, Z3 as a gate's oracle, sets after RT1.*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

@@ -23,3 +23,8 @@
   runs them through Z3 and cvc5 (`--z3`, `--cvc5` name the binaries; `nix
   build nixpkgs#z3 nixpkgs#cvc5` fetches both; `--cap` sets M3's largest
   length).
+- `lia/` is §RF9's prototype: the Omega test in Geng over `gren-bignum`,
+  reading the SMT-LIB `wrap/models.py` writes. Build it natively with `geng
+  make Main --output=lia` in that directory; `lia FILE [REPEAT]` prints one
+  answer for each `check-sat`. `fuzz.py LIA Z3 -n N --seed S` compares it
+  with Z3 on random problems.

@@ -1,0 +1,50 @@
+module Main exposing (main)
+
+{-| `lia FILE [REPEAT]`: answer each `check-sat` in an SMT-LIB file with the
+Omega test (geng-lang `m4-refine.md` §RF9). With REPEAT, the file is solved
+that many times and the answers printed once, so that the time a solve takes
+can be told from the time the program takes to start.
+-}
+
+import Bytes
+import Console
+import Os.Env as Env
+import Os.File as File
+import Os.Path as Path
+import Smt
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Env.getEnvironment
+        |> Task.andThen
+            (\env ->
+                let
+                    arg i =
+                        Array.get (i - 1) env.args
+
+                    repeat =
+                        arg 2 |> Maybe.andThen String.toInt |> Maybe.withDefault 1
+                in
+                when arg 1 is
+                    Nothing ->
+                        Console.writeErr "usage: lia FILE [REPEAT]\n"
+                            |> Task.andThen (\_ -> Env.exitWithCode 2)
+
+                    Just file ->
+                        File.initialize
+                            |> Task.andThen (\permission -> File.readFile permission (Path.fromString file))
+                            |> Task.map (\bytes -> Bytes.toString bytes |> Maybe.withDefault "")
+                            |> Task.map (\text -> solveTimes repeat text)
+                            |> Task.andThen (\lines -> Console.write (String.join "\n" lines ++ "\n"))
+                            |> Task.onError (\_ -> Console.writeErr "lia: cannot read the file\n" |> Task.andThen (\_ -> Env.exitWithCode 1))
+            )
+
+
+solveTimes : Int -> String -> Array String
+solveTimes repeat text =
+    Array.foldl
+        (\i _ -> Smt.run (text ++ String.repeat i " "))
+        []
+        (Array.range 1 (max 1 repeat))

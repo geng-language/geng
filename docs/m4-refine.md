@@ -4,8 +4,10 @@ Status: **started 2026-10-20. §RF1–§RF5 answer the first question, whether
 Core as lowered carries what a refinement checker written in Geng needs: it
 does. §RF7 is the census, §RF6's first item, the same day; it found a crash in
 `core` on every target and the other defects §RF7.4 lists. §RF8 is §RF6's
-second item, `Int`'s 32 bits, measured with two solvers on the census's cases.
-§RF6's items 3 to 7 are not started.** D797 kept the Haskell
+second item, `Int`'s 32 bits, measured with two solvers on the census's cases,
+and Gilbert's answers are D799–D801. §RF9 is the third, the solver, with a
+prototype decision procedure written in Geng. §RF6's items 4 to 7 are not
+started.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -240,7 +242,7 @@ survey takes them:
 7. **The syntax**, once the above say what it must express: named arguments,
    refined aliases or not, refined record fields or not (§RF3's list).
 
-Item 1 is §RF7 and item 2 is §RF8. The others are not started. No unchecked form for programs is
+Item 1 is §RF7, item 2 §RF8 and item 3 §RF9. The others are not started. No unchecked form for programs is
 open to the survey: the register rules it out.
 
 ## RF7 · The census
@@ -550,3 +552,114 @@ M3 right to prove them once no buffer can be that long.
   added once a program shows they are common, where removing one that
   programs rely on could not. To look at again after the native
   application, with its count of refused sums.
+
+## RF9 · The solver
+
+**A decision procedure for linear integer arithmetic written in Geng is
+practical: a prototype of Pugh's Omega test, 1,078 lines, answers every one of
+§RF8's 146 conditions as Z3 does, at 0.1 ms a condition natively and 0.38 ms
+on node, against Z3's 0.17 ms in one session and 14 ms as a process. On 2,000
+random problems built to reach the test's hard cases it agrees with Z3 on all
+1,981 it decides and leaves 19 undecided, which a checker refuses as "could
+not decide". Z3 as a dependency is a 40 MB binary per platform, more than
+the compiler. Leaning: write the procedure in Geng, and keep Z3 as the
+oracle a gate holds it to, not as something a user installs.**
+
+The prototype is `bench/refine/lia/`: `src/Omega.geng` is the test,
+`src/Smt.geng` reads the SMT-LIB subset `models.py` writes and splits its
+`or`s, `src/Main.geng` runs a file, and `fuzz.py` is the random comparison.
+It is built natively with `geng make` and needs `os` and `gren-bignum`.
+
+### RF9.1 · What a dependency costs
+
+| | size | what it brings |
+|---|---|---|
+| Z3 5.1.0, nixpkgs | 39.8 MB binary; 89 MB with what it links (`libstdc++`, glibc) | MIT |
+| cvc5 1.4.0, nixpkgs | 0.5 MB binary and 36 MB of libraries; 92 MB with GMP and libpoly | BSD |
+| `z3-solver` 5.3.1 on npm, Z3 as WebAssembly | 35.5 MB unpacked | MIT |
+| for comparison: the fork's `geng` and `app` | 35.8 MB and 4.9 MB | |
+
+Each would also be a second thing to keep in step across platforms and
+versions: a process to find and start (10 ms for an empty Z3 run), or a
+library to load through an FFI the CLI does not have, on node or natively.
+
+### RF9.2 · The prototype
+
+Pugh's Omega test (1991), as published: equalities first, each solved for a
+variable with coefficient ±1 or given one by the "mod hat" step; a pair of
+opposite inequalities taken as an equality; then the inequalities lose one
+variable at a time, exactly by Fourier–Motzkin when every lower or every
+upper bound has coefficient 1, otherwise through the real shadow (no
+solution there, none at all), the dark shadow (one there, one in the
+integers) and the grey shadow's splinters. Coefficients are `gren-bignum`'s
+exact `BigInt`s. `div` by a constant becomes a fresh variable with two
+inequalities; `or` is split one branch at a time. A grey shadow of more than
+4,096 splinters answers `unknown` rather than run on.
+
+Two faults were found and fixed while it was measured, both worth knowing for
+the real one: a `div`'s side conditions have to go out of scope with the
+assertion that made them, or every earlier problem's constraints accumulate on
+the next and Fourier–Motzkin runs out of memory (4 GB in 49 s); and an
+equality has to stay one, since as two inequalities its non-unit
+coefficients send it through the shadows, which branch three ways a
+variable.
+
+### RF9.3 · Is it right
+
+- **§RF8's 146 linear conditions**: the same answer as Z3 on every one, 21
+  satisfiable and 125 not.
+- **2,000 random problems** (`fuzz.py`, seeds 1 and 2): two to four bounded
+  variables, one to five assertions of comparisons and equalities between
+  sums with coefficients up to 40, a sixth with a `div`, some with `or` and
+  `not`. Z3 decides all 2,000. The prototype decides 1,981, **all as Z3
+  does**, and leaves 19: 5 `unknown` at the splinter budget and 14 past a
+  5 s limit. Every one of the 19 has a coefficient between 28 and 40 and at
+  least one `div`; 14 have an equality and 14 an `or` or `not`. The census's facts have coefficients of 1, with a
+  2 from a midpoint and a 2²⁸ from the hex escape.
+
+An undecided condition is a refused call, with the reason "could not
+decide", so it is safe; whether real facts ever reach it is for a checker
+over real Core to measure, not this prototype.
+
+### RF9.4 · How fast
+
+| | per condition |
+|---|---|
+| the prototype, natively | **0.10 ms** (146 conditions solved 201 times in 2.83 s, 0.02 s once) |
+| the prototype on node | **0.38 ms** (11.2 s and 0.15 s) |
+| Z3, one session with `push` and `pop` | 0.17 ms |
+| cvc5, one session | 0.36 ms |
+| Z3, a process a condition | 14.1 ms |
+
+On node it is twice Z3 in one session, and since the CLI is node, that is the
+number for a checker today: §RF8.4's 1,364 additions and subtractions, every
+one an obligation, would be half a second. Nothing in the prototype is
+tuned; its arithmetic is `BigInt` throughout where `Int64` would hold
+almost every coefficient.
+
+### RF9.5 · What it does not do
+
+- **Sets.** The census's 45 membership facts need a theory of sets or
+  arrays, which Z3 has and an Omega test does not. A first design leaves
+  them out (§RF7.2); reaching them later is a second decision procedure, or
+  the question this section answers asked again.
+- **Counterexamples.** An error is better for showing the values that break
+  it, "`at = 2147483645` makes `at + 4` wrap". Z3 gives a model; the Omega
+  test can give one by solving back through its eliminations, which the
+  prototype does not do.
+- **A worst case.** The test is exponential in the worst case, and so is
+  every complete procedure for the logic; the budget turns that into a
+  refusal.
+
+### RF9.6 · Questions for Gilbert
+
+1. **The procedure written in Geng, rather than Z3 as a dependency?**
+   Leaning: yes. It is fast enough, it is a thousand lines rather than
+   40 MB, it answers alike on every target and every machine, and it moves to
+   the self-hosted compiler with the rest of the checker.
+2. **Z3 as the oracle a gate holds it to?** A `harness/` gate that writes the
+   checker's conditions as SMT-LIB and demands Z3's answer for every one it
+   decides, as `wire.py` holds the Core codec to a second one, with Z3 from
+   nixpkgs as a development dependency only. Leaning: yes.
+3. **Sets after RT1?** Leaning: yes, as §RF7.5 said, since 45 rows is the
+   next class by size but none of the census's defects was one.

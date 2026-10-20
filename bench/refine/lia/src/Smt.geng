@@ -1,0 +1,435 @@
+module Smt exposing (run)
+
+{-| The SMT-LIB that `bench/refine/wrap/models.py` writes, answered by the
+Omega test: `set-logic`, `declare-const`, `assert`, `push`, `pop` and
+`check-sat`, over integer constants, `+`, `-`, `*` by a constant, `div` by a
+positive constant, `<`, `<=`, `>`, `>=`, `=`, `and`, `or`, `not`, `true` and
+`false`. Each `check-sat` prints `sat`, `unsat` or `unknown` on its own line,
+as Z3 does.
+
+`div` introduces a variable `q` with `k * q <= a <= k * q + k - 1`, which is
+SMT-LIB's floored division for a positive `k`. A formula is put in negation
+normal form as it is read, and its `or`s are split one branch at a time.
+
+-}
+
+import BigInt exposing (BigInt)
+import Dict
+import Omega exposing (Answer(..), Lin)
+
+
+type Sexp
+    = Atom String
+    | List (Array Sexp)
+
+
+-- READING
+
+
+tokens : String -> Array String
+tokens text =
+    let
+        flush acc =
+            if acc.current == "" then
+                acc
+
+            else
+                { acc | out = Array.pushLast acc.current acc.out, current = "" }
+
+        step c acc =
+            if acc.comment then
+                if c == '\n' then
+                    { acc | comment = False }
+
+                else
+                    acc
+
+            else if c == ';' then
+                let
+                    flushed =
+                        flush acc
+                in
+                { flushed | comment = True }
+
+            else if c == '(' || c == ')' then
+                let
+                    flushed =
+                        flush acc
+                in
+                { flushed | out = Array.pushLast (String.fromChar c) flushed.out }
+
+            else if c == ' ' || c == '\n' || c == '\t' || c == '\u{000D}' then
+                flush acc
+
+            else
+                { acc | current = acc.current ++ String.fromChar c }
+    in
+    String.foldl step { out = [], current = "", comment = False } text
+        |> flush
+        |> .out
+
+
+{-| The s-expressions in `toks`, in order. -}
+parse : Array String -> Array Sexp
+parse toks =
+    let
+        go i stack =
+            when Array.get i toks is
+                Nothing ->
+                    when Array.first stack is
+                        Just top ->
+                            top
+
+                        Nothing ->
+                            []
+
+                Just "(" ->
+                    go (i + 1) (Array.pushFirst [] stack)
+
+                Just ")" ->
+                    when Array.popFirst stack is
+                        Just { first, rest } ->
+                            when Array.popFirst rest is
+                                Just parent ->
+                                    go (i + 1) (Array.pushFirst (Array.pushLast (List first) parent.first) parent.rest)
+
+                                Nothing ->
+                                    go (i + 1) [ [ List first ] ]
+
+                        Nothing ->
+                            go (i + 1) stack
+
+                Just word ->
+                    when Array.popFirst stack is
+                        Just { first, rest } ->
+                            go (i + 1) (Array.pushFirst (Array.pushLast (Atom word) first) rest)
+
+                        Nothing ->
+                            go (i + 1) [ [ Atom word ] ]
+    in
+    go 0 [ [] ]
+
+
+
+-- TRANSLATING
+
+
+type Formula
+    = Ge Lin
+    | Zero Lin
+    | And (Array Formula)
+    | Or (Array Formula)
+    | Truth Bool
+
+
+type alias Ctx =
+    { fresh : Int
+    , side : Array Lin
+    }
+
+
+ge : Lin -> Lin -> Formula
+ge a b =
+    -- a >= b
+    Ge (Omega.subLin a b)
+
+
+gt : Lin -> Lin -> Formula
+gt a b =
+    -- a > b, that is a - b - 1 >= 0
+    Ge (Omega.subLin (Omega.subLin a b) (Omega.constant BigInt.one))
+
+
+term : Sexp -> Ctx -> { value : Lin, ctx : Ctx }
+term s ctx =
+    let
+        many items =
+            Array.foldl
+                (\item acc ->
+                    let
+                        r =
+                            term item acc.ctx
+                    in
+                    { values = Array.pushLast r.value acc.values, ctx = r.ctx }
+                )
+                { values = [], ctx = ctx }
+                items
+    in
+    when s is
+        Atom word ->
+            when BigInt.fromString word is
+                Just n ->
+                    { value = Omega.constant n, ctx = ctx }
+
+                Nothing ->
+                    { value = Omega.variable word, ctx = ctx }
+
+        List items ->
+            when Array.popFirst items is
+                Just { first = Atom op, rest } ->
+                    let
+                        args =
+                            many rest
+
+                        at i =
+                            Array.get i args.values |> Maybe.withDefault (Omega.constant BigInt.zero)
+                    in
+                    if op == "+" then
+                        { value = Array.foldl Omega.addLin (Omega.constant BigInt.zero) args.values, ctx = args.ctx }
+
+                    else if op == "-" && Array.length args.values == 1 then
+                        { value = Omega.negateLin (at 0), ctx = args.ctx }
+
+                    else if op == "-" then
+                        { value = Array.foldl (\v acc -> Omega.subLin acc v) (at 0) (Array.dropFirst 1 args.values), ctx = args.ctx }
+
+                    else if op == "*" then
+                        { value =
+                            if Dict.isEmpty (at 0).coeffs then
+                                Omega.scale (at 0).const (at 1)
+
+                            else
+                                Omega.scale (at 1).const (at 0)
+                        , ctx = args.ctx
+                        }
+
+                    else if op == "div" then
+                        let
+                            k =
+                                (at 1).const
+
+                            q =
+                                Omega.variable ("$q" ++ String.fromInt args.ctx.fresh)
+
+                            kq =
+                                Omega.scale k q
+                        in
+                        { value = q
+                        , ctx =
+                            { fresh = args.ctx.fresh + 1
+                            , side =
+                                args.ctx.side
+                                    |> Array.pushLast (Omega.subLin (at 0) kq)
+                                    |> Array.pushLast (Omega.subLin (Omega.addLin kq (Omega.constant (BigInt.subBy BigInt.one k))) (at 0))
+                            }
+                        }
+
+                    else
+                        { value = Omega.constant BigInt.zero, ctx = args.ctx }
+
+                _ ->
+                    { value = Omega.constant BigInt.zero, ctx = ctx }
+
+
+formula : Bool -> Sexp -> Ctx -> { value : Formula, ctx : Ctx }
+formula positive s ctx =
+    let
+        both a b =
+            let
+                l =
+                    term a ctx
+
+                r =
+                    term b l.ctx
+            in
+            { l = l.value, r = r.value, ctx = r.ctx }
+
+        compare items build =
+            when items is
+                [ a, b ] ->
+                    let
+                        t =
+                            both a b
+                    in
+                    { value = build t.l t.r, ctx = t.ctx }
+
+                _ ->
+                    { value = Truth False, ctx = ctx }
+
+        many pos items =
+            Array.foldl
+                (\item acc ->
+                    let
+                        r =
+                            formula pos item acc.ctx
+                    in
+                    { values = Array.pushLast r.value acc.values, ctx = r.ctx }
+                )
+                { values = [], ctx = ctx }
+                items
+    in
+    when s is
+        Atom "true" ->
+            { value = Truth positive, ctx = ctx }
+
+        Atom "false" ->
+            { value = Truth (not positive), ctx = ctx }
+
+        List items ->
+            when Array.popFirst items is
+                Just { first = Atom op, rest } ->
+                    if op == "not" then
+                        when rest is
+                            [ inner ] ->
+                                formula (not positive) inner ctx
+
+                            _ ->
+                                { value = Truth False, ctx = ctx }
+
+                    else if op == "and" || op == "or" then
+                        let
+                            r =
+                                many positive rest
+                        in
+                        { value =
+                            if (op == "and") == positive then
+                                And r.values
+
+                            else
+                                Or r.values
+                        , ctx = r.ctx
+                        }
+
+                    else if op == "<" then
+                        compare rest (\a b -> if positive then gt b a else ge a b)
+
+                    else if op == "<=" then
+                        compare rest (\a b -> if positive then ge b a else gt a b)
+
+                    else if op == ">" then
+                        compare rest (\a b -> if positive then gt a b else ge b a)
+
+                    else if op == ">=" then
+                        compare rest (\a b -> if positive then ge a b else gt b a)
+
+                    else if op == "=" then
+                        compare rest
+                            (\a b ->
+                                if positive then
+                                    Zero (Omega.subLin a b)
+
+                                else
+                                    Or [ gt a b, gt b a ]
+                            )
+
+                    else
+                        { value = Truth False, ctx = ctx }
+
+                _ ->
+                    { value = Truth False, ctx = ctx }
+
+        _ ->
+            { value = Truth False, ctx = ctx }
+
+
+
+-- SEARCHING
+
+
+{-| Each `or` split one branch at a time, the Omega test at each leaf. -}
+search : { eqs : Array Lin, ineqs : Array Lin } -> Array Formula -> Answer
+search conj pending =
+    when Array.popFirst pending is
+        Nothing ->
+            Omega.satisfiable conj.eqs conj.ineqs
+
+        Just { first, rest } ->
+            when first is
+                Ge l ->
+                    search { conj | ineqs = Array.pushLast l conj.ineqs } rest
+
+                Zero l ->
+                    search { conj | eqs = Array.pushLast l conj.eqs } rest
+
+                Truth True ->
+                    search conj rest
+
+                Truth False ->
+                    Unsat
+
+                And fs ->
+                    search conj (Array.append rest fs)
+
+                Or fs ->
+                    Array.foldl
+                        (\f acc ->
+                            when acc is
+                                Sat ->
+                                    Sat
+
+                                _ ->
+                                    when search conj (Array.pushFirst f rest) is
+                                        Sat ->
+                                            Sat
+
+                                        Unknown ->
+                                            Unknown
+
+                                        Unsat ->
+                                            acc
+                        )
+                        Unsat
+                        fs
+
+
+
+-- RUNNING
+
+
+answerText : Answer -> String
+answerText answer =
+    when answer is
+        Sat ->
+            "sat"
+
+        Unsat ->
+            "unsat"
+
+        Unknown ->
+            "unknown"
+
+
+{-| The lines a script prints, one for each `check-sat`. -}
+run : String -> Array String
+run text =
+    let
+        step cmd state =
+            when cmd is
+                List items ->
+                    when items is
+                        [ Atom "assert", body ] ->
+                            let
+                                r =
+                                    formula True body state.ctx
+
+                                frame =
+                                    Array.first state.frames |> Maybe.withDefault []
+
+                                -- A `div`'s side conditions belong to the
+                                -- assertion that made them, and go with it
+                                -- when its scope is popped.
+                                asserted =
+                                    And (Array.pushFirst r.value (Array.map Ge r.ctx.side))
+                            in
+                            { state
+                                | ctx = { fresh = r.ctx.fresh, side = [] }
+                                , frames = Array.set 0 (Array.pushLast asserted frame) state.frames
+                            }
+
+                        [ Atom "push", _ ] ->
+                            { state | frames = Array.pushFirst [] state.frames }
+
+                        [ Atom "pop", _ ] ->
+                            { state | frames = Array.dropFirst 1 state.frames }
+
+                        [ Atom "check-sat" ] ->
+                            { state | out = Array.pushLast (answerText (search { eqs = [], ineqs = [] } (Array.flatten state.frames))) state.out }
+
+                        _ ->
+                            state
+
+                _ ->
+                    state
+    in
+    Array.foldl step { frames = [ [] ], ctx = { fresh = 0, side = [] }, out = [] } (parse (tokens text))
+        |> .out
