@@ -1966,3 +1966,60 @@ saw.
    `geng`, held byte for byte by the library's differential fuzzing
    (`fuzzrun.py --diff-against`); larger than the other two.
 4. §CL27.5 stays registered under D785 and D737.
+
+## CL28 · A full collection behind a deep stack no longer aborts, D787, 2026-10-19
+
+Gilbert's order from §CL27.6: the crash first (§CL27.4), then the comparison's
+context on `gren-format-lib`'s `geng` and `main` (§CL27.3), then the line
+copying (§CL27.2).
+
+### CL28.1 · The cause, corrected
+
+§CL27.4 put the abort on the number of runs of chunks `push_nursery` gives
+Boehm. That is half of it. A runtime built with `push_nursery` printing what it
+pushed counted 4 runs at most on `type-depth` at 4,096 and 31 on `nesting`
+`lambda` at 8,192, far from the 4,096 entries Boehm's mark stack starts with.
+What fills the stack is what Boehm pushes before `push_nursery`'s own ranges:
+the runtime turns interior pointers off, so Boehm scans each thread's stack at
+once (`GC_push_all_stack` falls to `GC_push_all_eager`), and pushes every
+object with pointers it finds there. Behind a deep stack that overflows the
+mark stack. That overflow is one marking recovers from: Boehm drops entries,
+leaving room for about 440 (`GC_MARK_STACK_DISCARDS`), and rescans the heap
+later. Then `push_nursery` gives each run to `GC_push_all`, which does not
+recover: on a full mark stack it aborts with `Unexpected mark stack overflow`.
+A scratch Boehm exposing the room left showed 437 of 8,192 and 440 of 4,096 at
+`push_nursery` on the case below once it was deep enough; with 351 runs it
+passed, and with more it aborted. So it takes both a stack holding thousands of
+old objects with pointers and more runs than the room the overflow leaves.
+
+### CL28.2 · The change
+
+**D787: every range `push_nursery` gives Boehm, and a library's handles in
+`geng_embed_push_roots`, goes through `geng_gc_push_range`**, a function in
+`geng_gc.c`, Boehm's translation unit, since it reads the mark stack's bounds:
+`GC_push_all` while the mark stack has more than an eighth of its initial
+size free, and `GC_push_all_eager` when it has not, which scans the range at
+once and pushes what it finds as marking does, overflow included. It is
+`GC_push_all_stack`'s rule with interior pointers on. An eager scan of a
+chunk takes interior pointers as a thread's stack does, so it can keep a little
+more than the lazy one; it runs only when the mark stack is near full.
+
+### CL28.3 · The case
+
+`harness/native/deep-old-roots`, 20,002 frames under 4 KiB chunks (`cflags`):
+each frame keeps an old array of pointers, 8 KB, whose elements are one old
+array of `Int`s, so nothing young is pinned by it, and a young array the stack
+pins, with more than a chunk of young garbage before the next frame's; at the
+bottom, large arrays until Boehm collects in full. It aborts on the runtime
+before D787 in 7.8 s and passes after under clang, gcc and UBSan. Getting
+there: old arrays of `Int`s hold no pointers, which Boehm marks without
+pushing, and passed; old arrays of young strings pinned the strings, and 65%
+of the time went to `pinned`'s search for 1,000 slots of every array at every
+minor (a cost of its own, not this one), past the 120 s limit.
+
+The formatter: `type-depth` at 8,192 formats natively in 4.22 s, and `nesting`
+`lambda` at 8,192 under `GC_INITIAL_HEAP_SIZE=4G` in 7.71 s, where both
+aborted.
+
+Gates: 13 of 13 in 3,745 s, `native` at 12 programs where it was 11, the new
+case among them; no other gate moved.

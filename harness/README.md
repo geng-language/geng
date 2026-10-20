@@ -107,7 +107,11 @@ three more that force what the spike never reached — `apply-arity`, a closure
 called with more and fewer arguments than it takes (§NA19's eval/apply),
 `patterns`, a boxed constructor, an array's length, a string's literals and a
 nested pattern the case pass leaves whole, and `strings`, `core`'s own string,
-array and float-printing code on the kernel (§NA23).
+array and float-printing code on the kernel (§NA23). Two more hold the native
+nursery to deep stacks: `full-reservation`, pinned objects filling a small
+reservation (D643), and `deep-old-roots`, a full collection behind a stack of
+old objects with the nursery's chunks scattered (D787, `docs/m3-closeout.md`
+§CL28).
 Last it holds `geng run` to `geng make` and `./app` over `accept/prim-coverage`
 and `accept/os-exit-status`: the same bytes and the same status (§NA28).
 

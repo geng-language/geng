@@ -106,3 +106,19 @@
  * statics it scans (geng-lang m3-scaling.md §SG11). */
 char *const geng_gc_tables_low = (char *) &GC_arrays;
 char *const geng_gc_tables_high = (char *) &GC_arrays + sizeof GC_arrays;
+
+/* Not the release's: a range the runtime's `push_nursery` hands Boehm as a
+ * root, pushed as `GC_push_all_stack` pushes a thread's stack with interior
+ * pointers on, whole while the mark stack has room for it and scanned at once
+ * when it is near full. `GC_push_all` aborts with "Unexpected mark stack
+ * overflow" on a full mark stack, where marking recovers, and a deep stack
+ * scanned before the nursery fills it (geng-lang m3-closeout.md D787). */
+void geng_gc_push_range(void *bottom, void *top)
+{
+    if ((word)GC_mark_stack_top
+        < (word)(GC_mark_stack_limit - INITIAL_MARK_STACK_SIZE/8)) {
+        GC_push_all(bottom, top);
+    } else {
+        GC_push_all_eager(bottom, top);
+    }
+}

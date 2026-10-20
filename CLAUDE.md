@@ -94,7 +94,7 @@ afterwards. Write down what was measured, not what is hoped.
 observable output. `./harness/core-golden.py` pins the Core the fork emits,
 `./harness/fmt.py` says the formatter does not change one, `./harness/native.py`
 runs the kernel's primitives against the JavaScript, and the spike's programs and
-three more through the C backend, under clang, gcc
+five more through the C backend, under clang, gcc
 and UBSan (`m3-native.md` §NA21), `./harness/wire.py`
 holds the Core wire format to C10's canonical profile with a second codec built
 from the schema, `./harness/cache.py` builds every case twice and demands

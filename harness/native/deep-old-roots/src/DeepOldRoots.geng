@@ -1,0 +1,63 @@
+module DeepOldRoots exposing (answer)
+
+{-| That a full collection behind a deep stack does not abort (D787,
+`m3-closeout.md` §CL28).
+
+Boehm scans the thread's stack before the nursery, and pushes each object with
+pointers it finds there onto its mark stack. Every frame of `deep` keeps one,
+an array of pointers larger than a chunk and so old, whose elements are one
+old array of `Int`s, so twenty thousand of them overflow the mark stack, which
+starts at 4,096 entries. That is an overflow marking recovers from: Boehm drops
+some entries, leaving room for about 440, and rescans later. Every frame also
+keeps a young array the stack pins, and allocates more than a chunk of garbage
+before the next frame's, so the chunks the nursery holds are hundreds of runs
+apart. `push_nursery` gave Boehm each run with `GC_push_all`, which aborts on a
+full mark stack with `Unexpected mark stack overflow`. `cflags` makes a chunk 4
+KiB, so the arrays, 8 KB each, are small. At the bottom, `churn` allocates large
+arrays until Boehm collects in full.
+
+`deep` takes the remainder of what the call below answers, as
+`full-reservation` does, so that clang does not make it a loop, and reads both
+arrays after the call, so both are live across it. Each frame adds its `n`
+twice and its garbage's count of digits, modulo 7; Python's
+`f(0) = 1; f(n) = (f(n - 1) + 2 * n + sum(len(str(i * n)) for i in range(1, 201))) % 7`
+at 20,002, 3, is the answer.
+-}
+
+
+deep : Int -> Int
+deep n =
+    if n <= 0 then
+        churn 400 0
+
+    else
+        let
+            old =
+                Array.repeat 1000 (Array.repeat 2000 n)
+
+            young =
+                [ n, garbage n ]
+        in
+        modBy 7 (deep (n - 1) + Maybe.withDefault 0 (Array.get 0 old |> Maybe.andThen (Array.get 0)) + Array.foldl (+) 0 young)
+
+
+{-| More than a chunk of young strings, none of them kept. -}
+garbage : Int -> Int
+garbage n =
+    Array.foldl (\i acc -> acc + String.count (String.fromInt (i * n))) 0 (Array.range 1 200)
+
+
+{-| Large arrays, each old, until Boehm has collected in full more than once;
+`modBy 3` of 400 × 100,000 is 1. -}
+churn : Int -> Int -> Int
+churn k acc =
+    if k <= 0 then
+        modBy 3 acc
+
+    else
+        churn (k - 1) (acc + Array.length (Array.repeat 100000 k))
+
+
+answer : Int
+answer =
+    deep 20002

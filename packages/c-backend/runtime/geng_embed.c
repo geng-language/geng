@@ -222,8 +222,12 @@ void geng_embed_minor_roots(void *(*forward)(void *)) {
         if (handles[i].value != NULL) handles[i].value = forward(handles[i].value);
 }
 
+/* Pushed as the nursery is, since this runs after Boehm has scanned the
+ * stacks and may find the mark stack full (D787). */
+extern void geng_gc_push_range(void *bottom, void *top);
+
 void geng_embed_push_roots(void) {
-    if (handles_count) GC_push_all(handles, handles + handles_count);
+    if (handles_count) geng_gc_push_range(handles, handles + handles_count);
 }
 
 /* THE SWITCH (D615): the callee-saved registers pushed, the stack pointer

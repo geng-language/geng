@@ -8011,12 +8011,16 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       11.6 s, and node runs out of heap at 16,000. The same nesting overflows
       node's stack at 4,000 operators (§SW30.2 item 12). A flat chain in the
       logical tree, which the renderer would have to read.
-- [ ] **Natively, a full collection aborts when the nursery's chunks are
+- [x] **Natively, a full collection aborts when the nursery's chunks are
       scattered** (`m3-closeout.md` §CL27.4): `push_nursery` gives Boehm one
       `GC_push_all` for each run of chunks in use, and `GC_push_all` aborts
       with `Unexpected mark stack overflow` when the mark stack is full. A
       deep stack pins chunks among free ones: the native formatter on
-      `type-depth` at 8,192 crashes. Surveyed 2026-10-19; waits on Gilbert.
+      `type-depth` at 8,192 crashes. Surveyed 2026-10-19. *Fixed 2026-10-19,
+      D787 (§CL28): the mark stack is filled by Boehm's scan of a deep stack
+      before `push_nursery` runs, and every range it pushes now goes through
+      `geng_gc_push_range`, eager when the mark stack is near full;
+      `harness/native/deep-old-roots` holds it.*
 - [ ] **A nested `let` restacks every line under it** (`m3-closeout.md`
       §CL27.2, `gren-format-lib`): `Box.stack1` copies a child's lines at
       every level, so `let` `sequence` is quadratic on both targets, 18.6 s

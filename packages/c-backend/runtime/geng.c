@@ -1221,6 +1221,11 @@ static __attribute__((noinline)) void minor(void) {
 
 static GC_push_other_roots_proc pushed_before;
 
+/* Boehm's `GC_push_all`, but not on a full mark stack, where it aborts: Boehm
+ * scans the threads' stacks first, and a deep one overflows the mark stack
+ * before this runs (D787, m3-closeout.md §CL28). In `geng_gc.c`. */
+extern void geng_gc_push_range(void *bottom, void *top);
+
 static void push_nursery(void) {
     if (pushed_before) pushed_before();
 #ifdef GENG_LIBRARY
@@ -1234,10 +1239,10 @@ static void push_nursery(void) {
         }
         size_t from = k;
         while (k < N.active && N.state[k] != CHUNK_FREE) k++;
-        GC_push_all(chunk_at(from), chunk_at(k));
+        geng_gc_push_range(chunk_at(from), chunk_at(k));
     }
 #define PUSH_VECTOR(v) \
-    if ((v).count) GC_push_all((v).items, (v).items + (v).count)
+    if ((v).count) geng_gc_push_range((v).items, (v).items + (v).count)
     PUSH_VECTOR(N.slots);
     PUSH_VECTOR(N.slots_next);
     PUSH_VECTOR(N.remembered);
