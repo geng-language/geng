@@ -806,3 +806,13 @@ are, is an argument refinement or a result refinement, the census's subject.
 2. **Candidates from the program's own comparisons as well as the fixed
    set?** Leaning: yes, as Liquid Haskell does, measured when the checker
    exists; it costs solver calls, which are 0.1 ms each in-session.
+
+*Answered 2026-10-20 (Gilbert): both as leaned.*
+
+- **D805 · Loop invariants are inferred; authors write argument and result
+  refinements.** A function that calls itself and is not exposed has its
+  parameters' facts inferred by §RF10's method; an exposed function's
+  arguments and results are its contract and are written.
+- **D806 · Candidate facts come from the program's own comparisons as well
+  as a fixed set**, as Liquid Haskell's qualifiers do, measured when the
+  checker exists.

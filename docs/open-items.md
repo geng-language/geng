@@ -8719,6 +8719,8 @@ every milestone piece starts (a survey that is meant to find things):
       3 caller-checked helpers and 8 a richer reader reaches; 38 of 72
       `Maybe` reads in loops use `Nothing` as the loop's end. Two questions
       for Gilbert (§RF10.5).*
+      *Answered: D805 (invariants inferred, contracts written) and D806
+      (candidates from the program's comparisons too).*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on
