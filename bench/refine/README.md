@@ -10,3 +10,10 @@
 - `lowered.sh` rebuilds that file from a cold compile in a scratch workspace;
   `lowered.sh --check` fails if it would change. It needs the fork built
   (`devbox run build` in `vendor/gren-lang/compiler`).
+- `census/` is §RF7: `BRIEF.md` is what each slice was read against, one TSV
+  a slice, and `tally.py` counts them (`python3 bench/refine/census/tally.py`).
+- `decode-wrap/` is §RF7.4's crash, `Bytes.Decode.bytes 2147483647` after one
+  byte, written as a corpus accept case (`src/Case.geng`, `expected.txt`).
+  It is kept out of `corpus/` while it fails on every Geng target; copy it to
+  `corpus/accept/bytes-decode-length-wrap/` with a `case.json` when it is
+  fixed.

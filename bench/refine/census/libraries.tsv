@@ -1,0 +1,147 @@
+file	line	call	branch	class	rt1	wrap	restructure	reachable	note
+vendor/gilramir/gren-toml/src/Toml.geng	294	Array.popFirst	placeholder	structural	no	no	no	no	chooseError: the parser's Err always carries at least one dead end; empty answers {1,1,"a TOML document"}
+vendor/gilramir/gren-toml/src/Toml.geng	325	withDefault	default	real	no	no	no	no	startsWithBom: fewer than three bytes is simply not a BOM
+vendor/gilramir/gren-toml/src/Toml/Literal.geng	91	withDefault	placeholder	size	yes	no	yes	yes	key needs length parts >= 1; Toml.Literal.key [] (exposed) answers the key "" (written `""`) instead of refusing; in-package callers pass [leaf] or a header path
+vendor/gilramir/gren-toml/src/Toml/Number.geng	234	String.popFirst	propagate	real	no	no	no	no	empty digit body is a parse failure
+vendor/gilramir/gren-toml/src/Toml/Number.geng	276	String.popFirst	default	real	no	no	no	no	splitOn scan reaches end of text
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	179	Array.get	default	real	no	no	no	no	runLength stops at end of input
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	235	Array.get	default	real	no	no	no	no	verbatim scan (x2, incl. 241 CR at end): end of chars ends the body / lone CR rejected
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	277	Array.get	default	real	no	no	no	no	unescape scan (x2, incl. 293): same as verbatim
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	322	Array.get	propagate	real	no	no	no	no	escapeAt: backslash at end of input is an error
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	392	Array.get	propagate	real	no	no	no	no	codePoint: fewer hex digits than the escape width
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	398	clamp	clamp	real	no	yes	no	no	Basics.min 0x110000 saturates so \UFFFFFFFF cannot wrap 32-bit Int back into range; correct and needed
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	451	Array.get	default	real	no	no	no	no	lineEndingEscape scans (x6: 451,463,468,480,484,485) at end of input
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	676	Array.get	default	real	no	no	no	no	mlEscaped (x2 incl. 682 lookahead): end of text
+vendor/gilramir/gren-toml/src/Toml/Strings.geng	749	Array.get	default	real	no	no	no	no	isMlLiteralBody (x2 incl. 770): end of text
+vendor/gilramir/gren-toml/src/Toml/Encode.geng	371	Array.get	default	real	no	no	no	no	separatesAnything: index<=0 guarded explicitly because Array.get -1 is the last element; first line has no previous
+vendor/gilramir/gren-toml/src/Toml/Encode.geng	400	Array.get	propagate	real	no	no	no	no	afterCommentBlock walks off the end
+vendor/gilramir/gren-toml/src/Toml/Table.geng	488	Array.popLast	propagate	size	invariant	no	yes	no	TableArrayValue is only ever built non-empty ([emptyTable] then pushLast); needs a refinement on the constructor payload (length >= 1) or a non-empty type
+vendor/gilramir/gren-toml/src/Toml/Table.geng	499	comment	propagate	structural	no	no	no	no	"Not reached": the header that set `current` built every table on it; Err NotATable kept as a report
+vendor/gilramir/gren-toml/src/Toml/Table.geng	529	Array.popFirst	propagate	size	invariant	no	no	no	"Never reached": paths come from pathOf (pushFirst, length>=1) and recursion is only on rest when length rest /= 0; updateHelp's path refined length >= 1
+vendor/gilramir/gren-toml/src/Toml/Table.geng	559	Array.popLast	propagate	size	invariant	no	yes	no	HeaderWalk half of `_`: header-built TableArrayValue is non-empty (same fact as 488); the DottedWalk half is real
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	438	Array.get	propagate	size	invariant	no	no	no	get: index from indexOf, the last true of a map2 over expressions and headers; needs indexOf's Maybe Int result refined 0<=i<length expressions, proved through an indexedFoldl accumulator
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	559	Array.get	placeholder	size	invariant	no	no	no	commentsAt: index from indexOf/headerIndexOf (same fact as 438); Nothing would read as no trailing comment
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	589	Array.get	default	real	no	no	no	no	isHeader: bounds-tolerant predicate, False off either end
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	613	Array.get	default	real	no	no	no	no	isBlank: negative index guarded (Array.get -1 is last), False off either end is the meaning
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	724	withDefault	placeholder	size	invariant	no	no	no	setCommentsAt indent "": index from indexOf/headerIndexOf (same fact as 438)
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1282	Array.get	propagate	real	no	no	no	no	elementAt: user-supplied element index, negative guarded
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1349	Array.popLast	default	real	no	no	no	no	appended: empty array literal is a real case
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1464	Array.get	default	real	no	no	no	no	separatorFor: a one-element array has no element 1
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1619	Array.get	default	real	no	no	no	no	nextTrivia: last element falls back to the array's trailing
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1636	Array.get	placeholder	structural	no	no	yes	no	noteOn: `at` is firstBreak's index of a Break piece, so `_ -> Nothing` is impossible; element-predicate fact; firstBreak could answer the Break's fields
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1657	Array.get	default	real	no	no	no	no	spacesBefore: at<=0 guarded; nothing before the first piece
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1730	Array.get	placeholder	structural	no	no	yes	no	placeNote: same as 1636 (firstBreak index is a Break)
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	1887	Array.last	default	real	no	no	no	no	dropTrailingSpaces on empty trivia
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2158	withDefault	placeholder	size	invariant	no	no	no	headerAt []: index from indexOf, and headers has one entry per expression (foldl accumulator invariant length found == items seen)
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2257	withDefault	placeholder	size	yes	no	no	no	leadsAnOwnedBlock (x2): at comes from indexedFoldl over owned and at > index >= 0, so at and at-1 are in bounds; needs indexedFoldl/indexedMap's callback index refined 0<=i<length
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2341	Array.last	default	real	no	no	no	no	lastNewline on an empty document
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2347	Array.popLast	default	real	no	no	no	no	setLastNewline on an empty document
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2469	Array.get	default	size	invariant	no	no	no	firstOwned walk: 0 < at <= index < length expressions so at-1 is in bounds; walk's parameter refined
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2506	withDefault	placeholder	size	yes	no	no	yes	insert needs length path >= 1; Toml.Edit.set [] (Toml.Edit.int 1) doc (also respell/introduce) never matches indexOf, so insert writes a new top-level line `"" = 1` instead of refusing
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2613	Array.get	placeholder	size	invariant	no	no	no	insertAfter: index from lastOf (indexedFoldl over expressions); a Nothing would silently drop the set and return the document unchanged
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2690	Array.popLast	default	real	no	no	no	no	beforeTerminator on an empty document
+vendor/gilramir/gren-toml/src/Toml/Edit.geng	2739	withDefault	default	real	no	no	no	no	styleOf: a file with no newline uses LF
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	217	Array.popFirst	default	real	no	no	no	no	no command given: show help
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	320	Array.popFirst	default	real	no	no	no	no	bare prefix: show prefix help
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	474	comment	placeholder	structural	no	no	yes	no	"This is impossible": step only sees a --token containing "=", so splitOnFirstEqual (dropFirst 2 token) is Just; string-content fact; stepNext could pass the split in
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	502	Array.first	placeholder	size	yes	no	no	no	guarded by not (Array.isEmpty rest)
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	568	Dict.get	default	real	no	no	no	no	short alias lookup (x2 incl. 578): unknown short flag kept as "-x" for later error
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	778	String.toInt	propagate	real	no	no	no	no	int value parser (also 1693): user input
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	900	withDefault	propagate	real	no	no	no	no	oneArg: invalid user argument becomes an Err
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	1147	Array.first	default	size	yes	no	no	yes	oneOfArgs with argParsers length >= 1 (also 1177/1181 fallback Err); oneOfArgs [] shows no positionals and rejects every input as InvalidArgument "<one-of>": sensible, would become a refused call
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	1363	Dict.get	placeholder	membership	no	no	no	no	describeFlagUse: flagName came from knownFlags and is a value flag ("A Toggle never reaches here"); membership plus kind
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	1473	Dict.first	default	real	no	no	no	no	initFlags: no leftover flags is success
+vendor/gilramir/gren-argparse/src/Argparse/Parser.geng	1507	Dict.get	default	real	no	no	no	no	toggle/flag/required (x3: 1507,1556,1629): flag absent from the command line
+vendor/gilramir/gren-argparse/src/Argparse/PrettyPrinter.geng	421	clamp	clamp	real	no	no	no	no	max 1 on wrap width: a narrow terminal
+vendor/gilramir/gren-argparse/src/Argparse/PrettyPrinter.geng	474	Array.popFirst	default	real	no	no	no	no	Block/VerticalBlock (x2 incl. 493): empty block renders ""
+vendor/gilramir/gren-argparse/src/Argparse/PrettyPrinter.geng	545	Array.popFirst	default	real	no	no	no	no	prefixWrappedLines on no lines
+vendor/gilramir/gren-argparse/src/Argparse/PrettyPrinter.geng	565	Array.last	placeholder	size	yes	no	no	no	columnAfter: String.split always answers at least one element; needs String.split's result refined length >= 1
+vendor/gilramir/gren-argparse/src/Argparse/Program.geng	404	Array.first	default	real	no	no	no	no	no arguments: not --version
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	171	Array.get	placeholder	size	no	no	yes	no	buildLcsTable xi: i is an element of Array.range 1 m, which RT1 cannot see; with an indexed loop it would be invariant
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	176	Array.get	placeholder	size	no	no	yes	no	buildLcsTable yj and prevRow (x3: 176,179,182): j from Array.range 1 n; prevRow length n+1 is a fold-accumulator invariant
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	249	Array.get	placeholder	size	no	no	yes	no	computeEdits getAt: table is m+1 rows each of length n+1, a fact about every row (abstract refinement)
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	263	Array.get	placeholder	size	invariant	no	no	no	computeEdits go (x4: 263,271,278,281): 0<=i<=m, 0<=j<=n refined on go, i>0/j>0 tested
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	380	Array.get	placeholder	size	no	no	yes	no	extractHunks: i from Array.range 0 (n-1); Array.indexedMap would make it trivial
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	394	clamp	clamp	real	no	no	no	no	context window clamped at file edges (x2 incl. 397 min (n-1))
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	412	Array.first	default	real	no	no	no	no	groupRanges on no indices (caller already guards)
+vendor/gilramir/gren-diff/src/UnifiedDiff.geng	463	withDefault	default	real	no	no	no	yes	makeHunk (x2 incl. 468): hunk with no old (new) lines; unifiedDiffArrays [] ["a"] prints @@ -1,0 +1,1 @@ where unified diff writes -0,0 (and ["a"] [] gives +1,0 for +0,0)
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	294	Array.last	default	real	no	no	no	no	mergedRegion with no imports
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	475	Array.last	default	real	no	no	no	no	docShield with no removed imports
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	557	withDefault	default	real	no	no	no	no	chargeOverlappingComments: no kept comments means no overlap
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	559	clamp	clamp	real	no	no	no	no	max 0: a placeholder cut frees height-1 rows while overlap can reach height
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	569	Array.popLast	default	pairing	invariant	no	no	no	spendOneRow: called only when removedImports is non-empty, and every removed import pushed exactly one cut (equal counts; ScanState field refinement length cuts == length removedImports, Array.map keeps length)
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	602	withDefault	default	real	no	no	no	no	firstDeclarationHasDocs: a module with no declarations
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	667	Array.minimum	default	real	no	no	no	no	extendGlueBackFrom/extendChainFrom (x2 incl. 684): no comment continues the chain
+vendor/gilramir/gren-format/src/RemoveUnusedImports.geng	800	Array.get	default	real	no	no	no	no	droppedEntryRegions: last exposed entry ends at the import's end
+vendor/gilramir/gren-format/src/Format.geng	391	String.popFirst	default	real	no	no	no	no	empty file name is not a source name
+vendor/gilramir/gren-format/src/Format.geng	685	Array.last	default	real	no	no	no	no	contentLines: drop the empty last line split invents
+vendor/gilramir/gren-format/src/Format.geng	1230	Array.popFirst	default	real	no	no	no	no	findCommonPrefix stops at the shorter path
+vendor/gilramir/gren-coverage-node/src/Command/RenderLcov.geng	242	withDefault	default	real	no	no	no	no	first sighting of a name in Dict.update
+vendor/gilramir/gren-coverage-node/src/Command/RenderLcov.geng	248	Dict.get	placeholder	membership	no	no	no	no	uniqueNames: counts was built from the same functions, so every f.name is a key
+vendor/gilramir/gren-coverage-node/src/Command/RenderLcov.geng	302	withDefault	default	real	no	no	no	no	countOr0: Absent/Eliminated have no count
+vendor/gilramir/gren-coverage-node/src/Command/RenderText.geng	127	Array.findFirst	propagate	real	no	no	no	no	--module names an unknown module: error
+vendor/gilramir/gren-coverage-node/src/Command/RenderText.geng	164	withDefault	default	real	no	no	no	no	--top defaults to 3
+vendor/gilramir/gren-coverage-node/src/Command/RenderText.geng	388	Array.get	default	real	no	no	no	no	snippet: the source on disk may be shorter than the coverage rows
+vendor/gilramir/gren-coverage-node/src/Command/RenderText.geng	440	Dict.get	placeholder	membership	no	no	yes	no	annotatedLines (x2 incl. 441): guarded by Dict.member row count; a single when Dict.get removes it
+vendor/gilramir/gren-unit-node/src/Test/Runner/UnitNode/Glob.geng	49	Array.get	default	real	no	no	no	no	pattern exhausted: backtrack
+vendor/gilramir/gren-unit-node/src/Test/Runner/UnitNode/Glob.geng	57	Array.get	default	size	invariant	no	no	no	guarded by state.s < slen; needs state.s >= 0 on the loop's record; Nothing only falls to backtrack (no wrong answer)
+vendor/gilramir/gren-unit-node/src/Test/Runner/UnitNode/Glob.geng	83	Array.get	default	real	no	no	no	no	trailingStars: guarded p >= plen
+vendor/gilramir/gren-unit-node/src/Test/Runner/UnitNode/Testing.geng	62	comment	placeholder	structural	no	no	yes	no	"unreachable" (x2 incl. 72): the error type is already Never; Task.mapError never would say it in the types
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	259	comment	placeholder	size	no	no	no	no	stripChunks "Unreachable": divisor is the literal 10^7; needs a BigInt measure (isZero/sign) that RT1 lacks
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	354	withDefault	placeholder	size	no	no	no	no	toBigInt: powerOfTen scale (scale > 0) is nonzero; BigInt measure needed
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	421	withDefault	placeholder	structural	no	no	no	no	toFloat: toString's output always parses as a Float
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	569	withDefault	default	real	no	no	no	no	powBy negative exponent: documented zero when the reciprocal does not terminate (and for zero)
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	767	withDefault	placeholder	size	no	no	no	no	allocate: |remainder| < parts so BigInt.toInt succeeds; BigInt range fact
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	906	comment	placeholder	size	no	no	no	no	largestRemainder "Unreachable": shareWeights rejected a zero sum; BigInt nonzero fact
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	918	withDefault	placeholder	size	no	no	no	no	largestRemainder extras: units - handedOut is below the number of shares, fits an Int
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	1028	comment	placeholder	size	no	no	no	no	roundedQuotient "Unreachable": every caller rejected a zero divisor; BigInt nonzero fact
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	1401	withDefault	placeholder	structural	no	no	no	no	build: scanner validated the digits
+vendor/gilramir/gren-bignum/src/BigDecimal.geng	1440	clamp	clamp	real	no	no	no	no	parseExponent saturates at 10^15 in Int64 so long exponents still report as too big
+vendor/gilramir/gren-bignum/src/BigInt.geng	426	withDefault	default	real	no	no	no	no	limbAt: zero-extension of the shorter magnitude in magAdd/magSub/mulByLimb
+vendor/gilramir/gren-bignum/src/BigInt.geng	454	withDefault	placeholder	size	invariant	no	no	no	magCompare's go via limbAt (x2): equal lengths, index counts down from length-1, so always in bounds
+vendor/gilramir/gren-bignum/src/BigInt.geng	431	Array.popLast	default	real	no	no	no	no	normalize: empty limbs is zero
+vendor/gilramir/gren-bignum/src/BigInt.geng	882	withDefault	default	real	no	no	no	no	powBy: documented 0^-n is zero
+vendor/gilramir/gren-bignum/src/BigInt.geng	1223	Array.popLast	default	real	no	no	no	no	bitLength of zero is 0
+vendor/gilramir/gren-bignum/src/BigInt.geng	1268	withDefault	placeholder	size	no	no	no	no	maskTo: powerOfTwo width > 0 is nonzero; BigInt measure needed
+vendor/gilramir/gren-bignum/src/BigInt.geng	1541	withDefault	placeholder	structural	no	no	no	no	buildDigits: scan validated each char as a digit of the base
+vendor/gilramir/gren-bignum/src/BigInt.geng	1728	comment	placeholder	size	yes	no	no	no	sliceLimbs "Unreachable": caller tested isZero value (= Array.isEmpty limbs) and passes unwrap (abs value); needs abs keeping the limb count and isZero <=> length == 0 as result refinements
+vendor/gilramir/gren-civil-time/src/Civil/Offset.geng	259	String.popFirst	propagate	real	no	no	no	no	fromString: empty string
+vendor/gilramir/gren-civil-time/src/Civil/Offset.geng	293	String.toInt	propagate	structural	no	no	no	no	twoDigits: all-digit text of count 2 always parses (also Date 487, Time 335 `digits`)
+vendor/gilramir/gren-civil-time/src/Civil/Time.geng	237	withDefault	placeholder	structural	no	no	no	no	fractionAsInt: fraction is validated digits and places is 3 or 9, so toInt succeeds without 32-bit overflow
+vendor/blaix/gren-effectful-tests/src/Test/Runner/Effectful.geng	115	comment	placeholder	structural	no	no	yes	no	"This should never happen": NotReady lives only inside await between Task.map NotReady and map callback; constructor not exposed
+vendor/gren-lang/test/src/Expect.geng	524	Dict.get	default	real	no	no	no	no	equalDicts comparison
+vendor/gren-lang/test/src/Expect.geng	690	Array.popFirst	default	real	no	no	no	no	allHelp: no checks left
+vendor/gren-lang/test/src/Expect.geng	733	String.toFloat	default	real	no	no	no	no	isFloat on inspected text
+vendor/gren-lang/test/src/MicroArrayExtra.geng	33	Array.first	default	real	no	no	no	no	rowsLength of no rows
+vendor/gren-lang/test/src/MicroMaybeExtra.geng	11	Array.popFirst	default	real	no	no	no	no	traverse end of input
+vendor/gren-lang/test/src/Fuzz.geng	1173	Array.popFirst	crash	size	invariant	no	no	no	frequency go: nonzeroFuzzers checked non-empty and recursion only on a non-empty rest; go's acc refined length >= 1 (invalid "elm-test bug")
+vendor/gren-lang/test/src/Fuzz.geng	1212	overflow	crash	size	no	yes	no	yes	intFrequency weightSum wraps: Fuzz.frequency [{weight=2147483647,fuzzer=Fuzz.constant 0},{weight=2147483647,fuzzer=Fuzz.constant 1},{weight=3,fuzzer=Fuzz.constant 2}] sums to 1, rollDice 0, and every roll of 1 or 2 (about half) is Rejected "elm-test bug: generated a choice > maxChoice"
+vendor/gren-lang/test/src/Fuzz.geng	1218	Array.get	crash	structural	no	no	no	no	intFrequency: i comes from Random.weighted over values 0..length-1; a fact about a generator's output
+vendor/gren-lang/test/src/Fuzz.geng	1280	Array.get	crash	structural	no	no	no	no	oneOfHelp "shouldn't happen": i from uniformInt (length-1), a value inside a Fuzzer
+vendor/gren-lang/test/src/Fuzz.geng	1500	withDefault	placeholder	size	no	no	no	no	charFromValidCode '?': literal callers (0x0302..) would be yes; intRange 32 126 / 0..0x10FFFF minus surrogates pass values through a Fuzzer
+vendor/gren-lang/test/src/Fuzz.geng	1820	Dict.get	default	real	no	no	no	no	distribution example lookup
+vendor/gren-lang/test/src/Diff.geng	81	Result	placeholder	structural	no	no	no	unsure	diff: Err BugReport from the O(NP) walk silently becomes "no changes"
+vendor/gren-lang/test/src/Diff.geng	120	Array.popFirst	default	real	no	no	no	no	makeChanges (x2 incl. 137): end of path
+vendor/gren-lang/test/src/Diff.geng	150	comment	propagate	structural	no	no	no	no	CannotGetA/CannotGetB/UnexpectedPath (x4: 150,158,166,169): path points lie inside both arrays by construction of the snake
+vendor/gren-lang/test/src/Diff.geng	282	withDefault	default	size	no	no	no	no	step fromLeft/fromTop (x2 incl. 285): k+offset in [0,m+n] from ks elements; [] is also v's initial value, so the default is harmless
+vendor/gren-lang/test/src/Diff.geng	288	Array.popFirst	default	real	no	no	no	no	step: both paths empty at the start point
+vendor/gren-lang/test/src/MicroBitwiseExtra.geng	105	withDefault	placeholder	size	no	no	no	no	"shouldn't happen": b is a byte 0..255 from masking and the table has 256 entries; bitwise fact
+vendor/gren-lang/test/src/Queue.geng	136	Array.popFirst	default	size	invariant	no	no	yes	dequeue: Queue invariant length front == 0 => length rear == 0 (record-field refinement); updateFront builds Queue without `queue`: Queue.fromArray [1] |> Queue.enqueue 2 |> Queue.updateFront (\_ -> Nothing) leaves front [] rear [2], then dequeue answers Nothing/empty and loses 2 (size 1, isEmpty False); internal module, no in-package caller of updateFront
+vendor/gren-lang/test/src/Queue.geng	153	Array.first	default	size	invariant	no	no	yes	front: same invariant and same reproduction (front answers Nothing on a queue of size 1)
+vendor/gren-lang/test/src/RandomRun.geng	91	Queue.dequeue	default	real	no	no	no	no	nextChoice: run exhausted
+vendor/gren-lang/test/src/RandomRun.geng	299	Array.get	propagate	real	no	no	no	no	swapIfOutOfOrder (x2 incl. 300): shrink command indices can exceed a shortened run
+vendor/gren-lang/test/src/RandomRun.geng	307	Array.get	propagate	real	no	no	no	no	get with an index past the run
+vendor/gren-lang/test/src/Simplify.geng	121	Array.popFirst	default	real	no	no	no	no	runCmds: no commands left
+vendor/gren-lang/test/src/Simplify.geng	316	withDefault	default	real	no	no	no	no	swapChunkWithNeighbour: out-of-bounds chunk is no improvement
+vendor/gren-lang/test/src/AsciiTable.geng	39	withDefault	default	real	no	no	no	no	column width of no rows
+vendor/gren-lang/test/src/Fuzz/Float.geng	33	withDefault	placeholder	size	no	no	no	no	fromBytes: 8 encoded bytes always decode as a float64; a Bytes/Decoder length fact with no measure on decoders
+vendor/gren-lang/test/src/Fuzz/Float.geng	159	withDefault	placeholder	size	no	no	no	no	reorderExponent: e is an 11-bit exponent field (bitwise) and the mapping has 2048 entries
+vendor/gren-lang/test/src/Test/Runner/Distribution.geng	77	withDefault	default	real	no	no	no	no	no multi-label rows
+vendor/gren-lang/test/src/Test/Scaling.geng	115	Array.findFirst	propagate	real	no	no	no	no	a point with no work is an error
+vendor/gren-lang/test/src/Test/Runner/String/Format.geng	143	withDefault	placeholder	size	yes	no	no	no	escapeUnicodeChars: guarded 32 <= c <= 125; Char.fromCode with a refined range argument
+vendor/gren-lang/test/src/Test/Runner/String/Format.geng	161	comment	placeholder	structural	no	no	no	no	"This should never happen": lists the caller found unequal end up equal
+vendor/gren-lang/test/src/Test/Fuzz.geng	269	Dict.get	placeholder	membership	no	no	no	no	allSufficientlyCovered via traverse and withDefault False (289): every single label counted has an expected distribution
+vendor/gren-lang/test/src/Test/Fuzz.geng	307	withDefault	placeholder	membership	no	no	no	no	findBadZeroRelatedCase (x2: 307 default 1, 313 default 0): "TODO dummy value"; label is a key of distributionCount
+vendor/gren-lang/test/src/Test/Fuzz.geng	322	Dict.get	propagate	membership	no	no	no	no	findBadZeroRelatedCase: same label lookup, Nothing propagates
+vendor/gren-lang/test/src/Test/Fuzz.geng	358	withDefault	placeholder	membership	no	no	no	no	findInsufficientlyCoveredLabel: a label without an expected distribution is silently skipped
+vendor/gren-lang/test/src/Test/Runner.geng	488	Array.popFirst	default	real	no	no	no	no	formatLabels with no labels

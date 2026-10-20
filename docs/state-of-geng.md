@@ -996,7 +996,7 @@ What is left, and where it may run:
 | publishing a first-party package; `core` in an install (D307) | registered |
 | one application for several runtimes (D519) | decided, not built |
 | native's registered costs: a stale stack word's leak (§RS13), a large array copy, the minor collection over a deep stack (D737), Boehm compiled on every build | registered; `docs/user/native.md` carries them meanwhile |
-| **M4 · refinement and dependent types, and the Haskell compiler's lifetime** — the Haskell front end stays through refinement types, whose checker is written in Geng over Core, and a difficult native application after them; the front end is ported to Geng after both (D797), which is why its costs are not worth fixing meanwhile (D761) | the refinement survey started: lowered Core carries what the checker reads (`m4-refine.md`, D798); the census next |
+| **M4 · refinement and dependent types, and the Haskell compiler's lifetime** — the Haskell front end stays through refinement types, whose checker is written in Geng over Core, and a difficult native application after them; the front end is ported to Geng after both (D797), which is why its costs are not worth fixing meanwhile (D761) | the refinement survey started: lowered Core carries what the checker reads, and the census (`m4-refine.md` §RF7, D798) found RT1 removing a third of 350 impossible branches and a crash in `Bytes.Decode` from a 32-bit wrap |
 | **M5 · WasmGC**, **M6 · the JVM** | after M4 |
 | **M7 · before the public release**: the `geng` command reviewed, the standard library reviewed as one large collection of packages, operating-system strings readable as bytes (D439), and each target's release notes, native's written (`docs/user/native.md`) | after M6, before Geng is public |
 

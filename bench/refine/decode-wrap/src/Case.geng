@@ -1,0 +1,39 @@
+module Case exposing (results)
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import UInt8
+
+
+one : Bytes
+one =
+    Bytes.fromString "\u{0001}"
+
+
+show : Maybe Int -> String
+show m =
+    when m is
+        Just n ->
+            "Just " ++ String.fromInt n
+
+        Nothing ->
+            "Nothing"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "bytes max after one byte, then a byte"
+      , value =
+            Decode.decode
+                (Decode.map3 (\a _ c -> UInt8.toInt a + UInt8.toInt c) Decode.unsignedInt8 (Decode.bytes 2147483647) Decode.unsignedInt8)
+                one
+                |> show
+      }
+    , { name = "bytes max after one byte"
+      , value =
+            Decode.decode
+                (Decode.map2 (\a b -> UInt8.toInt a + Bytes.length b) Decode.unsignedInt8 (Decode.bytes 2147483647))
+                one
+                |> show
+      }
+    ]

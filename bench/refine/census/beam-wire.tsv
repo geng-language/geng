@@ -1,0 +1,79 @@
+file	line	call	branch	class	rt1	wrap	restructure	reachable	note
+packages/core-wire/src/Geng/Core/Wire.geng	343	Bytes.get	propagate	real	no	no	no	no	versionFrom: header varint read; the input can end inside it (HeaderEnded)
+packages/core-wire/src/Geng/Core/Wire.geng	460	Array.get	default	real	no	no	no	no	eachFrom: Nothing is the loop's end (i == length), the iteration idiom
+packages/core-wire/src/Geng/Core/Wire.geng	516	Array.get	propagate	size	no	yes	no	no	stringAt: index /= 0 and Int64.fromUInt32 index <= length already tested, so 0 <= toInt index - 1 < length; the test is in Int64 over a UInt32, so RT1 needs UInt32/Int64 conversion facts (toInt of >= 2^31 wraps); a test written on toInt index in Int would be RT1; duplicate PastTheTable error
+packages/core-wire/src/Geng/Core/Wire.geng	534	Array.get	propagate	size	no	yes	no	no	indexAt: same shape as stringAt (fitsIn then Array.get (toInt index - 1)), dead duplicate of PastTheTable
+packages/core-wire/src/Geng/Core/Wire.geng	599	Array.popFirst	default	real	no	no	no	no	compareArrays: lexicographic compare, either array may be empty (x2 popFirst)
+packages/core-wire/src/Geng/Core/Wire.geng	895	Array.get+withDefault	placeholder	structural	no	no	no	no	typeKeys.heightOf: index - 1 < length acc.heights because typeTable has already refused a forward reference before typeKeys runs; default height 0
+packages/core-wire/src/Geng/Core/Wire.geng	949	Maybe field (oneof)	placeholder	structural	no	no	no	no	typeKeys: entry.type_ Nothing gives height 0 key []; typeEntry has already refused NoMember on the same entries
+packages/core-wire/src/Geng/Core/Wire.geng	2199	withDefault	placeholder	membership	no	no	no	no	typeSortKey: Dict.get on strings/names/lower-height types tables, each built from seeModule's walk of the same module (x3, index 0)
+packages/core-wire/src/Geng/Core/Wire.geng	2249	Dict.get	propagate	membership	no	no	no	no	strIx/nameIx/typeIx (x3 functions): emitter lookup in tables tablesFor built by a separate seeModule walk; Err if the two walks disagree
+packages/core-wire/src/Geng/Core/Prim.geng	264	Array.get	propagate	real	no	no	no	no	Prim.name: the lookup API itself; Wire refuses op >= count (fitsIn primCount-1), raw codes may be anything
+packages/core-wire/src/Geng/Core/Link.geng	444	Dict.get	placeholder	membership	no	no	no	unsure	reachedData: mapAndKeepJust over ctorOwner then dataTable (x2): a reached ctor whose owner/decl is not in the loaded modules is silently dropped rather than reported missing
+packages/core-wire/src/Geng/Core/Link.geng	501	Dict.get	default	real	no	no	no	no	walk: frontier keys with no refs entry (externs, undefined names reported separately) contribute nothing
+packages/core-wire/src/Geng/Core/Link.geng	536	Dict.get	default	real	no	no	no	no	recursiveGroups.edgesOf: reached externs have no refs, [] is right
+packages/core-wire/src/Geng/Core/Link.geng	549	withDefault	placeholder	membership	no	no	no	no	backward: every node pre-set to [] and g filtered to reached, so Dict.get always Just (default equals stored value anyway)
+packages/core-wire/src/Geng/Core/Link.geng	590	Array.popLast	default	real	no	no	no	no	walkFinish: worklist empty ends the walk
+packages/core-wire/src/Geng/Core/Link.geng	606	withDefault	placeholder	membership	no	no	no	no	walkFinish: adjacency (forward) keyed by every node and children are nodes, so always Just
+packages/core-wire/src/Geng/Core/Link.geng	621	Array.popFirst	default	real	no	no	no	no	collectComponents: order exhausted ends the walk
+packages/core-wire/src/Geng/Core/Link.geng	642	Array.popLast	default	real	no	no	no	no	walkComponent: stack empty ends the walk
+packages/core-wire/src/Geng/Core/Link.geng	652	withDefault	placeholder	membership	no	no	no	no	walkComponent: backward adjacency keyed by every node, always Just
+packages/core-wire/src/Geng/Core/Link.geng	670	Array.findFirst	placeholder	membership	no	no	no	no	mainsOf: a root's module among modules (an undefined root is reported missing separately); the inner found.value.main Nothing is real (module without a Main)
+packages/core-wire/src/Geng/Core/Link.geng	728	Dict.get	default	real	no	no	no	no	missing: first user of a target inserted, accumulator idiom
+packages/core-wire/src/Geng/Core/Link.geng	752	String.firstIndexOf	placeholder	structural	no	no	yes	no	unkey (with lastIndexOf at 761): parses a Key built by key as pkg:mod.name back; Nothing drops a missing-name report; keeping the QualName next to the key removes the parse
+packages/beam-backend/src/Geng/Beam/Build.geng	76	Array.findFirst	propagate	real	no	no	no	no	link: stage directory without the program file, a real Err
+packages/beam-backend/src/Geng/Beam/Build.geng	148	Array.first+withDefault	placeholder	size	yes	no	no	no	directRows (x2, 148 and 156): Array.first of String.split, which never answers []; RT1 with String.split's result refined length >= 1
+packages/beam-backend/src/Geng/Beam/Emit.geng	182	Array.first	crash	size	yes	no	no	no	mainFile: caller emits it only under not (Array.length program.mains == 0); emits erlang:error(no_main)
+packages/beam-backend/src/Geng/Beam/Emit.geng	236	CorePrim.name	placeholder	structural	no	no	no	no	reached: mapAndKeepJust drops prim codes past the table; Wire refused them when reading
+packages/beam-backend/src/Geng/Beam/Emit.geng	509	erlangRow	default	real	no	no	no	no	context.externs: an extern with no erlang implementation is left out of the table
+packages/beam-backend/src/Geng/Beam/Emit.geng	616	Dict.get+findFirst	default	membership	no	no	no	unsure	fileAttr: span.file id in the module's file table, else the module name; Wire has no rule tying span.file to the file table, so a hand-made .grenc reaches it, answering a -file naming the module (harmless); the comment says the corpus never does
+packages/beam-backend/src/Geng/Beam/Emit.geng	624	clamp	clamp	real	no	yes	no	no	fileAttr: max 0 (toInt startRow - 1 - before): a row-0/row-1 span (synthetic, or annotated at row 1) would go negative; UInt32.toInt of a huge row wraps too
+packages/beam-backend/src/Geng/Beam/Emit.geng	636	Array.get	placeholder	structural	no	no	no	no	erlangRow: an erlang impl has exactly two names, Wire's ExternNames rule; Nothing would read as no erlang row, then Err at 831
+packages/beam-backend/src/Geng/Beam/Emit.geng	726	Dict.get	propagate	real	no	no	no	no	module_: extern not in ctx.externs (no erlang row) becomes AnExtern Nothing -> Err no erlang row (831)
+packages/beam-backend/src/Geng/Beam/Emit.geng	1018	Dict.get	propagate	membership	no	no	no	no	checkValue: ctx.checks has one entry per Inbound.check reference, made by checksFor's separate walk (also checkCall 1093 falls into it)
+packages/beam-backend/src/Geng/Beam/Emit.geng	1051	Dict.get	propagate	membership	no	no	no	no	outValue: ctx.outs made by outsFor's walk for each Outbound.out reference
+packages/beam-backend/src/Geng/Beam/Emit.geng	1062	Array.get	default	real	no	no	no	no	outCall: no argument means the reference is a value, the general path is right
+packages/beam-backend/src/Geng/Beam/Emit.geng	1100	Array.get+withDefault	placeholder	size	yes	yes	no	no	checkCall (x2): Array.get c.holes and c.holes+1 under Array.length args == c.holes + 2; needs c.holes+2 not to wrap
+packages/beam-backend/src/Geng/Beam/Emit.geng	1171	splitAt	propagate	structural	no	no	no	no	rootEntry: a type with fewer arrows than the body's parameters, which type checking rules out
+packages/beam-backend/src/Geng/Beam/Emit.geng	1313	Array.get	default	structural	no	no	no	no	serverReply: Beam.Server.Call has two parameters, so Array.get 1 c.args is Just; Nothing would write no reply form
+packages/beam-backend/src/Geng/Beam/Emit.geng	1385	withDefault	placeholder	structural	no	no	no	no	taskOut (x2): Task's TCon has two args (kinding); TVar ? placeholder
+packages/beam-backend/src/Geng/Beam/Emit.geng	1785	taskArg+withDefault	placeholder	structural	no	no	no	unsure	externDefinition (x4: 1785/1788/1810/1813, taskArg 1979): err/ok of an impure extern's Task; resultType strips one TFun only, and Inbound.flatten's doc says Core may nest arrows, so a nested extern type would give TVar ? and completion hands geng_in:no_value as Succeed (run-time refusal); not verified that Core ever nests an extern's type
+packages/beam-backend/src/Geng/Beam/Emit.geng	2028	withDefault	placeholder	structural	no	no	no	no	outbound: Source has one type parameter, Array.first c.args always Just
+packages/beam-backend/src/Geng/Beam/Emit.geng	2092	Dict.get	propagate	structural	no	no	no	no	expr EVar: a local in scope (Core is well scoped); Err names it
+packages/beam-backend/src/Geng/Beam/Emit.geng	2172	CorePrim.name	default	structural	no	no	no	no	expr EPrim: unknown op means no unwrap (sound), Prim.call then Errs
+packages/beam-backend/src/Geng/Beam/Emit.geng	2189	Dict.get	propagate	structural	no	no	no	no	expr EJump: jump target is a join point in scope
+packages/beam-backend/src/Geng/Beam/Emit.geng	2251	Array.findFirst	propagate	structural	no	no	no	no	flatCtor: the record argument of a flat ctor has each declared field (type correctness)
+packages/beam-backend/src/Geng/Beam/Emit.geng	2328	withDefault	default	real	no	no	no	no	arity: a global that is not a lambda has arity 0, i.e. a value
+packages/beam-backend/src/Geng/Beam/Emit.geng	2944	Array.get+withDefault	placeholder	size	yes	no	no	no	pattern (flat record): vars = indexedMap over names and i is indexedFoldl's index over names, so i < Array.length vars; needs indexedMap's length result and a refined callback index
+packages/beam-backend/src/Geng/Beam/Emit.geng	2946	Array.findFirst	default	real	no	no	no	no	pattern: a record pattern may omit fields, Nothing binds the field to its own var
+packages/beam-backend/src/Geng/Beam/Inbound.geng	129	Array.findFirst	default	real	no	no	no	no	normalizerIn: a type that is not one of the holes
+packages/beam-backend/src/Geng/Beam/Inbound.geng	216	Dict.get	default	real	no	no	no	no	plain: a TCon with no data declaration (primitive or opaque) is Same
+packages/beam-backend/src/Geng/Beam/Inbound.geng	355	Array.last+withDefault	placeholder	size	yes	no	no	no	splitOut: under Array.length arrows.args >= 1
+packages/beam-backend/src/Geng/Beam/Inbound.geng	407	Array.get	default	size	yes	no	no	no	splitCheck (x2): Array.get 0/1 rest under Array.length rest >= 2, passed to isNamed which takes a Maybe
+packages/beam-backend/src/Geng/Beam/Inbound.geng	441	withDefault	default	real	no	no	no	no	leading: no non-hole argument means all are holes
+packages/beam-backend/src/Geng/Beam/Inbound.geng	451	Array.get	default	size	yes	no	no	no	holeSubject (x2): Array.get 0/1 under Array.length arrows.args >= 2
+packages/beam-backend/src/Geng/Beam/Inbound.geng	531	Dict.get	default	real	no	no	no	no	made: memo of normalizers, a miss builds one (same idiom comparatorMade 796, outMade 1362)
+packages/beam-backend/src/Geng/Beam/Inbound.geng	638	Array.first	placeholder	structural	no	no	no	no	body: Array's TCon has one arg; Nothing would pass the elements unchecked (geng_in:tuple)
+packages/beam-backend/src/Geng/Beam/Inbound.geng	658	Dict.get	default	real	no	no	no	no	body: TCon without a declaration passes V unchanged (same at outData 1435, holdsWhere 1341)
+packages/beam-backend/src/Geng/Beam/Inbound.geng	688	Array.first	propagate	structural	no	no	no	no	collection: Dict/Set TCon has a key type
+packages/beam-backend/src/Geng/Beam/Inbound.geng	850	Dict.get	propagate	membership	no	no	no	no	comparatorBody: key type's declaration, link.declared holds every module's decls; Err
+packages/beam-backend/src/Geng/Beam/Inbound.geng	967	Array.popFirst	default	real	no	no	no	no	chain: empty comparison list (record with no fields) is 0
+packages/beam-backend/src/Geng/Beam/Inbound.geng	1090	withDefault	placeholder	structural	no	no	no	no	substitute: a ctor field's TVar is a declared param bound by map2 params args (equal lengths by kinding); default leaves the var
+packages/beam-backend/src/Geng/Beam/Inbound.geng	1429	Array.first+withDefault	placeholder	structural	no	no	no	no	outward Array: got.outs maps c.args, Array has one arg; Kept = no conversion
+packages/beam-backend/src/Geng/Beam/Range.geng	157	Dict.get	default	real	no	no	no	no	bounds EVar: no fact means int32, the sound top (same at branch 420, refine 513)
+packages/beam-backend/src/Geng/Beam/Range.geng	171	Array.get	default	structural	no	no	no	no	bounds: i32_add/sub/mul has two args (prim arity, not checked by Wire); Nothing goes to primitive -> int32 (sound)
+packages/beam-backend/src/Geng/Beam/Range.geng	241	withDefault	default	structural	no	no	no	no	primitive (x2): Array.get 0/1 args default int32, sound top
+packages/beam-backend/src/Geng/Beam/Range.geng	375	Array.get	default	structural	no	no	no	no	comparison: i32_lt/i32_eq have two args; Nothing = not a comparison (sound)
+packages/beam-backend/src/Geng/Beam/Range.geng	557	Array.get	default	structural	no	no	no	no	unwrapped: two args of a wrap op; Nothing keeps the wrap (sound)
+packages/beam-backend/src/Geng/Beam/Spec.geng	203	Dict.get	default	real	no	no	no	no	varsIn/render/count (203, 378, 645): no data decl means any()/nothing, a real fallback
+packages/beam-backend/src/Geng/Beam/Spec.geng	437	padded	placeholder	structural	no	no	no	no	padded (comment 432): Array.length c.args == decl.params by kinding; pads with TVar ""
+packages/beam-backend/src/Geng/Beam/Flat.geng	81	Dict.get	default	real	no	no	no	no	fieldsOf: Nothing means not a flat ctor, plainCtor
+packages/beam-backend/src/Geng/Beam/Erl.geng	96	String.popFirst	default	real	no	no	no	no	isBare: empty name is not bare
+packages/beam-backend/src/Geng/Beam/Erl.geng	144	String.popFirst	default	structural	invariant	no	no	no	ctorAtom: ctor names are non-empty (parser); RT1 needs String.length > 0 on Core's name field; default atom name is still a valid atom
+packages/beam-backend/src/Geng/Beam/Erl.geng	167	withDefault	placeholder	size	yes	no	no	no	lowerAscii: Char.fromCode (code + 32) with 0x41 <= code <= 0x5A; RT1 with Char.fromCode's argument refined to the valid code points
+packages/beam-backend/src/Geng/Beam/Erl.geng	401	String.firstIndexOf	default	real	no	no	no	no	erlangFloat: digits without an exponent
+packages/beam-backend/src/Geng/Beam/Erl.geng	446	Array.get	placeholder	size	no	no	no	no	hexDigit: n = code - (code // 16) * 16 with code >= 0 from Char.toCode; needs division facts beyond RT1; default '0'
+packages/beam/src/Beam/Supervisor.geng	122	clamp	clamp	real	no	no	no	no	withIntensity: max 0 restarts, max 1 seconds on user input
+packages/beam/src/Beam/Supervisor.geng	207	clamp	clamp	real	no	no	no	no	withShutdown: max 0 ms on user input
+packages/beam/src/Beam/Process.geng	300	clamp	clamp	real	no	no	no	no	sendAfter: max 0 ms on user input
+packages/beam/src/Beam.geng	99	Array.map2	placeholder	size	yes	no	no	no	getEnvironmentVariablesAsBytes: map2 truncates silently; extern hands names/values of equal length; RT1 with a trusted refinement on the extern's callback parameters

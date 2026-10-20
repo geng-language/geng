@@ -8695,6 +8695,36 @@ every milestone piece starts (a survey that is meant to find things):
       The checker runs after the Haskell process over the Core it already
       writes to `.grenc`, not at a stage cut, which would redo the front end
       (§DS6.6). The rest of the survey is §RF6, the census first.*
+      *The census, 2026-10-20 (`m4-refine.md` §RF7): 748 sites, 350
+      impossible branches, RT1 removes 122 with or without a written
+      invariant; the wrap is the finding (§RF7.5).*
+- [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
+      be decided on its own; none is fixed:
+  - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on
+        one byte and `bytes 2147483647`: `offset + n` wraps; segfault
+        natively. Fix: test `n` against `length - offset`. Case:
+        `bench/refine/decode-wrap/`. Natively a memory fault, so first.
+  - [ ] **`geng fmt` exponential in right-nested parentheses**:
+        `gren-format-lib` `compareBinopLevels` walks `Array.get -1` and on;
+        6.2 s at depth 24, doubling every level. Fix: stop at `level < 0`,
+        on `geng` and on the library's `main`.
+  - [ ] `protobuf` `lengthEnd + length` wraps (`Decode.geng:955`, `:859`,
+        `Wire.geng:284`): the wrong refusal reason on a 2³¹ length.
+  - [ ] `geng protobuf`'s lexer accepts `\U80000070` as `p`
+        (`Proto/Lexer.geng:455`).
+  - [ ] `test`'s `Fuzz.frequency` weight sum wraps (`Fuzz.geng:1212`).
+  - [ ] **`Maybe.withDefault "" (Bytes.toString …)` in the CLI** reads a
+        non-UTF-8 file or git listing as empty, six sites; a Latin-1
+        comment in the user config drops every `[sources]` override
+        silently. Read as bytes or fail with the reason (D546).
+  - [ ] `gren-toml`'s `Toml.Literal.key []` and `Toml.Edit.set []` accept an
+        empty path; `gren-diff`'s empty-side hunk headers say `1,0` where
+        GNU diff says `0,0`. Gilbert's packages.
+  - [ ] Two *unsure* rows to settle by reading Core: the BEAM backend's
+        `taskArg` (`Emit.geng:1785`) through nested function types, the C
+        backend's `fieldTypes` (`Low.geng:5220`) under a `TForall`.
+  - `SemanticVersion.fromString`'s dropped parts are stock's and wait as an
+    upstream report (`docs/upstream/compiler-common-semver-fromstring-drops-parts.md`).
 
 ### M7 — before the public release (D439)
 

@@ -1,0 +1,149 @@
+file	line	call	branch	class	rt1	wrap	restructure	reachable	note
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	93	Array.get	propagate	real	no	no	no	no	go: end of the char array is end of input; pushes End
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	105	Array.get	propagate	real	no	no	no	no	go: lookahead after '/' may be past the end; error message
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	127	Array.get	default	real	no	no	no	no	go: lookahead after '.' may be past the end; Nothing means not a digit
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	176	Array.get	default	real	no	no	no	no	runLengthFrom: run ends at end of input
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	195	Array.get	default	real	no	no	no	no	lineComment: comment may end at end of file
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	208	Array.get	propagate	real	no	no	no	no	blockComment (2 sites, 208/210): unclosed comment reaches end of input
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	237	Array.get	default	real	no	no	no	no	number's `at` lookahead (about 10 uses): number may end the file
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	337	Array.get	propagate	real	no	no	no	no	string: unclosed string reaches end of input
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	369	Array.get	propagate	real	no	no	no	no	escape's `at`: backslash at end of input
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	415	clamp	clamp	real	no	no	no	no	min 2 / min 3 (426): \x takes at most 2 hex digits, octal at most 3; these are the escape's definition, not an index clamp
+vendor/gren-lang/compiler/src/Proto/Lexer.geng	455	overflow	placeholder	size	yes	yes	no	yes	not a Maybe site: digitsValue over \U's 8 hex digits wraps at 32 bits, so a negative code gets past the `code > 0x10FFFF` check; `syntax = "\U80000070roto3";` lexes as "proto3" (code wraps negative, utf8 gives [code], UInt8.fromIntWrap keeps the low byte 0x70 'p') where protoc refuses the escape; a no-overflow obligation on acc*base+d would have caught it (assumes Int wraps at 32 bits on the compiler's target, as the brief says)
+vendor/gren-lang/compiler/src/Proto/Parser.geng	53	Array.get+clamp	placeholder	size	invariant	no	yes	no	tokenAt: min i (length-1) clamps; Nothing only if tokens empty or i<0; needs tokenize's result length>=1 (inside Result) and i>=0 on every parser function; placeholder End at 1:1
+vendor/gren-lang/compiler/src/Terminal/Protobuf.geng	155	withDefault	default	real	no	no	no	no	--output absent means current directory
+vendor/gren-lang/compiler/src/Terminal/Protobuf.geng	203	withDefault	default	real	no	no	no	no	--proto-path absent means current directory
+vendor/gren-lang/compiler/src/Terminal/PackageUninstall.geng	161	withDefault	placeholder	structural	no	no	yes	yes	manifest re-read after the confirm prompt; non-UTF-8 becomes "" and removeDependency "" succeeds; reproduction: while `geng package uninstall X` waits at the prompt, write a 0xFF byte into geng.toml, answer yes: geng.toml is rewritten empty (whole manifest lost); use Decode/Toml from bytes or fail
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	1574	withDefault	placeholder	structural	no	no	yes	yes	same idiom in the install prompt: setDependency "" succeeds; while `geng package install X` waits at the prompt, put a 0xFF byte in geng.toml and answer yes: geng.toml becomes only `[dependencies]` with X, everything else lost
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	277	withDefault	placeholder	real	no	no	no	yes	readUserSources: a non-UTF-8 ~/.config/geng/config.toml (e.g. a Latin-1 `# café` comment) becomes "", readSources "" is Ok Dict.empty, so the user's [sources] overrides are silently ignored and remote packages are used; Decode.fromBytes would report it
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	305	withDefault	placeholder	real	no	no	no	yes	readLock: a non-UTF-8 geng.lock becomes "", which fails as a missing lock-version, so the error message is wrong (says no lock-version, not "not UTF-8"); no wrong build
+vendor/gren-lang/compiler/src/Git.geng	297	findFirst	default	real	no	no	no	no	knownRoot: an identifier may have no `.git` element
+vendor/gren-lang/compiler/src/Git.geng	301	Array.first	propagate	size	yes	no	no	no	String.split always gives at least one element; Nothing branch is merged with the real "unknown host" Nothing
+vendor/gren-lang/compiler/src/Git.geng	357	Array.popFirst	placeholder	size	yes	no	no	no	defaultUrls: String.split result non-empty; fallback list is never used
+vendor/gren-lang/compiler/src/Git.geng	404	Array.popFirst	propagate	real	no	no	no	no	firstAnswer: URLs to try run out
+vendor/gren-lang/compiler/src/Git.geng	672	Array.popFirst	propagate	real	no	no	no	no	tryUrls: URLs run out; fails with the last error
+vendor/gren-lang/compiler/src/Git.geng	728	withDefault	placeholder	real	no	no	no	yes	runGit: non-UTF-8 stdout becomes ""; git allows bytes >=0x80 in ref names, so a repo with one tag named with byte 0xFF makes `ls-remote --tags` output undecodable and every tag vanishes (NoVersions / NoSuchTag for a version that exists); headOf answers "" as a commit
+vendor/gren-lang/compiler/src/Git.geng	820	withDefault	default	real	no	no	no	no	non-UTF-8 stderr leaves the message empty; cosmetic only
+vendor/gren-lang/compiler/src/Git.geng	830	Array.last	propagate	size	no	no	yes	no	fetchVersions already fails with NoVersions on an empty list, so this NoVersions branch is dead; the length>=1 fact sits inside a Task result
+vendor/gren-lang/compiler-common/src/SemanticVersion.geng	74	mapAndKeepJust	placeholder	real	no	no	no	yes	fromString drops parts that do not parse (and negative ones) before checking for 3: fromString "1.2.3.x" = Just 1.2.3, "1.x.2.3" = Just 1.2.3, "1.2.3." = Just 1.2.3, "1.-1.2.3" = Just 1.2.3; geng.toml `version = "1.0.0.beta"`, lock versions, range bounds and CLI version arguments are accepted as 1.0.0; Git.versions is safe because it checks tagName round-trips
+vendor/gren-lang/compiler/src/Proto/Generate.geng	70	findFirst	propagate	real	no	no	no	no	moduleName: a segment may not mangle to a name
+vendor/gren-lang/compiler/src/Proto/Generate.geng	157	String.popFirst	default	real	no	no	no	no	startsWith on an empty string is False
+vendor/gren-lang/compiler/src/Proto/Generate.geng	294	Array.first	placeholder	size	invariant	no	yes	no	namesOf: an enum's values are non-empty because Check refuses an empty enum (Check.geng:1129); needs a length>=1 refinement on the Schema record field; placeholder is the unrecognized ctor
+vendor/gren-lang/compiler/src/Proto/Generate.geng	309	Dict.get	placeholder	membership	no	no	no	no	gengOf: every type name the schema holds is in names (imports are refused, Check resolves every name); fallback writes the proto full name into the Geng output
+vendor/gren-lang/compiler/src/Proto/Generate.geng	424	Dict.get	default	real	no	no	no	no	collisions: the first claim on a name is not seen yet
+vendor/gren-lang/compiler/src/Proto/Generate.geng	685	Array.get	placeholder	size	no	no	no	no	recordEntries: field.oneof indexes info.oneofs (Check.buildMessage sets it as the length at push time); needs an element refinement relating each field's index to another array's length (abstract); placeholder drops the oneof from the record
+vendor/gren-lang/compiler/src/Proto/Generate.geng	825	Dict.get	placeholder	membership	no	no	no	no	fieldDefault: enum name is in names; fallback "0" would be ill-typed Geng
+vendor/gren-lang/compiler/src/Proto/Generate.geng	990	Array.get+findFirst	placeholder	structural	no	no	yes	no	decoder oneofOf: the field's oneof exists and lists the field (back-pointer); Nothing emits the field as a plain field
+vendor/gren-lang/compiler/src/Proto/Generate.geng	1010	withDefault	placeholder	structural	no	no	yes	no	2 sites (1010, 1025): f.oneof is Just because oneofOf matched; bind the index in the match instead
+vendor/gren-lang/compiler/src/Proto/Generate.geng	1112	Array.get+findFirst	placeholder	structural	no	no	yes	no	encoder member: same back-pointer as 990
+vendor/gren-lang/compiler/src/Terminal/Init.geng	247	withDefault	default	size	yes	yes	no	yes	upToNextBreaking: `of` fails only when major+1 (or minor+1) wraps; for a dependency at 2147483647.0.0 the range comes out exact instead of up to the next major; arguably the only answer there is
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	1481	withDefault	default	size	yes	yes	no	yes	the same upToNextBreaking copy, same reproduction (version 2147483647.x.y or 0.2147483647.y)
+vendor/gren-lang/compiler-common/src/Compiler/Runtime.geng	197	Array.popLast	placeholder	size	yes	no	no	no	builtNames: popLast of a 6-element constant array
+vendor/gren-lang/compiler/src/Terminal/Test.geng	186	withDefault	placeholder	structural	no	no	yes	no	ModuleName.fromString of a constant name (mainModule); [] would build no entry point
+vendor/gren-lang/compiler/src/Terminal/Test.geng	273	findFirst	propagate	real	no	no	no	no	a named module may be missing
+vendor/gren-lang/compiler/src/Terminal/Test.geng	414	withDefault	default	real	no	no	no	no	parentPath of a bare file name
+vendor/gren-lang/compiler/src/Terminal/Test.geng	477	Dict.get	default	real	no	no	no	no	GENG_ERL unset
+vendor/gren-lang/compiler/src/Proto/Check.geng	127	Array.first	propagate	real	no	no	no	no	fileErrors: a file may be empty or not start with syntax (also 157)
+vendor/gren-lang/compiler/src/Proto/Check.geng	330	Dict.get	default	real	no	no	no	no	define: duplicate-name detection
+vendor/gren-lang/compiler/src/Proto/Check.geng	502	Dict.get	propagate	real	no	no	no	no	resolve/search (502, 524, 534, 538): type-name resolution may fail; reported
+vendor/gren-lang/compiler/src/Proto/Check.geng	801	Dict.get	default	real	no	no	no	no	duplicate detection (also 947, 1156, 1600)
+vendor/gren-lang/compiler/src/Proto/Check.geng	870	findFirst	default	real	no	no	no	no	overlapping ranges (also 914)
+vendor/gren-lang/compiler/src/Proto/Check.geng	1129	Array.first	propagate	real	no	no	no	no	an enum may have no values; reported
+vendor/gren-lang/compiler/src/Proto/Check.geng	1201	Array.get	propagate	real	no	no	no	no	prefix-stripping scan over a value name (1201, 1209, 1216): string may end
+vendor/gren-lang/compiler/src/Proto/Check.geng	1559	Array.first	default	real	no	no	no	no	option parts: anything other than `features` gets the general error
+vendor/gren-lang/compiler/src/Proto/Check.geng	1617	comment	placeholder	membership	no	no	no	no	"cannot happen": build's typeOf falls back to bytes for an unresolved name; check has resolved every name by then
+vendor/gren-lang/compiler/src/Proto/Check.geng	1671	withDefault	placeholder	structural	no	no	no	no	field number's value (1671, 1689, 1763): check refused a number with no value; placeholder 0
+vendor/gren-lang/compiler/src/Proto/Check.geng	1695	withDefault	placeholder	structural	no	no	yes	no	map key type was checked to be a scalar name; placeholder StringType
+vendor/gren-lang/compiler-common/src/String/EditDistance.geng	44	Array.minimum	placeholder	size	yes	no	no	no	minimum of a 3-element literal array
+vendor/gren-lang/compiler-common/src/String/EditDistance.geng	62	Array.minimum	default	real	no	no	no	no	no candidate within maxDistance; the default only filters an empty array
+vendor/gren-lang/compiler-common/src/String/EditDistance.geng	25	String.popFirst	default	real	no	no	no	no	recursion's base cases (25, 30)
+vendor/gren-lang/compiler/src/Terminal/Format.geng	228	String.popFirst	default	real	no	no	no	no	empty file name is not a module name
+vendor/gren-lang/compiler/src/Terminal/Format.geng	621	Array.popFirst	default	real	no	no	no	no	findCommonPrefix: either path runs out
+vendor/gren-lang/compiler-node/src/Cli/Report.geng	89	withDefault	default	real	no	no	no	no	JSON report with no path
+vendor/gren-lang/compiler-node/src/Cli/Report.geng	112	clamp	clamp	real	no	no	no	no	max 1 (80 - n): a long title still gets one dash; cosmetic
+vendor/gren-lang/compiler/src/Terminal/PackageValidate.geng	129	Array.last	propagate	real	no	no	no	no	no earlier published version
+vendor/gren-lang/compiler/src/Terminal/PackageDiff.geng	101	Array.last	placeholder	size	no	no	yes	no	knownVersions come from fetchVersions, which fails on empty, so the 1.0.0 placeholder is dead; fact is inside a Task result
+vendor/gren-lang/compiler/src/Terminal/Native.geng	179	withDefault	default	real	no	no	no	no	counting with Dict.update
+vendor/gren-lang/compiler/src/Terminal/Native.geng	222	withDefault	default	real	no	no	no	no	GENG_CC / GENG_CFLAGS unset (222, 225)
+vendor/gren-lang/compiler/src/Terminal/Native.geng	276	withDefault	default	real	no	no	no	no	parentPath of a bare file name (also 636)
+vendor/gren-lang/compiler/src/Terminal/Native.geng	530	withDefault	placeholder	structural	no	no	yes	no	header is Nothing only when libraryName fails, which buildLibrary has just ruled out (the worker runs the same function on the same exe); "" would write an empty .h
+vendor/gren-lang/compiler/src/Terminal/Native.geng	560	Array.first	placeholder	size	yes	no	no	no	libraryName: String.split result non-empty
+vendor/gren-lang/compiler/src/Main.geng	143	Dict.get	default	real	no	no	no	no	GENG_BIN unset (also 219 GENG_CORE)
+vendor/gren-lang/compiler/src/Main.geng	216	withDefault	default	real	no	no	no	no	besideInstall: script path with no grandparent
+vendor/gren-lang/compiler/src/Main.geng	224	Array.get	default	real	no	no	no	no	argv may lack the script
+vendor/gren-lang/compiler/src/Main.geng	419	withDefault	default	real	no	no	no	no	--output absent
+vendor/gren-lang/compiler/src/Main.geng	1436	findFirst	propagate	real	no	no	no	no	an entry point may not be defined
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Pattern.geng	256	withDefault	default	real	no	no	no	no	constructor pattern without argument ends at the name (256, 266)
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Variable.geng	280	Array.get	placeholder	size	invariant	no	no	no	searchLetters (3 sites, 280/286/292): binary search, needs 0<=low and 3*high+2 < length Letters.ranges on the recursive function's parameters; the first call's bound is length//3 - 1, which needs division; placeholder 0 = not a letter
+vendor/gren-lang/compiler-common/src/Compiler/ModuleName.geng	44	String.popFirst	default	real	no	no	no	no	empty section is not a module name
+vendor/gren-lang/compiler/src/Terminal/Parser.geng	162	withDefault	default	real	no	no	no	no	--platform absent (162, 165)
+vendor/gren-lang/compiler-node/src/Compiler/Paths.geng	35	withDefault	placeholder	structural	no	no	no	no	parent of a found geng.toml path always exists
+vendor/gren-lang/compiler-node/src/Compiler/Paths.geng	53	withDefault	default	real	no	no	no	no	search reaches the root
+vendor/gren-lang/compiler-node/src/Compiler/Paths.geng	78	Dict.get	default	real	no	no	no	no	LOCALAPPDATA / XDG_CACHE_HOME unset (78, 93)
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	174	Dict.get	default	real	no	no	no	no	XDG_CONFIG_HOME unset
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	217	withDefault	default	real	no	no	no	no	parentPath default
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	400	findFirst	default	real	no	no	no	no	resolveLoop: no pinned source left to load (also 410: nothing wanted)
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	456	withDefault	placeholder	structural	no	no	yes	no	toName: the strings are dependency keys the decoder checked to be package names; placeholder PackageName.example would key the graph wrongly; pass PackageName instead
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	472	withDefault	placeholder	structural	no	no	yes	no	loadPinned (472, 500): sourceFor matched the prefix, so dropPrefix succeeds
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	478	Dict.get	default	real	no	no	no	no	no recorded lock path for the prefix
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	545	findFirst	placeholder	structural	no	no	yes	no	rootOf fromLock: re-matches Hosted after the findFirst predicate tested it; use a findMap
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	574	Array.first	default	real	no	no	no	no	fromAnswered: no answered root is a prefix (also 576, 632 caches)
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	674	when	placeholder	structural	no	no	yes	no	checkLockedTags: re-matches Hosted after the predicate; the `_ -> Task.succeed {}` would silently accept a moved tag
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	689	withDefault	placeholder	structural	no	no	yes	no	the predicate found this tag in remote.refs; placeholder ""
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	723	withDefault	placeholder	structural	no	no	no	unsure	loadHosted's dropPrefix root name (also tagFor 703, 1337, 1523): root is a prefix when it comes from sources, answered roots or a probe, but rootOf's fromLock takes geng.lock's `repository` unchecked; a hand-edited lock entry name="github.com/a/b/sub", repository="github.com/x/y" gives rest "", so tag "v1.0.0" and the package root of x/y are used instead of sub/v1.0.0
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	752	Dict.get	propagate	real	no	no	no	no	the tag may not exist: NoSuchTag
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	803	Dict.get	placeholder	membership	no	no	no	no	finish: every selected (name, version) was loaded (addLoaded pushes node and loaded together); Nothing silently drops a package from the build
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	840	findFirst	propagate	real	no	no	no	no	incompatible package (also 880 first conflict)
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	1341	Array.last	propagate	real	no	no	no	no	outdated: a repository may have no version tags (also 1527)
+vendor/gren-lang/compiler/src/Terminal/PackageInstall.geng	1510	withDefault	placeholder	membership	no	no	yes	no	latestVersion (1510, 1515): loadPinned has just set pinned[nameStr] (round trip of a valid PackageName); placeholder 0.0.0
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	77	Dict.get	default	real	no	no	no	no	not pinned: use the range's lower bound
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	140	Dict.get	default	real	no	no	no	no	highest: first version seen
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	158	Array.popFirst	default	real	no	no	no	no	reach worklist empties
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	167	Dict.get	placeholder	membership	no	no	no	no	select: every reached name has a chosen version once nothing is wanted; Nothing silently skips the package
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	188	findFirst	placeholder	membership	no	no	no	no	nodeAt (used at 172, 281): a chosen (name, version) has a node; Nothing treats it as having no dependencies / no conflicts
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	227	Dict.get	placeholder	membership	no	no	no	no	check: every dependency of the root or a chosen node is in the selection; Nothing reports no conflict
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	251	withDefault	default	real	no	no	no	no	asks: the node may not list the package
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	273	Array.first	placeholder	pairing	no	no	no	no	because: a non-pinned selected version not asked by the root was asked by some loaded node; placeholder AskedByRoot
+vendor/gren-lang/compiler-common/src/Compiler/Dependencies.geng	296	withDefault	default	real	no	no	no	no	sort key for the root's conflicts
+vendor/gren-lang/compiler-common/src/Compiler/PackageName.geng	95	when	propagate	size	yes	no	no	no	fromString: String.split never returns [] (the `[] ->` arm is dead)
+vendor/gren-lang/compiler-common/src/Compiler/PackageName.geng	102	Array.popFirst	propagate	size	yes	no	no	no	fromString: the `segments` arm has length >= 2 from the patterns above
+vendor/gren-lang/compiler-common/src/Compiler/PackageName.geng	142	Array.popFirst	propagate	size	yes	no	no	no	isPrefix: String.split result non-empty
+vendor/gren-lang/compiler-common/src/Compiler/Parse/String.geng	137	String.popFirst	propagate	structural	no	no	no	no	chompIf (\_ -> True) |> getChompedString gives one character; Nothing is a parse problem
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Number.geng	229	String.toFloat	propagate	structural	no	no	no	no	text matched by the float grammar is a float (229, 262)
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Type.geng	186	withDefault	default	real	no	no	no	no	type application with no arguments ends at the name
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Expression.geng	302	Array.last	placeholder	size	yes	no	no	no	toCall: in the else of Array.isEmpty args
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Expression.geng	572	Array.last	placeholder	structural	no	no	yes	no	when's branches start from a first branch pushed into the builder (Parser.loop); placeholder position 1:1
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Expression.geng	768	String.popFirst	propagate	structural	no	no	no	no	a qualified variable's name is non-empty from the variable parser; InternalError
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Declaration.geng	870	withDefault	default	real	no	no	no	no	variant without payload ends at its name
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Module.geng	314	String.toInt	propagate	real	no	no	no	no	precedence digits may overflow Int
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Module.geng	523	Array.last	default	real	no	no	no	no	class/instance with no methods ends at its head (523, 545)
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Module.geng	583	Array.last	placeholder	structural	no	no	yes	no	union variants start from a first variant (Declaration.geng:855); placeholder name.end
+vendor/gren-lang/compiler-common/src/Compiler/Parse/Space.geng	204	String.slice	clamp	size	yes	no	no	no	codePointName digit: d < 16 on that path and code >= 0 (Char.toCode); a negative d would index from the end
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	164	Array.popFirst	propagate	real	no	no	no	no	no command: help (also 249)
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	349	comment	placeholder	structural	no	no	yes	no	"This is impossible": step is reached only for tokens containing '=' (or not starting --), so splitOnFirstEqual is Just; a string-content fact
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	363	Dict.get	default	real	no	no	no	no	unknown flag
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	373	Array.first	placeholder	size	yes	no	no	no	handleBareFlag: inside `not (Array.isEmpty rest)`
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	415	Array.popFirst	default	real	no	no	no	no	tokens run out
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	451	Dict.get	default	real	no	no	no	no	--help absent
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	619	withDefault	propagate	real	no	no	no	no	argument does not parse: error
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	776	Array.first	placeholder	size	yes	no	no	no	oneOfArgs (776, 781): parseResults has argParsers' length, and both callers (Terminal/Parser.geng 523, 687) pass non-empty lists; needs a length>=1 argument refinement
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	913	Dict.get	placeholder	membership	no	no	no	no	describeFlagUse: called only for MissingValue/InvalidValue, raised by a flag registered in knownFlags
+vendor/gren-lang/compiler-node/src/Cli/Parser.geng	954	Dict.first	propagate	real	no	no	no	no	leftover unknown flag (also 980, 1011 flag lookups)
+vendor/gren-lang/compiler-node/src/Cli/PrettyPrinter.geng	286	Array.popFirst	default	real	no	no	no	no	empty block
+vendor/gren-lang/compiler-node/src/Compiler/Outline.geng	293	findFirst	propagate	real	no	no	no	no	onlyKeys: unknown key (also 688, Lock.geng 186)
+vendor/gren-lang/compiler-node/src/Compiler/Outline.geng	334	withDefault	default	real	no	no	no	no	optional manifest fields (334-336, 559, 677, 700; Lock.geng 126-127)
+vendor/gren-lang/compiler-node/src/Compiler/Outline.geng	416	String.popFirst	default	real	no	no	no	no	empty module segment / application name (416, 434)
+vendor/gren-lang/compiler-node/src/Compiler/Outline.geng	520	withDefault	placeholder	structural	no	no	yes	no	appPlatform: runtimeDecoder refuses a runtime that is not isBuilt, so toPlatform is Just; a BuiltRuntime type would remove it
+vendor/gren-lang/compiler-node/src/Compiler/Outline.geng	1117	Array.get	placeholder	size	no	no	no	no	toToml hexDigit: d is n//16 or modBy 16 n with n < 0x80, inside a 16-element literal; the //16 half needs division, beyond RT1
+vendor/gren-lang/compiler-node/src/Compiler/Lock.geng	147	when	placeholder	structural	no	no	yes	no	entryDecoder's `_ -> Local Path.empty`: the table check right after it requires path, or repository and commit
+vendor/gren-lang/compiler-node/src/Compiler/Lock.geng	97	findFirst	propagate	real	no	no	no	no	find: entry may be absent
+vendor/gren-lang/compiler-node/src/FileSystem/Lock.geng	157	withDefault	placeholder	structural	no	no	no	no	fromLockPath: a lock path is path ++ ".lock", which has a parent
+vendor/gren-lang/compiler/src/Terminal/Run.geng	314	withDefault	default	real	no	no	no	no	compiled path's grandparent
+vendor/gren-lang/compiler/src/Terminal/Run.geng	324	withDefault	default	real	no	no	no	no	package runtime with no platform (linux/darwin/windows) is treated as Common (also 384)
+vendor/gren-lang/compiler/src/Terminal/Beam.geng	135	withDefault	default	real	no	no	no	no	app name/version/supervisor optional (135, 136, 1118)
+vendor/gren-lang/compiler/src/Terminal/Beam.geng	244	String.popFirst	default	real	no	no	no	no	atomOf: empty name
+vendor/gren-lang/compiler/src/Terminal/Beam.geng	319	withDefault	default	real	no	no	no	no	parentPath default
+vendor/gren-lang/compiler/src/Terminal/Beam.geng	344	Dict.get	default	real	no	no	no	no	toolchain: flag, then env, then the name (344, 345, 356; 561 ERL_LIBS)
+vendor/gren-lang/compiler/src/Terminal/Beam.geng	872	withDefault	placeholder	real	no	no	no	yes	directRows: a non-UTF-8 src/Ext/*.erl (Latin-1 with `%% -*- coding: latin-1 -*-`, which erlc accepts) gives [] rows, so its D476 `direct` rows silently stop running in place; should be a report
+vendor/gren-lang/compiler/src/Terminal/Beam.geng	918	findFirst	default	real	no	no	no	no	no earlier extern of the same name
+vendor/gren-lang/compiler/src/Terminal/Beam.geng	954	Array.first	placeholder	structural	no	no	yes	no	shown: packages' first is the project; placeholder prints the full path (harmless)

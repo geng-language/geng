@@ -1,8 +1,10 @@
 # M4 · Refinement types: a survey (D798)
 
-Status: **started 2026-10-20; §RF1–§RF5 answer the first question, whether
-Core as lowered carries what a refinement checker written in Geng needs. The
-rest of the survey is §RF6's list, not yet started.** D797 kept the Haskell
+Status: **started 2026-10-20. §RF1–§RF5 answer the first question, whether
+Core as lowered carries what a refinement checker written in Geng needs: it
+does. §RF7 is the census, §RF6's first item, the same day; it found a crash in
+`core` on every target and the other defects §RF7.4 lists. The rest of §RF6 is
+not started.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -237,5 +239,159 @@ survey takes them:
 7. **The syntax**, once the above say what it must express: named arguments,
    refined aliases or not, refined record fields or not (§RF3's list).
 
-None of these is started. No unchecked form for programs is open to the
-survey: the register rules it out.
+Item 1 is §RF7. The others are not started. No unchecked form for programs is
+open to the survey: the register rules it out.
+
+## RF7 · The census
+
+**748 sites in 178,227 lines of Geng, 350 of them branches their authors
+treat as impossible. A first design removes 68 of those outright and 54 more
+with a refinement the author writes, 122 in all, about a third. What the census
+found that matters more is wraparound: of the defects it turned up, the worst,
+a crash in `core` on every target, and four others are 32-bit sums in a bounds
+or size check, which is §RF6's second question and which a checker that models
+the wrap would have refused.**
+
+### RF7.1 · Method
+
+The code is cut into six slices, each read by an agent against one brief
+(`bench/refine/census/BRIEF.md`) and written to one TSV in that directory;
+`bench/refine/census/tally.py` counts them. A slice is everything under the
+named `src/` directories, tests excluded:
+
+| slice | what | rows |
+|---|---|---|
+| `core-platform` | `core`, `node`, and `os`, `url`, `protobuf`, `crypto`, `stream`, `log` and the test runners in `packages/` | 105 |
+| `compiler` | the compiler's Geng half: the CLI, `compiler-common`, `compiler-node` | 148 |
+| `c-backend` | `packages/c-backend` | 84 |
+| `beam-wire` | `packages/beam-backend`, `core-wire`, `beam` | 78 |
+| `format-lib` | `gren-format-lib` | 187 |
+| `libraries` | `gren-toml`, `gren-argparse`, `gren-diff`, `gren-format`, `gren-coverage-node`, `gren-unit-node`, `gren-bignum`, `gren-civil-time`, `gren-effectful-tests`, `test` | 146 |
+
+A site is a call answering `Maybe` that is used as known to be `Just`
+(`Array.get`, `first`, `last`, `popFirst`, `popLast`, `Dict.get`, `Bytes.get`,
+`String`'s), a `Maybe.withDefault`, a `Debug.todo` or other crash, a comment
+calling a branch impossible, or a clamp; identical idioms in one function are
+one row. Each is classed by the fact that removes its failing branch: `size`
+(linear arithmetic over measures), `membership` (a key in a `Dict`), `pairing`
+(two collections agreeing), `structural` (a shape established elsewhere), or
+`real` (the branch is a case the code has to handle). **RT1**, the first
+design the rows are judged against, is refinements on arguments, results and
+`let`-bound functions, linear integer arithmetic with `Array.length`,
+`Bytes.length`, `String.length`, `Dict.count` and `Set.size` as measures,
+path-sensitive, with no sets and no abstract refinements.
+
+The agents read; they built nothing. Every finding §RF7.4 calls *run* was then
+reproduced by hand; the rest are *read*, an argument from the code that this
+survey checked by reading it again.
+
+### RF7.2 · The counts
+
+| class | rows | RT1 removes | with a written invariant | out of reach |
+|---|---|---|---|---|
+| real, handled as it should be | 398 | — | — | — |
+| size | 161 | 67 | 52 | 42 |
+| structural | 136 | 1 | 1 | 134 |
+| membership | 45 | 0 | 0 | 45 |
+| pairing | 8 | 0 | 1 | 7 |
+| **impossible, all** | **350** | **68** | **54** | **228** |
+
+Of the 350, 217 answer a placeholder, 55 pass a failure upward, 48 crash
+(chiefly the formatter's `Err "unreachable"` and the backends' reported
+failures) and 30 default or clamp. 55 of the 228 out of reach are marked as
+better answered by a type: a non-empty array as a record, a constructor that
+makes the state unbuildable.
+
+By slice, RT1's share of the impossible branches is highest where the code
+does arithmetic on buffers and lowest where it walks a compiler's IR:
+
+| slice | impossible | RT1 | with invariant |
+|---|---|---|---|
+| `core-platform` | 52 | 17 | 15 |
+| `format-lib` | 82 | 17 | 14 |
+| `libraries` | 65 | 8 | 16 |
+| `compiler` | 58 | 15 | 3 |
+| `beam-wire` | 47 | 9 | 1 |
+| `c-backend` | 46 | 2 | 5 |
+
+**The structural branches are facts established elsewhere.** A
+constructor has its declared arity, a record pattern has its type's fields, a
+name in Core is in scope, `Task` has two type arguments. The 136 structural
+rows are in every slice, most in `format-lib` (40), `compiler` (26) and
+`beam-wire` (24); they rest on what a parser, the front end or an earlier walk
+established about an AST or Core, and no refinement over `Int`s can state
+them. Most answer a reported failure, `XCannot` in the C backend,
+which refuses to print a program that has one, so a miss is loud.
+
+### RF7.3 · What RT1 misses among the size facts
+
+The 42 size facts out of reach group by the extension that would reach them:
+
+| would need | rows | e.g. |
+|---|---|---|
+| `//` and `modBy` by a constant | ~8 | `Unicode/Lookup.geng`'s `run * 3 + 2` under `length // 3`; parity in the C backend's Boehm pairs |
+| a measure RT1 does not list: `Builder`'s length, `BigInt`'s sign | ~10 | `gren-format-lib`'s `Builder.toArray (Builder.pushLast …)`; `gren-bignum`'s non-zero divisors |
+| a refinement inside a `Task`, `Generator` or `Fuzzer` result | ~6 | `Git.fetchVersions` fails on an empty list, so its callers' empty branches are dead |
+| an index known to be an element of `Array.range` | ~4 | `gren-diff`'s LCS table; `indexedMap` would make them `yes` |
+| a predicate on every element (abstract refinements) | ~4 | a table whose every row has length `n + 1` |
+| bitwise facts | 3 | an 11-bit exponent field indexing 2,048 entries |
+| non-linear indices | 3 | `mid * stride` with `stride` a parameter |
+
+Division and remainder by constants are inside Presburger arithmetic, so the
+first row costs a solver nothing in principle; the next three are a question
+of what the checker's measures and its reach into type arguments are. These go
+to §RF6's third and fourth questions.
+
+### RF7.4 · What the census found
+
+Every row below is a branch treated as impossible, or a check, that an input
+reaches with a wrong answer. *Run* means reproduced by hand; *read* means
+argued from the code and checked by reading.
+
+| where | what | how found |
+|---|---|---|
+| `core` `Bytes/Decode.geng:396` `bytes`, and `sized` | **A crash on every target.** `bytes n` tests `length < offset + n`; after one byte, `bytes 2147483647` wraps the sum to −2³¹, the test passes, and the decoder goes on at offset −2³¹. On node a `RangeError` from `DataView`, on the BEAM `binary:part … out of range`, under UBSan a signed overflow in `geng_bytes_view`, and natively without it **a segfault** (exit 139). Stock Gren answers `Nothing`: its `Int` does not wrap. `bench/refine/decode-wrap/` is the case. The fix is to test `n` against `length - offset`, which cannot wrap since `0 <= offset <= length` | run |
+| `gren-format-lib` `Compiler/Ast/Compare.geng:752` | **`geng fmt` exponential in right-nested parentheses.** `compareBinopLevels` counts down until `Array.get` answers `Nothing`, but `Array.get -1` is the last element, so every level is compared twice and each parenthesised right operand doubles: `geng fmt --check` on `x24 + (x23 + (… (x0)))` takes 0.35, 0.61, 1.67 and 6.20 s at depths 18, 20, 22 and 24. The comparison runs on every format (`Terminal/Format.geng:310`) and in the `gren-format` CLI. The fix is to stop at `level < 0` | run |
+| `compiler-common` `SemanticVersion.geng:74` | `fromString "1.2.3.x"`, `"1.x.2.3"`, `"1.2.3."`, `"1.-1.2.3"` and `"x.1.2.3"` all answer `1.2.3`: parts that are not numbers are dropped before three are asked for. Stock code, unchanged upstream: `docs/upstream/compiler-common-semver-fromstring-drops-parts.md`, not filed | run, on stock 0.6.6 |
+| `protobuf` `Decode.geng:955`, `:859`, `Wire.geng:284` | the same wrap in `lengthEnd + length`: `<0A FF FF FF FF 07>` is refused with `PackedOverrunLength` or `FieldsOverrunLength` where the answer is `InputEnded`; an unknown field skips to a negative cursor and is then refused for the right reason by luck | read |
+| compiler `Proto/Lexer.geng:455` | `\U`'s eight hex digits are summed in 32 bits, so `\U80000070` wraps negative, passes the `> 0x10FFFF` test and lexes as `p`; protoc refuses it | read |
+| `test` `Fuzz.geng:1212` | `Fuzz.frequency`'s weight sum wraps: weights `2147483647, 2147483647, 3` sum to 1 and about half the rolls are rejected as "elm-test bug". Geng's alone, since stock's `Int` does not wrap | read |
+| compiler `Terminal/PackageInstall.geng:277`, `:305`, `:1574`, `PackageUninstall.geng:161`, `Git.geng:728`, `Terminal/Beam.geng:872` | **`Maybe.withDefault "" (Bytes.toString …)`**: a file or a git listing that is not UTF-8 reads as empty. A Latin-1 comment in `~/.config/geng/config.toml` drops every `[sources]` override silently; one tag name with a byte ≥ 0x80 hides every tag; a manifest rewritten after the confirm prompt is written back empty. The register's "keep error reasons" rule, not a refinement | read |
+| compiler `Terminal/Init.geng:247`, `PackageInstall.geng:1481` | `upToNextBreaking` at major or minor 2,147,483,647 wraps and falls back to an exact range. Defensible as it stands | read |
+| `gren-toml` `Toml/Literal.geng:91`, `Toml/Edit.geng:2506` | `Toml.Literal.key []` answers the key `""`, and `Toml.Edit.set [] v doc` writes a top-level `"" = …`: exposed functions that need a non-empty path and do not refuse an empty one. An RT1 refinement on the argument is the fix as the census imagines it | read |
+| `gren-diff` `UnifiedDiff.geng:463`, `:468` | an empty side's hunk header says `-1,0` or `+1,0` where GNU diff writes `-0,0` and `+0,0` | read |
+| `node` `HttpServer.geng:200` | a request whose `Host` is an IPv6 literal gets `path = ""`, because `Url.fromString` refuses IPv6 hosts and the request falls back to an empty URL. Known upstream as `url#7`, so no report; stock `node` 6.2.1 has the same fallback | read |
+
+Two more are latent, and need no input a program can build: `test`'s
+internal `Queue.updateFront` can break the queue's front-empty-means-empty
+invariant, though nothing calls it, and `argparse`'s `oneOfArgs []` rejects
+every input, which is a sensible answer to a call RT1 would refuse.
+
+Twelve rows are marked *unsure* in the TSVs, each with the reading it needs.
+The two worth a look first: the BEAM backend's `taskArg` (`Emit.geng:1785`)
+reads an impure extern's `Task` through one level of function type while
+`Inbound.flatten`'s comment says Core may nest them, and the C backend's
+`fieldTypes` (`Low.geng:5220`) reads a record pattern's type without
+unwrapping a `TForall` that `recordLayout` beside it does unwrap.
+
+### RF7.5 · What this says for the design
+
+- **The wrap is the finding.** Five of the defects are a sum of an offset and
+  a length, or of weights, that overflows 32 bits, two of them in code that
+  reads untrusted bytes. Liquid Haskell's unbounded `Int` would have *proved
+  every one of them safe*. A Geng checker has to give each `+` and `-` in a
+  checked fact its overflow obligation, or reason in bit vectors; the census
+  is the evidence for §RF6's second question, and its answer is not optional.
+- **A third of the impossible branches is what RT1 reaches, and it is the
+  third that matters.** The size facts are the ones in code that reads
+  buffers, decodes and indexes: `core`, the protobuf runtime, the formatter's
+  loops, the libraries. The structural facts are a parser's or a type
+  checker's, about an AST or Core, and in the backends they fail loudly where
+  they would fail.
+- **Membership is the next class by size, 45 rows**, all lookups into tables
+  a previous walk filled. Set reasoning in the solver is what reaches them,
+  and §RF6's third question should weigh it against the cost.
+- **Several defects are not refinement problems.** The `withDefault ""`
+  idiom and `SemanticVersion`'s dropped parts are errors thrown away; the
+  formatter's double walk is `Array.get`'s negative index, which a refined
+  `getAt` requiring `0 <= i` would have refused at the call.

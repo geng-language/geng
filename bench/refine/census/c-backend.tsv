@@ -1,0 +1,85 @@
+file	line	call	branch	class	rt1	wrap	restructure	reachable	note
+packages/c-backend/src/Geng/C/Build.geng	71	Array.findFirst	propagate	real	no	no	no	yes	by design: a stage directory may lack the program file; Err names it
+packages/c-backend/src/Geng/C/Build.geng	96	Array.findFirst	propagate	real	no	no	no	yes	by design: the named root module may not be in the stage; Err
+packages/c-backend/src/Geng/C/Build.geng	211	withDefault	default	real	no	no	no	yes	by design: base64 decode reads sextets g+2/g+3 past the end for an unpadded tail (count mod 4 = 2 or 3); 0 is the correct padding bits
+packages/c-backend/src/Geng/C/Build.geng	243	Array.get	placeholder	size	no	no	yes	no	2 sites: outer get is the loop's end (real); inner get of index+1 is unreachable since length is checked even and index steps by 2 — parity (modBy 2) is outside RT1's linear arithmetic; a pairwise loop over popFirst needs no check
+packages/c-backend/src/Geng/C/Print.geng	146	Dict.get	default	real	no	no	no	yes	by design: record layout seen first time vs already recorded
+packages/c-backend/src/Geng/C/Print.geng	230	withDefault	default	real	no	no	no	yes	2 sites (230, 282): Dict.update-by-hand idiom, an empty inner Dict for a first-seen prim/extern
+packages/c-backend/src/Geng/C/Print.geng	430	Dict.get	placeholder	membership	no	no	no	no	every closured name (XTopClosure/XPap fn, both made from a GFun global's c name) is a key of topFuns; a miss would silently drop its geng_info
+packages/c-backend/src/Geng/C/Print.geng	486	Array.first	placeholder	size	no	no	yes	no	each value of found.externs is a Dict built by Dict.set so count >= 1; needs a refinement on every value of the outer Dict (abstract); a miss emits no declaration
+packages/c-backend/src/Geng/C/Print.geng	532	Dict.get	placeholder	membership	no	no	no	no	every name in found.statics was set into found.ctors in the same step (collect XStaticData); a miss drops the static constructor
+packages/c-backend/src/Geng/C/Print.geng	863	Dict.get	default	real	no	no	no	yes	by design: only trampolined functions are in groupOf
+packages/c-backend/src/Geng/C/Print.geng	1027	Dict.get	default	real	no	no	no	yes	by design: only trampolined functions are in groupOf
+packages/c-backend/src/Geng/C/Print.geng	1589	withDefault	placeholder	structural	no	no	no	no	dictHelper's ctor is Dict's node, which has five fields; Array.get i c.fields at constant i 0..4 defaults to shape P
+packages/c-backend/src/Geng/C/Print.geng	1769	Array.last	default	real	no	no	no	yes	by design: a switch may have no arms
+packages/c-backend/src/Geng/C/Print.geng	2053	Array.first	default	real	no	no	no	yes	by design: an empty array literal has no constant table
+packages/c-backend/src/Geng/C/Print.geng	2520	withDefault	placeholder	membership	no	no	no	no	every LString (literals and XStrCases labels) was collected into ctx.strings by collect; a miss prints geng_sl_-1, which fails the C compile rather than miscompiling
+packages/c-backend/src/Geng/C/Print.geng	2998	withDefault	placeholder	structural	no	no	yes	no	tagCheck answers Just exactly for CrossEnum and this branch has just matched CrossEnum; a tagCheck taking the enum's record removes the Maybe
+packages/c-backend/src/Geng/C/Low.geng	424	withDefault	default	real	no	no	no	yes	by design: a constructor not flattened keeps its declared fields
+packages/c-backend/src/Geng/C/Low.geng	459	Array.findFirst	default	real	no	no	no	yes	by design: an extern may have no c implementation (GNoRow)
+packages/c-backend/src/Geng/C/Low.geng	469	withDefault	default	real	no	no	no	yes	by design: a c row with no names uses the binding's global name
+packages/c-backend/src/Geng/C/Low.geng	803	withDefault	default	real	no	no	no	yes	by design: substitute leaves an unbound type variable as is
+packages/c-backend/src/Geng/C/Low.geng	1190	Array.first	propagate	real	no	no	no	yes	by design: a program with no root gives EntryNone, reported by cannots
+packages/c-backend/src/Geng/C/Low.geng	1209	Dict.get	propagate	real	no	no	no	yes	by design: a root that is not a value gives EntryNone
+packages/c-backend/src/Geng/C/Low.geng	1709	Array.get	propagate	structural	no	no	no	no	withChildren's kids has as many entries as children expr (every caller maps over children); the count is per constructor, not a measure; a miss is an XCannot that Build reports
+packages/c-backend/src/Geng/C/Low.geng	1834	Array.first	propagate	size	invariant	no	no	no	firstOf is applied in branch's rebuild callbacks to the arrays passed in ([s.on], pushFirst default arms); needs the callback's parameter refined to the length passed; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	1992	Array.first	propagate	size	invariant	no	no	no	only es, ~9 uses in one function: node's rebuild callback gets back the one-element array it was given (own [x] / one x); needs a refined callback parameter; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	2307	Array.findFirst	placeholder	membership	no	no	no	no	every root names a program binding (Link roots); a miss silently drops that export from the library's typed list
+packages/c-backend/src/Geng/C/Low.geng	2312	withDefault	default	real	no	no	no	yes	2 sites (2312, 2317): a library with no roots gets a blank home and span, which nothing then reads (no handle types, no looks)
+packages/c-backend/src/Geng/C/Low.geng	2404	withDefault	placeholder	membership	no	no	no	no	every host-function type is in handleTypes and is not String, so is a key of handles; default 0 is not a valid handle (handles start at 2)
+packages/c-backend/src/Geng/C/Low.geng	2455	withDefault	default	real	no	no	no	yes	by design: a type with no tags has none
+packages/c-backend/src/Geng/C/Low.geng	2456	withDefault	default	real	no	no	no	yes	reached for the String type (excluded from handles); 0 matches no host function and the String row is then filtered out, so no wrong answer
+packages/c-backend/src/Geng/C/Low.geng	2480	withDefault	default	real	no	no	no	yes	Dict.update-by-hand idiom, empty list for a first-seen name
+packages/c-backend/src/Geng/C/Low.geng	2517	Array.popFirst	default	real	no	no	no	yes	by design: breadth-first queue empty ends the walk
+packages/c-backend/src/Geng/C/Low.geng	2584	Dict.get	propagate	real	no	no	no	yes	by design: a type constructor with no declaration (builtin) is not data
+packages/c-backend/src/Geng/C/Low.geng	2609	Dict.get	placeholder	membership	no	no	no	no	t.ctors holds every constructor of program.declared, and decl came from t.datas built from the same array; default False = not flat
+packages/c-backend/src/Geng/C/Low.geng	2761	String.toInt	default	real	no	no	no	yes	by design: classifies a positional field name (digits) vs a record field name
+packages/c-backend/src/Geng/C/Low.geng	2997	Array.findFirst	propagate	membership	no	no	no	no	exportWrapper: every root names a binding; Nothing drops the wrapper (Maybe answered upward)
+packages/c-backend/src/Geng/C/Low.geng	3081	Dict.get	propagate	membership	no	no	no	no	t.enums keys are a subset of t.datas keys; Maybe answered upward
+packages/c-backend/src/Geng/C/Low.geng	3115	withDefault	default	membership	no	no	no	no	isHandle calls crossOf with Dict.empty on purpose (handle number unused); in libraryOf every type crossing as a handle is in handleTypes; 0 is not a valid handle
+packages/c-backend/src/Geng/C/Low.geng	3128	withDefault	placeholder	structural	no	no	yes	no	scalarC name was just tested /= Nothing in the if; matching on scalarC once removes the default
+packages/c-backend/src/Geng/C/Low.geng	3215	Dict.get	propagate	real	no	no	no	yes	by design: an alias parameter its body does not use is not bound; the length check refuses the alias
+packages/c-backend/src/Geng/C/Low.geng	3224	Array.first	propagate	real	no	no	no	yes	by design: no alias may match the record
+packages/c-backend/src/Geng/C/Low.geng	3244	Dict.get	default	real	no	no	no	yes	by design: first sight of a pattern variable binds it
+packages/c-backend/src/Geng/C/Low.geng	3464	Array.findFirst	propagate	membership	no	no	no	no	rootType: the root names a binding; Nothing gives the EntryNone 'not an Int, a Float or a String' message
+packages/c-backend/src/Geng/C/Low.geng	3481	Array.findFirst	default	real	no	no	no	yes	2 sites: a program may not link Bool's/Order's declarations or one of their constructors; no #define
+packages/c-backend/src/Geng/C/Low.geng	3516	withDefault	placeholder	membership	no	no	no	unsure	the home's file table holds every span.file id its nodes carry; a miss names the home's own source in #line (wrong debug line file, not wrong code); depends on how inlined copies number their files
+packages/c-backend/src/Geng/C/Low.geng	3597	Dict.get	propagate	membership	no	no	no	no	ECtor's constructor is declared; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	3621	Dict.get	propagate	pairing	no	no	no	no	a record literal gives a value for every field of its type's layout (same key sets, set reasoning); XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	3632	recordLayout	propagate	structural	no	no	no	no	3 sites (3632, 3677, 3685): a record literal/update/access has a record type (type checker); XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	3658	Dict.get	default	real	no	no	no	yes	by design: a field the update does not set is read from the base
+packages/c-backend/src/Geng/C/Low.geng	3725	Prim.name	propagate	real	no	no	no	yes	the primitive code comes off the Core wire (input); a code past the table is a mismatched or corrupt stage; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	3731	Dict.get	propagate	membership	no	no	no	no	a jump's join is in scope; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	3755	funParts	propagate	structural	no	no	no	no	a witness abstraction has witnesses; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	3787	withDefault	placeholder	structural	no	no	no	no	primSuffix argAt i: each named primitive has more than i arguments (its arity); default P would misname the C primitive
+packages/c-backend/src/Geng/C/Low.geng	3841	withDefault	placeholder	structural	no	no	no	no	taskExtras arg i: each task primitive has its arity's arguments; default the empty record type
+packages/c-backend/src/Geng/C/Low.geng	3892	withDefault	placeholder	structural	no	no	no	no	taskPart: a Task type has two arguments; default the type itself
+packages/c-backend/src/Geng/C/Low.geng	3915	Array.first	placeholder	structural	no	no	no	no	elementShape: an Array/Source type has an element argument; default U
+packages/c-backend/src/Geng/C/Low.geng	3951	Dict.get	propagate	membership	no	no	no	no	a local variable is in ctx.locals; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	4060	clamp	placeholder	structural	no	no	no	no	2 sites (max 0 at 4060, Array.get holes at 4076): Outbound.out's type has at least one argument; with length>=1 the index is in bounds, but that length is the type's shape
+packages/c-backend/src/Geng/C/Low.geng	4224	Array.findFirst	default	real	no	no	no	yes	by design: takeWhile with no failing element
+packages/c-backend/src/Geng/C/Low.geng	4250	Dict.get	propagate	real	no	no	no	yes	2 sites (4250, 4262): a name is a constructor or a global, else XCannot 'referred to and not defined'
+packages/c-backend/src/Geng/C/Low.geng	4343	withDefault	placeholder	structural	no	no	no	no	a flat constructor is applied to its one record argument (n == ctorArity == 1); default unit literal
+packages/c-backend/src/Geng/C/Low.geng	4396	withDefault	placeholder	size	no	no	no	no	ctorReads: ctor.fields has as many entries as types/names (both the constructor's declared arity) — equal counts across separately computed arrays; default P
+packages/c-backend/src/Geng/C/Low.geng	4417	Array.get	default	size	invariant	no	no	no	fieldOf: an XRecord's fields and layout have the same length (record-field invariant) and findFirst's index is < length layout; the fallback XField read is still correct
+packages/c-backend/src/Geng/C/Low.geng	4489	withDefault	placeholder	structural	no	no	no	no	adapterFor i: the use type has at least as many arrows as the row has params; default the whole type
+packages/c-backend/src/Geng/C/Low.geng	4497	withDefault	placeholder	size	invariant	no	no	no	2 sites (4497, 4500): i < length args <= length row params == length e.slots == length e.adapted (ExternRow field invariant plus callExtern's caller takes at most m args); default False
+packages/c-backend/src/Geng/C/Low.geng	4549	withDefault	default	size	invariant	no	no	unsure	externWrapper indexes e.adapted by the use's flattened arrows, which can exceed the row's top-level params when the declared result is itself a function type; False is then the right answer
+packages/c-backend/src/Geng/C/Low.geng	4614	Dict.get	default	real	no	no	no	yes	by design: a free variable not in locals is a global, not captured
+packages/c-backend/src/Geng/C/Low.geng	4661	Array.first	default	real	no	no	no	yes	by design: recursion over binds ends
+packages/c-backend/src/Geng/C/Low.geng	4705	Array.get	placeholder	size	yes	no	yes	no	names = indexedMap over binds, and i is binds' indexedMap index, so i < length names (indexedMap index and length refinements); zipping names with binds removes it; default ""
+packages/c-backend/src/Geng/C/Low.geng	4728	funParts	propagate	structural	no	no	no	no	a let rec's members are functions; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	4810	Dict.get	default	real	no	no	no	yes	by design: a scrutinee variable not local is bound fresh
+packages/c-backend/src/Geng/C/Low.geng	4844	Array.first	default	real	no	no	no	yes	by design: classifies one alternative with no fallback
+packages/c-backend/src/Geng/C/Low.geng	4943	Refused	propagate	structural	no	no	no	no	a pattern the case pass should have flattened; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	4959	incomplete-match	crash	structural	no	no	no	no	no default and no fallback: the frontend proved the match exhaustive; the crash is only C's unreachable default arm
+packages/c-backend/src/Geng/C/Low.geng	5038	Dict.get	propagate	membership	no	no	no	no	2 sites (5038, 5133): a constructor pattern's constructor is declared; Refused/Err reported
+packages/c-backend/src/Geng/C/Low.geng	5059	Array.get	propagate	size	no	no	no	no	2 sites (5059, 5151): a constructor pattern has the constructor's arity of arguments (type checked); Err reported
+packages/c-backend/src/Geng/C/Low.geng	5166	Array.first	placeholder	structural	no	no	no	no	an array pattern's type is Array a; default the empty record type
+packages/c-backend/src/Geng/C/Low.geng	5196	withDefault	default	real	no	no	no	yes	by design: a read that cannot be inlined is a variable
+packages/c-backend/src/Geng/C/Low.geng	5220	withDefault	placeholder	membership	no	no	no	unsure	a record pattern's fields are in its type's fields; but fieldTypes reads only a top-level TRecord while recordLayout also unwraps TForall, so a forall-wrapped record type would give every field the empty-record type (wrong shape)
+packages/c-backend/src/Geng/C/Low.geng	5283	Dict.get	propagate	membership	no	no	no	no	a program using dict_ primitives links Dict's node; XCannot reported
+packages/c-backend/src/Geng/C/Low.geng	5357	withDefault	default	real	no	no	no	yes	2 sites (5357, 5439): Maybe.map … withDefault Set.empty, nothing to add
+packages/c-backend/src/Geng/C/Low.geng	5470	Dict.get	default	real	no	no	no	yes	2 sites: a recursive group member may be a CAF or not a lowered function; the group is then not trampolined
+packages/c-backend/src/Geng/C/Low.geng	5489	Array.first	placeholder	size	yes	no	no	no	Set.count results == 1 implies fs non-empty, given Set.size (Set.fromArray a) <= Array.length a and Array.length (Array.map f a) == Array.length a; default P
+packages/c-backend/src/Geng/C/Low.geng	5516	Dict.get	default	real	no	no	no	yes	2 sites (5516, 5534): only group members are bounced; only sibling calls become bounces
