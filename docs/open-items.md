@@ -1517,13 +1517,15 @@ from a run.
       vendored__ — it is a copy nobody reads, and the first change that needs it
       is when you find out.*
 
-- [ ] **The C kernel has no primitive at the three new widths**, and that is
+- [x] **The C kernel has no primitive at the three new widths**, and that is
       correct until a spike program needs one (`m1b-int.md` §I13.7). §X5 makes
       the kernel budget "only names the linker reports as missing", so writing
       `geng_prim_i64_add` before a program calls it fails `spike.py` rather than
       passing it. The C is `int64_t` and `uint32_t` and is not interesting; the
       work is the spike program, which is one module under `harness/spike/` and
       an authored `expected`.
+      *Ticked 2026-10-20 with the evidence `m3-closeout.md` §CL4 gives (§CL31): `geng_prim.h` has `geng_prim_i64_add` and the
+      rest (§NA22, D505).*
 
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
@@ -3655,7 +3657,7 @@ from a run.
       waiting have one implementation and the second scope did not
       reimplement them.*
 
-- [ ] **A sequential `race` is not a race** — and P7 and §N9.2 both currently
+- [x] **A sequential `race` is not a race** — and P7 and §N9.2 both currently
       say M3 runs one. §N9.2: "M3's single-process interpreter runs them
       (sequentially, order unspecified)". For `concurrent` that is sound —
       running the children in some order still produces all of their results,
@@ -3675,6 +3677,8 @@ from a run.
       down. §N7.2's scheduler is the answer this register expects, and it is
       already an obligation — this is the first thing that makes it load-bearing
       rather than tidy.
+      *Ticked 2026-10-20 with the evidence `m3-closeout.md` §CL4 gives (§CL31): §NA7 built §E18's scheduler natively (D495)
+      and `geng-c` runs `task-race`.*
 
 - [ ] **A kill racing a settle in the same `concurrent`.** Killing a
       `Task.concurrent` that is already settling — finalizers spawned, answer
@@ -6375,7 +6379,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       is not taken (D557), and the item is closed as measured. A nursery
       prototype is first (D554), its objects saying their layouts in a header
       word (D555); the transient's survey comes after it (D556).*
-- [ ] **A nursery in front of Boehm** (`m3-memory.md` §MM9.1, D554, D555):
+- [x] **A nursery in front of Boehm** (`m3-memory.md` §MM9.1, D554, D555):
       a prototype, measured on §MM2's seven programs before anything is
       decided about keeping it. Four steps: a header word on every object,
       measured alone; the nursery behind `geng_alloc`, Boehm as the old
@@ -6398,6 +6402,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       on all seven programs: the self-compile 2.80 s → 0.79 (node 2.32),
       `geng fmt` 3.56 → 1.30 (node 4.19); `undo` 1.06 → 1.48. Whether to keep
       it is §MM12.1's question 1, open.*
+      *Kept 2026-10-02 as D563 (`m3-memory.md`); ticked 2026-10-20, found
+      still open in the document pass (`m3-closeout.md` §CL31).*
 - [x] **An `ANY` object and a young object that point at each other are never
       freed** (`m3-memory.md` §MM12): the `ANY` object pins the young one,
       whose chunk Boehm sees as a root. Precise layouts for the scheduler's
@@ -6751,7 +6757,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       push, and on node a `concat` that costs 3× a `Builder` push at 10
       elements. A primitive that copies once with the value at the end, on
       every target. Measure first.
-- [ ] **Scaling sweeps** (`m3-sweep.md`, planned 2026-10-06). §AR13's
+- [x] **Scaling sweeps** (`m3-sweep.md`, planned 2026-10-06). §AR13's
       defects went unseen because every input was realistic in size and the
       quadratic dimension was never large. The plan is `bench/sweep/`, which
       runs one program shape at sizes growing 4× on every target and flags
@@ -6776,6 +6782,8 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       *2026-10-15, D725 (`m3-scaling.md` §SG3): the noise is measured. A
       time ratio is too noisy for a gate at affordable sizes; §SG9.1 asks
       whether D595's gate counts instructions and bytes instead.*
+      *Ticked 2026-10-20 with the evidence `m3-closeout.md` §CL4 gives (§CL31): `harness/scaling.py`, D726–D731, is the
+      gate.*
 - [x] **Native: the nursery rescans large old objects whole** (§SW12.2 item
       1). A Boehm-allocated pointer array stays on the remembered list, and
       is rescanned in full at every minor, while a pinned element is young;
@@ -6963,7 +6971,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       at 4,096,000 against node's 0.042, the rest and the memory being the
       probe's input, copied natively and a rope on node (§CL18.2). simdjson
       is not taken up: no measured JSON row asks for it.*
-- [ ] **The embedding ABI** (§NA16 step 10, `m3-embed.md`). Surveyed
+- [x] **The embedding ABI** (§NA16 step 10, `m3-embed.md`). Surveyed
       2026-10-08 with prototypes in `bench/embed/`: a library built from a
       native program's C, loaded by C and Go hosts. Six of the decisions'
       premises have moved (§EM1), among them that the nursery scans the host's
@@ -7030,6 +7038,9 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `GENG_UNUSABLE`; the gate's `host fork` forks while 4 threads call. It
       also measured the cost of lent Strings (item below), and two things a
       Python binding must do.*
+      *Ticked 2026-10-20 with the evidence `m3-closeout.md` §CL4 gives (§CL31): built, §EM15–§EM21, with `embed.py`. Its
+      old-glibc line is in `docs/user/native.md`, and making a library for
+      an old glibc is M7's.*
 - [x] **A String lent to a host costs every minor collection until its
       release** (`m3-embed.md` §EM20). D635 pins each lent String and its
       bytes' chunk at every minor collection, so a host keeping many lent
@@ -7713,7 +7724,11 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       race in the rows' timing or in the runtime, not looked into. Seen
       once, and again, both rows, beside the gates of D788 (`m3-closeout.md`
       §CL29), where `harness/beam.py` alone held all 111 three runs of
-      three.
+      three. Seen a third time beside the gates of D790 (`m3-closeout.md`
+      §CL31.4) with two more of the same family: "sys during a sleep made
+      in place is answered, and the sleep still ends" and "sys during a
+      direct function's call is answered, and the ordinary start takes the
+      reply"; alone all 111 hold.
 - [ ] **A line past 65,535 columns does not parse** (`m3-sweep.md` §SW45.3,
       2026-10-16): `Parse.Primitives` keeps rows and columns as `Word16`, as
       stock does, so `type-depth` at 8,192, whose annotation is one line of
@@ -8464,9 +8479,12 @@ survey, every open item read for what bears on native.
       build on `if-chain` and `nesting` `lambda` still grows, located in the
       `inline` pass and in `Low`'s path names, and `if-chain` fails at
       16,000. Both registered under M3.*
-- [ ] **The documents** (§CL3.5): `warts.md` §4, §5.2 and §6 for native,
+- [x] **The documents** (§CL3.5): `warts.md` §4, §5.2 and §6 for native,
       `state-of-geng.md` with M3 built, `docs/user/native.md`, the two
       ordering sentences in `Task`; and §CL4's items ticked.
+      *Done 2026-10-20 (`m3-closeout.md` §CL31): the ordering sentences are
+      D790, in `Task` and `Console`, and the audit moved `accept/log-lines`
+      off an unspecified order.*
 
 ### M4 — refinement and dependent types, and the Haskell compiler's lifetime
 
@@ -8728,10 +8746,18 @@ platforms as they are by then.
         `geng_bytes` and its header, against V8's 16 to 20, so a program
         holding many short strings (a split, an array of words, a `Dict` of
         string keys) takes up to 1.4 times node's memory, and its strings'
-        promotion is most of `SplitCount`'s time (D779, `m3-closeout.md`
-        §CL18.2). Single ASCII characters are shared. A smaller layout is a
+        promotion is most of `SplitCount`'s time (`m3-closeout.md`
+        §CL18.2). Single ASCII characters are shared (D779). A smaller layout is a
         change through the runtime, its views and buffers and the embedding
         ABI, taken up when something needs it.
+      *Native's are written, 2026-10-20: `docs/user/native.md` gathers the
+      native entries above and §CL3.5's (a C compiler, Linux on x86-64, an
+      executable tied to the machine that built it, a library's old glibc,
+      the 1 GiB stack and `Bytes.Decode.guard`, the address space reserved
+      at start, Boehm, `String` indexes, the packages with no `c` row, the
+      file calls that hold the thread), with D708's shapes left to
+      `performance.md`. The item stays open for JavaScript's and the
+      BEAM's.*
 
 ### Standing constraint — keeping the JVM reachable (D173)
 

@@ -569,7 +569,12 @@ written. Abstract types are the exception and are covered by §2.5.
 Recursive and mutually recursive types are handled coinductively — assume the
 group derives `C`, check the components, and the assumption stands if nothing
 contradicts it. Termination follows from D9: type structure cannot grow
-unboundedly, so structural derivation cannot diverge.
+unboundedly, so structural derivation cannot diverge. *Not quite, 2026-10-10
+(`m3-sweep.md` D649): deriving terminates, but a nested type's derived
+instance, `Deeper (Nest (Array a))`, asks for itself at a larger type every
+level down, which is polymorphic recursion the type checker accepts. The
+specializer gives up where a binding grows (D649), and natively a kept
+witness is a parameter (D763).*
 
 **Built for `Eq` as of D139** (`m1b-classes.md` §G37). Two corrections the
 building made, and both belong in the table above:

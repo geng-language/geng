@@ -2,7 +2,9 @@ module Main exposing (main)
 
 {-| `Log` (D441): a line per level and a line with fields, the fields of a
 `withFields` on the lines of the tasks inside it and no others (D449), the
-threshold moved with `setLevel`. What reaches standard error is the case's `stderr-js`,
+threshold moved with `setLevel`. The two lines inside it are one child's, in
+sequence, since the order two concurrent children write in is not specified
+(`Task.concurrent`). What reaches standard error is the case's `stderr-js`,
 checked on JavaScript and natively (D517) with each line's time taken off; on
 the BEAM a line is `logger`'s (`corpus/interop/log`), and what every target
 must agree on is that no line is part of the program's output.
@@ -34,8 +36,11 @@ main =
             ]
         , Log.withFields [ Log.string "request" "r1", Log.int "attempt" 2 ]
             (Task.concurrent
-                [ Log.warning "inside a request"
-                , Log.logWith Log.Warning "a line's own field wins" [ Log.string "request" "mine" ]
+                [ Task.sequence
+                    [ Log.warning "inside a request"
+                    , Log.logWith Log.Warning "a line's own field wins" [ Log.string "request" "mine" ]
+                    ]
+                    |> Task.map (\_ -> {})
                 ]
                 |> Task.map (\_ -> {})
             )

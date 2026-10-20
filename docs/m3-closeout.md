@@ -1,7 +1,8 @@
 # M3 · The close-out: what native must fix before it is done (a survey)
 
 Status: **a survey, 2026-10-17. Nothing in the fork, `core` or the runtime is
-changed; questions for Gilbert in §CL7.** §SW41.7's order is finished
+changed; questions for Gilbert in §CL7.** *Answered in §CL8 and built in
+§CL9–§CL31; the close-out ended 2026-10-20 with the document pass (§CL31).* §SW41.7's order is finished
 (`m3-cost.md` §CO14) and every step of §NA16 is built, so M3 has no planned
 step left. M4 waits for M3 to be done (`open-items.md`, "M4"). This review
 asks what in the register must be fixed before native counts as done, and
@@ -226,6 +227,8 @@ first, and has no corpus case; one would need `os`, since node aborts with
   the BEAM (D373). An audit of the corpus's concurrent cases, and a sentence
   each. A specification loosened after a release breaks programs; before it,
   it costs a sentence.
+
+*All four done 2026-10-20 (§CL31, D790).*
 
 ## CL4 · Found done, still open
 
@@ -2189,3 +2192,105 @@ it is not looked into here. At 16,384 both builds die with signal 11 in
 6.8 s, node's 60,000 KB stack being more than the 8 MB the shell gives the
 main thread, the depth D786 moved `geng fmt` onto a worker for; the stock CLI
 has no worker.
+
+## CL31 · The document pass, and the two orderings, D790, 2026-10-20
+
+§CL3.5's last item and §CL6's tenth, which close M3.
+
+### CL31.1 · What was rewritten
+
+- **`state-of-geng.md`** is "Geng with M3 built", checked at `8cd4a7fe`, the
+  fork at `759dd4fd` and `core` at `f7528d9`: §1's diagram, the FFI with
+  `c` rows and what crosses them, the primitive table at 190 codes and no
+  kernel file, the platform table's native column, the native sections of §3
+  (with D649's nested type, which D9's premise did not cover), M3's pieces in
+  build order, the numbers, the tooling and its fourteen gates, and §5.2's
+  `os` program, which is now real: it was built natively and run, and gives
+  65, a missing file's error with exit 1, and the usage line.
+- **`warts.md`**: X1, X6, X7, X8, X16 and X18 say what native answered; §5.2
+  is a record, "built; what it cost", as §5.1 is for the BEAM; §6 has a third
+  pass of eleven rows.
+- **`docs/user/native.md`**, the native release notes, gathers the register
+  M7 item's native lines and this section's: a C compiler, Linux on x86-64,
+  the 1 GiB stack and what it does not catch, Boehm, `String` indexes, the
+  packages with no `c` row, the file calls that hold the thread, a library's
+  old glibc. Three things no document had said were measured for it:
+  - an executable from `devbox`'s clang names the Nix store's loader and
+    glibc 2.42 (`file`, `ldd`), and one built with `GENG_CC=/usr/bin/gcc`
+    (gcc 13) the system's, linking libc and libm alone;
+  - `hello` is 313 KB at `-O2`, 4.6 MB resident, and `geng make` took 4.4 s;
+  - its reservations, the 1 GiB stack and the nursery's 512 MiB, keep it from
+    starting under `ulimit -v` below about 1.6 GB: 1,575,000 KB fails with
+    `could not start the program's thread`, 1,600,000 runs, and 500,000
+    fails earlier with `the nursery: no reservation`.
+- Stale lines found on the way and fixed: `Task.parallel`'s doc comment
+  named only JavaScript and the BEAM; `m3-native.md` §NA6 still said
+  `fwrite`; the register's M7 item cited D779 for a `String`'s 48 bytes; and
+  `classes.md` §2.1 and `DESIGN.md`'s D9 row said derivation's types cannot
+  grow, which D649 found false for a nested type.
+
+### CL31.2 · The two orderings: D790
+
+An audit of every corpus case that uses `Task.concurrent`, `parallel`,
+`race`, `map2` and its family or `Process.spawn`, 25 of them. All three
+backends answer the same way: results by the position of their task, the
+first failure to happen as the answer, children started in order and stepped
+first in first out, and a `Console` write arriving whole (one `write(2)` loop
+natively, one `stream.write` on node, one `io:put_chars` on the BEAM).
+Natively `task_parallel` is `geng_task_concurrent` on the one program thread.
+No case pins an order across `parallel`'s processes.
+
+**D790 · What `core` promises about order is written where a programmer reads
+it.** `Task.concurrent`: results in the order the tasks were given, whatever
+order they finish in; the first failure to happen is the answer; the order the
+tasks run in, and so of their effects, is not specified, and a task that needs
+another's effect first waits for it. `map2` and `race` say the same of their
+tasks. `Task.parallel`: tasks in different processes are ordered only by what
+they wait for, and between two that wait for nothing of each other's `core`
+orders no effect, not two writes, two readings of the clock or the ends of two
+sleeps. `Console.write`: concurrent writes reach the output in an order not
+specified, each whole. Promising whole writes is the one new guarantee; a
+multi-threaded native runtime would pay a lock per descriptor for it. P7 is
+amended to point at the doc comments, P9's `task-concurrent-order` is marked
+never written, and §E18.3's "pins the order answers arrive in" says what
+`task-combinators` pins: placement by position.
+
+What the audit found against it:
+
+- **`accept/log-lines`** held, in its `stderr-js`, the order two concurrent
+  children's `Log` lines arrive in, on JavaScript and natively. That is the
+  interleaving P7 and §N7.3 say no case may assert. Its two lines are now one
+  child's, in sequence inside the `concurrent`, which still holds what D449
+  asks: a concurrent child's lines carry the `withFields` around it. The
+  expected output is unchanged.
+- **`task-map2-settled`** (the first runs until it waits before the second's
+  failure is acted on) and **`source-race-give-back`**'s third row (a sibling
+  that fails at once beats a read answered from the queue) hold §E18.3's
+  rules, which every backend keeps and no program is promised. Their comments
+  say so now. So does the `sleep 0` fence six cases use: a zero timer fires
+  after every queued process has run until it waits, which is §E18's on all
+  three schedulers and not in any doc comment, deliberately.
+
+### CL31.3 · §CL4's items ticked
+
+In the register, with §CL4's evidence: the C kernel's three widths, the
+sequential `race`, the scaling sweeps and the embedding ABI. The nursery in
+front of Boehm was also still open, kept as D563 since 2026-10-02, and is
+ticked. `when Array.get k items is Just (Just v)` was ticked with §CL10.
+
+M3 has nothing left in its close-out. What stays registered is §CL5's list and
+the items §CL9–§CL30 registered, and the native ones a user meets are in
+`docs/user/native.md`. M4's survey is next (`open-items.md` "M4").
+
+### CL31.4 · Gates
+
+12 of 13 in 4,153 s. `core-golden` holds the three re-recorded `log-lines`
+goldens and nothing else moved, and `wire`'s reports count the case's new
+`Task.sequence`, a node or a few more of each kind; `run` holds 3,456 case-runs, 2,955 pass, 446
+skip and 55 diverge, as before. `beam` failed on four of `geng_rt_rules`' 111
+rows: the two registered as failing under load (§CL29), and two `sys` rows
+beside the first of them, a `sys` call during a sleep made in place and during
+a direct function's call, each answered while its task is waiting. Alone
+`harness/beam.py` holds all 111 rows in 419 s. The register's item now names
+all four. `core`'s doc comments and one corpus case's body are not what moves
+the runtime.

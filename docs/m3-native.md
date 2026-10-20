@@ -333,7 +333,7 @@ runtime has to supply:**
 
 | extern | C |
 |---|---|
-| `Console.write`, `Console.writeErr` | `write(2)` in a loop until every byte is written *(built as `fwrite` to stdio's buffer instead; §NA26)* |
+| `Console.write`, `Console.writeErr` | `write(2)` in a loop until every byte is written *(built as `fwrite` to stdio's buffer instead, §NA26, and `write(2)` again since D532, `m3-os.md` §OS15)* |
 | `Time.now` | `clock_gettime(CLOCK_REALTIME)`, milliseconds as `Int64` |
 | `Time.here` | `localtime_r`'s `tm_gmtoff` |
 | `Time.getZoneName` | `TZ`, then `/etc/localtime`'s link, then `/etc/timezone`, then the offset — `geng_core_time.erl`'s order |

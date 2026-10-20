@@ -327,6 +327,14 @@ and is not.
 > `core`'s, held in the scheduler's heap; and a stalled `main` exits 1. What
 > stands: one thread, Linux only, `os` I/O blocking where nothing else could
 > be waiting, and `concurrent`'s order unspecified. Original text follows.
+>
+> **Amended again 2026-10-20 by D790 (`m3-closeout.md` §CL31).** The
+> interleaving of effects no longer differs between JavaScript, the BEAM and
+> native: all three run §E18's scheduler. What `core` promises about order is
+> in `Task`'s and `Console`'s doc comments: results in the order the tasks
+> were given, the first failure to happen, and each `Console` write whole;
+> and no order between the effects of tasks that do not wait for each other,
+> in one scheduler or across `Task.parallel`'s processes (§N7.3, §N7.6).
 
 Single-threaded, blocking, Linux only. What it supports at M3:
 
@@ -409,7 +417,9 @@ capability may be referenced only from the application or from its own package.
   compares per platform rule, not structurally (P6).
 - `corpus/accept/task-concurrent-order` — `Task.concurrent` produces the same
   *results* on all four backends; the harness asserts results, never effect
-  interleaving (P7).
+  interleaving (P7). *Never written under that name: `task-combinators` holds
+  the results' order on every target, and D790 audited the corpus's concurrent
+  cases against P7 (`m3-closeout.md` §CL31).*
 - `corpus/accept/console-write` — the one effect every runtime has, on all four.
 - The `geng/regex` package needs a portable engine written in Geng. Not M0
   work, but `String.Regex` leaves `core` at M1b regardless, so anything

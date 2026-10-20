@@ -111,20 +111,27 @@ main =
               Task.concurrent
               array
                 app
-                  Log.warning
-                  "inside a request"
-                app
-                  Log.logWith
-                  Log.Warning#4
-                  "a line's own field wins"
-                  array
-                    Log.Field#0
-                      record
-                        .key =
-                          "request"
-                        .value =
-                          Log.Text#0
-                            "mine"
+                  Task.map
+                  \$0 ->
+                    record
+                  app
+                    Task.sequence
+                    array
+                      app
+                        Log.warning
+                        "inside a request"
+                      app
+                        Log.logWith
+                        Log.Warning#4
+                        "a line's own field wins"
+                        array
+                          Log.Field#0
+                            record
+                              .key =
+                                "request"
+                              .value =
+                                Log.Text#0
+                                  "mine"
         app
           Log.warning
           "outside it"

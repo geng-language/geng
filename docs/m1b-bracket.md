@@ -676,8 +676,9 @@ What follows, and what a backend must keep:
 - **No process steps inside another's step.** A process woken synchronously,
   by a wait answered inside a BINDING's start function, is stepped in a later
   batch and not recursively.
-- **FIFO within a batch, batches in order.** `task-combinators` pins the order
-  answers arrive in. P7 leaves the interleaving of `concurrent`'s children
+- **FIFO within a batch, batches in order.** `task-combinators` pins that
+  answers are placed by the position of their task, not by the order they
+  arrive in. P7 leaves the interleaving of `concurrent`'s children
   unspecified, and this rule is what JavaScript does, not a promise to a
   program.
 - **One drain at a time.** On JavaScript that is a flag, since there is one

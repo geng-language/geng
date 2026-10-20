@@ -82,17 +82,26 @@ main =
               Task.concurrent
               array
                 app
-                  Log.warning
-                  "inside a request"
-                app
-                  Log.logWith
-                  Log.Warning#4
-                  "a line's own field wins"
-                  array
-                    app
-                      Log.string
-                      "request"
-                      "mine"
+                  Basics.apR
+                  app
+                    Task.sequence
+                    array
+                      app
+                        Log.warning
+                        "inside a request"
+                      app
+                        Log.logWith
+                        Log.Warning#4
+                        "a line's own field wins"
+                        array
+                          app
+                            Log.string
+                            "request"
+                            "mine"
+                  app
+                    Task.map
+                    \$0 ->
+                      record
             app
               Task.map
               \$0 ->

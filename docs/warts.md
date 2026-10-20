@@ -7,9 +7,9 @@ and what is not right yet:
 - **§1–§3:** where Geng on JavaScript is slower, larger or worse-behaved than
   Gren was.
 - **§4–§5:** what the next backends inherit from the way M1b was built. The
-  BEAM is no longer one of them: M2 built it, so §5.1 is a record of what was
-  inherited and what it turned out to cost, and native C at M3, WasmGC at M5
-  and the JVM at M6 are what is left.
+  BEAM and native C are no longer among them: M2 and M3 built them, so §5.1
+  and §5.2 are records of what was inherited and what it turned out to cost,
+  and WasmGC at M5 and the JVM at M6 are what is left.
 - **§6:** where the documents describe something other than the tree.
 - **§9:** a ledger, per platform, of the number operations that cost
   considerably more than the host's (opened 2026-09-21).
@@ -25,6 +25,11 @@ interop half built (`c99c794`). Every count in §4 and §5 was re-measured, and
 what the BEAM answered is written where the question was asked. An entry whose
 italics say "built" or "closed" is kept rather than deleted, because what was
 inherited is the thing a later backend will inherit too.*
+
+*And on 2026-10-20, with M3's native backend built (`m3-closeout.md` §CL31):
+§4's X1, X6–X8, X16 and X18 say what native answered, §5.2 is rewritten as
+§5.1 was, and §6 has a third pass. What a user of the native target must know
+is `docs/user/native.md`.*
 
 **§7 is the decision** taken over the whole document on 2026-09-17: what is
 fixed before M2 (D332), what is deliberately left, and the rule on what has to
@@ -467,13 +472,22 @@ second backend will meet first.
   TARGET`. `node`, `crypto`, `stream` and `url` are still `js` only, and a
   BEAM program that imports one is refused — which is right, since their
   implementations are the host's.*
+  *Re-counted 2026-10-20, with M3 built: `core` has 11 `@extern`s, each with a
+  `js`, an `erlang` and a `c` row, and 9 `@externPure`s, 5 of them with a `c`
+  row; `os` has 34 `c` rows and no other, `log` 3 in each language, and
+  `gren-lang/test` one. A `c` row's C is the package's `src/Ext/*.c`
+  (`m3-native.md` §NA31). `node`, `crypto` and `stream` are still `js` only,
+  and a native program that imports one is refused at D320's gate; `url`'s two
+  have Geng bodies since §CL10, so it builds natively.*
 - **The two pure ones have Geng bodies, which is weaker than it sounds**
   (D222).
   - `Json.Value.parseWith`'s body sends every other backend to the Geng parser,
     which is 1.7–2.9× the fast path.
   - `Bytes.Decode.guard`'s body just runs the decoder, so off JavaScript a deep
     decode crashes where JS answers `Err "the stack was exhausted"`. No corpus
-    case holds that promise at depth.
+    case holds that promise at depth. *Still so natively, where the crash is
+    D489's stack message after 1 GiB of stack: a note in
+    `docs/user/native.md`.*
 
 **X2 · What a new backend owes `core`, in total.**
 - **The primitive table.** 162 typed primitives: numeric and conversion 109,
@@ -578,7 +592,9 @@ of what is JavaScript's own.
 - **Record update.** `_Record_update` is emitted in every program (D288). It
   used to reach `_Utils_update` only through an accidental import chain. Native
   needs a struct copy-and-overwrite, which the C spike never had: `Low` crashes
-  on `EUpdate`.
+  on `EUpdate`. *Built at M3: `Geng.C.Low` lowers `EUpdate` to `XUpdate`, a
+  copy of the struct at its layout with the named fields overwritten, and no
+  helper is emitted (`m3-native.md` §NA21).*
 - **The dead rows.** `Generate.CoreJS.Expression` still writes `_Utils_cmp` and
   `_Utils_ap` rows with no link edge. `_Utils_ap` is no longer defined, so
   reaching that row would crash. *Deleted 2026-09-18, along with the `lt`, `gt`,
@@ -607,6 +623,17 @@ on F2's "no marshalling" of a record, which D192 found false for JS
 records. Whether an Erlang record crosses as a map or through builders is the
 first FFI question M2 meets.
 
+*Native answered it the BEAM's way, by shape rather than identity, and
+checked less (`m3-native.md` §NA31, `ffi.md` F3). A value crosses a `c` row
+as its shape's C type, a type variable as a slot tagged with its shape (D515),
+a Geng value the row holds as a `Handle` opened at its shape (D516), and a
+function as itself with an adapter for the shapes its use calls it at (D757).
+A task row takes its arguments and a wait, answers through `geng_succeed` or
+`geng_fail` and returns a cancel function, which is D193 in C. Below the
+shape nothing is checked: a record where a `String` is declared is trusted
+(D773), a note in `docs/user/native.md`. Discovery is `src/Ext/*.c`, as for
+the other two.*
+
 **X8 · Stack depth is JavaScript's wherever a guard exists** (§3). The protobuf
 depth item in `open-items.md` asks for a decision before M4's compiler reads Core
 through Geng: "a runtime that does not recurse per message, or a fixed depth
@@ -614,7 +641,10 @@ limit". The derived-`==` regression in §3 belongs to the same decision. *D331 a
 it with a floor per shape; D334 set the first one, 100,000 for a derived
 comparison through the type's own constructor (`classes.md` §2.3).* The
 `json-deep` (100,000 levels) and `array-eq-large` cases pass only because of
-the tail-call pass (D216, D241).
+the tail-call pass (D216, D241). *Natively the stack is D489's: a thread with
+a 1 GiB stack and a guard, whose exhaustion is a crash with a message and
+exit 1, and `accept/recursion-ten-million` is its floor (`m3-closeout.md`
+§CL10).*
 
 **X9 · Performance debts written into `core`'s Geng, which every backend
 inherits.** These are not JavaScript costs. They are Geng code that is slow on
@@ -706,6 +736,14 @@ does nothing.
 - *Cases written for the second backend do exist now: `corpus/interop/`, 20 of
   them, each an Erlang driver calling into a Geng build, which is the shape
   the list above was asking for.*
+- *And for the third, 2026-10-20: `geng-c` and `geng-c-gc` (the second under
+  `GENG_GC_STRESS`) run the whole corpus, 256 of 288 cases passing, 31 skipped
+  for `stream`, `crypto`, `node` or a `js` extern, and one recorded
+  divergence, `let-generalized-log`. `harness/native.py` holds the kernel's
+  primitives to JavaScript's, and `harness/embed.py` builds every pure accept
+  case as a library and calls it from C and Go. The five named cases above
+  were never written under those names; what they asked for is held by
+  `prim-coverage`, `array-transient`, `ffi-roundtrip` and `task-combinators`.*
 
 **X17 · The ported test suites run on node only.** `gren-lang/test`'s
 `runThunk` is a `js`-only `@externPure` with no Geng body, so the test framework
@@ -738,6 +776,12 @@ same counts.*
   OTP applications, which reach `erlc`, D413's check and `geng run`. Nothing
   fetches them — `rebar3` does that beside `geng make` in the grid port — so
   what is designed is the code path, not the dependency.*
+- *Native, 2026-10-20: an application builds for `runtime = "os"` with
+  `target = "native"` (D500), and a library for `runtime = "host"` (D619).
+  An executable links the C library of the machine that built it, the Nix
+  store's under `devbox`, and a library for others needs an old glibc
+  (`m3-embed.md` §EM9); both are notes in `docs/user/native.md`, and making
+  one for another machine is M7's.*
 
 ## 5 · Platform by platform
 
@@ -820,7 +864,14 @@ question is the one M3, M5 and M6 will be asked in their turn.
   and `Inbound` and `Outbound` carry the conversion where a row's declared type
   cannot. D200's "a type variable is believed" now holds on JavaScript only.*
 
-### 5.2 · Native C (M3)
+### 5.2 · Native C (M3) — **built; this is the record of what it cost**
+
+M3 built the backend (`m3-native.md`), its platform package (`m3-os.md`) and
+its embedding (`m3-embed.md`), measured it against node across a sweep
+(`m3-sweep.md`, `m3-scaling.md`), and closed out what had to be fixed before
+it counted as done (`m3-closeout.md`). Each item is kept with what the answer
+turned out to be, as §5.1's are. What a user meets is
+`docs/user/native.md`.
 
 - **N1 · The specializer does not copy plain polymorphic functions.**
   - **What.** It copies only witness-carrying definitions (D126).
@@ -828,9 +879,21 @@ question is the one M3, M5 and M6 will be asked in their turn.
     grammar and the wire format but produced by nothing.
   - **Why native needs it.** Native requires monomorphization (R2).
   - **What has been checked.** The C spike checked monomorphic programs only.
+  - *Built 2026-09-27 as `Core.Pass.Mono` (D491–D493, D498, §NA19), without
+    the two nodes, since every Core node carries its type. It copies per
+    **shape**, not per type (D492), so `Array.map` at two record types is one
+    copy, and the front end comes out 1.06× its code. And the premise R2
+    rested on moved: D649 (`m3-sweep.md`) found that a derived instance of a
+    nested type, `Deeper (Nest (Array a))`, is polymorphic recursion the type
+    checker accepts, so not every program has finitely many instantiations.
+    Natively a kept witness is now a parameter (D763, §CL12), the one
+    dictionary path native has.*
 - **N2 · `Low` cannot run without the specialize pass.** It marks the witness
   and type-application nodes absent, while R1 says witness passing is the
   semantics every backend must be able to emit (`m1a-c-spike.md` §X7).
+  *Answered by D763: `Low` lowers `EWitLam` and `EWitApp` as one C function
+  taking its witnesses first. `specialize` and `mono` still run first on every
+  native build, and no `geng-c` target runs without them.*
 - **N3 · The C spike is not a backend.**
   - **What it lacks.** It has no harness target, no scheduler, no `Task`, no
     `main`, no `String`, `Array`, `Dict` or `Bytes`.
@@ -840,16 +903,39 @@ question is the one M3, M5 and M6 will be asked in their turn.
   - **What it had to do by hand.** It needed the kernel names in X3, and
     constructor tags emitted into a header, since a hard-coded `True = 1`
     silently inverted comparisons.
+  - *Answered: `packages/c-backend` (D491, D501–D504, §NA21), written in Geng
+    and reading the passed stage over the wire as the BEAM's does, 9,357
+    lines, with a runtime of 5,004 lines of C. The spike and its kernel are
+    deleted (D504). `geng-c` runs 256 of the corpus's 288 cases, the rest
+    skipped for a package with no `c` row, and one recorded divergence.*
 - **N4 · Tail calls.** Mutual tail calls need D14's trampoline, proven only at
   10⁷ depth. Self tail calls depend on the tail-call pass (X8). *A local group
   of mutual tail calls reaches C as one function since D479, a loop that never
   touches the trampoline; top-level groups and calls to a function value in
-  tail position still do (`pre-m3-tail.md` §MT4).*
+  tail position still do (`pre-m3-tail.md` §MT4).* *Built: `Low` trampolines
+  a top-level group whose members are functions with one result shape, and
+  `mutual-recursion` runs ten million deep on it. A group whose members
+  answer different shapes is not trampolined.*
 - **N5 · D19's guard page and handler for stack exhaustion are not built.** The
   spike segfaults on deep non-tail recursion, which on JS is a `RangeError`.
+  *Built as D489: the program runs on a thread with a 1 GiB stack and a
+  guard, and running out is a crash with a message and exit 1, held at ten
+  million frames. Two things it does not reach are release notes: clang
+  makes a runaway `1 + f (n + 1)` a loop that never ends (§CL13), and
+  `Bytes.Decode.guard` does not catch it (X1).*
 - **N6 · Boehm's costs are accepted** (D5): no moving, possible false retention,
   stop-the-world pauses, no growable stacks, and a handle table because it
-  cannot see foreign pointers (`state-of-geng.md` §3).
+  cannot see foreign pointers (`state-of-geng.md` §3). *What they cost,
+  measured: Boehm alone made the backend compiling itself 1.6× node's time,
+  75–80% of it collecting (§NA32). Tuned (D488, D520–D523) and with a
+  copying nursery of Geng's own in front of it (D561–D566, `m3-memory.md`),
+  native is ahead of node on all seven memory programs, the self-compile
+  0.79 s against 2.32. The nursery pins what a stack word points at, and
+  that is where what is left lives: a stale word keeps what it reaches
+  (`m3-remset.md` §RS13), a minor collection walks a deep pinned stack
+  (D737), and a large array copy costs more than node's (option H), all
+  registered. Growable stacks were not needed, with one thread. The handle
+  table is built, for the embedding (D628).*
 - **N7 · Registered M3 constraints, all unbuilt.**
   - The D18 interpreter must be a one-process scheduler, not an evaluator.
   - The transient must carry its owning thread; the JS helper has no check.
@@ -857,18 +943,39 @@ question is the one M3, M5 and M6 will be asked in their turn.
   - **A sequential `race` is not a race.** Run in order it always answers its
     first element, and a timeout never fires; only a real scheduler (§N7.2)
     fixes it.
+  - *All four answered. The runtime is §E18's scheduler on one thread, waiting
+    in `ppoll` on its descriptors and its earliest timer (D495, D527, §NA7);
+    `race` is a race, and `geng-c` runs `task-race`. The transient carries
+    its owner (`runtime/geng.h`). `concurrent`'s order is unspecified and now
+    says so in `Task` (D790).*
 - **N8 · `os` and the embedding ABI are design only.**
   - **`os`.** P5's file API, Linux first.
   - **Embedding.** A handle table, D20's global lock, D21's status returns, and
     `.so` exports that are monomorphic and task-free (D7, D15). A Go host under
     `GOGC=1` "should be proved early".
+  - *Both built. `os` is `packages/os`, `Os.Path`, `Env`, `File`, `Directory`,
+    `Process` and `Error`, with an `…AsBytes` form for every operating-system
+    string (`m3-os.md`, D526–D536, D546–D548). A `runtime = "host"` build is a
+    library and a header (`m3-embed.md`, D615–D636, D639), each call on the
+    library's own stack on the caller's thread; `embed.py` calls every pure
+    accept case from C and from Go under `GOGC=1`.*
 - **N9 · Row-polymorphic recursion.** *Checked 2026-09-17 (D337): the
   typechecker rejects it, on stock and the fork alike.* Nobody had checked that the typechecker
   rejects it: "if it does not, monomorphization diverges" (R3). The reject case
-  does not exist.
+  does not exist. *The other door was open: N1's nested type.*
 - **N10 · A UTF-8 `String` pays for codepoint indexes.** Every index at the
   public API is an O(n) conversion on non-ASCII text, and `str_length` is O(n)
-  on both encodings (D206).
+  on both encodings (D206). *Half answered by D778 (§CL18): a string keeps its
+  count once counted, so an ASCII string's indexes are O(1) and five ASCII
+  index loops went from 11–75 s to 0.012–0.025 s, ahead of node. On other
+  text an index still counts from the start, and an index loop is quadratic
+  on node too.*
+
+What M3 found that nobody had asked, for the next backend: the C compiler is
+a dependency with limits of its own, a parser that crashes on a deep
+expression and a pass quadratic in a long `if` chain, which the backend now
+cuts round (D783, D784); and the record of where a native program is slower
+than node is a list of explained costs (D758, §CL18), not a bar.
 
 ### 5.3 · WasmGC (M5)
 
@@ -960,6 +1067,23 @@ would have taken four wrong numbers with them:*
 
 *And one thing outside this document: `open-items.md`'s "Four kernel names
 that no step owns" was still open with every name in it gone, and is closed.*
+
+*2026-10-20, a third pass, with M3 built (`m3-closeout.md` §CL31). Read
+against the tree and the native backend:*
+
+| document says | the tree has | where |
+|---|---|---|
+| `state-of-geng.md`: "Geng with M2's BEAM backend built", M3 "under way… §NA16's first step built" | M3 built and closed out, D488–D790 | *rewritten 2026-10-20* |
+| this document's §5.2: native's plan from before M3 | every N item answered or measured | *rewritten as a record, §5.2* |
+| `state-of-geng.md` §3, `classes.md` §2.1, `DESIGN.md`'s D9 row: Gren has no polymorphic recursion, so the set of types a program uses is finite | a nested type's derived instance is polymorphic recursion the type checker accepts (D649); natively its witness is a parameter (D763) | *amended in all three* |
+| `portable-core.md` P7: "Interleaving of effects differs from JS and BEAM" | all three run §E18's scheduler; what `core` promises about order was in no doc comment | *amended, D790; the sentences are in `Task` and `Console`* |
+| P9: `accept/task-concurrent-order` | never written; `task-combinators` holds the results' order | *amended* |
+| `m1b-bracket.md` §E18.3: `task-combinators` "pins the order answers arrive in" | it pins that answers go by position, whatever order they arrive in | *fixed* |
+| `accept/log-lines`: two concurrent children's lines in a set order | an order P7 leaves unspecified | *one child writes both, in sequence (D790)* |
+| `Task.parallel`'s doc comment: JavaScript and the BEAM | natively `parallel` is `concurrent` (`geng_prim.h`) | *fixed in `core`* |
+| `m3-native.md` §NA6: `Console` "built as `fwrite`" | `write(2)` since D532 | *fixed* |
+| `open-items.md`: "A nursery in front of Boehm", "The embedding ABI", "Scaling sweeps", "A sequential `race`", "The C kernel has no primitive at the three new widths" open | all built (D563, §EM15–§EM21, D726–D731, D495, D505) | *ticked* |
+| `open-items.md` M7: a `String`'s 48 bytes cited as D779 | D779 is the shared one-character strings; the 48 bytes are §CL18.2's, with no decision | *fixed* |
 
 ---
 
