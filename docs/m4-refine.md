@@ -8,8 +8,9 @@ second item, `Int`'s 32 bits, measured with two solvers on the census's cases,
 and Gilbert's answers are D799–D801. §RF9 is the third, the solver, with a
 prototype decision procedure written in Geng (D802–D804). §RF10 is the
 fourth, loops, measured by inferring invariants over the lowered Core
-(D805, D806). §RF11 is the fifth, refinements in a published interface.
-§RF6's items 6 and 7 are not started.** D797 kept the Haskell
+(D805, D806). §RF11 is the fifth, refinements in a published interface
+(D807–D810). §RF12 is the sixth, the errors, with counterexamples from the
+Geng procedure. §RF6's item 7, the syntax, is not started.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -244,8 +245,8 @@ survey takes them:
 7. **The syntax**, once the above say what it must express: named arguments,
    refined aliases or not, refined record fields or not (§RF3's list).
 
-Item 1 is §RF7, item 2 §RF8, item 3 §RF9, item 4 §RF10 and item 5 §RF11.
-The others are not started. No unchecked form for programs is
+Item 1 is §RF7, item 2 §RF8, item 3 §RF9, item 4 §RF10, item 5 §RF11 and
+item 6 §RF12. Item 7 is not started. No unchecked form for programs is
 open to the survey: the register rules it out.
 
 ## RF7 · The census
@@ -940,3 +941,152 @@ already, so only values whose types are equal need comparing.
 - **D810 · The refinement half of the semver check runs in the Geng CLI over
   both versions' Core**, raising the Haskell diff's magnitude, and the
   documentation prints a refinement as written.
+
+## RF12 · The errors
+
+**The register's bar is an error that names the call and the fact, with the
+facts the checker had there. Everything such an error needs is at hand: the
+call's span and each fact's origin are in Core (§RF1), and the Geng
+procedure, given models, supplies the values that break the fact. It now
+returns one for every satisfiable condition, and Z3 confirms all 1,513
+returned over two seeds of the random comparison; each value is the one
+nearest 0 its bounds allow, so a message says `level = -1` and not the
+bottom of `Int`. Four drafts on the census's own sites follow.**
+
+### RF12.1 · What an error is made of
+
+| part | where it comes from |
+|---|---|
+| what is required, as written | the callee's refinement, carried in Core with its source text |
+| the call, with its line and a caret under the expression | the `app`'s span, or for an obligation the `+`'s (§RF2) |
+| what is known there, each with its origin | each path test's span ("from the test on line 393"), an argument refinement ("from the refinement on `offset`"), an inferred invariant ("inferred for the loop `compareBinopLevels`", D805) |
+| values that break it | the procedure's model (§RF12.2), its variables named back as the program wrote them: `len(data)` as `Bytes.length data` |
+| what to write instead | only when a rewrite from a fixed list applies: a sum tested against a length as a difference, `(lo + hi) // 2` as `lo + (hi - lo) // 2` |
+
+### RF12.2 · Counterexamples from the Geng procedure
+
+The prototype (`bench/refine/lia`) now builds a model as it answers: an
+equality's substituted variable takes its definition's value, a variable
+eliminated by Fourier–Motzkin's exact case, the dark shadow or as bounded on
+one side takes a value between its bounds, and a splinter's equality is part
+of the problem it solves. `lia FILE 1 --model` prints `sat ((x 3) (y -1))`.
+
+- **Right**: `fuzz.py` puts every model back into its problem and asks Z3.
+  Seed 3: 749 models, all satisfy their problem; seed 4: 764, all satisfy.
+  Answers are as before: no disagreement on any decided problem.
+- **Readable**: between a variable's bounds the value nearest 0 is taken.
+  `compareBinopLevels`' condition gave `level = -2147483648` before that and
+  `level = -1` after.
+- **The census's cases** (§RF8's M1 conditions): `at + 4` wraps with `at =
+  2147483644`; `Bytes.Decode.bytes` breaks with `offset = 1`, `n =
+  2147483647` and a one-byte input, its crash's reproduction exactly
+  (§RF7.4); `lo + hi` wraps with `lo = 2`, `hi = 2147483646`; the fuzz
+  weights with `w1 = 2147483647`, `w2 = 1`.
+
+### RF12.3 · Four drafts
+
+As the errors would read if these sites called refined reads; `getAt`'s
+signature is for illustration, its syntax being §RF6's item 7.
+
+The cursor's sum, `Protobuf/Wire.geng:264`:
+
+```
+-- ARITHMETIC MAY WRAP ------------------------------- src/Protobuf/Wire.geng
+
+The test on line 264 decides whether `word64` may read eight bytes at `at`:
+
+264|             if at + 8 > Bytes.length data then
+                    ^^^^^^
+and I cannot show that `at + 8` stays inside `Int`. What I know here:
+
+    0 <= at                    from the refinement on `at`
+    at <= Bytes.length data    from the refinement on `at`
+
+With `Bytes.length data = 2147483640` and `at = 2147483640`, `at + 8` wraps
+to -2147483648, the test is False, and `word64` reads past the end.
+
+`at > Bytes.length data - 8` tests the same thing and cannot wrap.
+```
+
+The decoder's crash, `Bytes/Decode.geng:396`:
+
+```
+-- ARITHMETIC MAY WRAP -------------------------------- src/Bytes/Decode.geng
+
+The test on line 396 decides whether `primSlice` may take `n` bytes from
+`offset`:
+
+396|       else if lt (primLength bites) (add offset n) then
+                                         ^^^^^^^^^^^^^^
+and I cannot show that `add offset n` stays inside `Int`. What I know here:
+
+    0 <= n                       from the test on line 393
+    0 <= offset                  from the refinement on `offset`
+    offset <= primLength bites   from the refinement on `offset`
+
+With `primLength bites = 1`, `offset = 1` and `n = 2147483647`, `add offset
+n` wraps to -2147483648, the test is False, and `primSlice` is asked for the
+bytes from 1 to -2147483648.
+
+`lt (subtract (primLength bites) offset) n` tests the same thing and cannot
+wrap.
+```
+
+The formatter's loop, `Compiler/Ast/Compare.geng:752`:
+
+```
+-- CANNOT SHOW A REFINEMENT ----------------- src/Compiler/Ast/Compare.geng
+
+`getAt` reads inside the array it is given:
+
+    getAt : (i : Int) -> (a : Array x where 0 <= i && i < Array.length a) -> x
+
+and here I cannot show `0 <= level`:
+
+752|     when { fst = Array.getAt level levelsA, snd = Array.getAt level levelsB } is
+                                  ^^^^^
+What I know here:
+
+    level < Array.length levelsA   inferred for the loop `compareBinopLevels`
+    level < Array.length levelsB   inferred for the loop `compareBinopLevels`
+
+and nothing about `level` from below: the loop calls itself with `level - 1`,
+and with `Array.length levelsA = 0` and `level = -1` it reads before the
+start.
+```
+
+A condition the procedure gives up on:
+
+```
+-- CANNOT DECIDE A REFINEMENT --------------------------------- src/Main.geng
+
+`getAt` reads inside the array it is given, and here I could not decide
+whether `i < Array.length rows` holds:
+
+41|         Array.getAt i rows
+                        ^
+The facts here need more cases than I try for one call. A test of `i`
+against `Array.length rows` just before the call, or a function of its own
+with the fact as a refinement, makes it one I can decide.
+```
+
+### RF12.4 · What is not measured
+
+- **Whether people read them as meant.** The drafts are the census's own
+  sites; the native application (D797) is where the first real ones will be
+  read.
+- **How many facts a real site has.** These have two or three; a site deep in
+  a loop with many tests may have a dozen, and the message may need to show
+  only those the counterexample breaks, which the model says.
+
+### RF12.5 · Questions for Gilbert
+
+1. **The five parts of §RF12.1**, and the counterexample nearest 0? Leaning:
+   yes.
+2. **Core carries each refinement's source text**, for errors and for the
+   documentation (D810), rather than the checker printing Core back into
+   Geng? Leaning: yes; printing Core loses the author's spelling, `at <=
+   length b - 4` against `at + 4 <= length b` (D809).
+3. **A rewrite is suggested only from a fixed list**, each one an
+   equivalence the checker can prove (the difference for the sum, the safe
+   midpoint), and otherwise none? Leaning: yes.

@@ -8729,6 +8729,9 @@ every milestone piece starts (a survey that is meant to find things):
       (arguments, literals and `core`'s measures only), D809 (exact
       arithmetic in a refinement), D810 (the comparison in the CLI over Core;
       documentation prints refinements).*
+      *Errors, 2026-10-20 (`m4-refine.md` §RF12): the Geng procedure gives
+      counterexamples, all 1,513 checked by Z3 sound, nearest 0; four drafts
+      on census sites; three questions for Gilbert (§RF12.5).*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

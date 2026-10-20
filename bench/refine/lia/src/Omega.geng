@@ -1,6 +1,7 @@
 module Omega exposing
     ( Answer(..)
     , Lin
+    , Model
     , addLin
     , constant
     , negateLin
@@ -39,10 +40,85 @@ type alias Lin =
     }
 
 
+{-| A solution: a value for each variable the problem constrains. A variable
+it does not name may be anything, and 0 is as good as any. -}
+type alias Model =
+    Dict String BigInt
+
+
 type Answer
-    = Sat
+    = Sat Model
     | Unsat
     | Unknown
+
+
+{-| `answer` with the model of a `Sat` changed by `f`: how each step that
+removed a variable gives it back a value. -}
+mapModel : (Model -> Model) -> Answer -> Answer
+mapModel f answer =
+    when answer is
+        Sat m ->
+            Sat (f m)
+
+        _ ->
+            answer
+
+
+valueIn : Model -> Lin -> BigInt
+valueIn m a =
+    Dict.foldl (\name c acc -> BigInt.add acc (BigInt.mul c (Dict.get name m |> Maybe.withDefault BigInt.zero))) a.const a.coeffs
+
+
+ceilDiv : BigInt -> BigInt -> BigInt
+ceilDiv a d =
+    BigInt.negate (floorDiv (BigInt.negate a) d)
+
+
+{-| A value for `name` that meets every bound in `b` given the model of the
+rest: the one nearest 0 between the largest lower bound and the smallest
+upper one, so that an error shows `level = -1` rather than the bottom of
+`Int`. Fourier–Motzkin's exact case and the dark shadow both promise an
+integer between them. -}
+pick : Bounds -> Model -> Model
+pick b m =
+    let
+        lowerBound l =
+            -- a x + r >= 0, a > 0: x >= ceil(-r / a)
+            ceilDiv (BigInt.negate (valueIn m (without b.name l))) (coeffOf b.name l)
+
+        upperBound u =
+            -- -c x + r >= 0, c > 0: x <= floor(r / c)
+            floorDiv (valueIn m (without b.name u)) (BigInt.negate (coeffOf b.name u))
+
+        largest =
+            Array.map lowerBound b.lowers
+                |> Array.foldl (\x acc -> Just (Maybe.withDefault x (Maybe.map (BigInt.max x) acc))) Nothing
+
+        smallest =
+            Array.map upperBound b.uppers
+                |> Array.foldl (\x acc -> Just (Maybe.withDefault x (Maybe.map (BigInt.min x) acc))) Nothing
+
+        value =
+            when { lo = largest, hi = smallest } is
+                { lo = Just lo, hi = _ } ->
+                    if BigInt.isNegative lo then
+                        when smallest is
+                            Just hi ->
+                                BigInt.min hi BigInt.zero
+
+                            Nothing ->
+                                BigInt.zero
+
+                    else
+                        lo
+
+                { lo = Nothing, hi = Just hi } ->
+                    BigInt.min hi BigInt.zero
+
+                _ ->
+                    BigInt.zero
+    in
+    Dict.set b.name value m
 
 
 splinterBudget : Int
@@ -328,7 +404,12 @@ solveEq e p =
     when unitVar e is
         Just { name, coeff } ->
             -- coeff * name + rest = 0, coeff = ±1, so name = -coeff * rest.
-            solve (substituteAll name (scale (BigInt.negate coeff) (without name e)) p)
+            let
+                def =
+                    scale (BigInt.negate coeff) (without name e)
+            in
+            solve (substituteAll name def p)
+                |> mapModel (\m -> Dict.set name (valueIn m def) m)
 
         Nothing ->
             let
@@ -380,6 +461,7 @@ solveEq e p =
                             def
                             { eqs = Array.pushFirst e p.eqs, ineqs = p.ineqs, fresh = p.fresh + 1 }
                         )
+                        |> mapModel (\model -> Dict.set k.name (valueIn model def) model)
 
 
 variablesOf : Array Lin -> Array String
@@ -430,6 +512,7 @@ eliminate p =
         Just { value } ->
             -- Bounded on one side only: it can always be chosen far enough out.
             solve { p | ineqs = value.rest }
+                |> mapModel (pick value)
 
         Nothing ->
             let
@@ -445,7 +528,7 @@ eliminate p =
             in
             when Array.sortBy cost pool |> Array.first is
                 Nothing ->
-                    Sat
+                    Sat Dict.empty
 
                 Just b ->
                     eliminateVar p b
@@ -500,6 +583,7 @@ eliminateVar : Problem -> Bounds -> Answer
 eliminateVar p b =
     if b.exact then
         solve { p | ineqs = shadow False b }
+            |> mapModel (pick b)
 
     else
         when solve { p | ineqs = shadow False b } is
@@ -508,8 +592,8 @@ eliminateVar p b =
 
             real ->
                 when solve { p | ineqs = shadow True b } is
-                    Sat ->
-                        Sat
+                    Sat m ->
+                        Sat (pick b m)
 
                     dark ->
                         grey p b (isUnknown real || isUnknown dark)
@@ -547,8 +631,8 @@ grey p b shadowsUnknown =
 
             else
                 when solve { p | eqs = Array.pushLast { lower | const = BigInt.subBy (big i) lower.const } p.eqs } is
-                    Sat ->
-                        Sat
+                    Sat m ->
+                        Sat m
 
                     Unknown ->
                         Unknown
@@ -559,8 +643,8 @@ grey p b shadowsUnknown =
     Array.foldl
         (\lower acc ->
             when acc is
-                Sat ->
-                    Sat
+                Sat m ->
+                    Sat m
 
                 Unknown ->
                     Unknown

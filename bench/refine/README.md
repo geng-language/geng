@@ -25,9 +25,10 @@
   length).
 - `lia/` is §RF9's prototype: the Omega test in Geng over `gren-bignum`,
   reading the SMT-LIB `wrap/models.py` writes. Build it natively with `geng
-  make Main --output=lia` in that directory; `lia FILE [REPEAT]` prints one
-  answer for each `check-sat`. `fuzz.py LIA Z3 -n N --seed S` compares it
-  with Z3 on random problems.
+  make Main --output=lia` in that directory; `lia FILE [REPEAT] [--model]`
+  prints one answer for each `check-sat`, a satisfiable one with its model
+  under `--model` (§RF12). `fuzz.py LIA Z3 -n N --seed S` compares it with Z3
+  on random problems and has Z3 check every model.
 - `loops/` is §RF10. `loops.py --z3 Z3 DIR…` finds every indexed read in a
   `GENG_DUMP_CORE` directory, infers each loop's invariant over a fixed set
   of candidate facts (Houdini's method), and says which reads the path, the

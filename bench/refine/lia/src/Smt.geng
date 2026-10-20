@@ -354,13 +354,13 @@ search conj pending =
                     Array.foldl
                         (\f acc ->
                             when acc is
-                                Sat ->
-                                    Sat
+                                Sat m ->
+                                    Sat m
 
                                 _ ->
                                     when search conj (Array.pushFirst f rest) is
-                                        Sat ->
-                                            Sat
+                                        Sat m ->
+                                            Sat m
 
                                         Unknown ->
                                             Unknown
@@ -376,11 +376,17 @@ search conj pending =
 -- RUNNING
 
 
-answerText : Answer -> String
-answerText answer =
+answerText : Bool -> Answer -> String
+answerText withModel answer =
     when answer is
-        Sat ->
-            "sat"
+        Sat m ->
+            if withModel then
+                "sat ("
+                    ++ (Dict.foldl (\name v acc -> Array.pushLast ("(" ++ name ++ " " ++ BigInt.toString v ++ ")") acc) [] m |> String.join " ")
+                    ++ ")"
+
+            else
+                "sat"
 
         Unsat ->
             "unsat"
@@ -390,8 +396,8 @@ answerText answer =
 
 
 {-| The lines a script prints, one for each `check-sat`. -}
-run : String -> Array String
-run text =
+run : Bool -> String -> Array String
+run withModel text =
     let
         step cmd state =
             when cmd is
@@ -423,7 +429,7 @@ run text =
                             { state | frames = Array.dropFirst 1 state.frames }
 
                         [ Atom "check-sat" ] ->
-                            { state | out = Array.pushLast (answerText (search { eqs = [], ineqs = [] } (Array.flatten state.frames))) state.out }
+                            { state | out = Array.pushLast (answerText withModel (search { eqs = [], ineqs = [] } (Array.flatten state.frames))) state.out }
 
                         _ ->
                             state
