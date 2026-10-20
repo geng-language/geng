@@ -8011,6 +8011,20 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       11.6 s, and node runs out of heap at 16,000. The same nesting overflows
       node's stack at 4,000 operators (§SW30.2 item 12). A flat chain in the
       logical tree, which the renderer would have to read.
+- [ ] **Natively, a full collection aborts when the nursery's chunks are
+      scattered** (`m3-closeout.md` §CL27.4): `push_nursery` gives Boehm one
+      `GC_push_all` for each run of chunks in use, and `GC_push_all` aborts
+      with `Unexpected mark stack overflow` when the mark stack is full. A
+      deep stack pins chunks among free ones: the native formatter on
+      `type-depth` at 8,192 crashes. Surveyed 2026-10-19; waits on Gilbert.
+- [ ] **A nested `let` restacks every line under it** (`m3-closeout.md`
+      §CL27.2, `gren-format-lib`): `Box.stack1` copies a child's lines at
+      every level, so `let` `sequence` is quadratic on both targets, 18.6 s
+      natively and 15.2 on node at 8,192. A `Box` of line trees would end it.
+- [ ] **The AST comparison builds its context eagerly** (`m3-closeout.md`
+      §CL27.3, `gren-format-lib`): one string per level, 40 bytes a level
+      longer each time; free on node, quadratic natively, 6.86 GB of `let`
+      `sequence` at 8,192 where 622 MB without it.
 - [ ] **A binop chain on one row with inline comments nests when rendered**
       (§SW36.4): `binopChainFlow` composes a box per level from
       `rnNestBinopChain`, and overflows node's stack at 1,000 terms, as before

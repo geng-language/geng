@@ -1858,3 +1858,111 @@ skipped, `native`'s 11 programs, `cache` and `core-golden` 193, `proto` 31,
 `resolve` 10, `wire`, `beam`, and `scaling` 1,508 counts with the same 87
 expected flags and none failing. `fmt` took 2,040 s of it, formatting 869
 sources one `geng fmt` each, every one now paying the worker's start.
+
+## CL27 · What the formatter's overflow hid: a survey, 2026-10-19
+
+§CL26 let `geng fmt` take the shapes node's stack refused, and four of them
+grow faster than the source: `let` `sequence`, `nesting` `lambda`, `nesting`
+`record` and `type-depth`. This section finds out why, on both targets.
+Nothing is changed. Measured on node v22, the fork at `759dd4fd`,
+`gren-format-lib` at `8c2088c`, this repository at `8914df31`; node is `geng
+fmt --check` (on §CL26's worker), native is `bench/native-fmt`'s clang driver
+built fresh; every run under a 6 or 8 GB cap.
+
+### CL27.1 · The four shapes on both targets
+
+Seconds and peak resident memory; the driver formats one generated `Probe`:
+
+| shape, n | native | node |
+|---|---|---|
+| `let` `sequence` 1,000 / 2,000 / 4,096 / 8,192 | 0.26, 0.89, 3.81, 18.58 s; 6.3 GB at 8,192 | 0.76, 1.40, 3.94, 15.18 s; 958 MB |
+| `nesting` `lambda` 1,000 / 2,000 / 4,096 / 8,192 | 0.27, 0.76, 2.43, 7.68 s; 1.95 GB | 0.86, 1.46, 3.13, 7.74 s |
+| `nesting` `record` 1,000 / 4,096 / 8,192 | 0.16, 1.49, 4.95 s | 0.54, 1.51, 3.61 s |
+| `type-depth` 1,000 / 4,096 / 8,192 | 0.14, 1.33 s, **aborts** at 8,192 | 0.61, 1.87, 4.12 s |
+
+So it is not node's alone, and natively one of them is a crash. There are
+four causes.
+
+### CL27.2 · A nested `let` restacks every line under it, both targets
+
+The renderer has no `let` of its own: a `let`, its definitions, `in` and its
+body are a flow, and the flow's box is `Box.stack1` of its children's boxes,
+the body's among them. `stack1` concatenates its children's lines into one
+array, so a `let` 8,192 deep copies the lines of every `let` inside it, n²/2
+line copies. On node, `stack1`'s share of the profile is 0.17, 1.25 and 7.93 s
+at 2,000, 4,096 and 8,192, of 1.33, 4.00 and 15.64, and the collector's 0.38,
+1.34 and 4.95 is mostly the copies' garbage. Natively it is most of what is
+left once §CL27.3 is taken out: 13.3 s at 8,192.
+
+`stack1`'s own docs record the same quadratic fixed once already for a long
+stack; this is it again in depth. `indent` and `prefix` map every line of the
+box they are given, so a construct that indents its child at every level is
+quadratic the same way. What would end both: a `Stack` whose lines are a tree,
+concatenation and indentation as nodes, flattened once by `render`.
+
+### CL27.3 · The AST comparison builds its context eagerly, quadratic natively
+
+`Compiler.Ast.Compare` names where it is with a string, and every level adds to
+it before it knows whether anything differs: `compareExpr (ctx ++ " lambda.body")`,
+`(ctx ++ " call.fn")`, 90 sites. At depth k the string is about 40k bytes. On
+node `++` makes a rope cell and costs nothing; natively it copies, and each copy
+past 32 KB is allocated outside the nursery, which ends a minor cycle early
+(D592), so each one also brings forward a scan of the whole deep stack.
+`nesting` `lambda` natively: 2.26 GB of these large allocations at 4,096 and
+9.31 GB at 8,192, ×4.1 a doubling.
+
+Measured with the contexts stubbed out in a scratch build (every `ctx ++ x`
+answering `ctx`; reverted):
+
+| natively | before | stubbed |
+|---|---|---|
+| `let` `sequence` 8,192 | 17.12 s, 6.86 GB | 13.32 s, 622 MB |
+| `nesting` `lambda` 4,096 / 8,192 | 2.40 s, 682 MB / 7.52 s, 1.82 GB | 1.76 s, 297 MB / 5.47 s, 611 MB |
+| `nesting` `record` 8,192 | 4.95 s, 734 MB | 4.38 s, 653 MB |
+| `type-depth` 4,096 | 1.34 s, 372 MB | 1.02 s, 195 MB |
+
+What would end it: the context as a path built only when something differs, a
+list of segments the error joins, so a level costs one cell.
+
+### CL27.4 · The native runtime aborts when the nursery's chunks are scattered
+
+`type-depth` at 8,192, and `nesting` `lambda` at 8,192 with
+`GC_INITIAL_HEAP_SIZE=4G`, end with Boehm's `Unexpected mark stack overflow`
+and SIGABRT. Under `gdb`: `GC_push_all` from `push_nursery`, from
+`GC_mark_some`, a full collection that a copy's `GC_malloc_many` started inside
+`minor_scan`. `push_nursery` gives Boehm one `GC_push_all` for each run of
+chunks in use, and Boehm's `GC_push_all` aborts when its mark stack is full
+rather than overflowing as marking does; its comment says to use it only "if
+there is no possibility of mark stack overflow". A deep stack keeps chunks
+pinned among free ones, so the runs are many. It is the native runtime's, not
+the formatter's: any program deep enough to pin that many separate chunks can
+reach it. The register does not have it.
+
+What would end it: push the runs so that an overflow is the one marking already
+handles, `GC_push_all_eager` or Boehm's other overflow-safe pushes, or one entry
+per run on a stack of our own; to be checked against what a full collection
+sees, since the free chunks between runs hold stale words.
+
+### CL27.5 · The rest is the deep stack's collections, already registered
+
+On node, the three one-line shapes spend most of their time collecting: 4.58
+of 8.51 s for `nesting` `lambda` at 8,192, 1.73 of 3.71 for `record`, 2.33 of
+4.13 for `type-depth`. That is D785's shape (§CL25), node scanning the worker's
+whole stack at every scavenge, with the formatter as a second host. Natively,
+once §CL27.3 is out, `minor_scan` is 70% of `nesting` `lambda` at 8,192, and
+the instructions step ×2.6, ×2.4 and ×2.2 from 1,024 to 8,192 and ×5.2 to
+16,384; minors 464 and 697, objects pinned 13.9 and 34.2 million at 4,096 and
+8,192: every minor walks the objects the deep stack pins, D737's registered
+saw.
+
+### CL27.6 · Questions for Gilbert
+
+1. **§CL27.4 first**: it is a crash. Leaning: an overflow-safe push in
+   `push_nursery`, held by a `harness/native` case that scatters chunks.
+2. **§CL27.3**: the comparison's context as a lazy path, in
+   `gren-format-lib`'s `Compiler.Ast.Compare`, on `geng` and on `main`.
+   Leaning: yes; it is small and every message stays the same.
+3. **§CL27.2**: a `Box` of line trees, in `gren-format-lib`. Leaning: yes, on
+   `geng`, held byte for byte by the library's differential fuzzing
+   (`fuzzrun.py --diff-against`); larger than the other two.
+4. §CL27.5 stays registered under D785 and D737.
