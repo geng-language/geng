@@ -528,3 +528,15 @@ M3 right to prove them once no buffer can be that long.
    that feeds no refined fact, a hash or a checksum, keeps wrapping and is
    checked for nothing. Leaning: yes; it is what makes M1 a cost on the code
    that asks for proofs and on no other.
+
+*Answered 2026-10-20 (Gilbert), questions 1 and 3:*
+
+- **D799 · The checker holds `Int` to 32 bits and gives each `+` and `-` an
+  obligation to stay inside them (M1).** Not unbounded integers, which the
+  census's defects show unsound, and not bit vectors.
+- **D800 · An obligation is raised only where a refinement depends on the
+  value.** Arithmetic that feeds no refined fact wraps as it does today and
+  is checked for nothing.
+
+Question 2, the cap on lengths, is open: Gilbert asked why there is an upper
+bound at all.

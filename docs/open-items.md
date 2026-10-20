@@ -8704,6 +8704,8 @@ every milestone piece starts (a survey that is meant to find things):
       condition; a length cap of 2³⁰ − 1 proves the cursor and midpoint
       idioms again. Three questions for Gilbert (§RF8.5): obligations, the
       cap and its value, obligations only where a refinement depends.*
+      *Answered: D799 (obligations, M1) and D800 (only where a refinement
+      depends); the cap is open.*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on
