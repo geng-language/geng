@@ -8739,6 +8739,11 @@ every milestone piece starts (a survey that is meant to find things):
       today in both parsers; a predicate grammar in the type parser avoids
       the Expression → Type import cycle. Three questions (§RF13.5). §RF14
       is the order of the work. The survey's seven items are all written.*
+      *Answered: D814 (the form, any argument named, callbacks included),
+      D815 (a predicate grammar in each type parser), D816 (aliases, record
+      fields and expression annotations after the native application).
+      Next, for Gilbert: build §RF14 from step 1, or the census's defects
+      first.*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

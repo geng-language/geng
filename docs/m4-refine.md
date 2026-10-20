@@ -10,8 +10,8 @@ prototype decision procedure written in Geng (D802–D804). §RF10 is the
 fourth, loops, measured by inferring invariants over the lowered Core
 (D805, D806). §RF11 is the fifth, refinements in a published interface
 (D807–D810). §RF12 is the sixth, the errors, with counterexamples from the
-Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax, and
-§RF14 the order the work would be built in.** D797 kept the Haskell
+Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax
+(D814–D816), and §RF14 the order the work would be built in.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1210,9 +1210,23 @@ modules acyclic; that it can say nothing D808 forbids is the other reason.
    the first design?** Leaning: yes, after the native application has shown
    whether they are wanted.
 
+*Answered 2026-10-20 (Gilbert): all three as leaned.*
+
+- **D814 · A refinement is written on a named argument or result**,
+  `(name : Type where predicate)`, and its predicate may name any argument
+  of the same signature, before or after it; a callback's arguments and
+  result may be refined the same way.
+- **D815 · A predicate is read by its own grammar in the type parser** of
+  both compilers, D808's content exactly, building ordinary expression
+  nodes, so that the expression parser's import of the type parser is not
+  turned into a cycle.
+- **D816 · Refined type aliases, record fields and expression annotations
+  wait** until the native application has shown whether they are wanted;
+  the first design refines only a signature's arguments and result.
+
 ## RF14 · The order of the work
 
-What building D797–D813 would take, in the order each step needs the one
+What building D797–D816 would take, in the order each step needs the one
 before it, so that the decisions can be weighed as one piece. Each step is
 held to the gates as the rest of the compiler is; none is started.
 
