@@ -7292,7 +7292,7 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       `Uint8Array.indexOf` and `binary:match`. `fromArray` has two sites in
       the tree, each `Encode.sequence` of `unsignedInt8`s. Each comes with a
       program that shows the need.
-- [ ] **A `Maybe` a byte on node** (`m3-bytes-access.md` §BA4): with no
+- [x] **A `Maybe` a byte on node** (`m3-bytes-access.md` §BA4): with no
       inliner on JavaScript (D487), a function answering `Maybe` costs node a
       `Just` a call, which V8 does not remove: 99.6 ms per 16 MiB against 7.1
       for the read. With the inliner the `Just` goes (161 → 93 ms), and what
@@ -7315,6 +7315,27 @@ Opened 2026-09-27, the day M2 closed. `docs/m3-native.md` is the survey,
       prototyped, the byte loops are 3× faster (`sum x16` 160 → 53 ms), the
       stage read 15%, `geng fmt` 2%, `fib` 22%, nothing measured slower, and
       the front end 1% smaller. Five questions wait on Gilbert (§JI8).*
+      *Done 2026-10-20, D792–D796 (`m3-js-inline.md` §JI9, §JI10): JavaScript
+      runs `inlinematch` in `inline`'s place, the backend writes a `let`'s
+      block as statements, and a one-primitive wrapper of its parameters is
+      its primitive with no `let`; a `get` loop makes no function and builds
+      no `Just`. D487 stands for the full inliner.*
+- [ ] **The narrow inliner's two folds for the full one** (D795,
+      `m3-js-inline.md` §JI7): `sameBranches` (a `case` of identical
+      branches) and the rule that a candidate is opened in a `case` only when
+      the `case` is then decided are `inlinematch`'s alone. They would apply
+      to `inline` on the BEAM and natively, where neither has been measured;
+      the BEAM's and native's goldens pin `inline`'s output, so it is their
+      own piece of work.
+- [ ] **A block that binds a written name is still a function on node**
+      (D796, `m3-js-inline.md` §JI7): D793 writes a `let`'s block as
+      statements only when every name it binds is one the passes made; the
+      front end still makes and calls 221 functions in place, among them the
+      blocks that bind a name someone wrote (`Just b ->`) or make a closure,
+      not counted apart. Taking the first needs every
+      local bound once in a definition, which nothing promises: a specialized
+      witness method keeps its names (D780). Not measured; revisit if a
+      profile shows them.
 - [ ] **A regular-file call on `os` holds the scheduler for as long as it
       takes** (`m3-os.md` §OS4): 1 ms for a cold 1.3 MB file and 80 ms for
       100 MB, and indefinitely on a stalled network filesystem. A worker

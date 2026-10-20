@@ -135,6 +135,11 @@ Core pass, and it would decide whether the inliner is a win on JavaScript
 everywhere, as it is in `fib` and `map_sum`. The number to measure it by is
 the formatter's 4.2 s against 4.9 s.
 
+*The first was built as D483 (§JS7). The second was built 2026-10-20 as D793
+(`m3-js-inline.md` §JI10), for a block that makes no function and binds only
+names the passes made: with it the full inliner no longer slows the
+formatter, and the stage read is 9% faster without any inliner.*
+
 ## JS3 · `String`: `split` and `compare`
 
 ### JS3.1 · `split` is D446's finding again
@@ -450,6 +455,10 @@ What the evidence says is enough to choose:
 - it was built for the BEAM (D442), where nothing else inlines across modules.
 
 It can be looked at again when there are better benchmarks.
+
+*Looked at again 2026-10-20 (`m3-js-inline.md`, D791–D796): D487 stands for
+this inliner, and JavaScript runs a narrow one in its place, `inlinematch`
+(D792), with the backend writing a `let`'s block as statements (D793).*
 
 `Core.Pass.run` takes the target, and its `defaults` list for `Target.Js` is
 the others' less `inline`. `Core.Dump.corePasses` is now `Nothing` when the

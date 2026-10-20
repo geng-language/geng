@@ -578,6 +578,7 @@ codec and the Haskell one to C10's profile against each other.
 | record | object | **map** (D32) | a struct laid out by its fields' shapes, one copy per shape (D492, D501) | struct type | generated class |
 | custom type | tagged object | tagged tuple | a struct per constructor, tag first; an enum if none has a field (D488, D522) | struct types | sealed interface |
 | `Array` | JS array, or a slice over one (D709) | **tuple**, and past 64 elements a tree (D715) | a slice over a buffer with room at both ends (D703) | wasm array | Java array |
+| inlining across modules | narrow: a call a `case` matches and decides, and `core`'s `@prim` wrappers (D792); a `let`'s block as statements (D793) | D442's inliner | D442's inliner, after `mono` | — | — |
 | mutual tail calls | a local group is a loop (D479); none otherwise (V8) | native | a local group is a loop (D479); a top-level one D14's trampoline | native (Wasm 3.0) | trampoline |
 | collector | host | host, per process | a copying nursery of Geng's own in front of **Boehm** (D5, D561) | host | host |
 | `Task` scheduler | helpers the backend emits (§SO24) | `geng_rt`, one scheduler per process: a tree's fibers are green threads in the process that runs it, and `Task.parallel` is what spreads work across cores (D375) | §E18's scheduler in C on one thread, waiting in `ppoll` (D495, D527); `parallel` is `concurrent` | host JS | open |
@@ -911,7 +912,8 @@ natively, which `harness/suites.py` holds it to.
   half were built 2026-09-18 to 2026-09-22 (`m2-beam.md` and `m2-interop.md`),
   the top-tier BEAM target by 2026-09-26 (D440), and the pre-M3 gate's
   questions were answered by D479–D487. The last of those, D487, takes D442's
-  inliner off JavaScript's default passes (`pre-m3-js.md` §JS12).
+  inliner off JavaScript's default passes (`pre-m3-js.md` §JS12); D792 gave
+  JavaScript a narrow one in its place (`m3-js-inline.md`).
 
 M2's work, in the order it was built:
 

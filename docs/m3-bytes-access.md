@@ -134,6 +134,9 @@ exists.
 JavaScript, surveyed first; the general answer is a refinement-typed `getAt`
 at M4.*
 
+*Built 2026-10-20 as D792 and D793 (`m3-js-inline.md`): the `Just` and the
+function called in place are both gone from a `get` loop on node.*
+
 ## BA5 · The self-compile is half decoding
 
 `perf` over `bench/native-self`'s clang build, compiling its own 85-file

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# pre-m3-js.md §JS1: builds geng/ with the default passes, which leave `inline`
-# out on JavaScript since D487 (§JS12), and again with it,
+# pre-m3-js.md §JS1: builds geng/ with the default passes, which run the narrow
+# `inlinematch` where the other targets run `inline` (D792, m3-js-inline.md),
+# and again with the full `inline` (D487, §JS12),
 # stock/ with published gren 0.6.6 and core 7.4.2, and times each workload
 # beside plain/ref.js. A round is (best wall time - best time of Base) / rounds,
 # so node's startup and building the text are not in it.
@@ -18,7 +19,7 @@ for w in "${workloads[@]}"; do
   (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
     node "$app" make "$w" --output="app-$w" >/dev/null) || exit 1
   (cd "$here/geng" && GENG_BIN="$root/vendor/gren-lang/compiler/geng" GENG_CORE="$root/vendor/gren-lang/core" \
-    GENG_CORE_PASSES=specialize,inline,float,mutual,case,tailcall node "$app" make "$w" --output="inline-$w" >/dev/null) || exit 1
+    GENG_CORE_PASSES=specialize,foldspec,transient,arraypop,inline,float,mutual,case,tailcall node "$app" make "$w" --output="inline-$w" >/dev/null) || exit 1
   (cd "$here/stock" && env -u GREN_BIN -u GENG_BIN gren make "$w" --output="app-$w" >/dev/null) || exit 1
 done
 capped() { systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 "$@"; }

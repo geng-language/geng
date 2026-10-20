@@ -1,6 +1,8 @@
 # M3 · A narrow inliner on JavaScript: a survey (D791)
 
-Status: **survey, written 2026-10-20, before anything is built.** D660 took
+Status: **built 2026-10-20 as D792–D796 (§JI9, §JI10), on Gilbert's answers
+to §JI8; the survey, written the same day before anything was built, is
+§JI1–§JI8.** D660 took
 §BA4's `Maybe` a byte on node to be answered by "a narrow inliner on
 JavaScript, surveyed first": an inliner that opens only a function answering a
 constructor its caller matches, with `pre-m3-js.md` §JS7's second way for the
@@ -19,7 +21,8 @@ programs and scripts are in `bench/js-inline/` (its README says how to run
 them). As with the other surveys, these sections stay as written when work
 lands below them.
 
-Governing decisions: **D791** (this survey), **D660** (the narrow inliner,
+Governing decisions: **D791** (this survey), **D792–D796** (its answers),
+**D660** (the narrow inliner,
 surveyed first; no unchecked read in `core`), **D487** (no inliner on
 JavaScript), **D483** (what the inliner leaves on JavaScript, and the
 conditional expression), **D442** (the inliner, built for the BEAM), and
@@ -315,3 +318,116 @@ alone.
    and unique names so a written name can be hoisted). *Leaning: the first
    with the build, since it is the loop's last function called in place; the
    second registered.*
+
+## JI9 · The decisions, 2026-10-20
+
+Gilbert took every leaning of §JI8.
+
+- **D792 · JavaScript's inliner is the narrow one.** `inlinematch`, the
+  inliner's `Matched` mode, is in JavaScript's default passes where the other
+  targets run `inline`. It opens a call only where a `case` matches it, its
+  candidate answering only constructors, literals or crashes, and only when
+  the `case` is then decided; and `core`'s one-primitive wrappers anywhere.
+  It folds a `case` whose branches are all the same.
+- **D793 · The JavaScript backend writes a `let`'s block as statements** of
+  the function around it, each `return e` the `var` again and a `break` out
+  of a labelled block, when the block makes no function and binds only names
+  the passes made. Otherwise it is made and called on the spot, as before.
+- **D794 · D487 stands for the full inliner.** `GENG_CORE_PASSES` naming
+  `inline` still runs it on JavaScript.
+- **D795 · The two folds for the full inliner** are registered, to be
+  measured on the BEAM and natively as their own piece of work.
+- **D796 · Of §JI7's leftovers, the tail call's block is taken with the
+  build; a block binding a written name is registered.**
+
+## JI10 · Built
+
+D792 and D793 are built in the fork. D796's first leftover is taken by
+D792's rule. The prototype's switches are gone: `inlinematch` sits in
+JavaScript's default passes after `arraypop`, and the hoist is always on.
+Measured on the same machine as §JI5.
+
+**What was built.**
+
+- `Core.Pass.Inline` has a `Mode`. `Full` is `inline` as before, and
+  `Matched` is `inlinematch`, with §JI3's three rules.
+- In `Matched`, a call of a one-primitive wrapper whose parameters are the
+  primitive's arguments, in order, becomes the primitive applied to the
+  call's arguments. No `let` is made for an argument.
+- `Generate.JavaScript.Builder` has a `LabelledBlock`. The backend's
+  `localBind` writes a hoistable block (no lambda, `letrec`, type or witness
+  lambda, or join; every binder a name the passes made) as `label: { … }`,
+  each `return e` turned into `var x = e; break label;`. Any other block is
+  made and called as before.
+- `harness/run.py`'s `geng-hs-arraytr` and `bench/js-languages/run.sh`'s
+  `inline` column name today's pass lists.
+
+**§JI7's tail call was misread.** The `var $n3 = $n2` in the sum loop was not
+a `let` renaming a variable. It came from opening `$i$Num$Int$add`'s body,
+whose argument was not atomic, so it got a `let`, and that `let` was a tail
+call's argument, out of the hoist's reach. The direct-primitive rule above
+writes `(total + $n0) | 0` in its place, and the loop makes no function:
+
+```js
+if ($m1) {
+	var $n0 = bytes.getUint8(index);
+	var $temp$bytes = bytes,
+	$temp$index = (index + 1) | 0,
+	$temp$total = (total + $n0) | 0;
+```
+
+No pass substitutes a variable for a variable; nothing measured needs one.
+
+**The byte loops**, ms, best of seven. *nomatch* is the built compiler with
+`inlinematch` left out of `GENG_CORE_PASSES`, so it has the hoist alone:
+
+| | default | nomatch |
+|---|---:|---:|
+| `sum, get` | 2 | 6 |
+| `sum x16, get` | 47 | 105 |
+| `varint, get` | 3 | 7 |
+| `split, get` | 55 | 72 |
+| `runs, get` | 17 | 35 |
+| `split, Decode` | 413 | 428 |
+| `varint, Decode` | 43 | 45 |
+
+`sum x16` was 160 ms before any of this (§JI5).
+
+**`geng fmt --check`**, 76 files, best and worst of five. *app* is the
+fork's front end built by the built compiler, *app.prev* the one before:
+
+| | ms | bundle | `}();` |
+|---|---|---:|---:|
+| app | 4,731–4,829 | 4,915,938 B | 221 |
+| app.prev | 4,967–5,127 | 5,144,151 B | 865 |
+
+Both print the same report. The bundle is 4% smaller and the formatter 5%
+faster. The 221 functions still called in place are mostly blocks binding a
+name someone wrote (D796's registered item).
+
+**The stage read**, best and worst of five:
+
+| | compile | whole run | bundle |
+|---|---|---|---:|
+| default | 2,250–2,358 | 2,367–2,484 | 1,036,256 B |
+| nomatch | 2,421–2,628 | 2,587–2,746 | 1,133,816 B |
+
+**`bench/js-languages`**, ms a round, best of seven, two runs:
+
+| | default | nomatch | stock | plain |
+|---|---:|---:|---:|---:|
+| `Fib` | 15.3, 14.8 | 19.5, 19.2 | 13.5, 13.7 | 15.8, 15.4 |
+| `MapSum` | 49.6, 46.9 | 50.7, 50.8 | 77.6, 77.9 | 14.1, 13.7 |
+| `SplitCount` | 8.9, 8.7 | 8.5, 8.9 | 5.6, 5.6 | 6.6, 6.6 |
+| `WordCount` | 99.0, 98.7 | 103.0, 102.9 | 104.6, 106.4 | 14.0, 14.2 |
+
+`SplitCount` swaps order between the runs, inside the spread §JI5 saw.
+Nothing measured is slower.
+
+**Gates.** All thirteen, beside each other, in 3,650 s: `run`'s 3,456
+case-runs with the same 55 diverges, `optimize`'s 621 with 4, suites 38 of
+38, embed 137 of 144 with 7 skipped, scaling with its 87 expected flags and
+no failures, and the rest passing. `harness/wire/COVERAGE.txt`'s *post*
+column moved, as it should: it counts the Core after the passes, and with
+the wrappers opened `prim` goes from 3,426 to 103,691 while `app` goes from
+197,036 to 101,561 and `global` from 217,173 to 113,433.

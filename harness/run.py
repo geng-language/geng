@@ -916,7 +916,7 @@ class GengArrayTransient(GengHaskell):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_CORE_PASSES"] = "specialize,foldspec,transient,arraytr,float,mutual,case,tailcall"
+        e["GENG_CORE_PASSES"] = "specialize,foldspec,transient,arraytr,inlinematch,float,mutual,case,tailcall"
         return e
 
 
