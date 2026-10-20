@@ -8705,7 +8705,8 @@ every milestone piece starts (a survey that is meant to find things):
       idioms again. Three questions for Gilbert (§RF8.5): obligations, the
       cap and its value, obligations only where a refinement depends.*
       *Answered: D799 (obligations, M1) and D800 (only where a refinement
-      depends); the cap is open.*
+      depends); D801, no cap on lengths for now, to look at again after
+      the native application with its count of refused sums.*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

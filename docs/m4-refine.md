@@ -538,5 +538,15 @@ M3 right to prove them once no buffer can be that long.
   value.** Arithmetic that feeds no refined fact wraps as it does today and
   is checked for nothing.
 
-Question 2, the cap on lengths, is open: Gilbert asked why there is an upper
-bound at all.
+- **D801 · No cap on lengths, for now.** A length can be anything `Int`
+  holds, so the checker refuses a sum of two positions or two lengths it
+  cannot bound, `(lo + hi) // 2`, `at + 8 <= length` with only `at <=
+  length` known, `length a + length b`, and its error names the sum and
+  offers the form that cannot wrap: `lo + (hi - lo) // 2`, `at <= length -
+  8`. The reason (Gilbert asked why a bound at all): the cap buys room in
+  `Int` for two in-range values to be added, at the price of a new limit on
+  every value and a runtime check to keep the checker's premise true; the
+  rewrites it saves are few in the code measured (§RF8.1), and a cap can be
+  added once a program shows they are common, where removing one that
+  programs rely on could not. To look at again after the native
+  application, with its count of refused sums.
