@@ -8725,6 +8725,10 @@ every milestone piece starts (a survey that is meant to find things):
       sites are in an exposed function; semver by entailment (an argument
       that asks no more, a result that promises no less) decides nine cases
       as intended; four questions for Gilbert (§RF11.5).*
+      *Answered: D807 (magnitude by entailment, MAJOR when undecided), D808
+      (arguments, literals and `core`'s measures only), D809 (exact
+      arithmetic in a refinement), D810 (the comparison in the CLI over Core;
+      documentation prints refinements).*
 - [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
       be decided on its own; none is fixed:
   - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on

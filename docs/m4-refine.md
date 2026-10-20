@@ -928,3 +928,15 @@ already, so only values whose types are equal need comparing.
    follows from erasure, and it lets the form that reads best be written.
 4. **The refinement half of the diff in the Geng CLI, over Core, and the
    documentation printing the refinement as written?** Leaning: yes.
+
+*Answered 2026-10-20 (Gilbert): all four as leaned.*
+
+- **D807 · A published refinement's change has the magnitude entailment
+  gives it (§RF11.4)**, and MAJOR when the procedure cannot decide.
+- **D808 · A published refinement names only the function's arguments,
+  literals and `core`'s measures**, in the first design.
+- **D809 · A refinement's arithmetic is exact.** It is erased and never run;
+  D799's obligations are on the program's arithmetic.
+- **D810 · The refinement half of the semver check runs in the Geng CLI over
+  both versions' Core**, raising the Haskell diff's magnitude, and the
+  documentation prints a refinement as written.
