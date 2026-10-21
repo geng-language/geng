@@ -1,11 +1,12 @@
 # Refinement types
 
-*Draft, 2026-10-20, written before the feature is built, so that the design can
-be read the way a user would meet it. For people writing Geng. The syntax is
-read and formatted today, and its names and types are checked; `geng make`
-then refuses it, since nothing checks the facts yet (see [Where it stands](#where-it-stands)). Everything else here is what
-has been decided, in [`m4-refine.md`], and the error messages are drafts on
-real code, not output. Numbers were measured on the code Geng builds.*
+*Draft, 2026-10-20, written before the feature was built, so that the design
+could be read the way a user would meet it, and brought up to date as it is.
+For people writing Geng. Since 2026-10-21 `geng make` checks refinements on
+every target and refuses a program whose facts it cannot prove (see [Where it
+stands](#where-it-stands)); its errors are still plain, and the error
+messages further down are drafts of step 6's, on real code, not output.
+Numbers were measured on the code Geng builds.*
 
 A refinement is a fact about an argument or a result, written in its type,
 that the compiler proves at every call before the program runs:
@@ -294,27 +295,36 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 1 | the syntax, in both parsers and the formatter | built (§RF16) |
 | 2 | names and types: a predicate's names resolved, and the predicate checked as a `Bool` | built (§RF17) |
 | 3 | refinements carried into Core, with their source text | built (§RF18) |
-| 4 | the checker: conditions from Core, the decision procedure, loop inference, `Int`'s wrap | not started |
+| 4 | the checker: conditions from Core, the decision procedure, loop inference, `Int`'s wrap | built (§RF20–§RF24) |
 | 5 | a gate that puts every condition the checker decides to Z3 as well | not started |
 | 6 | the errors above | not started |
 | 7 | `core`'s refined functions: `getAt` for `Bytes` and `Array`, and the rest | not started |
 | 8 | semver: the comparison above, and documentation that prints refinements | not started |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
-resolves each predicate's names and type-checks it, reporting what is wrong
-with it, and then refuses each one, so that nothing looks checked when it is
-not:
+resolves each predicate's names and type-checks it, then proves every call,
+result and callback on every target, with each loop's invariant inferred and
+each sum held to `Int`'s range. A program with a goal it cannot prove is
+refused, each goal on a line of its own, until step 6 gives the errors above:
 
 ```
--- REFINEMENTS NOT CHECKED YET ----------------------------------- src/Main.geng
+-- REFINEMENTS NOT PROVED------------------------------------------------------
 
-This type is refined, and refinements are read but not yet checked:
+I could not prove these 5 refinements, so I stop here:
 
-17| firstOf : (a : Array x where Array.length a > 0) -> x
-              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Rather than drop it and let it look checked, I stop here. Write the type without
-its name and refinement until refinements are checked.
+    Main.levels 51:9 getAt's i "0 <= i && i < Array.length a": refuted, with
+    Array.length a = 0, level = -1
+    Main.tooWeak 33:9 getAt's i "0 <= i && i < Array.length a": refuted, with
+    Array.length a = 0, i = -1
+    Main.wraps 41:19 the sum at + 4 stays within Int: refuted, with at =
+    2147483644
+    ...
 ```
+
+A program with no refinement in it, or in any package it uses, is built
+exactly as before. One that has them is built in two runs of the compiler with
+the check between them, which cost a small program 0.7 seconds more than the
+same program unrefined.
 
 **Not in the first design:** refinements on type aliases, record fields and
 expression annotations (D816); a refinement on an argument that is not an

@@ -1,0 +1,69 @@
+module Main exposing (main)
+
+-- D833 (`m4-refine.md` §RF24): the refinement checker runs on every build,
+-- and a goal it cannot prove refuses the program. `geng make` names each one,
+-- where it is, what is required as written, and the values that break it.
+-- `fine` is proved and is not named.
+
+import Task exposing (Task)
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+fine : Array Int -> Int -> Int
+fine a i =
+    if 0 <= i && i < Array.length a then
+        getAt i a
+
+    else
+        0
+
+
+tooWeak : Array Int -> Int -> Int
+tooWeak a i =
+    if i < Array.length a then
+        getAt i a
+
+    else
+        0
+
+
+wraps : Array Int -> Int -> Int
+wraps a at =
+    if 0 <= at && at + 4 <= Array.length a then
+        getAt (at + 3) a
+
+    else
+        0
+
+
+levels : Array Int -> Int -> Int
+levels a level =
+    if level < Array.length a then
+        getAt level a + levels a (level - 1)
+
+    else
+        0
+
+
+startLevels : Array Int -> Int
+startLevels a =
+    levels a (Array.length a - 1)
+
+
+mapped : Array Int -> Array Int
+mapped a =
+    Array.map (\i -> getAt i a) a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

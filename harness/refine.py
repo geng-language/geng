@@ -8,12 +8,12 @@
 Each `corpus/refine/<case>/` is an application's `src/`, `Main` its root, and an
 authored `expected.txt` (D68): one line a goal, the module, the definition, where,
 what is required as written, and the outcome. The case is built with the fork's
-`geng make` on node with three variables: `GENG_UNCHECKED_REFINEMENTS`, because
-every target still refuses a refinement until the checker decides (D819, D825);
-`GENG_DUMP_WIRE`, which has the build write every module of the program as
-pre-pass Core; and `GENG_REFINE_REPORT`, which has the CLI walk the
-application's modules over that Core and write the report (`Terminal.Refine`).
-The report must equal `expected.txt` byte for byte.
+`geng make` on node, which runs the checker between two runs of the compiler
+binary (D833, `Terminal.Refine`), with two variables: `GENG_REFINE_REPORT`,
+which has the CLI write every goal's line, proved or not; and
+`GENG_UNCHECKED_REFINEMENTS`, which lets a case written to be refused build
+anyway, so that its report is there to compare (D825). The report must equal
+`expected.txt` byte for byte.
 
 Builds go to `.harness-work/refine/<case>/`, with a `GENG_HOME` of the gate's
 own so a user's cache is not touched, shared by the cases so `core` is built once.
@@ -53,7 +53,6 @@ def env(work: Path) -> dict[str, str]:
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
-    e["GENG_DUMP_WIRE"] = str(work / "wire")
     e["GENG_REFINE_REPORT"] = str(work / "report.txt")
     return e
 
@@ -62,7 +61,7 @@ def report(case: Path) -> tuple[str | None, str]:
     """The case's report, or None and why it could not be had."""
     work = WORK / case.name
     shutil.rmtree(work, ignore_errors=True)
-    (work / "wire").mkdir(parents=True)
+    work.mkdir(parents=True)
     src = os.path.relpath(case / "src", work)
     (work / "geng.toml").write_text(MANIFEST.format(src=src))
     proc = subprocess.run(

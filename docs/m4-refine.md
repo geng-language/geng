@@ -18,8 +18,9 @@ Gilbert's answer to its question lets a `let`'s predicate read the names the
 signatures around it give (§RF17.5, D823). §RF18 builds the third, into Core
 (D824, D825). §RF19 plans the fourth, the checker, in five pieces
 (D826–D829), §RF20 builds the first, the solver, §RF21 the second,
-the conditions, §RF22 the third, D799's obligations (D830), and §RF23
-the fourth, loop invariants (D831, D832).** D797 kept the Haskell
+the conditions, §RF22 the third, D799's obligations (D830), §RF23
+the fourth, loop invariants (D831, D832), and §RF24 the fifth, the refusal
+on every target (D833–D835): step 4 is built.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1252,7 +1253,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first four pieces, the solver, the conditions, the obligations and loop invariants, are built (§RF20, §RF21, §RF22, §RF23).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835).
 
 ## RF15 · The census's defects, fixed
 
@@ -1990,3 +1991,95 @@ again.
   and per round of recursion. `loops`, eleven loops, builds and is
   checked in 1.1 seconds; §RF10's whole-`core` count, 6,813 calls in 2.3 seconds, is the
   figure until 4e runs the checker on real programs.
+
+## RF24 · Piece 4e built: the refusal
+
+Built 2026-10-21. **`geng make` now checks refinements on every target and
+refuses a program whose goals it cannot prove. D819's refusal of every
+refinement is gone, and so are the two reject cases that recorded it.
+`accept/refinements-checked` builds and runs on all eleven of `run.py`'s Geng
+targets. It covers a refined read, two loops with inferred invariants, a
+binary search, a result refinement its caller relies on and a refined
+callback. `reject/refinement-not-proved` is refused on all eleven, five goals
+on five lines. A program with no refinement in it is built in one run of the
+compiler as before; a refined one is built in two, with the check between
+them, and a warm build of the accept case took 1.11 seconds against 0.44
+for the same program with its refinements taken out.** Step 4 is done.
+
+- **D833 · A program with a refinement is built in two runs of the compiler
+  binary, and the checker runs between them in the CLI.** The CLI's first
+  run sets `GENG_REFINE_STAGE` to a temporary directory. Once the modules are
+  built, and before the output is chosen, the binary looks at every
+  module's signature table, the dependencies' included. If any is non-empty
+  it writes every module's Core there, as `GENG_DUMP_WIRE` would, and stops
+  with nothing written. If all are empty, the build goes on in that run as it
+  always did. When it stopped, the CLI checks the Core. A goal that is not
+  proved refuses the program, with each such goal's report line under
+  `REFINEMENTS NOT PROVED`. Otherwise the CLI runs the binary again with
+  `GENG_REFINE_CHECKED`, and that run is the build. The cut is in `Make.hs`
+  rather than in `Generate.make` because a build with no `main`, an
+  `--output=/dev/null` one and a `beam` library reach no backend, and would
+  otherwise build unchecked. Every build the CLI makes goes through
+  it: `make`, `release`, `run`, `test`, and the BEAM and native backends'
+  stages. The binary run by itself, with neither variable set, refuses a
+  program with a refinement, as `REFINEMENTS NOT CHECKED`, since nothing will
+  check it.
+  `GENG_UNCHECKED_REFINEMENTS` (D825) changes meaning to match. In the CLI it
+  still checks and writes `GENG_REFINE_REPORT`, but refuses nothing, which is
+  how `refine.py` reports on cases written to be refused. In the binary it
+  builds regardless.
+- **D834 · D828's record is not built.** D828 was decided because §RF4's
+  premise failed: a checker that read only the modules a build recompiled
+  would miss a caller whose callee's refinement had tightened. Under D833 the
+  checker reads every module's Core on every build and checks each module that
+  has a signature or calls a function that has one. Nothing can be stale, so
+  the record would only be a cache. Strace puts about a third of the 0.67
+  seconds above in the CLI between the two runs. Most of that is decoding
+  every module of the program, `core`'s 78 among them, and the rest is a
+  second start of the binary. That is a sub-second cost on a refined build
+  only. It is registered, with the cheaper fix of writing only the modules
+  the checker reads, rather than built before a real program measures it.
+- **D835 · A top-level value is one value wherever a definition mentions
+  it, and a literal one brings what it is.** `getAt (clamp -5 sorted)
+  sorted` read `sorted` twice, and each read was a fresh atom. That made
+  clamp's result unrelated to the second `sorted`'s length, and the report
+  named two different `Array.length sorted`s. A global is immutable, so one
+  value per walk is exact. A top-level `Int` literal is its value. A
+  top-level array literal's length is known, as a local one's already was.
+
+### RF24.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `Generate.hs` | `refinementCut` (D833), and the `GENG_UNCHECKED_REFINEMENTS` switch moved here from `Compile.hs` |
+| fork, `Make.hs` | the cut after the modules are built, before the output is chosen |
+| fork, `Compile.hs`, `Reporting/Error/Canonicalize.hs` | D819's per-module refusal and its `RefinementNotChecked` removed |
+| fork, `Reporting/Exit.hs` | `REFINEMENTS NOT CHECKED`, the binary run by itself |
+| fork, `src/Terminal/Refine.geng` | the two runs, the check, the refusal, the report |
+| fork, `src/Main.geng` | every build's run through `checkedBackend`. The first run does not copy our input, because a copy that loses its race leaves the input locked for the second ("Locked", the first try's failure) |
+| `packages/refine` | `refused`; a module checked only when it has a signature or calls a refined function; D835 |
+| `corpus/accept/refinements-checked` | new, every target, with its goldens under `core-golden/` |
+| `corpus/reject/refinement-not-proved` | new, every target, its wording recorded on `geng-hs` |
+| `corpus/reject/refinement-not-checked-yet`, `named-argument-not-checked-yet` | removed with D819. Their `main : String` had been hidden behind D819's refusal, and once that was gone they failed as `BAD MAIN TYPE` |
+| `harness/refine.py` | no `GENG_DUMP_WIRE`; the CLI reads its own directory |
+
+The seven `corpus/refine/` cases did not change, under the new module filter
+and with every package's modules offered to the checker. The fork's 425 unit
+tests pass.
+
+### RF24.2 · What 4e does not do
+
+- **A package built alone** (`geng make` with no module named) goes through
+  `Build.fromExposed`, which hands back no Core, so it is not cut. Its
+  refinements are checked in every application that builds it, since a
+  dependency's modules are offered to the checker like the application's.
+  No case yet has a refined dependency.
+- **`geng docs`, `package validate` and the REPL** compile without
+  generating a program and are not checked. Publishing waits for step 8's
+  semver comparison anyway.
+- **The errors are plain**, a report line per goal, until step 6 (D811). The
+  first run's `Success!` is printed before the refusal, since the binary
+  reports the modules it built before it stops for the check.
+- **A dependency's refused goal refuses the application**, with the
+  dependency's module named, and the application's author cannot fix it.
+  Who checks a package before it is published is step 8's question.

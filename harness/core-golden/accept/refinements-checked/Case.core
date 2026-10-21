@@ -1,0 +1,402 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+signature getAt at 15:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+  arg 0 i : Basics.Int where "0 <= i && i < Array.length a"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        i
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          i
+          app
+            Array.length
+            a
+      Basics.False#1 ->
+        Basics.False#1
+
+  arg 1 a : Array.Array Basics.Int
+
+signature clamp at 65:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+  arg 1 a : Array.Array Basics.Int where "Array.length a > 0"
+    app
+      witapp
+        Basics.gt
+        Basics.$i$Ord$Int
+      app
+        Array.length
+        a
+      0i32
+  result r : Basics.Int where "0 <= r && r < Array.length a"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        r
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          r
+          app
+            Array.length
+            a
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature initialize at 77:1 : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
+  arg 0 n : Basics.Int where "0 <= n"
+    app
+      witapp
+        Basics.le
+        Basics.$i$Ord$Int
+      0i32
+      n
+  arg 1 arg 0 i : Basics.Int where "0 <= i && i < n"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        i
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          i
+          n
+      Basics.False#1 ->
+        Basics.False#1
+
+
+
+clamp : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+clamp =
+  \i, a ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        i
+        0i32
+    of
+      Basics.True#0 ->
+        0i32
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.ge
+              Basics.$i$Ord$Int
+            i
+            app
+              Array.length
+              a
+        of
+          Basics.True#0 ->
+            app
+              Basics.$i$Num$Int$sub
+              app
+                Array.length
+                a
+              1i32
+          Basics.False#1 ->
+            i
+
+
+
+getAt : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+getAt =
+  \i, a ->
+    case
+      app
+        Array.get
+        i
+        a
+    of
+      (Maybe.Just#0 x) ->
+        x
+      Maybe.Nothing#1 ->
+        -1i32
+
+
+initialize : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
+initialize =
+  \n, f ->
+    app
+      Array.initialize
+      n
+      0i32
+      \i ->
+        case
+          case
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              0i32
+              i
+          of
+            Basics.True#0 ->
+              app
+                witapp
+                  Basics.lt
+                  Basics.$i$Ord$Int
+                i
+                n
+            Basics.False#1 ->
+              Basics.False#1
+
+        of
+          Basics.True#0 ->
+            app
+              f
+              i
+          Basics.False#1 ->
+            0i32
+
+
+search : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
+search =
+  \a, target ->
+    letrec
+      go =
+        \lo, hi ->
+          case
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              lo
+              hi
+          of
+            Basics.True#0 ->
+              let
+                mid =
+                  app
+                    Basics.$i$Num$Int$add
+                    lo
+                    app
+                      Basics.$i$Integral$Int$idiv
+                      app
+                        Basics.$i$Num$Int$sub
+                        hi
+                        lo
+                      2i32
+              in
+                let
+                  x =
+                    app
+                      Case.getAt
+                      mid
+                      a
+                in
+                  case
+                    app
+                      Basics.$i$Eq$Int$eq
+                      x
+                      target
+                  of
+                    Basics.True#0 ->
+                      mid
+                    Basics.False#1 ->
+                      case
+                        app
+                          witapp
+                            Basics.lt
+                            Basics.$i$Ord$Int
+                          x
+                          target
+                      of
+                        Basics.True#0 ->
+                          app
+                            go
+                            app
+                              Basics.$i$Num$Int$add
+                              mid
+                              1i32
+                            hi
+                        Basics.False#1 ->
+                          app
+                            go
+                            lo
+                            app
+                              Basics.$i$Num$Int$sub
+                              mid
+                              1i32
+
+
+            Basics.False#1 ->
+              -1i32
+
+    in
+      app
+        go
+        0i32
+        app
+          Basics.$i$Num$Int$sub
+          app
+            Array.length
+            a
+          1i32
+
+sorted : Array.Array Basics.Int
+sorted =
+  array
+    2i32
+    3i32
+    5i32
+    7i32
+    11i32
+    13i32
+    17i32
+    19i32
+
+total : (Array.Array Basics.Int -> Basics.Int)
+total =
+  \arr ->
+    letrec
+      go =
+        \i, acc ->
+          case
+            app
+              witapp
+                Basics.lt
+                Basics.$i$Ord$Int
+              i
+              app
+                Array.length
+                arr
+          of
+            Basics.True#0 ->
+              app
+                go
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  app
+                    Case.getAt
+                    i
+                    arr
+            Basics.False#1 ->
+              acc
+
+    in
+      app
+        go
+        0i32
+        0i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "total"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.total
+            Case.sorted
+    record
+      .name =
+        "search 13"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.search
+            Case.sorted
+            13i32
+    record
+      .name =
+        "search 4"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.search
+            Case.sorted
+            4i32
+    record
+      .name =
+        "clamp -5"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.getAt
+            app
+              Case.clamp
+              -5i32
+              Case.sorted
+            Case.sorted
+    record
+      .name =
+        "clamp 99"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.getAt
+            app
+              Case.clamp
+              99i32
+              Case.sorted
+            Case.sorted
+    record
+      .name =
+        "squares"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Case.initialize
+              4i32
+              \i ->
+                app
+                  Basics.$i$Num$Int$mul
+                  app
+                    Case.getAt
+                    i
+                    Case.sorted
+                  app
+                    Case.getAt
+                    i
+                    Case.sorted
+            app
+              Array.map
+              String.fromInt
+          app
+            String.join
+            ", "
+

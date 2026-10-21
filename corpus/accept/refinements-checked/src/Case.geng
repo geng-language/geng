@@ -1,0 +1,94 @@
+module Case exposing (results)
+
+{-| A refined program, every goal of it proved (D833, `m4-refine.md` §RF24).
+
+`getAt`'s index is refined, and every call of it below is proved: under a
+test, in a loop whose invariant is inferred (D805, D831), in a binary search,
+from a result refinement (`clamp`'s) and inside a callback whose argument is
+refined (`initialize`'s). The program then runs as any other does, its
+refinements erased.
+
+-}
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            -1
+
+
+total : Array Int -> Int
+total arr =
+    let
+        go i acc =
+            if i < Array.length arr then
+                go (i + 1) (acc + getAt i arr)
+
+            else
+                acc
+    in
+    go 0 0
+
+
+search : Array Int -> Int -> Int
+search a target =
+    let
+        go lo hi =
+            if lo <= hi then
+                let
+                    mid =
+                        lo + (hi - lo) // 2
+
+                    x =
+                        getAt mid a
+                in
+                if x == target then
+                    mid
+
+                else if x < target then
+                    go (mid + 1) hi
+
+                else
+                    go lo (mid - 1)
+
+            else
+                -1
+    in
+    go 0 (Array.length a - 1)
+
+
+clamp : Int -> (a : Array Int where Array.length a > 0) -> (r : Int where 0 <= r && r < Array.length a)
+clamp i a =
+    if i < 0 then
+        0
+
+    else if i >= Array.length a then
+        Array.length a - 1
+
+    else
+        i
+
+
+initialize : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i < n) -> Int) -> Array Int
+initialize n f =
+    Array.initialize n 0 (\i -> if 0 <= i && i < n then f i else 0)
+
+
+sorted : Array Int
+sorted =
+    [ 2, 3, 5, 7, 11, 13, 17, 19 ]
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "total", value = String.fromInt (total sorted) }
+    , { name = "search 13", value = String.fromInt (search sorted 13) }
+    , { name = "search 4", value = String.fromInt (search sorted 4) }
+    , { name = "clamp -5", value = String.fromInt (getAt (clamp -5 sorted) sorted) }
+    , { name = "clamp 99", value = String.fromInt (getAt (clamp 99 sorted) sorted) }
+    , { name = "squares", value = initialize 4 (\i -> getAt i sorted * getAt i sorted) |> Array.map String.fromInt |> String.join ", " }
+    ]

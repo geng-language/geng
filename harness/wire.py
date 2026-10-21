@@ -55,9 +55,10 @@ the frontend lowered it, and under `passed/` the same program after
 check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
 
 `core-golden.py`'s probes are built too, since D825 (`docs/m4-refine.md`
-§RF18): no corpus program can hold a refined signature while every target
-refuses one (D819), so `Module.signatures` reaches the wire only from
-`probe/refined-signatures`, built with `GENG_UNCHECKED_REFINEMENTS`. A probe's
+§RF18): `probe/refined-signatures` holds every shape the signature table has,
+proved or not, and is built with `GENG_UNCHECKED_REFINEMENTS`; the corpus's
+refined programs (`accept/refinements-checked`) are only those the checker
+proves (D833). A probe's
 module goes through checks 1, 2 and 6 to 9 and is read back by the Haskell
 reader, and stays out of the reports, which measure the corpus.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
@@ -1582,11 +1583,12 @@ PROBES = HERE / "core-golden" / "probe"
 class Probe:
     """One of `core-golden.py`'s probes, compiled as a case is.
 
-    The corpus cannot hold a refined signature: every target refuses one until
-    the checker exists (D819). So the programs that put `Module.signatures` on
-    the wire are probes, built with `GENG_UNCHECKED_REFINEMENTS` (D825,
-    `m4-refine.md` §RF18), and they go through the checks that read a file and
-    not the reports, which measure the corpus.
+    A probe's refinements need not be proved, and the checker refuses a
+    program whose goals are not (D833). So the probe that puts every shape
+    of `Module.signatures` on the wire is built with
+    `GENG_UNCHECKED_REFINEMENTS` (D825, `m4-refine.md` §RF18), and it goes
+    through the checks that read a file and not the reports, which measure
+    the corpus.
     """
 
     shape = "main"

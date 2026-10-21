@@ -2,6 +2,7 @@ module Geng.Refine.Check exposing
     ( Goal
     , Outcome(..)
     , check
+    , refused
     , render
     )
 
@@ -51,7 +52,7 @@ and every recursive call keeps. The walk proper knows the invariant in the
 loop's body and raises it at every call, its line written only when it is not
 proved. A loop used as a value has nothing inferred.
 
-@docs check, Goal, Outcome, render
+@docs check, refused, Goal, Outcome, render
 
 -}
 
@@ -116,10 +117,83 @@ check own modules =
                 )
                 Dict.empty
                 modules
+
+        constants =
+            Array.foldl
+                (\m acc ->
+                    Array.foldl
+                        (\bind inner ->
+                            when constantOf bind.value is
+                                Just c ->
+                                    Dict.set (qualKey { home = m.name, name = bind.binder.name }) c inner
+
+                                Nothing ->
+                                    inner
+                        )
+                        acc
+                        m.defs
+                )
+                Dict.empty
+                modules
     in
     modules
-        |> Array.keepIf (\m -> own m.name)
-        |> Array.mapAndFlatten (checkModule globals)
+        |> Array.keepIf (\m -> own m.name && (Basics.not (Array.isEmpty m.signatures) || callsRefined globals m))
+        |> Array.mapAndFlatten (checkModule globals constants)
+
+
+{-| What a top-level value is known to be from its definition alone: an `Int`
+literal's value, or an array literal's length. Globals never change, so every
+mention of one is the same value.
+-}
+type Constant
+    = ConstInt Int
+    | ConstArray Int
+
+
+constantOf : Expr -> Maybe Constant
+constantOf e =
+    when e.node is
+        ELit (Core.LInt n) ->
+            Just (ConstInt n)
+
+        EArray { items } ->
+            Just (ConstArray (Array.length items))
+
+        ETyLam { body } ->
+            constantOf body
+
+        _ ->
+            Nothing
+
+
+{-| Whether a module with no signature of its own calls a function that has
+one, which is the only way it can owe a goal. A program with no refinement
+is not walked at all.
+-}
+callsRefined : Dict String Core.Signature -> Core.Module -> Bool
+callsRefined globals m =
+    Array.foldl (\bind acc -> refs bind.value acc) Dict.empty m.defs
+        |> Dict.any (\r _ -> String.startsWith "g:" r && Dict.member (String.dropFirst 2 r) globals)
+
+
+{-| The goals that refuse a program (D833): every one not proved. An
+inferred invariant is a report of what was found, not a goal.
+-}
+refused : Array Goal -> Array Goal
+refused goals =
+    Array.keepIf
+        (\g ->
+            when g.outcome is
+                Proved ->
+                    False
+
+                Inferred _ ->
+                    False
+
+                _ ->
+                    True
+        )
+        goals
 
 
 isTopLevel : Core.Module -> Core.Signature -> Bool
@@ -132,8 +206,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : Dict String Core.Signature -> Core.Module -> Array Goal
-checkModule globals m =
+checkModule : Dict String Core.Signature -> Dict String Constant -> Core.Module -> Array Goal
+checkModule globals constants m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -156,6 +230,7 @@ checkModule globals m =
 
         ctx =
             { globals = globals
+            , constants = constants
             , local = Array.foldl (\sig acc -> Dict.set (binderKey sig.binder) sig acc) Dict.empty m.signatures
             , module_ = m.name.module_
             , home = m.name
@@ -250,6 +325,7 @@ type alias TopLoop =
 
 type alias Context =
     { globals : Dict String Core.Signature
+    , constants : Dict String Constant
     , local : Dict String Core.Signature
     , module_ : String
     , home : Core.ModuleName
@@ -285,6 +361,7 @@ type alias State =
     , escaped : Dict String {}
     , compared : Array { candidate : Candidate, inLoops : Dict String {} }
     , measures : Dict String String
+    , globalValues : Dict String Value
     }
 
 
@@ -340,6 +417,7 @@ emptyState goals =
     , escaped = Dict.empty
     , compared = []
     , measures = Dict.empty
+    , globalValues = Dict.empty
     }
 
 
@@ -913,7 +991,30 @@ globalValue ctx env e q state =
             }
 
         Nothing ->
-            freshFor q.name e.type_ escaped
+            when { constant = Dict.get (qualKey q) ctx.constants, seen = Dict.get (qualKey q) escaped.globalValues } is
+                { constant = Just (ConstInt n) } ->
+                    { value = VInt (Lin.fromInt n), state = escaped }
+
+                { seen = Just v } ->
+                    { value = v, state = escaped }
+
+                { constant = constant } ->
+                    let
+                        made =
+                            freshFor q.name e.type_ escaped
+
+                        st =
+                            made.state
+
+                        withLength =
+                            when { constant = constant, value = made.value } is
+                                { constant = Just (ConstArray n), value = VContainer key } ->
+                                    know (F.eq (Lin.variable (measureKey "Array.length" key)) (Lin.fromInt n)) ("the length of " ++ q.name) st
+
+                                _ ->
+                                    st
+                    in
+                    { value = made.value, state = { withLength | globalValues = Dict.set (qualKey q) made.value withLength.globalValues } }
 
 
 {-| A loop used as a value has calls the checker does not see, so nothing is

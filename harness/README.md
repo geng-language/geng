@@ -159,9 +159,9 @@ afterwards. Two implementations that agreed by construction would prove nothing.
 ```
 
 It builds `core-golden`'s probes too, with `GENG_UNCHECKED_REFINEMENTS`
-(`docs/m4-refine.md` D825): `Module.signatures` reaches the wire only from
-`probe/refined-signatures`, since every target refuses a refinement until the
-checker exists. A probe's module goes through every check that reads a file,
+(`docs/m4-refine.md` D825): `probe/refined-signatures` holds every shape of
+`Module.signatures`, proved or not, and the checker refuses a program whose
+goals are not all proved (D833). A probe's module goes through every check that reads a file,
 and through the Haskell reader, and stays out of the reports.
 
 Six checks, and two of them are reports rather than pass/fail:
@@ -294,12 +294,12 @@ modules, `v7.proto`'s among them, must compile together on `geng-hs`.
 ## The refinement checker: `refine.py`
 
 `./harness/refine.py` holds the refinement checker's conditions to
-`corpus/refine/` (`docs/m4-refine.md` §RF19, §RF21). Each case is an
-application's `src/`, built on node with `GENG_UNCHECKED_REFINEMENTS` (every
-target still refuses a refinement, D819) and with `GENG_DUMP_WIRE` and
-`GENG_REFINE_REPORT` set, so the CLI walks the application's modules over the
-program's pre-pass Core and writes one line a goal; the report must equal the
-case's authored `expected.txt`. `-f` picks cases, `-v` prints diffs, and
+`corpus/refine/` (`docs/m4-refine.md` §RF19, §RF21, §RF24). Each case is an
+application's `src/`, built on node by `geng make`, which checks refinements
+on every build (D833), with `GENG_REFINE_REPORT` set, so the CLI writes one
+line a goal, proved or not, and with `GENG_UNCHECKED_REFINEMENTS`, so that a
+case written to be refused still builds and has its report (D825). The report
+must equal the case's authored `expected.txt`. `-f` picks cases, `-v` prints diffs, and
 `--show CASE` prints a case's report as it is now, which is how an
 `expected.txt` is checked by hand before it is written.
 
@@ -907,7 +907,7 @@ The vocabulary so far:
 | `capabilities` | D258's `@capability`: only the application and the declaring package may refer to one (§SO14) | `reject/capability-in-a-dependency` | `geng-*` since 2026-09-16 |
 | `commands-as-tasks` | the command managers' functions as tasks: `Random.generate` and `seedFromEntropy`, and `ChildProcess.spawn` answering a `Child` (`m1b-source.md` §SO16); stock's are `Cmd`s | `accept/random-generate`, `accept/node-childprocess-spawn` | `geng-*` since 2026-09-16 |
 | `no-platform` | `Platform`, `Platform.Cmd` and `Platform.Sub` are gone, and with them effect managers, ports and every `main` but a task (`m1b-source.md` §SO19); stock has all of them | `reject/platform-worker` | `geng-*` since 2026-09-16 |
-| `refinement-syntax` | D814: `(name : Type where predicate)`, a named and refined argument or result, read by both parsers and printed by the formatter, and refused by `geng make` until it is checked (D819, `m4-refine.md` §RF16). Stock's parser refuses the colon | `reject/refinement-not-checked-yet`, `reject/named-argument-not-checked-yet`, `reject/refinement-float-literal`, `reject/refinement-operator-outside-grammar` | `geng-*` since 2026-10-20 |
+| `refinement-syntax` | D814: `(name : Type where predicate)`, a named and refined argument or result, read by both parsers and printed by the formatter, and checked by `geng make` on every target (D833, `m4-refine.md` §RF24). Stock's parser refuses the colon | `accept/refinements-checked`, `reject/refinement-not-proved`, `reject/refinement-float-literal`, `reject/refinement-operator-outside-grammar` | `geng-*` since 2026-10-20 |
 | `port-not-reserved` | D279: `port` is an ordinary name — a value, an argument, a record field (`m1b-source.md` §SO20). Stock reserves it | `accept/port-is-a-name` | `geng-*` since 2026-09-16 |
 | `toolchain-core` | K7, D297: `core` comes with the compiler, is found beside the front end or at `GENG_CORE`, and a manifest that lists it is refused for that (`m1b-manifest.md` §MF7). Stock's `core` is a published package every manifest lists | `reject/core-in-dependencies` | `geng-*` since 2026-09-17 |
 | `protobuf-runtime` | `geng/protobuf`, the protobuf runtime in `packages/protobuf`, is a dependency of the project shell. `run.py`'s `LOCAL_PACKAGES` puts every package in `packages/` into each `geng-*` target's shell, not per case, because a workspace is warmed once and reused. Stock's shell leaves it out, since the package is written against D2's types (`m1b-protobuf.md` §Q13) | `accept/protobuf-wire`, `accept/protobuf-messages`, `accept/protobuf-edges` | `geng-*` since 2026-09-13 |

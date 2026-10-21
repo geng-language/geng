@@ -722,7 +722,7 @@ class GengHaskell(GrenJsTarget):
                 "expression-annotation",
                 # D814: `(name : Type where predicate)`, a named and refined
                 # argument or result (m4-refine.md §RF13), read by both parsers
-                # and refused by `geng make` until it is checked (D819). Stock's
+                # and checked by `geng make` on every target (D833). Stock's
                 # parser refuses the colon.
                 "refinement-syntax",
                 # K7, D297: `core` comes with the compiler, and a manifest that

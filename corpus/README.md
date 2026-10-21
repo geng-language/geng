@@ -114,6 +114,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/partial-application` | C3 | passes |
 | `accept/pattern-shapes` | C4 | passes |
 | `accept/record-nothing-fields` | D494; `m3-native.md` §NA3, §NA18 | passes; its subject is the types in its Core, which `core-golden.py` pins with them (`"core-types"`) — two `Nothing`s in one record were one variable there |
+| `accept/refinements-checked` | D805, D827, D829–D835; `m4-refine.md` §RF24 | skipped on stock (`refinement-syntax`); every goal is proved, a top-level array's length among the facts, and the program runs on every target with its refinements erased |
 | `accept/bracket-release-on-failure` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/bracket-nested` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
@@ -141,8 +142,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/host-export-does-not-cross` | D619, D620, D623; `ffi.md` F2; `m3-embed.md` §EM15 | skipped on stock (`classes`, `toolchain-core`); a library's export with a type variable, a constraint, an open record or a `Task`, each named, and the wrapper beside them accepted |
 | `reject/host-main` | D619, D622; `portable-core.md` P8 | skipped on stock (`toolchain-core`); a library has no `main`, refused at the `main` |
 | `reject/host-nothing-to-export` | D619, D622 | skipped on stock (`toolchain-core`); a library whose module exposes no value |
-| `reject/refinement-not-checked-yet` | D814, D815, D819, D823; `m4-refine.md` §RF16, §RF17 | skipped on stock (`refinement-syntax`); every form of §RF13 parses in both parsers, resolves and type-checks, a `let`'s predicate reading the signature around it among them, and is then refused, three errors named types, until refinements are checked |
-| `reject/named-argument-not-checked-yet` | D814, D819; §RF17 | skipped on stock (`refinement-syntax`); a named argument with no refinement, read by another's, is refused as a refined one is |
+| `reject/refinement-not-proved` | D799, D805, D829, D830, D833; `m4-refine.md` §RF24 | skipped on stock (`refinement-syntax`); the checker refuses five goals it cannot prove, on every target: a read under too weak a test, a sum that can wrap, a loop counting below 0 and its step, and a read in a lambda passed to `Array.map`; the one it proves is not named. It replaces D819's `refinement-not-checked-yet` and `named-argument-not-checked-yet` |
 | `reject/refinement-names` | D814, D821; §RF17 | skipped on stock (`refinement-syntax`); a predicate names only its signature's arguments, a result only in its own predicate and a callback's arguments only in the callback's, each name once, and a name nothing reads is refused |
 | `reject/refinement-content` | D808, D822; §RF17 | skipped on stock (`refinement-syntax`); a non-`Int` read directly, a name that is not a measure, a `*` with no literal side and two compared conditions are refused |
 | `reject/refinement-type-errors` | D822, D823; §RF17 | skipped on stock (`refinement-syntax`); a predicate that is not a `Bool`, an `Int` under `&&` and a measure of the wrong type, one of them of an enclosing signature's argument, are type errors |

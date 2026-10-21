@@ -8767,8 +8767,16 @@ every milestone piece starts (a survey that is meant to find things):
       over `corpus/refine/` (§RF21); piece 4c, D799's obligations, gives
       each sum a goal reaches its own obligation (§RF22, D830); piece 4d
       infers each loop's invariant over a probe walk and checks it at every
-      call (§RF23, D831, D832). Next: 4e, the CLI's refusal on every target,
-      which retires D819 and D825, D828's record and dependencies.*
+      call (§RF23, D831, D832); piece 4e checks every build on every target
+      and refuses on the checker's word, retiring D819 (§RF24, D833–D835).
+      **Step 4 is done.** Next: step 5, the Z3 gate over every condition.*
+- [ ] **A refined build decodes every module** (`m4-refine.md` §RF24, D834):
+      a warm build of `accept/refinements-checked` takes 1.11 s against 0.44 s
+      unrefined, about a third of it in the CLI between the two runs, mostly
+      decoding every module's Core, `core`'s 78 among them. Writing only the modules the checker
+      reads (those with a signature or a call of a refined function) is the
+      fix; D828's record is the other, and is not built. Revisit when a real
+      program measures it.
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng
