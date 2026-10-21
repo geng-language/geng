@@ -1261,8 +1261,8 @@ forming a sum, it is the rewrite §RF8.3 proves under every model,
 | compiler `Proto/Lexer.geng` `\U` | refuse `code < 0` beside `> 0x10FFFF`: eight digits past `7FFFFFFF` are negative in an `Int` | `corpus/proto/reject/unicode-escape-wrap` |
 | `test` `Fuzz.frequency` | the roll is an index, so `rollDice` is bounded by the last index rather than the weights' sum less one; a whole weight past 2³¹ − 1 takes the `Float` path, which `Math.round` could not answer | `test`'s suite, three new tests |
 | the CLI's `Maybe.withDefault "" (Bytes.toString …)` | D817 | — |
-| `gren-toml` `Toml.Edit.set []`, `Toml.Literal.key []` | D818 | `gren-toml`'s suite, two new tests |
-| `gren-diff` empty-side hunk header | an empty side starts at 0. With three lines of context a side has no line in a hunk only when the file has none, and GNU diff writes `-0,0` and `+0,0` there | `gren-diff`'s suite, two new tests, against GNU diff's output |
+| `gren-toml` `Toml.Edit.set []`, `Toml.Literal.key []` | D818 | `gren-toml`'s suite, two new tests, on `geng` and on the library's `main` |
+| `gren-diff` empty-side hunk header | an empty side starts at 0. With three lines of context a side has no line in a hunk only when the file has none, and GNU diff writes `-0,0` and `+0,0` there | `gren-diff`'s suite, two new tests, against GNU diff's output, on `geng` and on the library's `main`, whose tests now build with Gren 0.6.6 |
 | `compiler-common` `SemanticVersion.fromString` | carried in the fork: each part is read and refused on its own. Stock's report stays as it is, not filed | `compiler-common`'s suite, one new test |
 | `os` `Os.Process` captured-output limit (§RF8.3's fifth wrap) | `Bytes.length piece > limit - count`, since `count <= limit` | latent: a pipe does not deliver a 2 GiB piece. Read, not run |
 | C backend `fieldTypes` (*unsure*) | `recordFieldTypes` unwraps a `TForall` as `recordLayout` beside it does, so a record pattern's fields are never typed `{}` under one | read; the corpus and the native suites unchanged |
