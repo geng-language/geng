@@ -32,10 +32,16 @@ owes the callback's argument refinements.
 each binder, a measure for each container (`Array.length a`), and a fresh
 atom for a value nothing says anything about. Each atom is held to `Int`'s 32
 bits, and each measure to at least 0, in every problem it is in. A `Bool` is
-a formula. Arithmetic here is exact; the obligations that make it so are
-piece 4c's (D799, D827).
+a formula.
 
-A goal's problem holds only the facts in its cone of influence (D827).
+**Arithmetic** (D799, D827, D830). An addition, subtraction, product or
+negation at `Int` is an atom of its own, a *sum*, defined as the exact value
+of its operands. A goal's problem holds only the facts in its cone of
+influence, which follows a sum to its operands and never back. Each sum the
+cone reaches owes, once, that its exact value stays within `Int`, decided under
+the facts where it was done; every other problem assumes it. A product of two
+values is not linear, and one that reaches a goal is not checked. A
+refinement's own arithmetic is exact (D809) and owes nothing.
 
 @docs check, Goal, Outcome, render
 
@@ -179,6 +185,27 @@ type alias State =
     , goals : Array Goal
     , known : Array Fact
     , display : Dict String String
+    , sums : Dict String Sum
+    , owed : Dict String {}
+    }
+
+
+{-| An addition, subtraction, product or negation at `Int` the walk did
+(D827): its atom stands for its value. `exact` is the value as a linear form
+of the operands, `Nothing` for a product of two values, which is not linear.
+It owes that `exact` stays within `Int` the first time a goal's problem
+reaches it, decided under `facts`, the facts where it was done, and the first
+`known` of the module's known facts, those there were then.
+-}
+type alias Sum =
+    { index : Int
+    , exact : Maybe Lin
+    , kind : String
+    , text : String
+    , facts : Array Fact
+    , known : Int
+    , definition : String
+    , span : Core.Span
     }
 
 
@@ -192,7 +219,7 @@ emptyEnv =
 
 emptyState : Array Goal -> State
 emptyState goals =
-    { fresh = 0, goals = goals, known = [], display = Dict.empty }
+    { fresh = 0, goals = goals, known = [], display = Dict.empty, sums = Dict.empty, owed = Dict.empty }
 
 
 {-| What the result of a definition owes at each tail of its body. -}
@@ -624,7 +651,7 @@ call ctx env e fn args state =
                 walked =
                     evalAll ctx env args state
             in
-            applyOperation e op walked.values walked.state
+            applyOperation env e op walked.values walked.state
 
         Nothing ->
             when callableOf ctx env head.fn is
@@ -1022,8 +1049,8 @@ operation head args =
             Nothing
 
 
-applyOperation : Expr -> Operation -> Array Value -> State -> Walked
-applyOperation e op values state =
+applyOperation : Env -> Expr -> Operation -> Array Value -> State -> Walked
+applyOperation env e op values state =
     let
         fresh =
             freshFor ("the value at " ++ spanText e.span) e.type_ state
@@ -1033,23 +1060,27 @@ applyOperation e op values state =
             { value = VBool (f a b), state = state }
 
         { op = OAdd, values = [ VInt a, VInt b ] } ->
-            { value = VInt (Lin.add a b), state = state }
+            arithmetic env e "the sum" (operand state a ++ " + " ++ operand state b) (Just (Lin.add a b)) state
 
         { op = OSub, values = [ VInt a, VInt b ] } ->
-            { value = VInt (Lin.sub a b), state = state }
+            arithmetic env e "the difference" (operand state a ++ " - " ++ operand state b) (Just (Lin.sub a b)) state
 
         { op = OMul, values = [ VInt a, VInt b ] } ->
+            let
+                written =
+                    operand state a ++ " * " ++ operand state b
+            in
             if Lin.isConstant a then
-                { value = VInt (Lin.scale a.const b), state = state }
+                arithmetic env e "the product" written (Just (Lin.scale a.const b)) state
 
             else if Lin.isConstant b then
-                { value = VInt (Lin.scale b.const a), state = state }
+                arithmetic env e "the product" written (Just (Lin.scale b.const a)) state
 
             else
-                fresh
+                arithmetic env e "the product" written Nothing state
 
         { op = ONegate, values = [ VInt a ] } ->
-            { value = VInt (Lin.negate a), state = state }
+            arithmetic env e "the negation" ("-" ++ operand state a) (Just (Lin.negate a)) state
 
         { op = ONot, values = [ VBool f ] } ->
             { value = VBool (F.not f), state = state }
@@ -1075,6 +1106,163 @@ applyOperation e op values state =
             fresh
 
 
+{-| The value of an addition, subtraction, product or negation: a constant
+when it is one inside `Int`, and otherwise a sum's atom, which owes its
+obligation if a goal reaches it (D827, D830). `written` is the operation as
+the program writes it, its operands by name.
+-}
+arithmetic : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
+arithmetic env e kind written exact state =
+    when exact is
+        Just l ->
+            if Lin.isConstant l && inRange l.const then
+                { value = VInt l, state = state }
+
+            else
+                newSum env e kind written exact state
+
+        Nothing ->
+            newSum env e kind written exact state
+
+
+{-| An operand as written: one atom or a constant as itself, a sum's atom in
+parentheses, any other form in parentheses.
+-}
+operand : State -> Lin -> String
+operand state l =
+    if Lin.isConstant l || isAtom l then
+        renderLin state l
+
+    else
+        "(" ++ renderLin state l ++ ")"
+
+
+isAtom : Lin -> Bool
+isAtom l =
+    when Lin.variables l is
+        [ only ] ->
+            BigInt.isZero l.const && BigInt.compare (Lin.coefficient only l) BigInt.one == EQ
+
+        _ ->
+            False
+
+
+newSum : Env -> Expr -> String -> String -> Maybe Lin -> State -> Walked
+newSum env e kind text exact state =
+    let
+        key =
+            "s" ++ String.fromInt state.fresh
+
+        sum =
+            { index = state.fresh
+            , exact = exact
+            , kind = kind
+            , text = text
+            , facts = env.facts
+            , known = Array.length state.known
+            , definition = env.definition
+            , span = e.span
+            }
+    in
+    { value = VInt (Lin.variable key)
+    , state =
+        { state
+            | fresh = state.fresh + 1
+            , display = Dict.set key text state.display
+            , sums = Dict.set key sum state.sums
+        }
+    }
+
+
+inRange : BigInt.BigInt -> Bool
+inRange n =
+    BigInt.compare n (BigInt.fromInt intMin) /= LT && BigInt.compare n (BigInt.fromInt intMax) /= GT
+
+
+{-| `l` as the program would write it, each atom by its name, a sum's in
+parentheses, the atoms in the order the walk made them.
+-}
+renderLin : State -> Lin -> String
+renderLin state l =
+    let
+        named =
+            Lin.variables l
+                |> Array.sortBy atomIndex
+                |> Array.map
+                    (\a ->
+                        { name =
+                            if isSum a then
+                                "(" ++ displayOf state a ++ ")"
+
+                            else
+                                displayOf state a
+                        , c = Lin.coefficient a l
+                        }
+                    )
+
+        each t acc =
+            let
+                magnitude =
+                    BigInt.abs t.c
+
+                body =
+                    if BigInt.compare magnitude BigInt.one == EQ then
+                        t.name
+
+                    else
+                        BigInt.toString magnitude ++ " * " ++ t.name
+            in
+            if acc == "" then
+                if BigInt.isNegative t.c then
+                    "-" ++ body
+
+                else
+                    body
+
+            else if BigInt.isNegative t.c then
+                acc ++ " - " ++ body
+
+            else
+                acc ++ " + " ++ body
+
+        terms =
+            Array.foldl each "" named
+    in
+    if terms == "" then
+        BigInt.toString l.const
+
+    else if BigInt.isZero l.const then
+        terms
+
+    else if BigInt.isNegative l.const then
+        terms ++ " - " ++ BigInt.toString (BigInt.abs l.const)
+
+    else
+        terms ++ " + " ++ BigInt.toString l.const
+
+
+{-| The order an atom was made in: the number in its key, a measure's its
+container's.
+-}
+atomIndex : String -> Int
+atomIndex atom =
+    let
+        key =
+            when String.split " " atom is
+                [ _, k ] ->
+                    k
+
+                _ ->
+                    atom
+    in
+    String.dropFirst 1 key |> String.toInt |> Maybe.withDefault 0
+
+
+isSum : String -> Bool
+isSum atom =
+    String.startsWith "s" atom
+
+
 {-| `a // k` for a literal `k > 0`: a fresh quotient `q`, with what `//`'s
 truncation says of it, `k*q <= a <= k*q + k - 1` when `a >= 0` and `k*q - k
 + 1 <= a <= k*q` when it is not.
@@ -1083,7 +1271,7 @@ divide : Lin -> BigInt.BigInt -> State -> Walked
 divide a k state =
     let
         made =
-            freshKey "a quotient" state
+            freshKey (operand state a ++ " // " ++ BigInt.toString k) state
 
         kq =
             Lin.scale k (Lin.variable made.key)
@@ -1303,25 +1491,92 @@ notChecked env span what source reason state =
 
 
 {-| The goal's problem: the facts in its cone (D827), each atom held to `Int`'s
-range and each measure to at least 0.
+range and each measure to at least 0. Each sum the problem reaches owes its
+obligation first, once (D830).
 -}
 decide : Env -> Core.Span -> String -> String -> Formula -> State -> State
 decide env span what source goal state =
     let
-        hypotheses =
-            Array.map .formula (env.facts ++ state.known)
+        problem =
+            gather (env.facts ++ state.known) state.sums goal
 
-        chosen =
-            F.cone hypotheses goal
-                |> Array.mapAndKeepJust (\i -> Array.get i hypotheses)
+        owing =
+            oweSums problem.sums state
+    in
+    { owing | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = solve problem goal owing } owing.goals }
+
+
+{-| A goal's problem: the hypotheses in its cone, with the definition of each
+sum it reaches, and every atom in it. The cone follows a sum to its operands
+and never back, so a value computed from the goal's atoms, a hash of an index,
+is not in it unless the goal or a fact in it reads that value.
+-}
+gather : Array Fact -> Dict String Sum -> Formula -> { hypotheses : Array Formula, atoms : Array String, sums : Array String }
+gather facts sums goal =
+    let
+        each =
+            Array.indexedMap (\i fact -> { index = i, formula = fact.formula, atoms = atomSet fact.formula }) facts
+
+        definitionOf key =
+            Dict.get key sums
+                |> Maybe.andThen .exact
+                |> Maybe.map (\l -> F.eq (Lin.variable key) l)
+
+        grow reached chosen expanded =
+            let
+                joining =
+                    Array.keepIf
+                        (\h ->
+                            Basics.not (Dict.member (String.fromInt h.index) chosen)
+                                && (Dict.isEmpty h.atoms || Dict.any (\name _ -> Dict.member name reached) h.atoms)
+                        )
+                        each
+
+                opened =
+                    Dict.keys reached
+                        |> Array.keepIf (\a -> isSum a && Basics.not (Dict.member a expanded))
+            in
+            if Array.isEmpty joining && Array.isEmpty opened then
+                { reached = reached, chosen = chosen }
+
+            else
+                grow
+                    (Array.foldl (\a acc -> Dict.union acc (definitionOf a |> Maybe.map atomSet |> Maybe.withDefault Dict.empty))
+                        (Array.foldl (\h acc -> Dict.union acc h.atoms) reached joining)
+                        opened
+                    )
+                    (Array.foldl (\h acc -> Dict.set (String.fromInt h.index) h acc) chosen joining)
+                    (Array.foldl (\a acc -> Dict.set a {} acc) expanded opened)
+
+        grown =
+            grow (atomSet goal) Dict.empty Dict.empty
 
         atoms =
-            Array.foldl
-                (\f acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (F.atoms f))
-                Dict.empty
-                (Array.pushLast goal chosen)
-                |> Dict.keys
+            Dict.keys grown.reached
 
+        reachedSums =
+            Array.keepIf isSum atoms
+    in
+    { hypotheses =
+        (Dict.values grown.chosen |> Array.sortBy .index |> Array.map .formula)
+            ++ Array.mapAndKeepJust definitionOf reachedSums
+    , atoms = atoms
+    , sums = reachedSums |> Array.sortBy atomIndex
+    }
+
+
+atomSet : Formula -> Dict String {}
+atomSet f =
+    Array.foldl (\a acc -> Dict.set a {} acc) Dict.empty (F.atoms f)
+
+
+{-| Whether `goal` follows from its problem, every atom in `Int`'s range and
+every measure at least 0: a sum's range is its own obligation, assumed here.
+A refutation names the atoms the program does, not the sums made of them.
+-}
+solve : { hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> Outcome
+solve problem goal state =
+    let
         bounds =
             Array.mapAndFlatten
                 (\a ->
@@ -1335,28 +1590,78 @@ decide env span what source goal state =
                     else
                         [ F.ge atom (Lin.fromInt intMin), F.le atom (Lin.fromInt intMax) ]
                 )
-                atoms
-
-        outcome =
-            when F.valid (chosen ++ bounds) goal is
-                F.Proved ->
-                    Proved
-
-                F.Refuted model ->
-                    atoms
-                        |> Array.map
-                            (\a ->
-                                { name = displayOf state a
-                                , value = Dict.get a model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
-                                }
-                            )
-                        |> Array.sortBy .name
-                        |> Refuted
-
-                F.Undecided ->
-                    Undecided
+                problem.atoms
     in
-    { state | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = outcome } state.goals }
+    when F.valid (problem.hypotheses ++ bounds) goal is
+        F.Proved ->
+            Proved
+
+        F.Refuted model ->
+            problem.atoms
+                |> Array.keepIf (\a -> Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact))
+                |> Array.map
+                    (\a ->
+                        { name = displayOf state a
+                        , value = Dict.get a model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
+                        }
+                    )
+                |> Array.sortBy .name
+                |> Refuted
+
+        F.Undecided ->
+            Undecided
+
+
+{-| Each of `keys`' obligations not yet raised, in the order the sums were
+made, each after those its own problem reaches.
+-}
+oweSums : Array String -> State -> State
+oweSums keys state =
+    Array.foldl
+        (\key acc ->
+            if Dict.member key acc.owed then
+                acc
+
+            else
+                when Dict.get key acc.sums is
+                    Just sum ->
+                        oweSum sum { acc | owed = Dict.set key {} acc.owed }
+
+                    Nothing ->
+                        acc
+        )
+        state
+        keys
+
+
+{-| A sum's obligation (D799): its exact value within `Int`, under the facts
+where it was done. A product of two values is not linear and is not checked.
+-}
+oweSum : Sum -> State -> State
+oweSum sum state =
+    let
+        what =
+            sum.kind ++ " " ++ sum.text ++ " stays within Int"
+
+        line outcome st =
+            { st | goals = Array.pushLast { module_ = "", definition = sum.definition, span = sum.span, what = what, requirement = "", outcome = outcome } st.goals }
+    in
+    when sum.exact is
+        Nothing ->
+            line (NotChecked "a product of two values is not linear") state
+
+        Just l ->
+            let
+                goal =
+                    F.all [ F.ge l (Lin.fromInt intMin), F.le l (Lin.fromInt intMax) ]
+
+                problem =
+                    gather (sum.facts ++ Array.takeFirst sum.known state.known) state.sums goal
+
+                owing =
+                    oweSums problem.sums state
+            in
+            line (solve problem goal owing) owing
 
 
 intMax : Int
@@ -1678,6 +1983,9 @@ outcomeText outcome =
         Proved ->
             "proved"
 
+        Refuted [] ->
+            "refuted"
+
         Refuted values ->
             "refuted, with " ++ String.join ", " (Array.map (\v -> v.name ++ " = " ++ v.value) values)
 
@@ -1711,6 +2019,11 @@ isResult path =
 hasPredicate : Core.Named -> Bool
 hasPredicate named =
     isJust named.predicate
+
+
+isNothing : Maybe a -> Bool
+isNothing m =
+    Basics.not (isJust m)
 
 
 isJust : Maybe a -> Bool

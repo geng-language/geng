@@ -17,8 +17,8 @@ syntax (D819, D820), and §RF17 the second, names and types (D821, D822);
 Gilbert's answer to its question lets a `let`'s predicate read the names the
 signatures around it give (§RF17.5, D823). §RF18 builds the third, into Core
 (D824, D825). §RF19 plans the fourth, the checker, in five pieces
-(D826–D829), §RF20 builds the first, the solver, and §RF21 the second,
-the conditions.** D797 kept the Haskell
+(D826–D829), §RF20 builds the first, the solver, §RF21 the second,
+the conditions, and §RF22 the third, D799's obligations (D830).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1251,7 +1251,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first two pieces, the solver and the conditions, are built (§RF20, §RF21).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first three pieces, the solver, the conditions and the obligations, are built (§RF20, §RF21, §RF22).
 
 ## RF15 · The census's defects, fixed
 
@@ -1823,3 +1823,69 @@ function passed for a refined callback, which D829 allows when the callback's
 refinements entail the function's and which is refused for now; facts from a
 record's fields, an `Int`-valued `case`'s branches, a primitive or a `Maybe`
 pattern; and any module but an application's own.
+
+## RF22 · Piece 4c built: the obligations
+
+Built 2026-10-21. **Each addition, subtraction, product and negation at `Int`
+that a goal reaches now owes that it stays within `Int`, decided under the
+facts where it is done (D799, D827); arithmetic no goal reaches owes nothing.
+On the rows of §RF8.3 it covers, the checker answers as Z3 did under M1: the
+sum form `at + 4 <= length` and the midpoint `(lo + hi) // 2` are refused at
+the sum, with the values that wrap, and `lo + (hi - lo) // 2`, `at <= length
+- 4` and a step `i + 1` under `i < length` are proved.** `corpus/refine/`
+holds six cases, 75 goals; the five of §RF21 gained nine obligations, all
+proved, and changed no other line.
+
+- **D830 · A sum is an atom of its own, defined as the exact value of its
+  operands, and a goal's cone follows it to its operands and never back.**
+  D827 says an obligation is owed by arithmetic "whose value reaches a goal".
+  Written as linear forms, `i + 1` would just be `i + 1` wherever it went,
+  and there would be no telling which `+` a goal had read. As an atom `s`
+  with `s = i + 1` beside the facts, it reaches a goal when the goal or a
+  fact in the goal's cone reads `s`. The cone takes in `s`'s definition then,
+  and with it `i`. It does not do the reverse: a goal on `i` does not pull
+  in `s` because `s` reads `i`, so `h = i * 31 + 7` beside `getAt i a` owes
+  nothing. That is D827's hash, and the case `hashed` holds it. Each sum
+  owes once, the first time a problem reaches it, before that problem's
+  own line. It is decided under the facts on the path where it was done and
+  the known facts there were then, which are all its operands can be read
+  under. Every other problem, including those of sums built on it, assumes
+  its range, as M1 does once the obligation holds. Its own problem cannot
+  assume that range, since nothing there reads its atom. A product of two
+  values has no linear definition. One a goal reaches is not checked, which
+  refuses it, and the cone stops at it.
+
+### RF22.1 · What the case holds
+
+`obligations`, 23 goals:
+
+| definition | what | outcome |
+|---|---|---|
+| `sumForm` | `0 <= at && at + 4 <= Array.length a`, then `getAt (at + 3)` | `at + 4` refuted with `at = 2147483644`. `at + 3` is proved, since the test's `at + 4 <= length` holds once its sum's range is assumed, and so is the read |
+| `window` | the same test as a refinement, `(at : Int where 0 <= at && at + 4 <= Array.length a)` | the refinement's own sum owes nothing (D809), and `at + 3` and the read are proved |
+| `midpoint` | `getAt ((lo + hi) // 2)` under `0 <= lo <= hi < length` | `lo + hi` refuted with `lo = hi = 2^30` |
+| `safeMidpoint` | `getAt (lo + (hi - lo) // 2)` | the difference, the sum and the read proved; the quotient carries what `//` says of it |
+| `nextTest` | `if i + 1 < Array.length a then getAt i a` under `0 <= i` | the test's `i + 1` is in the read's cone, since the read needs the test, and is refuted with `i = 2147483647`: the sum wraps, the test passes and the read is out of bounds |
+| `magnitude` | `if x < 0 then negate x else x` against `r >= 0` | `-x` refuted with `x = -2147483648`; both tails proved |
+| `three` | `a + b + c`, `a` and `b` below 100, `c` at least 0 | `a + b` proved, `(a + b) + c` refuted with `c = 2147483647` |
+| `double` | `2 * i` under `i < 1000` against `r < 2000` | both proved |
+| `area` | `w * h` against `r >= 0` | the product not checked, and the result refuted: nothing says what the product is |
+| `hashed` | `i * 31 + 7` computed beside `getAt i a` | the read proved, no obligation |
+
+Each obligation's line is `the sum at + 4 stays within Int`, its operation
+written from its operands by name, so a step 6 error can show the operation as
+written. The span is where the operation starts.
+
+### RF22.2 · What 4c does not do
+
+- **Arithmetic inside a primitive, a record field or a `Maybe`** is not
+  followed, as §RF21.4 says of their facts: those values are fresh atoms,
+  which owe nothing and are known only to be in `Int`'s range.
+- **No measurement of the cost yet.** Each obligation is one more call to
+  the solver, and the problems are a few atoms each. §RF9.4's numbers stand
+  until 4e runs the checker on real programs.
+- **The not-checked product refuses a program** whose product a goal reads,
+  however small its factors are known to be. A bound on a product from bounds
+  on its factors is not linear arithmetic, and none of §RF7's census rows
+  needed one.
+

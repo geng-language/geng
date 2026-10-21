@@ -1,0 +1,96 @@
+module Main exposing (main)
+
+{-| D799's obligations, raised as D827 and D830 say (m4-refine.md §RF22): the
+arithmetic a goal reaches owes that it stays within `Int`, under the facts
+where it is done, and nothing else does. §RF8.3's rows: the sum form refused
+at the sum, the midpoint, a refinement's own sum exact, a test's sum, a
+negation, a nested sum, a product by a literal and of two values, and a hash
+beside a read that owes nothing.
+-}
+
+import Task exposing (Task)
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+sumForm : Array Int -> Int -> Int
+sumForm a at =
+    if 0 <= at && at + 4 <= Array.length a then
+        getAt (at + 3) a
+
+    else
+        0
+
+
+window : (at : Int where 0 <= at && at + 4 <= Array.length a) -> (a : Array Int) -> Int
+window at arr =
+    getAt (at + 3) arr
+
+
+midpoint : (a : Array Int) -> (lo : Int where 0 <= lo) -> (hi : Int where lo <= hi && hi < Array.length a) -> Int
+midpoint arr lo hi =
+    getAt ((lo + hi) // 2) arr
+
+
+safeMidpoint : (a : Array Int) -> (lo : Int where 0 <= lo) -> (hi : Int where lo <= hi && hi < Array.length a) -> Int
+safeMidpoint arr lo hi =
+    getAt (lo + (hi - lo) // 2) arr
+
+
+nextTest : Array Int -> (i : Int where 0 <= i) -> Int
+nextTest a i =
+    if i + 1 < Array.length a then
+        getAt i a
+
+    else
+        0
+
+
+magnitude : Int -> (r : Int where r >= 0)
+magnitude x =
+    if x < 0 then
+        negate x
+
+    else
+        x
+
+
+three : (a : Int where 0 <= a && a < 100) -> (b : Int where 0 <= b && b < 100) -> (c : Int where 0 <= c) -> (r : Int where r >= 0)
+three a b c =
+    a + b + c
+
+
+double : (i : Int where 0 <= i && i < 1000) -> (r : Int where r < 2000)
+double i =
+    2 * i
+
+
+area : (w : Int where 0 <= w) -> (h : Int where 0 <= h) -> (r : Int where r >= 0)
+area w h =
+    w * h
+
+
+hashed : Array Int -> Int -> Int
+hashed a i =
+    let
+        h =
+            i * 31 + 7
+    in
+    if 0 <= i && i < Array.length a then
+        getAt i a + h
+
+    else
+        h
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
