@@ -10,6 +10,7 @@ module Geng.Refine.Lin exposing
     , scale
     , sub
     , substitute
+    , toSmtLib
     , toString
     , valueIn
     , variable
@@ -29,7 +30,7 @@ cancels no longer has that variable.
 @docs Lin, Model
 @docs constant, fromInt, variable, add, sub, negate, scale
 @docs coefficient, without, substitute, isConstant, variables
-@docs valueIn, toString
+@docs valueIn, toString, toSmtLib
 
 -}
 
@@ -207,3 +208,29 @@ toString a =
 
     else
         terms ++ " + " ++ BigInt.toString a.const
+
+
+{-| `a` as an SMT-LIB term over `Int`, for the oracle gate (geng-lang
+`m4-refine.md` §RF25, D803): `(+ (* 2 |x|) (* (- 1) |y|) 3)`, each variable a
+quoted symbol, since an atom's name may hold a space.
+-}
+toSmtLib : Lin -> String
+toSmtLib a =
+    let
+        number n =
+            if BigInt.isNegative n then
+                "(- " ++ BigInt.toString (BigInt.abs n) ++ ")"
+
+            else
+                BigInt.toString n
+
+        terms =
+            Dict.foldl (\name c acc -> Array.pushLast ("(* " ++ number c ++ " |" ++ name ++ "|)") acc) [] a.coeffs
+                |> Array.pushLast (number a.const)
+    in
+    when terms is
+        [ only ] ->
+            only
+
+        _ ->
+            "(+ " ++ String.join " " terms ++ ")"

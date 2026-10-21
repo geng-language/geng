@@ -309,6 +309,28 @@ must equal the case's authored `expected.txt`. `-f` picks cases, `-v` prints dif
 ./harness/refine.py --show results
 ```
 
+## The checker's solver against Z3: `oracle.py`
+
+`./harness/oracle.py` holds the checker's decision procedure, written in Geng
+(D802), to Z3 over every question the checker asks it (`docs/m4-refine.md`
+§RF25, D803). It builds every `corpus/refine/` case, the accept and reject
+cases with a refinement, and `core`, which is the accept case built with
+`GENG_REFINE_EVERY_MODULE` so that every module of the program is walked. Each
+is built with `GENG_REFINE_QUERIES`, and the CLI writes each question as
+SMT-LIB with the verdict it got. All of a program's questions go to one Z3
+process, each in its own `push`/`pop`. A *proved* question must be `unsat`. A
+*refuted* one must be `sat`, and still `sat` with every atom fixed to the
+checker's model. An *undecided* one owes nothing, and what Z3 says of it is
+counted. Z3 is `devbox.json`'s, from nixpkgs, a development dependency only.
+`-f` picks programs, `-v` prints every disagreement and each kind's count, and
+`--keep` leaves `.harness-work/oracle/<program>/queries.smt2` and the Z3
+script.
+
+```
+./harness/oracle.py
+./harness/oracle.py -f core -v --keep
+```
+
 ## Where packages come from
 
 `./harness/resolve.py` is the resolver's gate (`docs/packaging.md` K6, K9;
@@ -637,7 +659,7 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (fourteen since `refine.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+others at once (fifteen since `oracle.py` joined on 2026-10-21 (`docs/m4-refine.md` §RF25), fourteen since `refine.py` joined the same day (§RF21), thirteen since `optimize`, `run.py --optimize`, joined on 2026-10-17 (D659), twelve since `scaling.py` did on 2026-10-15, eleven since `embed.py` joined on 2026-10-08, ten since D410 deleted `repl.py` on 2026-09-21, eleven since
 `beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
@@ -685,7 +707,7 @@ built, and `devbox run build-dev` builds the `-O0` one.
 
 - **A work directory per gate.** `run.py` uses `.harness-work/<target>/w<n>`,
   `core-golden.py` `.harness-work/core-golden`, `fmt.py` `.harness-work/fmt`,
-  `cache.py` `.harness-work/cache`, `refine.py` `.harness-work/refine` with a `GENG_HOME` of its own, `beam.py` `.harness-work/beam`, `native.py` `.harness-work/native`, `embed.py` `.harness-work/embed-gate` and `wire.py`
+  `cache.py` `.harness-work/cache`, `refine.py` `.harness-work/refine` with a `GENG_HOME` of its own, `oracle.py` `.harness-work/oracle` with another, `beam.py` `.harness-work/beam`, `native.py` `.harness-work/native`, `embed.py` `.harness-work/embed-gate` and `wire.py`
   `$TMPDIR/geng-wire`. `fmt.py` runs
   `core-golden.py` over its formatted sources, and that run used to share
   `core-golden.py`'s own directory. It passes `--work .harness-work/fmt/core-golden`

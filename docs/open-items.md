@@ -8770,6 +8770,12 @@ every milestone piece starts (a survey that is meant to find things):
       call (§RF23, D831, D832); piece 4e checks every build on every target
       and refuses on the checker's word, retiring D819 (§RF24, D833–D835).
       **Step 4 is done.** Next: step 5, the Z3 gate over every condition.*
+      *Step 5, the oracle gate, built 2026-10-21 (`m4-refine.md` §RF25,
+      D836–D838): `harness/oracle.py` puts every question the checker asks
+      its solver to Z3 5.1.0, models included, over `corpus/refine/`, the
+      accept and reject cases and every module of `core`. Z3 agrees on all
+      2,651. Repeated hypotheses had left two of `core`'s undecided at the
+      branch budget, and are dropped (D838). Next: step 6, the errors.*
 - [ ] **A refined build decodes every module** (`m4-refine.md` §RF24, D834):
       a warm build of `accept/refinements-checked` takes 1.11 s against 0.44 s
       unrefined, about a third of it in the CLI between the two runs, mostly

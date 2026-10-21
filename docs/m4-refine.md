@@ -20,7 +20,9 @@ signatures around it give (§RF17.5, D823). §RF18 builds the third, into Core
 (D826–D829), §RF20 builds the first, the solver, §RF21 the second,
 the conditions, §RF22 the third, D799's obligations (D830), §RF23
 the fourth, loop invariants (D831, D832), and §RF24 the fifth, the refusal
-on every target (D833–D835): step 4 is built.** D797 kept the Haskell
+on every target (D833–D835): step 4 is built. §RF25 builds the fifth step,
+the oracle gate that puts every question the checker asks its solver to Z3
+(D836–D838).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1253,7 +1255,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838).
 
 ## RF15 · The census's defects, fixed
 
@@ -1801,7 +1803,7 @@ measure; D828's record is what would let a build read less.
 | case | goals | what |
 |---|---|---|
 | `path-tests` | 12 | `&&`, `||`, `not`, `/=`, an `else`, a `let`-bound test, `//`, the difference form `at <= length - 4`, a literal pattern's wildcard, an array literal's length; refuted with `i = -1` where only the upper bound is tested, with `i = 0` and length 1 for `i + 1`, and the literal's fourth element |
-| `results` | 10 | `clamp`'s three tails proved, `badClamp`'s second refuted with `lo = hi = -1`, `x = 0`; `clamp`'s result known at its call, so the read through it is proved, and its precondition refuted where the array may be empty; a `Debug.todo` tail owes nothing |
+| `results` | 10 | `clamp`'s three tails proved, `badClamp`'s second refuted with `lo = hi = -1`, `x = 0` (`lo = hi = 0`, `x = 1` since §RF25.2); `clamp`'s result known at its call, so the read through it is proved, and its precondition refuted where the array may be empty; a `Debug.todo` tail owes nothing |
 | `callbacks` | 13 | a refined callback called inside the function that takes it, proved and refuted; a lambda passed for it walked knowing `0 <= i < n`; a callback's result owed by the lambda; and three refused (D829): a named function passed for a refined callback, a partial application, and a refined function bound to a name |
 | `local-functions` | 6 | a `let`'s loop with its own refinement: its recursive call proved from the path and the refinement, its entry proved and, from `-1`, refuted; its predicate reads `a`, the signature around it, which the body calls `arr` (D823) |
 | `modules` | 2 | a refined function of another module of the program, called with and without its test |
@@ -2083,3 +2085,118 @@ tests pass.
 - **A dependency's refused goal refuses the application**, with the
   dependency's module named, and the application's author cannot fix it.
   Who checks a package before it is published is step 8's question.
+
+## RF25 · Step 5 built: the oracle gate
+
+Built 2026-10-21, §RF14's fifth step, at Gilbert's word ("Start step 5, the
+Z3 gate"). **Every question the checker puts to its solver is now also put to
+Z3, by `harness/oracle.py`, the sixteenth gate. Over the seven `corpus/refine/`
+cases, the accept and reject cases and every module of `core`, the checker asks
+2,651 questions and Z3 agrees with every one: each *proved* is `unsat`, each
+*refuted* is `sat`, and each refutation's model breaks its goal when Z3 is
+held to it.** The first run found the one thing it changed. Repeated
+hypotheses doubled the `or` branches the formula layer splits. Two of
+`core`'s questions were left undecided at the branch budget because of them,
+and they are now decided (§RF25.2).
+
+- **D836 · Every call of the solver is a question the gate asks Z3, not only
+  the goals.** That means the four places `Formula.valid` is called: a goal,
+  an obligation, a loop's invariant candidate at a call (Houdini's checks,
+  which outnumber the rest), and the pruning of an invariant's line. A
+  wrong *proved* on a candidate would put a fact in a loop's body that does
+  not hold. The quiet goal at every call (D831) would refuse it, but only if
+  the solver were right there. Each question goes as asked, cone and atom
+  ranges included, so Z3 judges the procedure, not the conditions;
+  `refine.py` holds the conditions. A refutation's model is checked too, with
+  every atom fixed to its value, 0 for one the model does not name (as
+  `Lin.valueIn` reads it), since that model is what step 6's errors will show
+  (D811). An undecided question refuses the call, which is safe. It owes Z3
+  nothing, and the gate counts what Z3 says of it. Z3 is 5.1.0, the version
+  §RF8 and §RF9 measured with, from nixpkgs `7fd4004d` in `devbox.json` as
+  `#z3.out`, its binary output (the bare attribute installs only `-dev`). It
+  is a development dependency only, as D803 says.
+- **D837 · The gate's programs include `core`, every module walked.** The
+  cases are written to reach particular conditions, and real code reaches
+  others. A program with no refinement is never checked (D833), and a module
+  is checked only when it has a signature or calls a refined function (D834).
+  So `GENG_REFINE_EVERY_MODULE` has the CLI walk every module of the program.
+  The gate builds `accept/refinements-checked` with it, and 15 of `core`'s
+  modules ask 1,971 questions, nearly all of them their loops' candidates.
+- **D838 · A question's hypotheses are distinct.** `solve` drops each
+  hypothesis whose text an earlier one has before the solver is asked
+  (§RF25.2).
+
+### RF25.1 · What was built
+
+| where | what |
+|---|---|
+| `packages/refine`, `Geng.Refine.Lin`, `Geng.Refine.Formula` | `toSmtLib`: a form as an `Int` term, each atom a quoted symbol since a measure's name has a space; a formula over `and`, `or` and `not` |
+| `packages/refine`, `Geng.Refine.Check` | `checkWith { recording, everyModule }`, which gives the goals and, when recording, every `Query`: its module, definition, kind, hypotheses, goal and verdict. The state carries them through the walk, and a `Loop` carries the questions its inference asked. `check` is `checkWith` with both off. `renderQueries` writes them; `distinct` is D838 |
+| fork, `src/Terminal/Refine.geng` | `GENG_REFINE_QUERIES` names the file the questions go to; `GENG_REFINE_EVERY_MODULE` is D837 |
+| `harness/oracle.py`, `gates.py` | the gate: each program built on node with `--output=/dev/null`, which D833 cuts and checks like any build. All of its questions go to one Z3 process, each in its own `push`/`pop` and a refutation's model in one inside it, every answer after an `echo` naming it |
+| `devbox.json` | Z3 |
+
+The gate was made to fail before it was trusted. A *proved* turned into
+*refuted*, a *refuted* into *proved*, and a model with one value changed
+each failed it, naming the question.
+
+### RF25.2 · What it measured
+
+| program | questions | goal | obligation | invariant | pruning | refuted |
+|---|---|---|---|---|---|---|
+| `refine/callbacks` | 12 | 10 | 2 | | | 3 |
+| `refine/local-functions` | 63 | 12 | 2 | 46 | 3 | 31 |
+| `refine/loops` | 342 | 54 | 18 | 246 | 24 | 169 |
+| `refine/modules` | 2 | 2 | | | | 1 |
+| `refine/obligations` | 22 | 11 | 11 | | | 6 |
+| `refine/path-tests` | 15 | 12 | 3 | | | 3 |
+| `refine/results` | 12 | 10 | 2 | | | 2 |
+| `accept/refinements-checked` | 96 | 26 | 7 | 57 | 6 | 39 |
+| `reject/refinement-not-proved` | 20 | 7 | 4 | 7 | 2 | 9 |
+| `core`, every module | 2,067 | 133 | 42 | 1,811 | 81 | 1,433 |
+| **all** | **2,651** | **277** | **91** | **2,167** | **116** | **1,696** |
+
+`core`'s row is the accept case built with every module walked, so its
+first 96 are the case's own; the other 1,971 come from 15 of `core`'s
+modules, `Array` (435), `Json.Value` (361) and `Bytes` (259) the most.
+None of the 2,651 is undecided. Z3 answers all of them, and checks the models
+of the 1,696 refutations, in 1.80 s over the ten processes run beside the fourteen other gates, `core`'s 2,067 in 0.90 s of it; run alone, `core`'s take 0.26 s. The questions are small: a median of
+2 atoms and 5 assertions, at most 8 atoms and 31 assertions, the largest
+coefficient 24, and 182 of them with an `or`. §RF9.3's random problems
+had coefficients up to 40 and were harder than anything real Core asked.
+
+**Repeated hypotheses.** On the first run, 373 of `core`'s questions and some
+in seven of the nine other programs had a hypothesis twice. There were two
+sources. An `if` is a `case` on a `Bool`, its `True` branch first, and the
+`False` branch's facts were the `True` branch's leftover `not test` and its
+own `not test` again (`patternFacts`). And a loop's candidate, assumed while
+the recursive calls are checked, can be a test on their path. A repeat says
+nothing new, but each repeated `or` doubles the leaves the formula layer
+visits. Two of `String.toIntHelp`'s candidates, where the overflow-guarded
+`acc * 10 + digit` has `or`s in its path, ran out of the 1,024 leaves and
+were undecided. Z3 found both satisfiable, so the refusal was right but came
+from the budget. With D838 every question in all ten programs is decided.
+One report line moved: `results`' `badClamp` is refuted with `hi = 0, lo = 0,
+x = 1` where it was `hi = -1, lo = -1, x = 0`. Both break `r <= hi`. The
+Omega test's model depends on the order of its constraints, and the order
+changed when the repeats went.
+
+**D806 over `core`** (§RF23 left this measurement for this step). With every
+module walked, `core`'s report has 126 loop lines among its 181. With the
+program's comparisons taken out of the candidates it is the same, line for
+line, and asks 2,014 questions where it asked 2,067. The comparisons cost
+2.6% of `core`'s questions and add no invariant. They stay, as §RF23
+decided, since that is what they cost.
+
+### RF25.3 · What the gate does not do
+
+- **It holds the procedure, not the conditions.** Z3 is asked the question
+  the checker built: the cone D827 chose, the facts the walk gathered. A
+  fact the walk should have known and did not would make the same mistake
+  in both. `refine.py`'s hand-written reports are what hold the conditions.
+- **A product of two values** is not checked (D830) and is never put to the
+  solver, so it is not asked here either.
+- **Sets** (D804) are not in the procedure, so they are not in the gate.
+- **Only programs the corpus has.** A question no case or `core` module
+  raises is not asked. A fuzzer over the checker's own problems is
+  4a's suite, over small boxes.

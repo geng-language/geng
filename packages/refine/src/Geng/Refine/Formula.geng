@@ -14,6 +14,7 @@ module Geng.Refine.Formula exposing
     , ne
     , not
     , satisfiable
+    , toSmtLib
     , toString
     , valid
     )
@@ -30,7 +31,7 @@ answering at each leaf (§RF9.2, `Geng.Refine.Omega`). More leaves than
 
 @docs Formula, lt, le, gt, ge, eq, ne, all, any, not
 @docs Verdict, valid, satisfiable, branchBudget
-@docs atoms, cone, toString
+@docs atoms, cone, toString, toSmtLib
 
 -}
 
@@ -405,3 +406,46 @@ toString f =
 
         Not inner ->
             "not " ++ toString inner
+
+
+{-| `f` as an SMT-LIB formula over `Int`, for the oracle gate (geng-lang
+`m4-refine.md` §RF25, D803), each comparison against 0 as `toString` writes it.
+-}
+toSmtLib : Formula -> String
+toSmtLib f =
+    let
+        joined word fs =
+            if Array.isEmpty fs then
+                if word == "and" then
+                    "true"
+
+                else
+                    "false"
+
+            else
+                "(" ++ word ++ " " ++ String.join " " (Array.map toSmtLib fs) ++ ")"
+    in
+    when f is
+        Truth True ->
+            "true"
+
+        Truth False ->
+            "false"
+
+        AtLeastZero l ->
+            "(>= " ++ Lin.toSmtLib l ++ " 0)"
+
+        Zero l ->
+            "(= " ++ Lin.toSmtLib l ++ " 0)"
+
+        NonZero l ->
+            "(not (= " ++ Lin.toSmtLib l ++ " 0))"
+
+        And fs ->
+            joined "and" fs
+
+        Or fs ->
+            joined "or" fs
+
+        Not inner ->
+            "(not " ++ toSmtLib inner ++ ")"

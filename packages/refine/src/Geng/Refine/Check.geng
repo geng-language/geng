@@ -1,9 +1,12 @@
 module Geng.Refine.Check exposing
     ( Goal
     , Outcome(..)
+    , Query
     , check
+    , checkWith
     , refused
     , render
+    , renderQueries
     )
 
 {-| The refinement checker's conditions (geng-lang `m4-refine.md` §RF19,
@@ -53,6 +56,7 @@ loop's body and raises it at every call, its line written only when it is not
 proved. A loop used as a value has nothing inferred.
 
 @docs check, refused, Goal, Outcome, render
+@docs checkWith, Query, renderQueries
 
 -}
 
@@ -94,12 +98,115 @@ type Outcome
     | Inferred String
 
 
+{-| One question the checker put to the solver, for the oracle gate
+(geng-lang `m4-refine.md` §RF25, D803): whether `goal` follows from
+`hypotheses`, and the solver's verdict. `kind` is what asked it: a `goal` or
+an `obligation` (each atom's range among its hypotheses), an `invariant`
+candidate tried at a loop's call, or the `pruning` of an invariant's line.
+-}
+type alias Query =
+    { module_ : String
+    , definition : String
+    , kind : String
+    , hypotheses : Array Formula
+    , goal : Formula
+    , verdict : F.Verdict
+    }
+
+
+{-| Every query as a block the oracle gate reads (§RF25): a comment line
+with its number, module, definition, kind and verdict; its atoms declared, and
+its hypotheses and the goal's negation asserted; and, for a refutation, a
+`; model` line and the model's value of every atom, 0 for one it does not
+name, as `Lin.valueIn` reads it.
+-}
+renderQueries : Array Query -> String
+renderQueries queries =
+    String.join "" (Array.indexedMap queryText queries)
+
+
+queryText : Int -> Query -> String
+queryText index query =
+    let
+        atoms =
+            Array.foldl (\f acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (F.atoms f)) Dict.empty (Array.pushLast query.goal query.hypotheses)
+                |> Dict.keys
+
+        verdict =
+            when query.verdict is
+                F.Proved ->
+                    "proved"
+
+                F.Refuted _ ->
+                    "refuted"
+
+                F.Undecided ->
+                    "undecided"
+
+        model =
+            when query.verdict is
+                F.Refuted values ->
+                    "; model\n"
+                        ++ String.join ""
+                            (Array.map
+                                (\a -> "(assert (= |" ++ a ++ "| " ++ smtNumber (Dict.get a values |> Maybe.withDefault BigInt.zero) ++ "))\n")
+                                atoms
+                            )
+
+                _ ->
+                    ""
+
+        lines =
+            Array.flatten
+                [ [ "; query "
+                        ++ String.fromInt index
+                        ++ " "
+                        ++ query.module_
+                        ++ " "
+                        ++ (if query.definition == "" then
+                                "-"
+
+                            else
+                                query.definition
+                           )
+                        ++ " "
+                        ++ query.kind
+                        ++ " "
+                        ++ verdict
+                  ]
+                , Array.map (\a -> "(declare-const |" ++ a ++ "| Int)") atoms
+                , Array.map (\h -> "(assert " ++ F.toSmtLib h ++ ")") query.hypotheses
+                , [ "(assert (not " ++ F.toSmtLib query.goal ++ "))" ]
+                ]
+    in
+    String.join "\n" lines ++ "\n" ++ model ++ "; end\n"
+
+
+smtNumber : BigInt.BigInt -> String
+smtNumber n =
+    if BigInt.isNegative n then
+        "(- " ++ BigInt.toString (BigInt.abs n) ++ ")"
+
+    else
+        BigInt.toString n
+
+
 {-| Every goal in the modules `own` accepts, in the order the walk meets
 them, each definition in the order its module has them. The other modules are
 read for their signatures.
 -}
 check : (Core.ModuleName -> Bool) -> Array Core.Module -> Array Goal
 check own modules =
+    (checkWith { recording = False, everyModule = False } own modules).goals
+
+
+{-| `check`, and with `recording` every question it put to the solver. With
+`everyModule` it walks each module `own` accepts, not only those with a
+signature or a call to a refined function, so that a gate can put the
+questions a whole package's loops raise to the oracle.
+-}
+checkWith : { recording : Bool, everyModule : Bool } -> (Core.ModuleName -> Bool) -> Array Core.Module -> { goals : Array Goal, queries : Array Query }
+checkWith options own modules =
     let
         globals =
             Array.foldl
@@ -137,8 +244,16 @@ check own modules =
                 modules
     in
     modules
-        |> Array.keepIf (\m -> own m.name && (Basics.not (Array.isEmpty m.signatures) || callsRefined globals m))
-        |> Array.mapAndFlatten (checkModule globals constants)
+        |> Array.keepIf (\m -> own m.name && (options.everyModule || Basics.not (Array.isEmpty m.signatures) || callsRefined globals m))
+        |> Array.foldl
+            (\m acc ->
+                let
+                    checked =
+                        checkModule options.recording globals constants m
+                in
+                { goals = acc.goals ++ checked.goals, queries = acc.queries ++ checked.queries }
+            )
+            { goals = [], queries = [] }
 
 
 {-| What a top-level value is known to be from its definition alone: an `Int`
@@ -206,8 +321,8 @@ walked to infer their invariants, with goals off, and then walked again
 knowing them; the second walk's atoms start where the first's stopped, so the
 loops' parameters keep the atoms their invariants are about.
 -}
-checkModule : Dict String Core.Signature -> Dict String Constant -> Core.Module -> Array Goal
-checkModule globals constants m =
+checkModule : Bool -> Dict String Core.Signature -> Dict String Constant -> Core.Module -> { goals : Array Goal, queries : Array Query }
+checkModule recording globals constants m =
     let
         exported =
             Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
@@ -237,40 +352,49 @@ checkModule globals constants m =
             , tops = tops
             }
 
-        walkAll c start =
+        initial =
+            emptyState recording
+
+        walkAll c start first =
             Array.foldl
                 (\bind state ->
-                    definition c emptyEnv bind (start state.goals)
+                    definition c emptyEnv bind (start state)
                 )
-                (start [])
+                (start first)
                 m.defs
+
+        named state =
+            { goals = Array.map (\g -> { g | module_ = m.name.module_ }) state.goals
+            , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
+            }
+
+        carry prev =
+            { initial | goals = prev.goals, queries = prev.queries }
     in
     if Dict.isEmpty tops then
-        walkAll ctx emptyState
-            |> .goals
-            |> Array.map (\g -> { g | module_ = m.name.module_ })
+        walkAll ctx carry initial
+            |> named
 
     else
         let
-            initial =
-                emptyState []
-
             probed =
                 Array.foldl (\bind state -> definition ctx emptyEnv bind state) { initial | probing = True } m.defs
 
             inferred =
                 Dict.map (\_ top -> { top | loop = Just (infer probed top.key []) }) tops
 
-            restart goals =
+            inferring =
+                Dict.foldl (\_ top acc -> acc ++ (top.loop |> Maybe.map .queries |> Maybe.withDefault [])) probed.queries inferred
+
+            restart prev =
                 let
                     fresh =
-                        emptyState goals
+                        carry prev
                 in
                 { fresh | fresh = probed.fresh, display = probed.display, measures = probed.measures }
         in
-        walkAll { ctx | tops = inferred } restart
-            |> .goals
-            |> Array.map (\g -> { g | module_ = m.name.module_ })
+        walkAll { ctx | tops = inferred } restart { initial | queries = inferring }
+            |> named
 
 
 -- THE WALK
@@ -305,6 +429,7 @@ type alias Loop =
     { params : Array Value
     , invariant : Array Candidate
     , reason : String
+    , queries : Array Query
     }
 
 
@@ -362,6 +487,8 @@ type alias State =
     , compared : Array { candidate : Candidate, inLoops : Dict String {} }
     , measures : Dict String String
     , globalValues : Dict String Value
+    , recording : Bool
+    , queries : Array Query
     }
 
 
@@ -403,10 +530,10 @@ emptyEnv =
     { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty }
 
 
-emptyState : Array Goal -> State
-emptyState goals =
+emptyState : Bool -> State
+emptyState recording =
     { fresh = 0
-    , goals = goals
+    , goals = []
     , known = []
     , display = Dict.empty
     , sums = Dict.empty
@@ -418,6 +545,8 @@ emptyState goals =
     , compared = []
     , measures = Dict.empty
     , globalValues = Dict.empty
+    , recording = recording
+    , queries = []
     }
 
 
@@ -862,7 +991,12 @@ letLoops ctx env tail binds loops body state =
         inferred =
             Dict.foldl (\_ key acc -> Dict.set key (infer probed key captured) acc) Dict.empty loopKeys
     in
-    walk (declare inferred) { probed | probing = state.probing, recorded = state.recorded }
+    walk (declare inferred)
+        { probed
+            | probing = state.probing
+            , recorded = state.recorded
+            , queries = Dict.foldl (\_ loop acc -> acc ++ loop.queries) probed.queries inferred
+        }
 
 
 recursiveValue : Context -> Env -> Core.Bind -> Value
@@ -2020,14 +2154,20 @@ decideHow always env span what source goal state =
             owing =
                 oweSums problem.sums state
 
+            asked =
+                solve "goal" env.definition problem goal owing
+
             outcome =
-                solve problem goal owing
+                asked.outcome
+
+            after =
+                asked.state
         in
         if always || Basics.not (isProved outcome) then
-            { owing | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = outcome } owing.goals }
+            { after | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = outcome } after.goals }
 
         else
-            owing
+            after
 
 
 isProved : Outcome -> Bool
@@ -2107,9 +2247,10 @@ atomSet f =
 {-| Whether `goal` follows from its problem, every atom in `Int`'s range and
 every measure at least 0: a sum's range is its own obligation, assumed here.
 A refutation names the atoms the program does, not the sums made of them.
+When the state is recording, the question is kept as a `Query` of `kind`.
 -}
-solve : { hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> Outcome
-solve problem goal state =
+solve : String -> String -> { hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> { outcome : Outcome, state : State }
+solve kind definitionName problem goal state =
     let
         bounds =
             Array.mapAndFlatten
@@ -2125,25 +2266,66 @@ solve problem goal state =
                         [ F.ge atom (Lin.fromInt intMin), F.le atom (Lin.fromInt intMax) ]
                 )
                 problem.atoms
+
+        hypotheses =
+            distinct (problem.hypotheses ++ bounds)
+
+        verdict =
+            F.valid hypotheses goal
+
+        outcome =
+            when verdict is
+                F.Proved ->
+                    Proved
+
+                F.Refuted model ->
+                    problem.atoms
+                        |> Array.keepIf (\a -> Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact))
+                        |> Array.map
+                            (\a ->
+                                { name = displayOf state a
+                                , value = Dict.get a model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
+                                }
+                            )
+                        |> Array.sortBy .name
+                        |> Refuted
+
+                F.Undecided ->
+                    Undecided
     in
-    when F.valid (problem.hypotheses ++ bounds) goal is
-        F.Proved ->
-            Proved
+    { outcome = outcome
+    , state =
+        if state.recording then
+            { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = hypotheses, goal = goal, verdict = verdict } state.queries }
 
-        F.Refuted model ->
-            problem.atoms
-                |> Array.keepIf (\a -> Basics.not (isSum a) || isNothing (Dict.get a state.sums |> Maybe.andThen .exact))
-                |> Array.map
-                    (\a ->
-                        { name = displayOf state a
-                        , value = Dict.get a model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
-                        }
-                    )
-                |> Array.sortBy .name
-                |> Refuted
+        else
+            state
+    }
 
-        F.Undecided ->
-            Undecided
+
+{-| `fs` with each formula after its first left out. A repeated hypothesis
+says nothing more, but each repeated `or` doubles the branches the solver
+splits: a `False` branch after a `True` one knew its test was false twice, and
+a loop's candidate can be a test on its path, which left `String.toIntHelp`'s
+candidates undecided at the branch budget (§RF25.2).
+-}
+distinct : Array Formula -> Array Formula
+distinct fs =
+    Array.foldl
+        (\f acc ->
+            let
+                text =
+                    F.toString f
+            in
+            if Dict.member text acc.seen then
+                acc
+
+            else
+                { seen = Dict.set text {} acc.seen, kept = Array.pushLast f acc.kept }
+        )
+        { seen = Dict.empty, kept = [] }
+        fs
+        |> .kept
 
 
 {-| Each of `keys`' obligations not yet raised, in the order the sums were
@@ -2194,8 +2376,11 @@ oweSum sum state =
 
                 owing =
                     oweSums problem.sums state
+
+                asked =
+                    solve "obligation" sum.definition problem goal owing
             in
-            line (solve problem goal owing) owing
+            line asked.outcome asked.state
 
 
 intMax : Int
@@ -2225,7 +2410,7 @@ infer probed key captured =
             Array.keepIf (\c -> c.key == key) probed.recorded
 
         none reason =
-            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason }
+            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason, queries = [] }
     in
     when Dict.get key probed.paramsOf is
         Nothing ->
@@ -2249,74 +2434,120 @@ infer probed key captured =
                     recursions =
                         Array.keepIf .recursive calls
 
-                    holds facts goal =
-                        isProved (solve (gather (Array.map (\f -> { formula = f, origin = "" }) (facts ++ Array.map .formula probed.known)) probed.sums goal) goal probed)
+                    holds facts goal queries =
+                        let
+                            asked =
+                                solve "invariant" key (gather (Array.map (\f -> { formula = f, origin = "" }) (facts ++ Array.map .formula probed.known)) probed.sums goal) goal { probed | queries = queries }
+                        in
+                        { ok = isProved asked.outcome, queries = asked.state.queries }
+
+                    keeps among extra c queries =
+                        allWith
+                            (\site qs ->
+                                when substitute values site.args c.formula is
+                                    Just f ->
+                                        holds (site.facts ++ extra) f qs
+
+                                    Nothing ->
+                                        { ok = False, queries = qs }
+                            )
+                            among
+                            queries
 
                     established =
-                        candidates probed key params captured
-                            |> Array.keepIf
-                                (\c ->
-                                    Array.all
-                                        (\entry ->
-                                            when substitute values entry.args c.formula is
-                                                Just f ->
-                                                    holds entry.facts f
+                        keepWith (keeps entries []) (candidates probed key params captured) []
 
-                                                Nothing ->
-                                                    False
-                                        )
-                                        entries
-                                )
-
-                    kept current =
+                    kept current queries =
                         let
-                            assumed =
-                                Array.map .formula current
-
                             next =
-                                Array.keepIf
-                                    (\c ->
-                                        Array.all
-                                            (\r ->
-                                                when substitute values r.args c.formula is
-                                                    Just f ->
-                                                        holds (r.facts ++ assumed) f
-
-                                                    Nothing ->
-                                                        False
-                                            )
-                                            recursions
-                                    )
-                                    current
+                                keepWith (keeps recursions (Array.map .formula current)) current queries
                         in
-                        if Array.length next == Array.length current then
-                            current
+                        if Array.length next.kept == Array.length current then
+                            { kept = current, queries = next.queries }
 
                         else
-                            kept next
+                            kept next.kept next.queries
+
+                    invariant =
+                        kept established.kept established.queries
+
+                    pruned =
+                        minimal probed.recording invariant.kept
                 in
-                { params = values, invariant = minimal (kept established), reason = "" }
+                { params = values, invariant = pruned.invariant, reason = "", queries = invariant.queries ++ pruned.queries }
+
+
+{-| Whether `test` holds of every item, the questions it asks kept; it stops
+asking at the first that fails, as `Array.all` stops.
+-}
+allWith : (a -> Array Query -> { ok : Bool, queries : Array Query }) -> Array a -> Array Query -> { ok : Bool, queries : Array Query }
+allWith test items queries =
+    Array.foldl
+        (\item acc ->
+            if acc.ok then
+                test item acc.queries
+
+            else
+                acc
+        )
+        { ok = True, queries = queries }
+        items
+
+
+{-| The items `test` holds of, the questions it asks kept. -}
+keepWith : (a -> Array Query -> { ok : Bool, queries : Array Query }) -> Array a -> Array Query -> { kept : Array a, queries : Array Query }
+keepWith test items queries =
+    Array.foldl
+        (\item acc ->
+            let
+                tested =
+                    test item acc.queries
+            in
+            { kept =
+                if tested.ok then
+                    Array.pushLast item acc.kept
+
+                else
+                    acc.kept
+            , queries = tested.queries
+            }
+        )
+        { kept = [], queries = queries }
+        items
 
 
 {-| `invariant` without each candidate the others still kept imply, tried in
 order, so `0 <= j` goes where `0 < j` stays. It says no less, only shorter.
 -}
-minimal : Array Candidate -> Array Candidate
-minimal invariant =
+minimal : Bool -> Array Candidate -> { invariant : Array Candidate, queries : Array Query }
+minimal recording invariant =
     Array.foldl
         (\c acc ->
             let
                 others =
-                    Array.keepIf (\o -> o.text /= c.text) acc
+                    Array.keepIf (\o -> o.text /= c.text) acc.invariant
+
+                hypotheses =
+                    Array.map .formula others
+
+                verdict =
+                    F.valid hypotheses c.formula
+
+                queries =
+                    if recording then
+                        Array.pushLast { module_ = "", definition = "", kind = "pruning", hypotheses = hypotheses, goal = c.formula, verdict = verdict } acc.queries
+
+                    else
+                        acc.queries
             in
-            when F.valid (Array.map .formula others) c.formula is
+            when verdict is
                 F.Proved ->
-                    others
+                    { invariant = others, queries = queries }
 
                 _ ->
-                    acc
+                    { invariant = acc.invariant, queries = queries }
         )
-        invariant
+        { invariant = invariant, queries = [] }
         invariant
 
 
