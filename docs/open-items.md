@@ -8765,8 +8765,10 @@ every milestone piece starts (a survey that is meant to find things):
       `packages/refine` with its own suite (§RF20); piece 4b, the
       conditions, walks lowered Core and `harness/refine.py` pins its report
       over `corpus/refine/` (§RF21); piece 4c, D799's obligations, gives
-      each sum a goal reaches its own obligation (§RF22, D830). Next: 4d,
-      loop invariants (D805, D806).*
+      each sum a goal reaches its own obligation (§RF22, D830); piece 4d
+      infers each loop's invariant over a probe walk and checks it at every
+      call (§RF23, D831, D832). Next: 4e, the CLI's refusal on every target,
+      which retires D819 and D825, D828's record and dependencies.*
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng

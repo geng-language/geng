@@ -18,7 +18,8 @@ Gilbert's answer to its question lets a `let`'s predicate read the names the
 signatures around it give (§RF17.5, D823). §RF18 builds the third, into Core
 (D824, D825). §RF19 plans the fourth, the checker, in five pieces
 (D826–D829), §RF20 builds the first, the solver, §RF21 the second,
-the conditions, and §RF22 the third, D799's obligations (D830).** D797 kept the Haskell
+the conditions, §RF22 the third, D799's obligations (D830), and §RF23
+the fourth, loop invariants (D831, D832).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1251,7 +1252,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first three pieces, the solver, the conditions and the obligations, are built (§RF20, §RF21, §RF22).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first four pieces, the solver, the conditions, the obligations and loop invariants, are built (§RF20, §RF21, §RF22, §RF23).
 
 ## RF15 · The census's defects, fixed
 
@@ -1889,3 +1890,103 @@ written. The span is where the operation starts.
   on its factors is not linear arithmetic, and none of §RF7's census rows
   needed one.
 
+
+## RF23 · Piece 4d built: loop invariants
+
+Built 2026-10-21. **A loop's parameters now have their facts inferred, as
+§RF10 measured and D805 decided. A loop is a function that calls itself and
+is not exposed, either a `let` or a top-level helper. Every read in the case's
+loops that §RF10's method can reach is proved with no refinement written,
+the binary search's among them. Where the invariant cannot be had, the read
+is refused with the value that breaks it: the census's formatter loop
+(§RF10.3) gets `level = -1`, and a step of two that reads one past its test
+gets `i = 0` with a length of 1. D806's program comparisons are built, but
+on these cases they add nothing the nine fixed kinds do not already find.**
+`corpus/refine/` holds seven cases and 121 lines. `loops` has 44 of them, 11
+of which are invariants. `local-functions` gained its two loops' invariant
+lines and changed no other.
+
+- **D831 · A loop's invariant is inferred over a probe walk, then checked as
+  a goal at every call.** The definitions that hold loops are walked once
+  with every goal silent: all of a module's definitions when it has a
+  top-level loop, or the `let`'s group and body for a `let` loop. That walk
+  records each call of each loop with the facts where it is made and its
+  arguments, each loop's parameters as the atoms it bound them to, each use
+  of a loop as a value, and each comparison made inside a loop. Houdini's
+  method then keeps the candidates every entry establishes. It then drops
+  those some recursive call does not keep, under that call's facts and the
+  candidates still kept, until nothing more goes. A call made inside the
+  loop's own body is recursive; any other is an entry, including a call from
+  another loop. The walk proper binds each loop's parameters to the same
+  atoms and adds the invariant to its body's facts. At every call it raises
+  the invariant, with the arguments in place of the parameters, as a goal
+  whose line is written only when it is not proved, while the sums it reads
+  owe their obligations as any goal's do. Inference is not trusted to have
+  been right; each call is checked. A loop used as a value, or called with
+  fewer arguments than it takes, has some call not seen, and nothing is
+  inferred for it.
+- **D832 · Each loop gets one line in the report: its invariant, with each
+  candidate the others imply left out.** `go's invariant "0 <= i && i <=
+  Array.length arr": inferred` is what an author would have written. When
+  nothing is inferred, the line says why: `"True": inferred, since it is used
+  as a value, so not every call is seen`. A step 6 error will name it as
+  the origin of the facts it gives (§RF12.1). The pruning tries each
+  candidate in order, so `0 <= j` goes where `0 < j` stays, and it says no
+  less than the full set.
+
+The candidates are §RF10.1's nine kinds, over the loop's parameters and the
+`Int`s and containers its body reads from around it, each candidate naming at
+least one parameter. To them are added the comparisons made inside the loop
+whose atoms are all of those and at least one is a parameter (D806).
+Candidates with the same text are one candidate. An invariant never mentions
+a sum, since a sum's atom is not a parameter, so it owes no obligation of its
+own.
+
+### RF23.1 · What the case holds
+
+`loops`, 44 lines:
+
+| definition | the loop | invariant | outcome |
+|---|---|---|---|
+| `total` | a `let`'s `go i acc` from 0 under `i < length` | `0 <= i && i <= Array.length arr` | the read and the step proved |
+| `sumFrom` | the same as a top-level helper, not exposed | the same | the same |
+| `backwards` | from `length - 1` down under `i >= 0` | `i < Array.length a` | proved; `0 <= i` is not invariant, since the entry may be -1, and the test gives it |
+| `compareLevels` | the census's formatter loop, counting down with no lower test | `level < Array.length levels` | the read refuted, `level = -1`, as §RF10.3 found, and `level - 1` refuted at the minimum `Int` |
+| `pairs` | `go i j acc` with `go : (i : Int where 0 <= i) -> …` written, stepping `go j (j + 1)` | `0 <= i && i <= Array.length a && i < j` | the read at `i` proved from `i < j` and the test on `j`; the written refinement proved at both calls |
+| `escapes` | `Array.map go arr` | none, since not every call is seen | the read refuted, `i = -1` |
+| `search` | binary search, `go lo hi` stepping `mid + 1` and `mid - 1` | `0 <= lo && lo <= Array.length a && hi < Array.length a` | the midpoint's three sums, the read and both steps proved |
+| `grid` | a loop over columns inside a loop over rows | each its own, `0 <= r && r <= …` and `0 <= c && c <= …` | both reads proved |
+| `byTwos` | reads `i` and `i + 1` under `i < length`, steps by 2 | `0 <= i` | the read at `i + 1` refuted with `length = 1, i = 0`, a bug in the program; `i + 2` refuted at the top of `Int` |
+| `pingPong` | `ping` and `pong` calling each other, `pong` also itself | `pong`: `j <= Array.length a`; `ping` is not a loop | both reads refuted at -1: see §RF23.2 |
+
+**D806 measured.** With the program's comparisons taken out of the
+candidates, every line of all seven cases is the same. The comparisons these
+loops make are their tests, `i < length`, which hold on entry to the body
+but are not invariant, or they repeat one of the nine kinds. §RF10.4 expected
+them to matter for `mergeRuns`' bound, which comes through a `min`, a call whose
+result the checker knows only to be in `Int`'s range, as it knows a
+primitive's (§RF21.4). They stay, since they cost only
+solver calls, and step 5's run over `core` is where they will be measured
+again.
+
+### RF23.2 · What 4d does not do
+
+- **Mutual recursion is not a loop.** A function is a loop when it calls
+  itself, so `ping`, which reaches itself only through `pong`, has no
+  invariant. `pong`'s call from `ping` is an entry, made under facts that
+  say nothing of `ping`'s own parameter. Both are sound and weaker than an
+  invariant over the pair would be. `core`'s loops (§RF10.2) have no mutual
+  recursion.
+- **A `let` loop inside another loop is inferred only in the walk proper,**
+  not while the outer probe runs. The outer loop's probe therefore sees the
+  inner one's calls with no invariant, which can only lose candidates, never
+  keep a wrong one. `grid` needs nothing more.
+- **The probe's facts are the probe's.** An entry's facts are those of its
+  path in the probe walk, which are the walk proper's, since both walk the
+  same Core in the same order with the same atoms. The quiet goal at each
+  call is what says so: had any been unproved, its line would be in the
+  report, and none is.
+- **No measurement of cost.** Each candidate costs a solver call per entry
+  and per round of recursion. `loops`, eleven loops, builds and is
+  checked in 1.1 seconds; §RF10's whole-`core` count, 6,813 calls in 2.3 seconds, is the
+  figure until 4e runs the checker on real programs.

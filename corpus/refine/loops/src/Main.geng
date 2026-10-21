@@ -1,0 +1,190 @@
+module Main exposing (main)
+
+{-| Loop invariants, inferred (m4-refine.md §RF23, D805, D806): a `let`'s
+loop and a top-level helper with no refinement written, each read proved by
+the invariant every call keeps; a loop counting down; the census's formatter
+loop, which counts below 0 (§RF10.3); a written refinement with an inferred
+fact beside it; a loop used as a value, for which nothing is inferred; a
+binary search, whose two calls each keep both bounds; a loop inside a loop;
+a step of two that leaves the array; and two functions that call each
+other.
+-}
+
+import Task exposing (Task)
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+total : Array Int -> Int
+total arr =
+    let
+        go i acc =
+            if i < Array.length arr then
+                go (i + 1) (acc + getAt i arr)
+
+            else
+                acc
+    in
+    go 0 0
+
+
+sumFrom : Int -> Array Int -> Int -> Int
+sumFrom i arr acc =
+    if i < Array.length arr then
+        sumFrom (i + 1) arr (acc + getAt i arr)
+
+    else
+        acc
+
+
+sumAll : Array Int -> Int
+sumAll a =
+    sumFrom 0 a 0
+
+
+backwards : Array Int -> Int
+backwards a =
+    let
+        go i acc =
+            if i >= 0 then
+                go (i - 1) (acc + getAt i a)
+
+            else
+                acc
+    in
+    go (Array.length a - 1) 0
+
+
+compareLevels : Array Int -> Int -> Int
+compareLevels levels level =
+    if level < Array.length levels then
+        getAt level levels + compareLevels levels (level - 1)
+
+    else
+        0
+
+
+startLevels : Array Int -> Int
+startLevels levels =
+    compareLevels levels (Array.length levels - 1)
+
+
+pairs : Array Int -> Int
+pairs a =
+    let
+        go : (i : Int where 0 <= i) -> Int -> Int -> Int
+        go i j acc =
+            if j < Array.length a then
+                go j (j + 1) (acc + getAt i a)
+
+            else
+                acc
+    in
+    go 0 1 0
+
+
+escapes : Array Int -> Array Int
+escapes arr =
+    let
+        go i =
+            if i < Array.length arr then
+                getAt i arr + go (i + 1)
+
+            else
+                0
+    in
+    Array.map go arr
+
+
+search : Array Int -> Int -> Int
+search a target =
+    let
+        go lo hi =
+            if lo <= hi then
+                let
+                    mid =
+                        lo + (hi - lo) // 2
+
+                    x =
+                        getAt mid a
+                in
+                if x == target then
+                    mid
+
+                else if x < target then
+                    go (mid + 1) hi
+
+                else
+                    go lo (mid - 1)
+
+            else
+                -1
+    in
+    go 0 (Array.length a - 1)
+
+
+grid : Array Int -> Array Int -> Int
+grid rows cols =
+    let
+        outer r acc =
+            if r < Array.length rows then
+                let
+                    inner c sum =
+                        if c < Array.length cols then
+                            inner (c + 1) (sum + getAt r rows * 0 + getAt c cols)
+
+                        else
+                            sum
+                in
+                outer (r + 1) (inner 0 acc)
+
+            else
+                acc
+    in
+    outer 0 0
+
+
+byTwos : Array Int -> Int
+byTwos a =
+    let
+        go i =
+            if i < Array.length a then
+                getAt i a + getAt (i + 1) a + go (i + 2)
+
+            else
+                0
+    in
+    go 0
+
+
+pingPong : Array Int -> Int
+pingPong a =
+    let
+        ping i =
+            if i < Array.length a then
+                getAt i a + pong (i + 1)
+
+            else
+                0
+
+        pong j =
+            if j < Array.length a then
+                getAt j a + ping (j + 1) + pong (j + 1)
+
+            else
+                0
+    in
+    ping 0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

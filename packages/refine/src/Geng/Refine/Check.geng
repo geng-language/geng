@@ -43,6 +43,14 @@ the facts where it was done; every other problem assumes it. A product of two
 values is not linear, and one that reaches a goal is not checked. A
 refinement's own arithmetic is exact (D809) and owes nothing.
 
+**Loops** (D805, D806, D831, D832). A function that calls itself and is not
+exposed has its parameters' invariant inferred: the definitions that hold it
+are walked once with every goal silent, recording each call's facts and
+arguments, and Houdini's method keeps the candidates every entry establishes
+and every recursive call keeps. The walk proper knows the invariant in the
+loop's body and raises it at every call, its line written only when it is not
+proved. A loop used as a value has nothing inferred.
+
 @docs check, Goal, Outcome, render
 
 -}
@@ -82,6 +90,7 @@ type Outcome
     | Refuted (Array { name : String, value : String })
     | Undecided
     | NotChecked String
+    | Inferred String
 
 
 {-| Every goal in the modules `own` accepts, in the order the walk meets
@@ -118,23 +127,75 @@ isTopLevel m sig =
     Array.any (\bind -> binderKey bind.binder == binderKey sig.binder) m.defs
 
 
+{-| A module's goals. When it has top-level loops, every definition is first
+walked to infer their invariants, with goals off, and then walked again
+knowing them; the second walk's atoms start where the first's stopped, so the
+loops' parameters keep the atoms their invariants are about.
+-}
 checkModule : Dict String Core.Signature -> Core.Module -> Array Goal
 checkModule globals m =
     let
+        exported =
+            Array.foldl (\q acc -> Dict.set (qualKey q) {} acc) Dict.empty m.exports
+
+        tops =
+            Array.foldl
+                (\bind acc ->
+                    let
+                        q =
+                            qualKey { home = m.name, name = bind.binder.name }
+                    in
+                    if Basics.not (Dict.member q exported) && Dict.member ("g:" ++ q) (refs bind.value Dict.empty) then
+                        Dict.set q { key = binderKey bind.binder, loop = Nothing } acc
+
+                    else
+                        acc
+                )
+                Dict.empty
+                m.defs
+
         ctx =
             { globals = globals
             , local = Array.foldl (\sig acc -> Dict.set (binderKey sig.binder) sig acc) Dict.empty m.signatures
             , module_ = m.name.module_
+            , home = m.name
+            , tops = tops
             }
+
+        walkAll c start =
+            Array.foldl
+                (\bind state ->
+                    definition c emptyEnv bind (start state.goals)
+                )
+                (start [])
+                m.defs
     in
-    Array.foldl
-        (\bind state ->
-            definition ctx emptyEnv bind (emptyState state.goals)
-        )
-        (emptyState [])
-        m.defs
-        |> .goals
-        |> Array.map (\g -> { g | module_ = m.name.module_ })
+    if Dict.isEmpty tops then
+        walkAll ctx emptyState
+            |> .goals
+            |> Array.map (\g -> { g | module_ = m.name.module_ })
+
+    else
+        let
+            initial =
+                emptyState []
+
+            probed =
+                Array.foldl (\bind state -> definition ctx emptyEnv bind state) { initial | probing = True } m.defs
+
+            inferred =
+                Dict.map (\_ top -> { top | loop = Just (infer probed top.key []) }) tops
+
+            restart goals =
+                let
+                    fresh =
+                        emptyState goals
+                in
+                { fresh | fresh = probed.fresh, display = probed.display, measures = probed.measures }
+        in
+        walkAll { ctx | tops = inferred } restart
+            |> .goals
+            |> Array.map (\g -> { g | module_ = m.name.module_ })
 
 
 -- THE WALK
@@ -156,6 +217,34 @@ type alias Callable =
     { name : String
     , named : Array Core.Named
     , scope : Dict String Value
+    , key : String
+    , loop : Maybe Loop
+    }
+
+
+{-| A loop's inferred invariant (D805, D806): the values its parameters are
+bound to in its body, the facts about them every call keeps, and why nothing
+was inferred when nothing could be.
+-}
+type alias Loop =
+    { params : Array Value
+    , invariant : Array Candidate
+    , reason : String
+    }
+
+
+type alias Candidate =
+    { formula : Formula
+    , text : String
+    }
+
+
+{-| A top-level function that calls itself and is not exposed: its binder's
+key, and its invariant once inferred.
+-}
+type alias TopLoop =
+    { key : String
+    , loop : Maybe Loop
     }
 
 
@@ -163,6 +252,8 @@ type alias Context =
     { globals : Dict String Core.Signature
     , local : Dict String Core.Signature
     , module_ : String
+    , home : Core.ModuleName
+    , tops : Dict String TopLoop
     }
 
 
@@ -177,6 +268,7 @@ type alias Env =
     , names : Dict String Value
     , facts : Array Fact
     , definition : String
+    , inLoops : Dict String {}
     }
 
 
@@ -187,6 +279,23 @@ type alias State =
     , display : Dict String String
     , sums : Dict String Sum
     , owed : Dict String {}
+    , probing : Bool
+    , recorded : Array Recorded
+    , paramsOf : Dict String (Array { name : String, value : Value })
+    , escaped : Dict String {}
+    , compared : Array { candidate : Candidate, inLoops : Dict String {} }
+    , measures : Dict String String
+    }
+
+
+{-| A call of a loop seen while its invariant is inferred: the facts there,
+its arguments, and whether it is made inside the loop's own body.
+-}
+type alias Recorded =
+    { key : String
+    , facts : Array Formula
+    , args : Array Value
+    , recursive : Bool
     }
 
 
@@ -214,12 +323,24 @@ type alias Sum =
 -}
 emptyEnv : Env
 emptyEnv =
-    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "" }
+    { locals = Dict.empty, names = Dict.empty, facts = [], definition = "", inLoops = Dict.empty }
 
 
 emptyState : Array Goal -> State
 emptyState goals =
-    { fresh = 0, goals = goals, known = [], display = Dict.empty, sums = Dict.empty, owed = Dict.empty }
+    { fresh = 0
+    , goals = goals
+    , known = []
+    , display = Dict.empty
+    , sums = Dict.empty
+    , owed = Dict.empty
+    , probing = False
+    , recorded = []
+    , paramsOf = Dict.empty
+    , escaped = Dict.empty
+    , compared = []
+    , measures = Dict.empty
+    }
 
 
 {-| What the result of a definition owes at each tail of its body. -}
@@ -249,34 +370,103 @@ definition ctx outer bind state =
             else
                 { outer | definition = outer.definition ++ "." ++ bind.binder.name }
     in
-    when Dict.get (binderKey bind.binder) ctx.local is
-        Nothing ->
+    when { sig = Dict.get (binderKey bind.binder) ctx.local, loop = loopOf ctx outer bind } is
+        { sig = Nothing, loop = Nothing } ->
             (eval ctx env Nothing bind.value state).state
 
-        Just sig ->
-            refined ctx env sig bind.value state
+        { sig = sig, loop = loop } ->
+            refined ctx env (sig |> Maybe.map .named |> Maybe.withDefault []) loop bind state
 
 
-refined : Context -> Env -> Core.Signature -> Expr -> State -> State
-refined ctx env sig value state =
+{-| Whether `bind` is a loop whose invariant is inferred: a top-level one from
+the context, a `let`'s from the callable its name is declared as.
+-}
+loopOf : Context -> Env -> Core.Bind -> Maybe TopLoop
+loopOf ctx outer bind =
+    if outer.definition == "" then
+        Dict.get (qualKey { home = ctx.home, name = bind.binder.name }) ctx.tops
+
+    else
+        when Dict.get bind.binder.name outer.locals is
+            Just (VFunction callable) ->
+                if callable.key /= "" && callable.key == binderKey bind.binder then
+                    Just { key = callable.key, loop = callable.loop }
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+
+{-| A function with names, or a loop, or both: its arguments bound, its
+argument refinements and its invariant made facts, and its result's
+refinement made the tails' goal. A loop's parameters are bound to the values
+its invariant is about, and its invariant is reported where it is defined.
+-}
+refined : Context -> Env -> Array Core.Named -> Maybe TopLoop -> Core.Bind -> State -> State
+refined ctx env written loopInfo bind state =
     let
+        sig =
+            { binder = bind.binder, named = written }
+
         lambda =
-            stripLambda value
+            stripLambda bind.value
 
         binders =
             lambda.binders
 
+        inferred =
+            loopInfo |> Maybe.andThen .loop
+
+        given =
+            when inferred is
+                Just l ->
+                    if Array.length l.params == Array.length binders then
+                        Just l.params
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
         bound =
-            Array.foldl
-                (\b acc ->
+            when given is
+                Just values ->
+                    { values = values, state = state }
+
+                Nothing ->
+                    Array.foldl
+                        (\b acc ->
+                            let
+                                made =
+                                    freshFor b.name b.type_ acc.state
+                            in
+                            { values = Array.pushLast made.value acc.values, state = made.state }
+                        )
+                        { values = [], state = state }
+                        binders
+
+        reported =
+            when { info = loopInfo, inferred = inferred } is
+                { info = Just _, inferred = Just l } ->
+                    reportLoop env bind.binder l bound.state
+
+                { info = Just info, inferred = Nothing } ->
                     let
-                        made =
-                            freshFor b.name b.type_ acc.state
+                        st =
+                            bound.state
                     in
-                    { values = Array.pushLast made.value acc.values, state = made.state }
-                )
-                { values = [], state = state }
-                binders
+                    { st
+                        | paramsOf =
+                            Dict.set info.key
+                                (Array.map2 (\b v -> { name = b.name, value = v }) binders bound.values)
+                                st.paramsOf
+                    }
+
+                _ ->
+                    bound.state
 
         valueAt i =
             Array.get i bound.values |> Maybe.withDefault VOther
@@ -334,18 +524,18 @@ refined ctx env sig value state =
                             Dict.set b.name (valueAt i) acc
 
                         else
-                            Dict.set b.name (VFunction { name = b.name, named = callbacks, scope = names }) acc
+                            Dict.set b.name (VFunction { name = b.name, named = callbacks, scope = names, key = "", loop = Nothing }) acc
                     )
                     env.locals
 
         facts =
             Array.foldl
-                (\named acc ->
-                    when { path = named.path, predicate = named.predicate } is
+                (\n acc ->
+                    when { path = n.path, predicate = n.predicate } is
                         { path = [ StepArg _ ], predicate = Just p } ->
                             when predicate names p is
                                 Just f ->
-                                    Array.pushLast { formula = f, origin = "the refinement on " ++ named.binder.name } acc
+                                    Array.pushLast { formula = f, origin = "the refinement on " ++ n.binder.name } acc
 
                                 Nothing ->
                                     acc
@@ -355,19 +545,58 @@ refined ctx env sig value state =
                 )
                 env.facts
                 sig.named
+                |> (\fs ->
+                        fs
+                            ++ (inferred
+                                    |> Maybe.map .invariant
+                                    |> Maybe.withDefault []
+                                    |> Array.map (\c -> { formula = c.formula, origin = "the invariant of " ++ bind.binder.name })
+                               )
+                   )
 
         tail =
             Array.findFirst (\named -> isResult named.path && hasPredicate named) sig.named
                 |> Maybe.map (\found -> { what = "the result of " ++ env.definition, named = found.value, names = names })
 
         inner =
-            { env | locals = locals, names = names, facts = facts }
+            { env
+                | locals = locals
+                , names = names
+                , facts = facts
+                , inLoops =
+                    when loopInfo is
+                        Just info ->
+                            Dict.set info.key {} env.inLoops
+
+                        Nothing ->
+                            env.inLoops
+            }
     in
     if tooFew then
-        notChecked env sig.binder.span ("the refinements of " ++ env.definition) "" "its definition does not name every argument a refinement is on" bound.state
+        notChecked env sig.binder.span ("the refinements of " ++ env.definition) "" "its definition does not name every argument a refinement is on" reported
 
     else
-        (eval ctx inner tail lambda.body bound.state).state
+        (eval ctx inner tail lambda.body reported).state
+
+
+{-| A loop's line in the report: the invariant inferred for it, as an author
+would write it, and why there is none when there is none.
+-}
+reportLoop : Env -> Core.Binder -> Loop -> State -> State
+reportLoop env binder l state =
+    if state.probing then
+        state
+
+    else
+        let
+            text =
+                if Array.isEmpty l.invariant then
+                    "True"
+
+                else
+                    String.join " && " (Array.map .text l.invariant)
+        in
+        { state | goals = Array.pushLast { module_ = "", definition = env.definition, span = binder.span, what = binder.name ++ "'s invariant", requirement = text, outcome = Inferred l.reason } state.goals }
 
 
 {-| The binders of a definition's lambda and its body, through the type and
@@ -401,16 +630,24 @@ eval ctx env tail e state =
 
         ELetRec { binds, body } ->
             let
-                declared =
-                    Array.foldl
-                        (\bind acc -> { acc | locals = Dict.set bind.binder.name (recursiveValue ctx acc bind) acc.locals })
-                        env
-                        binds
-
-                walked =
-                    Array.foldl (\bind acc -> definition ctx declared bind acc) state binds
+                loops =
+                    Array.keepIf (\bind -> Dict.member ("v:" ++ bind.binder.name) (refs bind.value Dict.empty)) binds
             in
-            eval ctx declared tail body walked
+            if Array.isEmpty loops || state.probing then
+                let
+                    declared =
+                        Array.foldl
+                            (\bind acc -> { acc | locals = Dict.set bind.binder.name (recursiveValue ctx acc bind) acc.locals })
+                            env
+                            binds
+
+                    walked =
+                        Array.foldl (\bind acc -> definition ctx declared bind acc) state binds
+                in
+                eval ctx declared tail body walked
+
+            else
+                letLoops ctx env tail binds loops body state
 
         ECase { scrutinee, alts, fallback } ->
             evalCase ctx env tail e scrutinee alts fallback state
@@ -461,7 +698,7 @@ letBind ctx bind acc =
     in
     when Dict.get (binderKey bind.binder) ctx.local is
         Just sig ->
-            { env = { env | locals = Dict.set bind.binder.name (VFunction { name = bind.binder.name, named = sig.named, scope = env.names }) env.locals }
+            { env = { env | locals = Dict.set bind.binder.name (VFunction { name = bind.binder.name, named = sig.named, scope = env.names, key = "", loop = Nothing }) env.locals }
             , state = definition ctx env bind acc.state
             }
 
@@ -475,11 +712,86 @@ letBind ctx bind acc =
             }
 
 
+{-| A `let`'s group with loops in it (D805): walked once with goals off, to
+see every call of each loop and what its body compares, then each loop's
+invariant inferred, then the group walked knowing them.
+-}
+letLoops : Context -> Env -> Maybe Tail -> Array Core.Bind -> Array Core.Bind -> Expr -> State -> Walked
+letLoops ctx env tail binds loops body state =
+    let
+        loopKeys =
+            Array.foldl (\bind acc -> Dict.set bind.binder.name (binderKey bind.binder) acc) Dict.empty loops
+
+        declare known =
+            Array.foldl
+                (\bind acc ->
+                    when Dict.get bind.binder.name loopKeys is
+                        Just key ->
+                            { acc
+                                | locals =
+                                    Dict.set bind.binder.name
+                                        (VFunction
+                                            { name = bind.binder.name
+                                            , named = Dict.get (binderKey bind.binder) ctx.local |> Maybe.map .named |> Maybe.withDefault []
+                                            , scope = acc.names
+                                            , key = key
+                                            , loop = Dict.get key known
+                                            }
+                                        )
+                                        acc.locals
+                            }
+
+                        Nothing ->
+                            { acc | locals = Dict.set bind.binder.name (recursiveValue ctx acc bind) acc.locals }
+                )
+                env
+                binds
+
+        walk declared st =
+            let
+                walked =
+                    Array.foldl (\bind acc -> definition ctx declared bind acc) st binds
+            in
+            eval ctx declared tail body walked
+
+        probed =
+            (walk (declare Dict.empty) { state | probing = True, recorded = [] }).state
+
+        captured =
+            Array.foldl (\bind acc -> refs bind.value acc) Dict.empty loops
+                |> Dict.keys
+                |> Array.mapAndKeepJust
+                    (\r ->
+                        if String.startsWith "v:" r then
+                            let
+                                name =
+                                    String.dropFirst 2 r
+                            in
+                            when Dict.get name env.locals is
+                                Just (VInt l) ->
+                                    Just { name = name, value = VInt l }
+
+                                Just (VContainer k) ->
+                                    Just { name = name, value = VContainer k }
+
+                                _ ->
+                                    Nothing
+
+                        else
+                            Nothing
+                    )
+
+        inferred =
+            Dict.foldl (\_ key acc -> Dict.set key (infer probed key captured) acc) Dict.empty loopKeys
+    in
+    walk (declare inferred) { probed | probing = state.probing, recorded = state.recorded }
+
+
 recursiveValue : Context -> Env -> Core.Bind -> Value
 recursiveValue ctx env bind =
     when Dict.get (binderKey bind.binder) ctx.local is
         Just sig ->
-            VFunction { name = bind.binder.name, named = sig.named, scope = env.names }
+            VFunction { name = bind.binder.name, named = sig.named, scope = env.names, key = "", loop = Nothing }
 
         Nothing ->
             VOther
@@ -494,7 +806,7 @@ leaf ctx env e state =
         EVar name ->
             when Dict.get name env.locals is
                 Just (VFunction callable) ->
-                    { value = VOther, state = usedAsValue env e.span callable state }
+                    { value = VOther, state = usedAsValue env e.span callable (escape callable.key state) }
 
                 Just v ->
                     { value = v, state = state }
@@ -585,14 +897,34 @@ leaf ctx env e state =
 
 globalValue : Context -> Env -> Expr -> Core.QualName -> State -> Walked
 globalValue ctx env e q state =
+    let
+        escaped =
+            when Dict.get (qualKey q) ctx.tops is
+                Just top ->
+                    escape top.key state
+
+                Nothing ->
+                    state
+    in
     when Dict.get (qualKey q) ctx.globals is
         Just sig ->
             { value = VOther
-            , state = usedAsValue env e.span { name = q.name, named = sig.named, scope = Dict.empty } state
+            , state = usedAsValue env e.span { name = q.name, named = sig.named, scope = Dict.empty, key = "", loop = Nothing } escaped
             }
 
         Nothing ->
-            freshFor q.name e.type_ state
+            freshFor q.name e.type_ escaped
+
+
+{-| A loop used as a value has calls the checker does not see, so nothing is
+inferred for it. -}
+escape : String -> State -> State
+escape key state =
+    if key /= "" && state.probing then
+        { state | escaped = Dict.set key {} state.escaped }
+
+    else
+        state
 
 
 {-| D829: a refined function anywhere but a call the checker sees. -}
@@ -678,8 +1010,22 @@ callableOf : Context -> Env -> Expr -> Maybe Callable
 callableOf ctx env fn =
     when fn.node is
         EGlobal q ->
-            Dict.get (qualKey q) ctx.globals
-                |> Maybe.map (\sig -> { name = q.name, named = sig.named, scope = Dict.empty })
+            let
+                top =
+                    Dict.get (qualKey q) ctx.tops
+            in
+            when { sig = Dict.get (qualKey q) ctx.globals, top = top } is
+                { sig = Nothing, top = Nothing } ->
+                    Nothing
+
+                { sig = sig, top = t } ->
+                    Just
+                        { name = q.name
+                        , named = sig |> Maybe.map .named |> Maybe.withDefault []
+                        , scope = Dict.empty
+                        , key = t |> Maybe.map .key |> Maybe.withDefault ""
+                        , loop = t |> Maybe.andThen .loop
+                        }
 
         EVar name ->
             when Dict.get name env.locals is
@@ -803,8 +1149,42 @@ callRefined ctx env e callable args state =
                     withCallbacks
                     callable.named
 
+        recordedOrOwed =
+            if callable.key == "" then
+                goals
+
+            else if goals.probing then
+                { goals
+                    | recorded =
+                        Array.pushLast
+                            { key = callable.key
+                            , facts = Array.map .formula env.facts
+                            , args = plain.values
+                            , recursive = Dict.member callable.key env.inLoops
+                            }
+                            goals.recorded
+                }
+
+            else
+                when callable.loop is
+                    Just l ->
+                        Array.foldl
+                            (\c acc ->
+                                when substitute l.params plain.values c.formula is
+                                    Just f ->
+                                        decideQuietly env e.span (callable.name ++ "'s invariant") c.text f acc
+
+                                    Nothing ->
+                                        notChecked env e.span (callable.name ++ "'s invariant") c.text "an argument is not one the invariant can be about" acc
+                            )
+                            goals
+                            l.invariant
+
+                    Nothing ->
+                        goals
+
         made =
-            freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ goals
+            freshFor (callable.name ++ "'s result at " ++ spanText e.span) e.type_ recordedOrOwed
     in
     { made | state = knowResult callable.name callable.named names made.value made.state }
 
@@ -912,7 +1292,7 @@ stripTypes e =
 
 
 type Operation
-    = OCompare (Lin -> Lin -> Formula)
+    = OCompare { symbol : String, f : Lin -> Lin -> Formula }
     | OAdd
     | OSub
     | OMul
@@ -968,22 +1348,22 @@ operation head args =
                     False
 
         compares =
-            [ { name = "lt", f = F.lt }
-            , { name = "le", f = F.le }
-            , { name = "gt", f = F.gt }
-            , { name = "ge", f = F.ge }
+            [ { name = "lt", symbol = "<", f = F.lt }
+            , { name = "le", symbol = "<=", f = F.le }
+            , { name = "gt", symbol = ">", f = F.gt }
+            , { name = "ge", symbol = ">=", f = F.ge }
             ]
 
         equates =
-            [ { name = "eq", f = F.eq }
-            , { name = "notEqual", f = F.ne }
+            [ { name = "eq", symbol = "==", f = F.eq }
+            , { name = "notEqual", symbol = "/=", f = F.ne }
             ]
 
         pick table q =
-            Array.findFirst (\entry -> q.name == entry.name) table |> Maybe.map (\found -> OCompare found.value.f)
+            Array.findFirst (\entry -> q.name == entry.name) table |> Maybe.map (\found -> OCompare { symbol = found.value.symbol, f = found.value.f })
 
         methodOf prefix table q =
-            Array.findFirst (\entry -> q.name == prefix ++ entry.name) table |> Maybe.map (\found -> OCompare found.value.f)
+            Array.findFirst (\entry -> q.name == prefix ++ entry.name) table |> Maybe.map (\found -> OCompare { symbol = found.value.symbol, f = found.value.f })
 
         measures =
             [ { module_ = "Array", name = "length" }
@@ -1056,8 +1436,22 @@ applyOperation env e op values state =
             freshFor ("the value at " ++ spanText e.span) e.type_ state
     in
     when { op = op, values = values } is
-        { op = OCompare f, values = [ VInt a, VInt b ] } ->
-            { value = VBool (f a b), state = state }
+        { op = OCompare { symbol, f }, values = [ VInt a, VInt b ] } ->
+            { value = VBool (f a b)
+            , state =
+                if state.probing && Basics.not (Dict.isEmpty env.inLoops) then
+                    { state
+                        | compared =
+                            Array.pushLast
+                                { candidate = { formula = f a b, text = operand state a ++ " " ++ symbol ++ " " ++ operand state b }
+                                , inLoops = env.inLoops
+                                }
+                                state.compared
+                    }
+
+                else
+                    state
+            }
 
         { op = OAdd, values = [ VInt a, VInt b ] } ->
             arithmetic env e "the sum" (operand state a ++ " + " ++ operand state b) (Just (Lin.add a b)) state
@@ -1487,7 +1881,11 @@ require env span what source names p state =
 
 notChecked : Env -> Core.Span -> String -> String -> String -> State -> State
 notChecked env span what source reason state =
-    { state | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = NotChecked reason } state.goals }
+    if state.probing then
+        state
+
+    else
+        { state | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = NotChecked reason } state.goals }
 
 
 {-| The goal's problem: the facts in its cone (D827), each atom held to `Int`'s
@@ -1496,14 +1894,49 @@ obligation first, once (D830).
 -}
 decide : Env -> Core.Span -> String -> String -> Formula -> State -> State
 decide env span what source goal state =
-    let
-        problem =
-            gather (env.facts ++ state.known) state.sums goal
+    decideHow True env span what source goal state
 
-        owing =
-            oweSums problem.sums state
-    in
-    { owing | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = solve problem goal owing } owing.goals }
+
+{-| An invariant's goal at a loop's call: what inference showed, so its line
+is written only if it does not hold, but the sums it reaches owe as any
+goal's do.
+-}
+decideQuietly : Env -> Core.Span -> String -> String -> Formula -> State -> State
+decideQuietly env span what source goal state =
+    decideHow False env span what source goal state
+
+
+decideHow : Bool -> Env -> Core.Span -> String -> String -> Formula -> State -> State
+decideHow always env span what source goal state =
+    if state.probing then
+        state
+
+    else
+        let
+            problem =
+                gather (env.facts ++ state.known) state.sums goal
+
+            owing =
+                oweSums problem.sums state
+
+            outcome =
+                solve problem goal owing
+        in
+        if always || Basics.not (isProved outcome) then
+            { owing | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = outcome } owing.goals }
+
+        else
+            owing
+
+
+isProved : Outcome -> Bool
+isProved outcome =
+    when outcome is
+        Proved ->
+            True
+
+        _ ->
+            False
 
 
 {-| A goal's problem: the hypotheses in its cone, with the definition of each
@@ -1674,6 +2107,438 @@ intMin =
     -2147483648
 
 
+-- LOOPS
+
+
+{-| A loop's invariant by Houdini's method (§RF10.1, D805, D806): every
+candidate fact about its parameters, and the values around it that its body
+reads (`captured`), kept while every call that enters the loop establishes it
+and every call inside keeps it, assuming those still kept, until nothing
+changes. The candidates are §RF10's nine kinds and the comparisons the loop's
+body makes over the same values.
+-}
+infer : State -> String -> Array { name : String, value : Value } -> Loop
+infer probed key captured =
+    let
+        calls =
+            Array.keepIf (\c -> c.key == key) probed.recorded
+
+        none reason =
+            { params = Dict.get key probed.paramsOf |> Maybe.withDefault [] |> Array.map .value, invariant = [], reason = reason }
+    in
+    when Dict.get key probed.paramsOf is
+        Nothing ->
+            none "its definition was not walked"
+
+        Just params ->
+            if Dict.member key probed.escaped then
+                none "it is used as a value, so not every call is seen"
+
+            else if Array.any (\c -> Array.length c.args < Array.length params) calls then
+                none "a call gives it fewer arguments than it takes"
+
+            else
+                let
+                    values =
+                        Array.map .value params
+
+                    entries =
+                        Array.keepIf (\c -> Basics.not c.recursive) calls
+
+                    recursions =
+                        Array.keepIf .recursive calls
+
+                    holds facts goal =
+                        isProved (solve (gather (Array.map (\f -> { formula = f, origin = "" }) (facts ++ Array.map .formula probed.known)) probed.sums goal) goal probed)
+
+                    established =
+                        candidates probed key params captured
+                            |> Array.keepIf
+                                (\c ->
+                                    Array.all
+                                        (\entry ->
+                                            when substitute values entry.args c.formula is
+                                                Just f ->
+                                                    holds entry.facts f
+
+                                                Nothing ->
+                                                    False
+                                        )
+                                        entries
+                                )
+
+                    kept current =
+                        let
+                            assumed =
+                                Array.map .formula current
+
+                            next =
+                                Array.keepIf
+                                    (\c ->
+                                        Array.all
+                                            (\r ->
+                                                when substitute values r.args c.formula is
+                                                    Just f ->
+                                                        holds (r.facts ++ assumed) f
+
+                                                    Nothing ->
+                                                        False
+                                            )
+                                            recursions
+                                    )
+                                    current
+                        in
+                        if Array.length next == Array.length current then
+                            current
+
+                        else
+                            kept next
+                in
+                { params = values, invariant = minimal (kept established), reason = "" }
+
+
+{-| `invariant` without each candidate the others still kept imply, tried in
+order, so `0 <= j` goes where `0 < j` stays. It says no less, only shorter.
+-}
+minimal : Array Candidate -> Array Candidate
+minimal invariant =
+    Array.foldl
+        (\c acc ->
+            let
+                others =
+                    Array.keepIf (\o -> o.text /= c.text) acc
+            in
+            when F.valid (Array.map .formula others) c.formula is
+                F.Proved ->
+                    others
+
+                _ ->
+                    acc
+        )
+        invariant
+        invariant
+
+
+{-| §RF10.1's candidates over a loop's parameters and the values it reads
+around it, each naming a parameter, and then the comparisons the loop's body
+makes over only those values; one of each text.
+-}
+candidates : State -> String -> Array { name : String, value : Value } -> Array { name : String, value : Value } -> Array Candidate
+candidates probed key params captured =
+    let
+        tagged =
+            Array.map (\p -> { name = p.name, value = p.value, param = True }) params
+                ++ Array.map (\c -> { name = c.name, value = c.value, param = False }) captured
+
+        ints =
+            Array.mapAndKeepJust
+                (\v ->
+                    when v.value is
+                        VInt l ->
+                            Just { name = v.name, lin = l, param = v.param }
+
+                        _ ->
+                            Nothing
+                )
+                tagged
+
+        containers =
+            Array.mapAndKeepJust
+                (\v ->
+                    when v.value is
+                        VContainer k ->
+                            Dict.get k probed.measures
+                                |> Maybe.map (\m -> { name = m ++ " " ++ v.name, lin = Lin.variable (measureKey m k), param = v.param })
+
+                        _ ->
+                            Nothing
+                )
+                tagged
+
+        zero =
+            Lin.fromInt 0
+
+        indexed xs =
+            Array.indexedMap (\i x -> { i = i, x = x }) xs
+
+        signs =
+            ints
+                |> Array.keepIf .param
+                |> Array.mapAndFlatten
+                    (\x ->
+                        [ { formula = F.le zero x.lin, text = "0 <= " ++ x.name }
+                        , { formula = F.lt zero x.lin, text = "0 < " ++ x.name }
+                        ]
+                    )
+
+        lengths =
+            ints
+                |> Array.mapAndFlatten
+                    (\x ->
+                        containers
+                            |> Array.keepIf (\c -> x.param || c.param)
+                            |> Array.mapAndFlatten
+                                (\c ->
+                                    [ { formula = F.le x.lin c.lin, text = x.name ++ " <= " ++ c.name }
+                                    , { formula = F.lt x.lin c.lin, text = x.name ++ " < " ++ c.name }
+                                    , { formula = F.eq x.lin c.lin, text = x.name ++ " == " ++ c.name }
+                                    ]
+                                )
+                    )
+
+        orders =
+            indexed ints
+                |> Array.mapAndFlatten
+                    (\a ->
+                        indexed ints
+                            |> Array.keepIf (\b -> a.i /= b.i && (a.x.param || b.x.param))
+                            |> Array.mapAndFlatten
+                                (\b ->
+                                    [ { formula = F.le a.x.lin b.x.lin, text = a.x.name ++ " <= " ++ b.x.name }
+                                    , { formula = F.lt a.x.lin b.x.lin, text = a.x.name ++ " < " ++ b.x.name }
+                                    ]
+                                        ++ (if a.i < b.i then
+                                                [ { formula = F.eq a.x.lin b.x.lin, text = a.x.name ++ " == " ++ b.x.name } ]
+
+                                            else
+                                                []
+                                           )
+                                )
+                    )
+
+        sameLengths =
+            indexed containers
+                |> Array.mapAndFlatten
+                    (\a ->
+                        indexed containers
+                            |> Array.keepIf (\b -> a.i < b.i && (a.x.param || b.x.param))
+                            |> Array.map (\b -> { formula = F.eq a.x.lin b.x.lin, text = a.x.name ++ " == " ++ b.x.name })
+                    )
+
+        paramAtoms =
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (Array.keepIf .param (ints ++ containers))
+
+        allowed =
+            Array.foldl (\x acc -> Array.foldl (\a inner -> Dict.set a {} inner) acc (Lin.variables x.lin)) Dict.empty (ints ++ containers)
+
+        fromProgram =
+            probed.compared
+                |> Array.keepIf (\c -> Dict.member key c.inLoops)
+                |> Array.map .candidate
+                |> Array.keepIf
+                    (\c ->
+                        let
+                            atoms =
+                                F.atoms c.formula
+                        in
+                        Array.all (\a -> Dict.member a allowed) atoms && Array.any (\a -> Dict.member a paramAtoms) atoms
+                    )
+    in
+    (signs ++ lengths ++ orders ++ sameLengths ++ fromProgram)
+        |> Array.foldl
+            (\c acc ->
+                if Dict.member c.text acc.seen then
+                    acc
+
+                else
+                    { seen = Dict.set c.text {} acc.seen, kept = Array.pushLast c acc.kept }
+            )
+            { seen = Dict.empty, kept = [] }
+        |> .kept
+
+
+{-| `f`, a fact about a loop's parameters, about the arguments of one call:
+each parameter's atom, and each measure of a container parameter, replaced
+by the argument's, all at once. `Nothing` when an argument is not a value of
+the parameter's kind.
+-}
+substitute : Array Value -> Array Value -> Formula -> Maybe Formula
+substitute params args f =
+    let
+        atoms =
+            F.atoms f
+
+        pairs =
+            Array.map2 (\p a -> { p = p, a = a }) params args
+                |> Array.indexedMap (\i pair -> { i = i, p = pair.p, a = pair.a })
+
+        step pair acc =
+            when acc is
+                Nothing ->
+                    Nothing
+
+                Just plan ->
+                    when { p = pair.p, a = pair.a } is
+                        { p = VInt pl, a = VInt al } ->
+                            when Lin.variables pl is
+                                [ atom ] ->
+                                    Just (Array.pushLast { from = atom, temp = "#" ++ String.fromInt pair.i, to = al } plan)
+
+                                _ ->
+                                    Nothing
+
+                        { p = VContainer pk, a = VContainer ak } ->
+                            atoms
+                                |> Array.keepIf (\atom -> String.endsWith (" " ++ pk) atom)
+                                |> Array.map
+                                    (\atom ->
+                                        let
+                                            m =
+                                                String.dropLast (String.count pk + 1) atom
+                                        in
+                                        { from = atom, temp = "#" ++ String.fromInt pair.i ++ " " ++ m, to = Lin.variable (measureKey m ak) }
+                                    )
+                                |> (\more -> Just (plan ++ more))
+
+                        { p = p } ->
+                            if Array.any (\atom -> mentionsValue p atom) atoms then
+                                Nothing
+
+                            else
+                                Just plan
+
+        planned =
+            Array.foldl step (Just []) pairs
+    in
+    planned
+        |> Maybe.map
+            (\plan ->
+                f
+                    |> mapLin (\l -> Array.foldl (\r acc -> Lin.substitute r.from (Lin.variable r.temp) acc) l plan)
+                    |> mapLin (\l -> Array.foldl (\r acc -> Lin.substitute r.temp r.to acc) l plan)
+            )
+
+
+mentionsValue : Value -> String -> Bool
+mentionsValue value atom =
+    when value is
+        VInt l ->
+            Array.member atom (Lin.variables l)
+
+        VContainer k ->
+            String.endsWith (" " ++ k) atom
+
+        _ ->
+            False
+
+
+mapLin : (Lin -> Lin) -> Formula -> Formula
+mapLin g f =
+    when f is
+        F.Truth _ ->
+            f
+
+        F.AtLeastZero l ->
+            F.AtLeastZero (g l)
+
+        F.Zero l ->
+            F.Zero (g l)
+
+        F.NonZero l ->
+            F.NonZero (g l)
+
+        F.And fs ->
+            F.And (Array.map (mapLin g) fs)
+
+        F.Or fs ->
+            F.Or (Array.map (mapLin g) fs)
+
+        F.Not inner ->
+            F.Not (mapLin g inner)
+
+
+{-| The locals (`v:` and the name) and the globals (`g:` and `qualKey`) an
+expression reads, added to `acc`; a name a pattern or a lambda binds inside it
+is counted too, which only ever adds a candidate.
+-}
+refs : Expr -> Dict String {} -> Dict String {}
+refs e acc =
+    let
+        all es a =
+            Array.foldl refs a es
+
+        binds bs a =
+            Array.foldl (\b inner -> refs b.value inner) a bs
+    in
+    when e.node is
+        EVar name ->
+            Dict.set ("v:" ++ name) {} acc
+
+        EGlobal q ->
+            Dict.set ("g:" ++ qualKey q) {} acc
+
+        ELit _ ->
+            acc
+
+        ELam { body } ->
+            refs body acc
+
+        EApp { fn, args } ->
+            all args (refs fn acc)
+
+        ELet { binds = bs, body } ->
+            refs body (binds bs acc)
+
+        ELetRec { binds = bs, body } ->
+            refs body (binds bs acc)
+
+        ECase { scrutinee, alts, fallback } ->
+            let
+                withAlts =
+                    Array.foldl (\alt inner -> refs alt.body inner) (refs scrutinee acc) alts
+            in
+            when fallback is
+                Just body ->
+                    refs body withAlts
+
+                Nothing ->
+                    withAlts
+
+        ECtor { args } ->
+            all args acc
+
+        ERecord { fields } ->
+            all (Array.map .value fields) acc
+
+        EUpdate { base, fields } ->
+            all (Array.map .value fields) (refs base acc)
+
+        EAccess { base } ->
+            refs base acc
+
+        EArray { items } ->
+            all items acc
+
+        EPrim { args } ->
+            all args acc
+
+        EJoin { binds = bs, body } ->
+            refs body (binds bs acc)
+
+        EJump { args } ->
+            all args acc
+
+        ETyLam { body } ->
+            refs body acc
+
+        ETyApp { fn } ->
+            refs fn acc
+
+        EWitLam { body } ->
+            refs body acc
+
+        EWitApp { fn, args } ->
+            all args (refs fn acc)
+
+        ECrash crash ->
+            when crash is
+                Core.Todo { message } ->
+                    refs message acc
+
+                _ ->
+                    acc
+
+
 -- PREDICATES
 
 
@@ -1729,7 +2594,7 @@ predicate names e =
 
         EApp { fn, args } ->
             when operation (headOf fn) args is
-                Just (OCompare f) ->
+                Just (OCompare { f }) ->
                     when Array.map (term names) args is
                         [ Just a, Just b ] ->
                             Just (f a b)
@@ -1859,8 +2724,19 @@ freshFor display type_ state =
             let
                 made =
                     freshKey display state
+
+                st =
+                    made.state
             in
-            { value = VContainer made.key, state = made.state }
+            { value = VContainer made.key
+            , state =
+                when measureOf type_ is
+                    Just m ->
+                        { st | measures = Dict.set made.key m st.measures }
+
+                    Nothing ->
+                        st
+            }
 
         Neither ->
             { value = VOther, state = state }
@@ -1893,6 +2769,33 @@ containerOrInt type_ =
 
         _ ->
             Neither
+
+
+{-| The measure of a container type: what its length is called. -}
+measureOf : Core.Type -> Maybe String
+measureOf type_ =
+    when type_ is
+        Core.TCon { name } ->
+            if isCore "Array" "Array" name then
+                Just "Array.length"
+
+            else if isCore "Bytes" "Bytes" name then
+                Just "Bytes.length"
+
+            else if isCore "String" "String" name then
+                Just "String.length"
+
+            else if isCore "Dict" "Dict" name then
+                Just "Dict.count"
+
+            else if isCore "Set" "Set" name then
+                Just "Set.size"
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 freshKey : String -> State -> { key : String, state : State }
@@ -1994,6 +2897,12 @@ outcomeText outcome =
 
         NotChecked reason ->
             "not checked: " ++ reason
+
+        Inferred "" ->
+            "inferred"
+
+        Inferred reason ->
+            "inferred, since " ++ reason
 
 
 isTruth : Bool -> Formula -> Bool
