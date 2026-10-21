@@ -158,6 +158,12 @@ afterwards. Two implementations that agreed by construction would prove nothing.
 ./harness/wire.py --reports             # print the generated reports, run nothing
 ```
 
+It builds `core-golden`'s probes too, with `GENG_UNCHECKED_REFINEMENTS`
+(`docs/m4-refine.md` D825): `Module.signatures` reaches the wire only from
+`probe/refined-signatures`, since every target refuses a refinement until the
+checker exists. A probe's module goes through every check that reads a file,
+and through the Haskell reader, and stays out of the reports.
+
 Six checks, and two of them are reports rather than pass/fail:
 
 - **Schema agreement.** Every `.corepb` the fork writes decodes here, from the

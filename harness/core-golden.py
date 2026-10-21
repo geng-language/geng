@@ -16,7 +16,9 @@ are inherited from a container rather than written down. So this pins the bytes.
 What it holds, under `harness/core-golden/`:
 
     accept/<case>/<Module>.core   one file per module of each corpus accept case
-    probe/<name>/src/*.geng       programs written only to pin a Core shape
+    probe/<name>/src/*.geng       programs written only to pin a Core shape,
+                                  built with GENG_UNCHECKED_REFINEMENTS so that
+                                  one may hold a refined signature (D825)
     probe/<name>/<Module>.core    their Core
     link/<case>.txt               what linking that case's program reaches, and
                                   what it refers to that Core cannot supply yet,
@@ -232,7 +234,11 @@ class Runner:
 
     def compile_item(self, item: Item, dump: Path) -> None:
         self.stage(item)
-        self.run(item.root, dump)
+        # A probe may carry refinements, which every build refuses until the
+        # checker exists (D819); its Core is what step 3 is pinned by, so it is
+        # built unchecked (`m4-refine.md` §RF18, D825). No accept case has one.
+        extra = {"GENG_UNCHECKED_REFINEMENTS": "1"} if item.kind == "probe" else None
+        self.run(item.root, dump, extra=extra)
 
     def compile_program(
         self,

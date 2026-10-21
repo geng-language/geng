@@ -293,7 +293,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 |---|---|---|
 | 1 | the syntax, in both parsers and the formatter | built (§RF16) |
 | 2 | names and types: a predicate's names resolved, and the predicate checked as a `Bool` | built (§RF17) |
-| 3 | refinements carried into Core, with their source text | not started |
+| 3 | refinements carried into Core, with their source text | built (§RF18) |
 | 4 | the checker: conditions from Core, the decision procedure, loop inference, `Int`'s wrap | not started |
 | 5 | a gate that puts every condition the checker decides to Z3 as well | not started |
 | 6 | the errors above | not started |

@@ -90,6 +90,23 @@ so that a native library's header can name a record that crosses into C by the
 name its author gave it (`m3-embed.md` D630). `openness` distinguishes `Eq`/`Ord`/`Inspect` from the
 closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
 
+```
+Signature ::= { binder : Binder, named : [Named] }                -- D824
+Named     ::= { path : [Arg Int | Result], binder : Binder
+              , predicate : Expr?, source : Text }
+```
+
+And every signature that names an argument or its result (D814), top-level
+and `let` alike, sorted by where its definition's binder starts
+(`Module.signatures`, wire field 18): the refinement checker's input
+(`m4-refine.md` §RF18). A signature is found by its binder, which is the one
+its definition's `Bind` has. Each name's binder is the name, the type it names
+and the name's span; its predicate is a `Bool` expression over the signature's
+names, or in a `let` an argument of a signature around it (D823), lowered as a
+body is, operators applied to their witnesses; and its source is the predicate
+as written (D812). No pass reads them, and a backend drops them with the
+module, which is the erasure D797 asks for.
+
 An `InstanceDecl`'s methods are **references, not bodies** — each `Expr` is an
 `EGlobal` naming a binding in `defs` (`m1b-classes.md` D123). The grammar is
 unchanged and so is the wire format; what changed is that a resolved call has

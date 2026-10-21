@@ -1,0 +1,259 @@
+module Refined
+
+-- exports
+  Refined.getAt
+  Refined.initialize
+  Refined.largest
+  Refined.sum
+  Refined.within
+
+-- files
+  0 Refined
+
+signature getAt at 20:1 : (Basics.Int, Bytes.Bytes -> Basics.Int)
+  arg 0 i : Basics.Int where "0 <= i && i < Bytes.length b"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        i
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          i
+          app
+            Bytes.length
+            b
+      Basics.False#1 ->
+        Basics.False#1
+
+  arg 1 b : Bytes.Bytes
+
+signature initialize at 25:1 : (Basics.Int, (Basics.Int -> x) -> Array.Array x)
+  arg 0 n : Basics.Int where "0 <= n"
+    app
+      witapp
+        Basics.le
+        Basics.$i$Ord$Int
+      0i32
+      n
+  arg 1 arg 0 i : Basics.Int where "0 <= i && i < n"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        i
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          i
+          n
+      Basics.False#1 ->
+        Basics.False#1
+
+  result r : Array.Array x where "Array.length r == n"
+    app
+      Basics.$i$Eq$Int$eq
+      app
+        Array.length
+        r
+      n
+
+signature largest at 30:1 : forall x. (Basics.Ord x) => (Array.Array x, x -> x)
+  arg 0 a : Array.Array x where "Array.length a > 0"
+    app
+      witapp
+        Basics.gt
+        Basics.$i$Ord$Int
+      app
+        Array.length
+        a
+      0i32
+
+signature sum at 35:1 : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
+  arg 0 a : Array.Array Basics.Int
+  arg 1 k : Basics.Int
+
+signature go at 38:9 : (Basics.Int, Basics.Int -> Basics.Int)
+  arg 0 i : Basics.Int where "0 <= i && i <= Array.length a"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        0i32
+        i
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          i
+          app
+            Array.length
+            a
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature step at 41:17 : (Basics.Int -> Basics.Int)
+  arg 0 j : Basics.Int where "j < Array.length a && j >= i - k"
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        j
+        app
+          Array.length
+          a
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.ge
+            Basics.$i$Ord$Int
+          j
+          app
+            Basics.$i$Num$Int$sub
+            i
+            k
+      Basics.False#1 ->
+        Basics.False#1
+
+
+signature within at 54:1 : (Basics.Int, Basics.Int, Basics.Int -> Basics.Bool)
+  arg 0 lo : Basics.Int
+  arg 1 hi : Basics.Int where "lo <= hi {- an interval -} && hi - lo < 1000"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        lo
+        hi
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          app
+            Basics.$i$Num$Int$sub
+            hi
+            lo
+          1000i32
+      Basics.False#1 ->
+        Basics.False#1
+
+  arg 2 n : Basics.Int where "lo <= n && n <= hi"
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        lo
+        n
+    of
+      Basics.True#0 ->
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          n
+          hi
+      Basics.False#1 ->
+        Basics.False#1
+
+
+
+getAt : (Basics.Int, Bytes.Bytes -> Basics.Int)
+getAt =
+  \i, b ->
+    i
+
+initialize : (Basics.Int, (Basics.Int -> x) -> Array.Array x)
+initialize =
+  \n, f ->
+    app
+      Array.initialize
+      n
+      0i32
+      f
+
+largest : forall x. (Basics.Ord x) => (Array.Array x, x -> x)
+largest =
+  \wit $w0 ->
+    \a, fallback ->
+      app
+        Array.foldl
+        witapp
+          Basics.max
+          $w0
+        fallback
+        a
+
+sum : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
+sum =
+  \arr, k ->
+    letrec
+      go =
+        \i, acc ->
+          let
+            step =
+              \j ->
+                j
+          in
+            case
+              app
+                witapp
+                  Basics.lt
+                  Basics.$i$Ord$Int
+                i
+                app
+                  Array.length
+                  arr
+            of
+              Basics.True#0 ->
+                app
+                  go
+                  app
+                    Basics.$i$Num$Int$add
+                    i
+                    1i32
+                  app
+                    Basics.$i$Num$Int$add
+                    acc
+                    app
+                      step
+                      i
+              Basics.False#1 ->
+                acc
+
+    in
+      app
+        go
+        0i32
+        0i32
+
+within : (Basics.Int, Basics.Int, Basics.Int -> Basics.Bool)
+within =
+  \lo, hi, n ->
+    app
+      witapp
+        Basics.lt
+        Basics.$i$Ord$Int
+      -1i32
+      n
+

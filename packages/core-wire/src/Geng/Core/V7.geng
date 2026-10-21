@@ -41,6 +41,7 @@ module Geng.Core.V7 exposing
     , Mode(..)
     , Module(..)
     , ModuleName(..)
+    , Named(..)
     , Openness(..)
     , Origin(..)
     , PArray(..)
@@ -54,6 +55,7 @@ module Geng.Core.V7 exposing
     , RecGroup(..)
     , Root(..)
     , Runtime(..)
+    , Signature(..)
     , TCon(..)
     , TForall(..)
     , TFun(..)
@@ -103,6 +105,7 @@ module Geng.Core.V7 exposing
     , decodeMode
     , decodeModule
     , decodeModuleName
+    , decodeNamed
     , decodeOpenness
     , decodeOrigin
     , decodePArray
@@ -115,6 +118,7 @@ module Geng.Core.V7 exposing
     , decodeRecGroup
     , decodeRoot
     , decodeRuntime
+    , decodeSignature
     , decodeTCon
     , decodeTForall
     , decodeTFun
@@ -159,6 +163,7 @@ module Geng.Core.V7 exposing
     , defaultMethodSig
     , defaultModule
     , defaultModuleName
+    , defaultNamed
     , defaultPArray
     , defaultPAs
     , defaultPCtor
@@ -168,6 +173,7 @@ module Geng.Core.V7 exposing
     , defaultQualName
     , defaultRecGroup
     , defaultRoot
+    , defaultSignature
     , defaultTCon
     , defaultTForall
     , defaultTFun
@@ -214,6 +220,7 @@ module Geng.Core.V7 exposing
     , encodeMode
     , encodeModule
     , encodeModuleName
+    , encodeNamed
     , encodeOpenness
     , encodeOrigin
     , encodePArray
@@ -226,6 +233,7 @@ module Geng.Core.V7 exposing
     , encodeRecGroup
     , encodeRoot
     , encodeRuntime
+    , encodeSignature
     , encodeTCon
     , encodeTForall
     , encodeTFun
@@ -1594,6 +1602,7 @@ type Module
         , externs : Array.Array Extern
         , inline : Array.Array Basics.UInt32
         , aliases : Array.Array Alias
+        , signatures : Array.Array Signature
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1616,6 +1625,7 @@ defaultModule =
         , externs = []
         , inline = []
         , aliases = []
+        , signatures = []
         , unknown_fields = []
         }
 
@@ -1672,6 +1682,9 @@ decodeModule =
                     17 ->
                         Maybe.Just (Protobuf.Decode.repeated decodeAlias (\(Module m) -> m.aliases) (\v (Module m) -> Module { m | aliases = v }))
 
+                    18 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeSignature (\(Module m) -> m.signatures) (\v (Module m) -> Module { m | signatures = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1697,6 +1710,7 @@ encodeModule =
             , Protobuf.Encode.repeated encodeExtern 15 m.externs
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 16 m.inline
             , Protobuf.Encode.repeated encodeAlias 17 m.aliases
+            , Protobuf.Encode.repeated encodeSignature 18 m.signatures
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )
@@ -2050,6 +2064,112 @@ encodeRoot =
             [ Protobuf.Encode.field Protobuf.Encode.string 1 m.package
             , Protobuf.Encode.field Protobuf.Encode.string 2 m.module_
             , Protobuf.Encode.field Protobuf.Encode.string 3 m.name
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type Signature
+    = Signature
+        { binder : Maybe.Maybe Binder
+        , named : Array.Array Named
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultSignature : Signature
+defaultSignature =
+    Signature
+        { binder = Maybe.Nothing
+        , named = []
+        , unknown_fields = []
+        }
+
+
+decodeSignature : Protobuf.Decode.Decoder Signature
+decodeSignature =
+    Protobuf.Decode.message
+        { default = defaultSignature
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeBinder (\(Signature m) -> m.binder) (\v (Signature m) -> Signature { m | binder = Maybe.Just v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeNamed (\(Signature m) -> m.named) (\v (Signature m) -> Signature { m | named = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Signature m) -> Signature { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeSignature : Protobuf.Encode.Encoder Signature
+encodeSignature =
+    Protobuf.Encode.message
+        (\(Signature m) ->
+            [ Protobuf.Encode.optional encodeBinder 1 m.binder
+            , Protobuf.Encode.repeated encodeNamed 2 m.named
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type Named
+    = Named
+        { path : Array.Array Basics.UInt32
+        , binder : Maybe.Maybe Binder
+        , predicate : Maybe.Maybe Expr
+        , source : Basics.UInt32
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultNamed : Named
+defaultNamed =
+    Named
+        { path = []
+        , binder = Maybe.Nothing
+        , predicate = Maybe.Nothing
+        , source = 0
+        , unknown_fields = []
+        }
+
+
+decodeNamed : Protobuf.Decode.Decoder Named
+decodeNamed =
+    Protobuf.Decode.message
+        { default = defaultNamed
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Named m) -> m.path) (\v (Named m) -> Named { m | path = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeBinder (\(Named m) -> m.binder) (\v (Named m) -> Named { m | binder = Maybe.Just v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeExpr (\(Named m) -> m.predicate) (\v (Named m) -> Named { m | predicate = Maybe.Just v }))
+
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Named m) -> Named { m | source = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Named m) -> Named { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeNamed : Protobuf.Encode.Encoder Named
+encodeNamed =
+    Protobuf.Encode.message
+        (\(Named m) ->
+            [ Protobuf.Encode.repeated Protobuf.Encode.uint32 1 m.path
+            , Protobuf.Encode.optional encodeBinder 2 m.binder
+            , Protobuf.Encode.optional encodeExpr 3 m.predicate
+            , Protobuf.Encode.field Protobuf.Encode.uint32 4 m.source
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

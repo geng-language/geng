@@ -8754,7 +8754,13 @@ every milestone piece starts (a survey that is meant to find things):
       (D821); a predicate reads only `Int`s directly and compares sums
       (D822); D819's refusal now follows the type checker. Gilbert answered
       §RF17.4 the same day: a `let`'s predicate reads the arguments the
-      signatures around it name (§RF17.5, D823). Next: step 3, into Core.*
+      signatures around it name (§RF17.5, D823).*
+      *Step 3, into Core, built 2026-10-21 (`m4-refine.md` §RF18): every
+      named signature is a table on `Module`, wire field 18 at version 7
+      (D824), each predicate lowered as a body is with its source text, read
+      by all three codecs; `GENG_UNCHECKED_REFINEMENTS` builds one unchecked
+      so that `core-golden`'s `probe/refined-signatures` pins it (D825).
+      Next: step 4, the checker.*
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng

@@ -413,6 +413,13 @@ message Module {
   // elsewhere has its aliases expanded, and no pass reads these. A pure
   // addition at an unused tag, as `inline` was, so the version stays 7.
   repeated Alias aliases = 17;
+  // Every signature that names an argument or its result, top-level and
+  // `let` alike, sorted by where its definition's binder starts, row then
+  // column, no two starting together (D824, `m4-refine.md` §RF18): what the
+  // refinement checker reads. No pass reads them. A pure addition at an unused
+  // tag, as `aliases` was, so the version stays 7, where §RF3 had guessed a
+  // version 8 before this header's rule was read.
+  repeated Signature signatures = 18;
 }
 
 // `type alias Point = { x : Int, y : Float }`: its name, its parameters, and
@@ -557,6 +564,40 @@ enum Runtime {
   RUNTIME_BROWSER = 1;
   RUNTIME_NODE = 2;
   RUNTIME_HOST = 3;
+}
+
+// A definition's named arguments and result (D814): the definition's binder,
+// exactly as its `Bind` writes it, which is how the checker finds the
+// definition (a binder's span is where its name is written, so no two
+// definitions share one), and at least one name, in the order they are
+// written, which is the order their spans start in.
+//
+// Nothing in a `Signature` is inside an `Expr`, so its binder's span, each
+// name's and each predicate's are absolute, as a top-level binding's are
+// (D95's rule with no enclosing span).
+message Signature {
+  Binder binder = 1;
+  repeated Named named = 2;
+}
+
+// One named argument or result.
+//
+// `path` is where in the signature's type it is, one step a level, packed:
+// argument `i` is `i + 1` and the result is 0, so `[2]` is the second
+// argument, `[0]` the last arrow's target, and `[2, 1]` the first argument of
+// a callback that is the second argument. It has at least one step.
+//
+// `binder` is the name, the type it names with the name taken off, and the
+// name's span. `predicate` is a `Bool` expression whose `var`s are the names of
+// this signature or, in a `let`, of an argument of a signature around it
+// (D823), lowered as a body's expression is. `source` is the predicate exactly
+// as written, from its first token to its last, comments included (D812): a
+// string index, present exactly when `predicate` is.
+message Named {
+  repeated uint32 path = 1;
+  Binder binder = 2;
+  optional Expr predicate = 3;
+  uint32 source = 4;
 }
 
 // EXPRESSIONS

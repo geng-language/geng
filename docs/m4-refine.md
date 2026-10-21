@@ -15,7 +15,8 @@ Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax
 the census's defects (D817, D818). §RF16 builds §RF14's first step, the
 syntax (D819, D820), and §RF17 the second, names and types (D821, D822);
 Gilbert's answer to its question lets a `let`'s predicate read the names the
-signatures around it give (§RF17.5, D823).** D797 kept the Haskell
+signatures around it give (§RF17.5, D823). §RF18 builds the third, into Core
+(D824, D825).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1248,7 +1249,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), and step 2 (§RF17, D821–D823).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825).
 
 ## RF15 · The census's defects, fixed
 
@@ -1582,3 +1583,98 @@ enclosing `Array x` is a type mismatch at the name.
 All thirteen gates a non-syntax change needs pass, `run` at 3,600 case-runs,
 §RF17's 3,588 and the new case on twelve targets, and the fork's 423 unit
 tests pass. `fmt-fuzz` was not run: the syntax did not change.
+
+## RF18 · Step 3 built: into Core
+
+Built 2026-10-21, §RF14's third step, at Gilbert's word ("Continue with step
+3"). **Every signature that names an argument or its result is in the
+module's Core: its definition's binder, and each name's place, type and
+predicate, lowered as a body's expression is, with the predicate's source
+text.** It is on the wire, read by all three codecs, dumped, and pinned by a
+probe. D819 still refuses every refinement in a build, so the table reaches
+Core only under a development switch until the checker exists.
+
+- **D824 · The signatures are a table on `Module`, field 18, and the schema
+  stays version 7.** §RF3 put the refinement on `Binder`, with a version 8,
+  since an unknown field is a hard error. Two things say otherwise. The
+  schema's own rule bumps the version only for "any change that is not a
+  pure addition at an unused tag", and `Module.inline` (tag 16, D545) and
+  `Module.aliases` (tag 17, D630) were both added under it at version 7; a
+  reader older than the writer is not a case this tree has, since every
+  reader is built with it and the cache's key fingerprints the compiler. And
+  a field on `Binder` or `Bind` is in every binder: the fork builds one in
+  over a hundred places across the lowering, the passes and the JavaScript
+  generator, and the C and BEAM backends build `Geng.Core`'s `Bind` record in
+  more, every one of which would have to carry or drop a field nothing after
+  the checker reads. A table beside `defs` touches none of them, no pass sees
+  it, and a backend drops it with the module, which is D797's erasure for
+  free. A signature names its definition by the binder its `Bind` has, which
+  is unique in a module because a binder's span is where its name is
+  written; a `let`'s local function, a loop, is found the same way as a
+  top-level one, which was §RF3's reason for `Binder`.
+- **D825 · `GENG_UNCHECKED_REFINEMENTS=1` builds a module whose
+  refinements nothing checks, rather than refuse it (D819).** A development
+  switch, as `GENG_CHECK_NODE_TYPES` is: step 3's output has to be pinned
+  before the checker that reads it exists, and a program built with it has
+  promises nothing kept, which is D819's reason for refusing one. No corpus
+  case can hold a refinement while every target refuses it, so the Core is
+  pinned by a `core-golden` probe, `probe/refined-signatures`, which both
+  `core-golden.py` and `wire.py` build with the switch. Step 4 retires it:
+  the checker replaces the refusal.
+
+### RF18.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `Parse/Type.hs`, `AST/Source.hs` | `withText` around a predicate's chain: the bytes from its first token to the end of its region, copied while the parse holds the source, comments included, whitespace as written (D812). `Src.TNamed`'s predicate carries them |
+| fork, `AST/Canonical.hs`, `Canonicalize/Type.hs` | `Refinement._ref_source`. A predicate's operators keep their own annotations now: D822's `Int` signatures moved from the canonicalizer into the type checker (`Type.Constrain.Expression.atInt`), so the messages step 2 recorded are unchanged and the elaborator sees an operator as a body's |
+| fork, `Type/Resolve.hs` | each predicate walked as a body's expression is, with no locals in scope, so every operator gets the witness it takes anywhere else |
+| fork, `Core/AST.hs` | `Signature { binder, named }`, `Named { path, binder, predicate, source }`, `Step = StepArg Int \| StepResult`, and `Module._moduleSignatures` |
+| fork, `Core/Lower/Expression.hs`, `Core/Lower/Module.hs` | `signatures`: every `TypedDef` with names among the module's values and the `let`s inside them, at any depth, sorted by where its binder starts. The binder is `definitionBinder`'s, shared with `quantified`, so a constrained definition's is quantified as its `Bind`'s is; each predicate is lowered by `expr` |
+| fork, `Core/Pretty.hs` | a `signature` block between the externs and the bindings: the binder's name, where it starts and its type, then each name's path, type and quoted source, and its predicate as Core |
+| fork, `Core/Wire/Encode.hs`, `Decode.hs` | tag 18, every span absolute (nothing in a signature is inside an `Expr`); the reader refuses signatures out of order or starting together, one naming nothing, names out of order, a name with no path, and source text without a predicate or the reverse |
+| fork, `Compile.hs` | `GENG_UNCHECKED_REFINEMENTS` (D825) |
+| fork, `tests/Core/WireSpec.hs` | a round trip of two signatures with every kind of step, and the seven refusals |
+| `schema/geng/core/v7.proto` | `Module.signatures = 18`, `Signature`, `Named`; `V7.geng` regenerated |
+| `packages/core-wire` | `Geng.Core.Signature`, `Named`, `Step`; `Geng.Core.Wire` reads, walks and writes them, with the Haskell reader's refusals as four new rules |
+| `harness/wire.py` | five authored refusals and two valid files; the unknown-field case moves from field 18 to 19; and `core-golden`'s probes are built and go through checks 1, 2 and 6 to 9 and the Haskell reader, outside the reports |
+| `harness/core-golden.py` | a probe is built with D825's switch; `probe/refined-signatures` |
+
+**No list of enclosing names is on the wire.** Step 2's `_ref_enclosing`
+says which of a `let`'s names are an enclosing signature's; Core does not
+need it, since no two levels give one name (D823) and a predicate's `EVar`
+names it. The checker resolves a name by looking outward from the `let`.
+
+**What the predicates lower to** is §RF2's table exactly: `0 <= i` is `app
+(witapp Basics.le Basics.$i$Ord$Int) 0i32 i`, `==` is
+`Basics.$i$Eq$Int$eq`, `-` is `Basics.$i$Num$Int$sub`, `-n` is
+`$i$Num$Int$negate`, `-1` one literal, a measure an `app` of the global to
+the name, and `&&` and `||` cases on `Bool` (D344). The checker reads a
+predicate with the table it reads a body with, as §RF3 wanted.
+
+### RF18.2 · What holds it
+
+`probe/refined-signatures` (`harness/core-golden/probe/`) is the only
+program with a signature table, built unchecked: a predicate reading a later
+argument through a measure (`getAt`), a callback's argument reading the
+argument before it and a refined result (`initialize`), a constrained
+definition (`largest`, `Ord x =>`), a `let` two deep reading the arguments
+around it (`sum`'s `go` and `step`), a recursive `let`, and a predicate
+with a comment in it, its source text kept exactly (`within`).
+Its golden pins the table; `wire.py` reads its module with the schema-driven
+reader, the generated codec, the Geng model, which writes it back byte for
+byte, and the Haskell reader.
+
+All thirteen gates a non-syntax change needs pass, and the fork's 425 unit
+tests, two new: a round trip and seven refusals. `run` is at 3,600 case-runs
+as at §RF17.5, since no corpus case changed. `core-golden` checks 195 items,
+the probe among them. `wire` decodes and re-encodes 4 of core-golden's probes
+and refuses 55 malformed files, five more than before, all of them rules the
+schema cannot state, so the Haskell reader alone holds them. `fmt` failed once,
+on the probe: the formatter puts a predicate on one line (D820), which changed
+the text the probe's Core recorded and the line its signature starts on. The
+probe's source is held to `geng fmt --check` like every tracked `.geng` file
+outside `corpus/`, so it is now formatted, `within`'s predicate is on one line
+and its golden is re-recorded. A predicate split across lines keeps its newline
+in the source text, as was checked by hand, but no formatted file can hold one.
+`fmt` then passed alone. `fmt-fuzz` was not run, since the syntax did not change.

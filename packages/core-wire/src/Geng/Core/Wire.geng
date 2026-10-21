@@ -177,6 +177,13 @@ type Table
     twice, are `NotAscending`.
   - `AliasNotThisModule`: an entry of `aliases` named in another module (D630).
     Entries out of name order, or one named twice, are `NotAscending`.
+  - `SignatureNamesNothing`: a `Signature` with no `named` (D824). Signatures
+    out of the order their binders start in, or two starting together, and a
+    signature's names out of the order their spans start in, are
+    `NotAscending`.
+  - `NamedWithoutPath`: a `Named` whose `path` has no step.
+  - `SourceWithoutPredicate`, `PredicateWithoutSource`: a `Named`'s `source`
+    is present exactly when its `predicate` is (D812).
 
 -}
 type Rule
@@ -198,6 +205,10 @@ type Rule
     | BindingWithoutBody
     | InlineNotABinding
     | AliasNotThisModule
+    | SignatureNamesNothing
+    | NamedWithoutPath
+    | SourceWithoutPredicate
+    | PredicateWithoutSource
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -700,7 +711,12 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                             |> Result.andThen
                                                                                                                                                 (\aliases ->
                                                                                                                                                     ascending "aliases" ctx compare (Array.map (\(V7.Alias a) -> a.name) m.aliases)
-                                                                                                                                                        |> Result.map (\_ -> { inline = inline, aliases = aliases })
+                                                                                                                                                        |> Result.andThen (\_ -> each "signatures" signature ctx m.signatures)
+                                                                                                                                                        |> Result.andThen
+                                                                                                                                                            (\signatures ->
+                                                                                                                                                                ascending "signatures" ctx (compareArrays compare) (Array.map (\sig -> spanStart sig.binder.span) signatures)
+                                                                                                                                                                    |> Result.map (\_ -> { inline = inline, aliases = aliases, signatures = signatures })
+                                                                                                                                                            )
                                                                                                                                                 )
                                                                                                                                     )
                                                                                                                                 |> Result.map
@@ -717,6 +733,7 @@ moduleBody ctx (V7.Module m) =
                                                                                                                                         , externs = externs
                                                                                                                                         , inline = kept.inline
                                                                                                                                         , aliases = kept.aliases
+                                                                                                                                        , signatures = kept.signatures
                                                                                                                                         }
                                                                                                                                     )
                                                                                                                         )
@@ -1159,6 +1176,78 @@ alias home ctx (V7.Alias a) =
                                     |> Result.map (\body -> { name = name, params = params, type_ = body })
                             )
             )
+
+
+{-| D824: a signature's binder and its names, at least one, in the order their
+spans start. Nothing in it is inside an `Expr`, so every span is absolute.
+-}
+signature : Ctx -> V7.Signature -> Result Failure Core.Signature
+signature ctx (V7.Signature sig) =
+    required "binder" binder ctx sig.binder
+        |> Result.andThen
+            (\bndr ->
+                each "named" namedEntry ctx sig.named
+                    |> Result.andThen
+                        (\names ->
+                            if Array.isEmpty names then
+                                fail ctx SignatureNamesNothing
+
+                            else
+                                ascending "named" ctx (compareArrays compare) (Array.map (\n -> spanStart n.binder.span) names)
+                                    |> Result.map (\_ -> { binder = bndr, named = names })
+                        )
+            )
+
+
+{-| A name's path, a step a level: the result is 0 and argument `i` is `i + 1`.
+Its source is present exactly when its predicate is (D812).
+-}
+namedEntry : Ctx -> V7.Named -> Result Failure Core.Named
+namedEntry ctx (V7.Named n) =
+    if Array.isEmpty n.path then
+        fail (at "path" ctx) NamedWithoutPath
+
+    else
+        required "binder" binder ctx n.binder
+            |> Result.andThen
+                (\bndr ->
+                    optional "predicate" expr ctx n.predicate
+                        |> Result.andThen
+                            (\predicate ->
+                                string "source" ctx n.source
+                                    |> Result.andThen
+                                        (\source ->
+                                            if String.isEmpty source && not (isNothing predicate) then
+                                                fail (at "source" ctx) PredicateWithoutSource
+
+                                            else if not (String.isEmpty source) && isNothing predicate then
+                                                fail (at "source" ctx) SourceWithoutPredicate
+
+                                            else
+                                                Ok
+                                                    { path = Array.map stepOf n.path
+                                                    , binder = bndr
+                                                    , predicate = predicate
+                                                    , source = source
+                                                    }
+                                        )
+                            )
+                )
+
+
+stepOf : UInt32 -> Core.Step
+stepOf code =
+    if code == UInt32.fromInt 0 then
+        Core.StepResult
+
+    else
+        Core.StepArg (UInt32.toInt code - 1)
+
+
+{-| Where a span starts, row then column, which orders signatures and names. -}
+spanStart : Core.Span -> Array Int
+spanStart s =
+    [ UInt32.toInt s.startRow, UInt32.toInt s.startCol ]
 
 
 {-| D196, in the Haskell reader's order: the binder, each implementation and its
@@ -1899,7 +1988,20 @@ seeModule m seen =
         |> (\s -> Array.foldl seeName s m.exports)
         |> (\s -> Array.foldl seeName s m.inline)
         |> (\s -> Array.foldl (\a acc -> seeType a.type_ (Array.foldl seeString (seeName a.name acc) a.params)) s m.aliases)
+        |> (\s -> Array.foldl seeSignature s m.signatures)
         |> (\s -> Array.foldl seeExtern s m.externs)
+
+
+seeSignature : Core.Signature -> Seen -> Seen
+seeSignature sig seen =
+    Array.foldl
+        (\n acc ->
+            seeBinder n.binder acc
+                |> (\s -> Maybe.withDefault s (Maybe.map (\p -> seeExpr p s) n.predicate))
+                |> seeString n.source
+        )
+        (seeBinder sig.binder seen)
+        sig.named
 
 
 seeDataDecl : Core.DataDecl -> Seen -> Seen
@@ -2338,6 +2440,7 @@ toWire m =
                                                                                                                             allOk (emitExtern t) m.externs
                                                                                                                                 |> Result.andThen (\externs -> allOk (nameIx t) m.inline |> Result.map (\inline -> { externs = externs, inline = inline }))
                                                                                                                                 |> Result.andThen (\partial -> allOk (emitAlias t) m.aliases |> Result.map (\aliases -> { externs = partial.externs, inline = partial.inline, aliases = aliases }))
+                                                                                                                                |> Result.andThen (\partial -> allOk (emitSignature t) m.signatures |> Result.map (\signatures -> { externs = partial.externs, inline = partial.inline, aliases = partial.aliases, signatures = signatures }))
                                                                                                                                 |> Result.map
                                                                                                                                     (\emitted ->
                                                                                                                                         V7.Module
@@ -2356,6 +2459,7 @@ toWire m =
                                                                                                                                             , externs = emitted.externs
                                                                                                                                             , inline = emitted.inline
                                                                                                                                             , aliases = emitted.aliases
+                                                                                                                                            , signatures = emitted.signatures
                                                                                                                                             , unknown_fields = []
                                                                                                                                             }
                                                                                                                                     )
@@ -2454,6 +2558,44 @@ emitAlias t a =
         (nameIx t a.name)
         (allOk (strIx t) a.params)
         (typeIx t a.type_)
+
+
+{-| D824: nothing in a signature is inside an `Expr`, so it is written against
+the origin, as a top-level binding is.
+-}
+emitSignature : Tables -> Core.Signature -> Result String V7.Signature
+emitSignature t sig =
+    Result.map2
+        (\binder_ names -> V7.Signature { binder = Just binder_, named = names, unknown_fields = [] })
+        (emitBinder t zeroBases sig.binder)
+        (allOk (emitNamed t) sig.named)
+
+
+emitNamed : Tables -> Core.Named -> Result String V7.Named
+emitNamed t n =
+    Result.map3
+        (\binder_ predicate source ->
+            V7.Named
+                { path = Array.map stepCode n.path
+                , binder = Just binder_
+                , predicate = predicate
+                , source = source
+                , unknown_fields = []
+                }
+        )
+        (emitBinder t zeroBases n.binder)
+        (maybeOk (emitExpr t zeroBases) n.predicate)
+        (strIx t n.source)
+
+
+stepCode : Core.Step -> UInt32
+stepCode s =
+    when s is
+        Core.StepResult ->
+            UInt32.fromInt 0
+
+        Core.StepArg i ->
+            UInt32.fromInt (i + 1)
 
 
 emitDataDecl : Tables -> Core.DataDecl -> Result String V7.DataDecl

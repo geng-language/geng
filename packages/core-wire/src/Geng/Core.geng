@@ -24,6 +24,7 @@ module Geng.Core exposing
     , Mode(..)
     , Module
     , ModuleName
+    , Named
     , Node(..)
     , Openness(..)
     , Origin(..)
@@ -32,7 +33,9 @@ module Geng.Core exposing
     , QualName
     , Root
     , Runtime(..)
+    , Signature
     , Span
+    , Step(..)
     , Target(..)
     , Transparency(..)
     , Type(..)
@@ -85,6 +88,7 @@ test of D92–D94 rather than of a memcpy.
 @docs DataDecl, Ctor, Transparency, Alias, ClassDecl, MethodSig, Openness
 @docs InstanceDecl, MethodImpl, Origin, Main
 @docs Extern, ExternImpl, ExternLanguage
+@docs Signature, Named, Step
 @docs Expr, Node, FieldExpr, Crash, Binder, Bind, Alt
 @docs Pattern, FieldPattern, Literal
 @docs Program, Root, Target, Mode, Runtime
@@ -296,7 +300,43 @@ type alias Module =
     , externs : Array Extern
     , inline : Array QualName
     , aliases : Array Alias
+    , signatures : Array Signature
     }
+
+
+{-| A definition's named arguments and result (D814, D824, `m4-refine.md`
+§RF18): the definition's binder exactly as its `Bind` has it, which is how the
+refinement checker finds the definition, and each name in the order it is
+written. A module's signatures are sorted by where each binder starts. No pass
+reads them.
+-}
+type alias Signature =
+    { binder : Binder
+    , named : Array Named
+    }
+
+
+{-| One named argument or result: where it is in the signature's type, the name
+with the type it names and its span, and its predicate, a `Bool` expression
+over the signature's names (and, in a `let`, an argument of a signature around
+it, D823), with the predicate exactly as written (D812), empty when there is
+none.
+-}
+type alias Named =
+    { path : Array Step
+    , binder : Binder
+    , predicate : Maybe Expr
+    , source : String
+    }
+
+
+{-| A step of a name's path: `[StepArg 1]` is the second argument,
+`[StepResult]` the last arrow's target, `[StepArg 1, StepArg 0]` the first
+argument of a callback that is the second argument.
+-}
+type Step
+    = StepArg Int
+    | StepResult
 
 
 -- EXPRESSIONS

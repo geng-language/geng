@@ -53,6 +53,13 @@ Since D343 (`docs/m1a-wire.md` §B25) every case is dumped twice: the program as
 the frontend lowered it, and under `passed/` the same program after
 `Core.Pass`, which is what a backend reads. Checks 1, 2, 5, 6 and 7 cover both;
 check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
+
+`core-golden.py`'s probes are built too, since D825 (`docs/m4-refine.md`
+§RF18): no corpus program can hold a refined signature while every target
+refuses one (D819), so `Module.signatures` reaches the wire only from
+`probe/refined-signatures`, built with `GENG_UNCHECKED_REFINEMENTS`. A probe's
+module goes through checks 1, 2 and 6 to 9 and is read back by the Haskell
+reader, and stays out of the reports, which measure the corpus.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
      `v7.proto`, and `Geng.Core.Wire.read` over it, both in
@@ -819,6 +826,37 @@ def module_with_inline(indices: list[int], defs: bytes = b"") -> bytes:
     )
 
 
+# D824: a binder named "now" (string 1) of type 1, written absolutely, as
+# everything in a `Signature` is.
+SIG_BINDER = bytes([0x08, 0x01, 0x10, 0x01])
+# `Named.path` (tag 1) holding one step, argument 0, which is code 1.
+PATH_ARG_0 = bytes([0x0A, 0x01, 0x01])
+# `Named.predicate` (tag 3): `Expr { type = 1, var = "now" }`.
+PREDICATE_NOW = bytes([0x1A, 0x04, 0x08, 0x01, 0x38, 0x01])
+# `Named.source` (tag 4): string 1.
+SOURCE_NOW = bytes([0x20, 0x01])
+
+
+def named(*fields: bytes) -> bytes:
+    """One `Signature.named` (tag 2) entry: `fields` and a binder (tag 2)
+    between the path and the predicate, where rule 1 puts it."""
+    path = fields[0] if fields and fields[0][0] == 0x0A else b""
+    rest = fields[1:] if path else fields
+    body = path + bytes([0x12, len(SIG_BINDER)]) + SIG_BINDER + b"".join(rest)
+    return bytes([0x12, len(body)]) + body
+
+
+def signature(*nameds: bytes) -> bytes:
+    """One `Module.signatures` (tag 18) entry: the binder `now`, then `nameds`."""
+    body = bytes([0x0A, len(SIG_BINDER)]) + SIG_BINDER + b"".join(nameds)
+    return bytes([0x92, 0x01, len(body)]) + body
+
+
+def module_with_signatures(*sigs: bytes) -> bytes:
+    """A module whose tables hold "now" and one `TVar` type, with `sigs`."""
+    return HEADER + strings(b"now") + type_var(1) + MODULE_NAME_EMPTY + b"".join(sigs)
+
+
 def valid_minimum() -> bytes:
     """The smallest well-formed Core file: a module with an empty name and none
     of the three tables, which is legal — a table with no entries is an absent
@@ -873,6 +911,10 @@ def valid_files() -> list[tuple[str, bytes]]:
         ("valid-extern-body", module_with_extern(EXTERN_BINDER + IMPL_JS + HAS_BODY, BIND_NOW)),
         # D545: `core` marked the binding `now` `@inline`.
         ("valid-inline", module_with_inline([1], BIND_NOW_ALONE)),
+        # D824: a signature naming one argument, refined, and the same again
+        # unrefined.
+        ("valid-signature", module_with_signatures(signature(named(PATH_ARG_0, PREDICATE_NOW, SOURCE_NOW)))),
+        ("valid-signature-bare", module_with_signatures(signature(named(PATH_ARG_0)))),
     ]
 
 # Module.name whose `package` (tag 4) is string index 1, which needs a table to
@@ -996,13 +1038,14 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # Field 18, whose tag takes two bytes. It was field 15 until D196 gave
+        # Field 19, whose tag takes two bytes. It was field 15 until D196 gave
         # that tag to `Module.externs` (m1b-extern.md §H12), 16 until D545
-        # gave that one to `Module.inline`, and 17 until D630 gave that one to
-        # `Module.aliases` (m3-embed.md §EM18).
+        # gave that one to `Module.inline`, 17 until D630 gave that one to
+        # `Module.aliases` (m3-embed.md §EM18), and 18 until D824 gave that one
+        # to `Module.signatures` (m4-refine.md §RF18).
         "unknown-field",
-        HEADER + MODULE_NAME_EMPTY + bytes([0x92, 0x01, 0x00]),
-        "unknown field 18",
+        HEADER + MODULE_NAME_EMPTY + bytes([0x9A, 0x01, 0x00]),
+        "unknown field 19",
         BOTH,
     ),
     (
@@ -1354,6 +1397,41 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
+        # D824: a signature with no names.
+        "signature-names-nothing",
+        module_with_signatures(signature()),
+        "a signature names nothing",
+        HASKELL_ONLY,
+    ),
+    (
+        # D824: two signatures whose binders start together.
+        "signatures-together",
+        module_with_signatures(signature(named(PATH_ARG_0)), signature(named(PATH_ARG_0))),
+        "signatures is not sorted by where each binder starts, or has two that start together",
+        HASKELL_ONLY,
+    ),
+    (
+        # D824: a name with no step in its path.
+        "named-without-path",
+        module_with_signatures(signature(named())),
+        "a name has no path",
+        HASKELL_ONLY,
+    ),
+    (
+        # D812: source text and no predicate.
+        "source-without-predicate",
+        module_with_signatures(signature(named(PATH_ARG_0, SOURCE_NOW))),
+        "a name has source text without a predicate, or a predicate without its source text",
+        HASKELL_ONLY,
+    ),
+    (
+        # D812: a predicate and no source text.
+        "predicate-without-source",
+        module_with_signatures(signature(named(PATH_ARG_0, PREDICATE_NOW))),
+        "a name has source text without a predicate, or a predicate without its source text",
+        HASKELL_ONLY,
+    ),
+    (
         # A task main (kind 3) carrying an empty `Main.flags` (2), the converter
         # a Program main's flags were decoded with, deleted and reserved (§SO19).
         "main-flags-reserved",
@@ -1421,7 +1499,7 @@ GENG_SAYS = {
     "kind-says-program": "round-trip | { offset = 10, rule = UnknownField { number = 4, wireType = 2 } } | byte 10: UnknownField { number = 4, wireType = 2 }",
     "future-version": "header | header: SchemaVersion (8 : UInt64)",
     "non-minimal-varint": "header | header: VersionNotMinimal",
-    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 18, wireType = 2 } } | byte 12: UnknownField { number = 18, wireType = 2 }",
+    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 19, wireType = 2 } } | byte 12: UnknownField { number = 19, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 16, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 16: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 12, rule = NotCanonical (FieldRepeated 4) } | byte 12: NotCanonical (FieldRepeated 4)",
     "present-with-default": "re-encoding differs | { offset = 12, rule = NotCanonical (DefaultWritten 4) } | byte 12: NotCanonical (DefaultWritten 4)",
@@ -1467,6 +1545,13 @@ GENG_SAYS = {
     "extern-body-without-binding": f"{CANONICAL} | externs[0]: BodyWithoutBinding",
     "extern-binding-without-body": f"{CANONICAL} | externs[0]: BindingWithoutBody",
     "valid-inline": ACCEPTED,
+    "valid-signature": ACCEPTED,
+    "valid-signature-bare": ACCEPTED,
+    "signature-names-nothing": f"{CANONICAL} | signatures[0]: SignatureNamesNothing",
+    "signatures-together": f"{CANONICAL} | signatures[1]: NotAscending",
+    "named-without-path": f"{CANONICAL} | signatures[0].named[0].path: NamedWithoutPath",
+    "source-without-predicate": f"{CANONICAL} | signatures[0].named[0].source: SourceWithoutPredicate",
+    "predicate-without-source": f"{CANONICAL} | signatures[0].named[0].source: PredicateWithoutSource",
     "inline-not-a-binding": f"{CANONICAL} | inline[0]: InlineNotABinding",
     "inline-twice": f"{CANONICAL} | inline[1]: NotAscending",
 }
@@ -1489,6 +1574,33 @@ def load_run():
     sys.modules["run"] = module
     spec.loader.exec_module(module)
     return module
+
+
+PROBES = HERE / "core-golden" / "probe"
+
+
+class Probe:
+    """One of `core-golden.py`'s probes, compiled as a case is.
+
+    The corpus cannot hold a refined signature: every target refuses one until
+    the checker exists (D819). So the programs that put `Module.signatures` on
+    the wire are probes, built with `GENG_UNCHECKED_REFINEMENTS` (D825,
+    `m4-refine.md` §RF18), and they go through the checks that read a file and
+    not the reports, which measure the corpus.
+    """
+
+    shape = "main"
+    meta: dict = {}
+    env = {"GENG_UNCHECKED_REFINEMENTS": "1"}
+    # A probe has no `main`, so nothing is generated: the build stops at Core,
+    # as `core-golden.py` builds it.
+    output = None
+
+    def __init__(self, path: Path) -> None:
+        self.name = f"probe/{path.name}"
+        self.path = path
+        modules = sorted((path / "src").glob("*.geng"))
+        self.entry_module = modules[0].stem
 
 
 class Compiler:
@@ -1520,7 +1632,7 @@ class Compiler:
         env["GENG_DUMP_PASSED"] = str(out / PASSED)
         env.update(extra or {})
         proc = subprocess.run(
-            self.target.compile_cmd(case.entry_module, "app"),
+            self.target.compile_cmd(case.entry_module, getattr(case, "output", "app")),
             cwd=self.dir,
             env=env,
             capture_output=True,
@@ -1767,7 +1879,8 @@ def main() -> int:
             skipped.append(f"{c.name} (requires {', '.join(missing)})")
         else:
             cases.append(c)
-    if not cases:
+    probes = [Probe(p) for p in sorted(PROBES.iterdir()) if args.filter in f"probe/{p.name}"]
+    if not cases and not probes:
         print("no cases")
         return 2
 
@@ -1851,10 +1964,43 @@ def main() -> int:
     for why in skipped:
         print(f"[ skip ] {why}")
 
+    probe_modules = 0
+    for probe in probes:
+        out = WORK / "dump" / probe.name
+        shutil.rmtree(out, ignore_errors=True)
+        compiler = shells.get()
+        try:
+            compiler.dump(probe, out, probe.env)
+            # Nothing is generated, so `GENG_DUMP_WIRE` writes nothing: the
+            # module's Core is its `.grenc`, the same bytes (D98).
+            out.mkdir(parents=True, exist_ok=True)
+            for grenc in compiler.dir.glob(f".gren/*/{probe.entry_module}.grenc"):
+                shutil.copyfile(grenc, out / f"{probe.entry_module}.corepb")
+        except RuntimeError as exc:
+            failures.append(str(exc))
+            continue
+        finally:
+            shells.put(compiler)
+        for path in sorted(out.glob("*.corepb")):
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest in seen_digests:
+                continue
+            seen_digests.add(digest)
+            distinct.append(path)
+            probe_modules += 1
+            check(probe, path, Census())
+            # The Haskell reader wrote it; a corpus module is read back by the
+            # cache, but nothing reads a probe's back but this.
+            code, said = gren_reads(path)
+            if code != 0:
+                failures.append(f"{label(path)}: the Haskell reader refused it: {said}")
+        print(f"[  ok  ] {probe.name}")
+
     print()
     print(
         f"{modules} distinct modules decoded and re-encoded, "
-        f"and {passed_modules} distinct post-pass ones"
+        f"and {passed_modules} distinct post-pass ones, "
+        f"and {probe_modules} of core-golden's probes"
     )
 
 

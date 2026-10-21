@@ -1,0 +1,55 @@
+module Refined exposing (getAt, initialize, largest, sum, within)
+
+{-| The signature table (`docs/m4-refine.md` §RF18, D824), and the only
+program with one: until the checker exists every target refuses a refinement
+(D819), so this is built with `GENG_UNCHECKED_REFINEMENTS` (D825).
+
+Each shape the lowering has to get right once: a predicate reading a later
+argument through a measure, a callback's argument reading the argument before
+it, a result, a constrained definition (its binder quantified, as its `Bind`'s
+is), a `let` two deep reading the arguments around it (D823), a recursive
+`let`, and a predicate with a comment in it, whose source text is kept exactly
+(D812). The predicate is on one line because the formatter puts it there (D820)
+and this file is held to `geng fmt --check`.
+-}
+
+import Bytes exposing (Bytes)
+
+
+getAt : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> Int
+getAt i b =
+    i
+
+
+initialize : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i < n) -> x) -> (r : Array x where Array.length r == n)
+initialize n f =
+    Array.initialize n 0 f
+
+
+largest : Ord x => (a : Array x where Array.length a > 0) -> x -> x
+largest a fallback =
+    Array.foldl max fallback a
+
+
+sum : (a : Array Int) -> (k : Int) -> Int
+sum arr k =
+    let
+        go : (i : Int where 0 <= i && i <= Array.length a) -> Int -> Int
+        go i acc =
+            let
+                step : (j : Int where j < Array.length a && j >= i - k) -> Int
+                step j =
+                    j
+            in
+            if i < Array.length arr then
+                go (i + 1) (acc + step i)
+
+            else
+                acc
+    in
+    go 0 0
+
+
+within : (lo : Int) -> (hi : Int where lo <= hi {- an interval -} && hi - lo < 1000) -> (n : Int where lo <= n && n <= hi) -> Bool
+within lo hi n =
+    -1 < n
