@@ -1,0 +1,80 @@
+module Main exposing (main)
+
+{-| A callback's refinements, both ways (m4-refine.md §RF19, piece 4b), and
+D829's refusal of a refined function used where its calls are not seen.
+-}
+
+import Task exposing (Task)
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+build : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i < n) -> Int) -> Int
+build n f =
+    if n > 0 then
+        f 0 + f (n - 1)
+
+    else
+        0
+
+
+badBuild : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i < n) -> Int) -> Int
+badBuild n f =
+    f n
+
+
+caller : Array Int -> Int
+caller a =
+    build (Array.length a) (\i -> getAt i a)
+
+
+tooFar : Array Int -> Int
+tooFar a =
+    build (Array.length a) (\i -> getAt (i + 1) a)
+
+
+named : Int -> Int
+named i =
+    i + 1
+
+
+notALambda : Int
+notALambda =
+    build 3 named
+
+
+positive : Int -> (Int -> (r : Int where r > 0)) -> Int
+positive n f =
+    f n
+
+
+owes : Int
+owes =
+    positive 3 (\i -> i) + positive 3 (\i -> 7)
+
+
+partial : Array (Array Int) -> Array Int
+partial rows =
+    Array.map (getAt 0) rows
+
+
+asValue : Array Int -> Int
+asValue a =
+    let
+        g =
+            getAt
+    in
+    g 0 a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -211,6 +211,10 @@ and the three precedents it cites:
   compiles to a direct `f/N` call.
 - Partial application is explicit in Core — an `ELam` closing over the supplied
   arguments — so it is visible rather than inferred.
+  *Not so in lowered Core, found 2026-10-21 (`m4-refine.md` §RF21): `Array.map
+  (getAt 0) rows` lowers to `app Main.getAt 0i32`, an `EApp` with fewer
+  arguments than `getAt`'s arity. A reader of pre-pass Core cannot take an
+  `EApp` to be saturated.*
 - Backends emit the **dual-entry scheme**: a direct `name/N` entry holding the
   body, plus a curried entry synthesized from it. This is Elchemy's scheme
   arrived at from the Elm side, and it is what buys Caramel's free

@@ -17,7 +17,8 @@ syntax (D819, D820), and §RF17 the second, names and types (D821, D822);
 Gilbert's answer to its question lets a `let`'s predicate read the names the
 signatures around it give (§RF17.5, D823). §RF18 builds the third, into Core
 (D824, D825). §RF19 plans the fourth, the checker, in five pieces
-(D826–D829), and §RF20 builds the first, the solver.** D797 kept the Haskell
+(D826–D829), §RF20 builds the first, the solver, and §RF21 the second,
+the conditions.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1250,7 +1251,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first, the solver, is built (§RF20).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first two pieces, the solver and the conditions, are built (§RF20, §RF21).
 
 ## RF15 · The census's defects, fixed
 
@@ -1726,8 +1727,9 @@ call, the requirement as written, and why.
   promises are kept at the calls the checker sees, so a refined function
   handed to code that calls it unseen (a record field, `Array.map`'s
   unrefined callback) is refused, with the reason, as an unchecked call
-  would be. A partial application is already a lambda (C3), whose call
-  inside is checked.
+  would be. A partial application is refused the same way: C3 says it is a
+  lambda, whose call inside would be checked, but in lowered Core it is an
+  `EApp` with too few arguments (§RF21), and its later call is not seen.
 
 ## RF20 · Piece 4a built: the solver
 
@@ -1765,3 +1767,59 @@ Python, about 18% of the problems have no solution.
 files are held to `geng fmt --check` as every tracked `.geng` outside
 `corpus/` is. No other gate was run: nothing the compiler, the CLI or any
 corpus case reads changed, since nothing depends on the package yet.
+
+## RF21 · Piece 4b built: the conditions
+
+Built 2026-10-21. **The checker walks a module's lowered Core and raises a
+goal at every refined call and every tail under a result refinement; each is
+decided by §RF20's solver; and a `make` asked for it writes one line a goal.
+`harness/refine.py` pins those reports for five cases, 43 goals.** Nothing is
+refused or accepted on them yet: D819 still refuses every refinement, and
+the cases are built with D825's switch.
+
+### RF21.1 · What was built
+
+| where | what |
+|---|---|
+| `packages/refine`, `Geng.Refine.Check` | the walk. A value is an `Int`'s linear form, a `Bool`'s formula, a container (a measure's argument), a refined function, or unknown. Its facts are a `case` on a `Bool`'s test in each branch (so `&&` and `||`, D344), an `Int` literal pattern's equality and the inequalities of those before a wildcard, the definition's own argument refinements and those of each definition around it, and a callee's result refinement about the fresh value its call gives. Its goals are a callee's argument refinements at each call, the definition's result refinement at each tail (a crash owes nothing), and a callback's both ways. An `Int` atom is held to 32 bits in every problem it is in and a measure to at least 0; a goal's problem holds only its cone (D827). `//` by a positive literal gives a fresh quotient with what truncation says of it. Arithmetic is exact, the obligations being 4c's |
+| fork, `src/Terminal/Refine.geng`, `src/Main.geng` | after a `make` that succeeded, with `GENG_REFINE_REPORT` naming a file and `GENG_DUMP_WIRE` a directory, the CLI reads every module of the program from that directory, checks the application's own (package `app`), and writes the report |
+| `harness/refine.py`, `corpus/refine/` | a gate over five cases, each report authored by hand from what each goal should come to, checked line by line before it was written, and compared byte for byte |
+
+**The Core the checker reads comes from `GENG_DUMP_WIRE`**: every module of
+the program, the dependencies' among them, as pre-pass Core, because the
+Haskell process writes it where the program's Core is assembled
+(`Generate.programCore`). That answers §RF4's question of how a Geng checker
+reads a dependency's Core without the package cache's `Binary` wrapper: the
+build hands it over. For a program that needs only `core` it is 72 modules,
+1.1 MB. Whether reading all of them on every build is affordable is 4e's to
+measure; D828's record is what would let a build read less.
+
+### RF21.2 · What the cases hold
+
+| case | goals | what |
+|---|---|---|
+| `path-tests` | 12 | `&&`, `||`, `not`, `/=`, an `else`, a `let`-bound test, `//`, the difference form `at <= length - 4`, a literal pattern's wildcard, an array literal's length; refuted with `i = -1` where only the upper bound is tested, with `i = 0` and length 1 for `i + 1`, and the literal's fourth element |
+| `results` | 10 | `clamp`'s three tails proved, `badClamp`'s second refuted with `lo = hi = -1`, `x = 0`; `clamp`'s result known at its call, so the read through it is proved, and its precondition refuted where the array may be empty; a `Debug.todo` tail owes nothing |
+| `callbacks` | 13 | a refined callback called inside the function that takes it, proved and refuted; a lambda passed for it walked knowing `0 <= i < n`; a callback's result owed by the lambda; and three refused (D829): a named function passed for a refined callback, a partial application, and a refined function bound to a name |
+| `local-functions` | 6 | a `let`'s loop with its own refinement: its recursive call proved from the path and the refinement, its entry proved and, from `-1`, refuted; its predicate reads `a`, the signature around it, which the body calls `arr` (D823) |
+| `modules` | 2 | a refined function of another module of the program, called with and without its test |
+
+### RF21.3 · Two findings
+
+- **A partial application is not a lambda in lowered Core.** C3 says it is
+  one, and D829 leaned on that; `Array.map (getAt 0) rows` is `app getAt 0i32`,
+  one argument of two. The checker refuses it as not checked, which is D829's
+  outcome for a call it cannot see, and D829 and C3 now say so.
+- **The definitions come in the order Core has them**, alphabetical, not the
+  order of the source, and a `let`'s function is reported under its parent,
+  `sum.go`. The report is ordered; step 6's errors will be sorted by place.
+
+### RF21.4 · What 4b does not do
+
+D799's obligations (4c), so a sum here is exact and the probe's `at + 4 <=
+length` form is proved where 4c will refuse it; loop inference (4d), so a
+loop without a written refinement proves nothing about its argument; a named
+function passed for a refined callback, which D829 allows when the callback's
+refinements entail the function's and which is refused for now; facts from a
+record's fields, an `Int`-valued `case`'s branches, a primitive or a `Maybe`
+pattern; and any module but an application's own.

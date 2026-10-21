@@ -1,0 +1,123 @@
+module Main exposing (main)
+
+{-| Facts from the tests on the path to a call (m4-refine.md §RF19, piece 4b):
+`&&`, `||`, `not`, `/=`, an `else`, a `let`-bound test, an `Int` literal pattern's
+wildcard and an array literal's own length.
+-}
+
+import Task exposing (Task)
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+both : Array Int -> Int -> Int
+both a i =
+    if i >= 0 && i < Array.length a then
+        getAt i a
+
+    else
+        0
+
+
+upperOnly : Array Int -> Int -> Int
+upperOnly a i =
+    if i < Array.length a then
+        getAt i a
+
+    else
+        0
+
+
+negated : Array Int -> Int -> Int
+negated a i =
+    if not (i >= Array.length a) && not (i < 0) then
+        getAt i a
+
+    else
+        0
+
+
+elseBranch : Array Int -> Int -> Int
+elseBranch a i =
+    if i < 0 || i >= Array.length a then
+        0
+
+    else
+        getAt i a
+
+
+viaLet : Array Int -> Int -> Int
+viaLet a i =
+    let
+        inside =
+            0 <= i && i < Array.length a
+    in
+    if inside then
+        getAt i a
+
+    else
+        0
+
+
+halfway : Array Int -> Int -> Int
+halfway a i =
+    if 0 <= i && i < Array.length a then
+        getAt (i // 2) a
+
+    else
+        0
+
+
+nextOne : Array Int -> Int -> Int
+nextOne a i =
+    if 0 <= i && i < Array.length a then
+        getAt (i + 1) a
+
+    else
+        0
+
+
+lastOfFour : Array Int -> Int -> Int
+lastOfFour a at =
+    if 0 <= at && at <= Array.length a - 4 then
+        getAt (at + 3) a
+
+    else
+        0
+
+
+differs : Array Int -> Int -> Int
+differs a i =
+    if 0 <= i && i <= Array.length a && i /= Array.length a then
+        getAt i a
+
+    else
+        0
+
+
+notEmpty : Array Int -> Int
+notEmpty a =
+    when Array.length a is
+        0 ->
+            0
+
+        _ ->
+            getAt 0 a
+
+
+literal : Int
+literal =
+    getAt 2 [ 1, 2, 3 ] + getAt 3 [ 1, 2, 3 ]
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

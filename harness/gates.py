@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all fourteen, at the same time
+    ./harness/gates.py                    # all fifteen, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -73,6 +73,8 @@ GATES = {
     "cache": ["cache.py"],
     "proto": ["proto.py"],
     "resolve": ["resolve.py"],
+    # The refinement checker's reports over corpus/refine/ (m4-refine.md §RF19).
+    "refine": ["refine.py"],
     "suites": ["suites.py"],
     "beam": ["beam.py"],
     "embed": ["embed.py"],

@@ -1,0 +1,66 @@
+module Main exposing (main)
+
+{-| A result refinement (m4-refine.md §RF19, piece 4b): owed at each tail of
+the body, and known about the value a call gives.
+-}
+
+import Task exposing (Task)
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+clamp : (lo : Int) -> (hi : Int where lo <= hi) -> Int -> (r : Int where lo <= r && r <= hi)
+clamp lo hi x =
+    if x < lo then
+        lo
+
+    else if x > hi then
+        hi
+
+    else
+        x
+
+
+badClamp : (lo : Int) -> (hi : Int where lo <= hi) -> Int -> (r : Int where lo <= r && r <= hi)
+badClamp lo hi x =
+    if x < lo then
+        lo
+
+    else
+        x
+
+
+unguarded : Array Int -> Int -> Int
+unguarded a i =
+    getAt (clamp 0 (Array.length a - 1) i) a
+
+
+guarded : Array Int -> Int -> Int
+guarded a i =
+    if Array.length a > 0 then
+        getAt (clamp 0 (Array.length a - 1) i) a
+
+    else
+        0
+
+
+crashes : (a : Array Int) -> (r : Int where 0 <= r && r < Array.length a)
+crashes a =
+    if Array.length a > 0 then
+        0
+
+    else
+        Debug.todo "empty"
+
+
+main : Task Never {}
+main =
+    Task.succeed {}

@@ -1,0 +1,52 @@
+module Main exposing (main)
+
+{-| A `let`'s refined function (m4-refine.md §RF19, piece 4b): its own
+refinements facts in its body and goals at its calls, the recursive one among
+them, and a predicate naming the argument of the signature around it (D823),
+which the body names differently.
+-}
+
+import Task exposing (Task)
+
+
+getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
+getAt i a =
+    when Array.get i a is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+sum : (a : Array Int) -> Int
+sum arr =
+    let
+        go : (i : Int where 0 <= i && i <= Array.length a) -> Int -> Int
+        go i acc =
+            if i < Array.length arr then
+                go (i + 1) (acc + getAt i arr)
+
+            else
+                acc
+    in
+    go 0 0
+
+
+badStart : (a : Array Int) -> Int
+badStart arr =
+    let
+        go : (i : Int where 0 <= i && i <= Array.length a) -> Int -> Int
+        go i acc =
+            if i < Array.length arr then
+                go (i + 1) (acc + getAt i arr)
+
+            else
+                acc
+    in
+    go -1 0
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
