@@ -141,6 +141,10 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/host-export-does-not-cross` | D619, D620, D623; `ffi.md` F2; `m3-embed.md` §EM15 | skipped on stock (`classes`, `toolchain-core`); a library's export with a type variable, a constraint, an open record or a `Task`, each named, and the wrapper beside them accepted |
 | `reject/host-main` | D619, D622; `portable-core.md` P8 | skipped on stock (`toolchain-core`); a library has no `main`, refused at the `main` |
 | `reject/host-nothing-to-export` | D619, D622 | skipped on stock (`toolchain-core`); a library whose module exposes no value |
+| `reject/refinement-not-checked-yet` | D814, D815, D819; `m4-refine.md` §RF16 | skipped on stock (`refinement-syntax`); every form of §RF13 parses in both parsers and is refused, one error a named type, until refinements are checked |
+| `reject/named-argument-not-checked-yet` | D814, D819 | skipped on stock (`refinement-syntax`); a named argument with no refinement is refused as a refined one is |
+| `reject/refinement-float-literal` | D808, D815 | skipped on stock (`refinement-syntax`); rejected by both parsers, `BAD REFINEMENT` at the float |
+| `reject/refinement-operator-outside-grammar` | D808, D815 | skipped on stock (`refinement-syntax`); rejected by both parsers, `BAD REFINEMENT` at the `\|>` |
 | `accept/bytes-decode-fail` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.fail` throws past `decode` and the program dies printing nothing, exit 0. Reported in `docs/upstream/core-bytes-decode-fail-crashes.md`, not yet filed |
 | `accept/bytes-decode-slice-bounds` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.bytes` on a slice reads on into the parent's bytes. Reported in `docs/upstream/core-bytes-decode-bytes-reads-past-its-input.md`, not yet filed |
 | `accept/bytes-decode-length-wrap` | `m4-refine.md` §RF7.4, §RF15 | skipped on stock — needs sized numeric types; stock's `Int` does not wrap, so it would answer `Nothing` as the fork now does |

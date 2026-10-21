@@ -17,8 +17,8 @@ The steps, each a gate of the library's own (`gren-format-lib/docs/testing.md`):
 
 1. **The CLI is built** from the working trees, by `gren-format`'s
    `build.sh`, so every step below tests the formatter as it now is.
-2. **`fuzz-idempotency.py`** over the Geng suites, `Classes/`, `Attributes/`
-   and `ExpressionAnnotation/`, both halves of each pair: a `{- -}`, a
+2. **`fuzz-idempotency.py`** over the Geng suites, `Classes/`, `Attributes/`,
+   `ExpressionAnnotation/` and `Refinements/`, both halves of each pair: a `{- -}`, a
    multi-line `{- -}` and a `--` in every inter-token gap, and at every
    declaration end, each formatted twice and held to a fixed point with every
    comment kept. It fails on an unlabelled finding.
@@ -26,7 +26,8 @@ The steps, each a gate of the library's own (`gren-format-lib/docs/testing.md`):
    annotated expression in every expression context and every expression in
    an annotation, and each type in a constraint's signature, a class method,
    an instance head, a `@prim` or `@extern` signature and an annotation's
-   type, each flat and broken, held to the layout oracle, to crash, AST and
+   type, and named and refined types in each of those and every type inside
+   a refinement (`m4-refine.md` §RF16), each flat and broken, held to the layout oracle, to crash, AST and
    idempotency, and to the predicate audit. elm-format parity is not asked:
    Elm has none of this syntax.
 4. **`matrix-syntax.py --geng --comments`**: the same cells crossed with the
@@ -35,8 +36,10 @@ The steps, each a gate of the library's own (`gren-format-lib/docs/testing.md`):
    same oracles and to keeping its comment exactly once. It is the axis §F14's
    bugs were on.
 5. **`gen-random.py`** over a fixed range of seeds, whose modules hold
-   classes, instances, attributes, contexts and annotations among everything
-   else, held to its nine oracles.
+   classes, instances, attributes, contexts, annotations and refinements
+   among everything else, held to its nine oracles. Refinements are drawn
+   from a stream of their own, so each seed still makes the module it made
+   before them, with some of its types named or refined.
 
 The whole library corpus, stock syntax included, is the library's own sweep
 (`fuzz-idempotency.py` with no arguments) and takes far longer than a gate
@@ -58,7 +61,7 @@ CLI = REPO / "vendor" / "gilramir" / "gren-format"
 TESTS = REPO / "vendor" / "gilramir" / "gren-format-lib" / "tests"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
-GENG_SUITES = ("Classes", "Attributes", "ExpressionAnnotation")
+GENG_SUITES = ("Classes", "Attributes", "ExpressionAnnotation", "Refinements")
 
 # gen-random's seeds. Fixed, so a finding reproduces and the gate is a gate
 # rather than a lottery; the library's `fuzzrun.py` is the open-ended search.

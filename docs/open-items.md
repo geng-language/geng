@@ -8742,8 +8742,12 @@ every milestone piece starts (a survey that is meant to find things):
       *Answered: D814 (the form, any argument named, callbacks included),
       D815 (a predicate grammar in each type parser), D816 (aliases, record
       fields and expression annotations after the native application).
-      The census's defects are fixed (§RF15). Next, for Gilbert: build
-      §RF14 from step 1.*
+      The census's defects are fixed (§RF15).*
+      *Step 1, the syntax, built 2026-10-20 (`m4-refine.md` §RF16): both
+      parsers read `(name : Type where predicate)`, the formatter prints it
+      on one line (D820), and `geng make` refuses it until it is checked
+      (D819). `docs/user/refinements.md` drafts the user's page from the
+      decisions. Next: step 2, names and types.*
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng
@@ -8759,6 +8763,13 @@ every milestone piece starts (a survey that is meant to find things):
       at 2³¹ − 1 (defensible), `HttpServer`'s IPv6 `Host` (upstream `url#7`),
       and `SemanticVersion`'s upstream report, not filed
       (`docs/upstream/compiler-common-semver-fromstring-drops-parts.md`).
+- [ ] **A compile error's report can lose its last line under load.** Seen
+      once, 2026-10-20, in the fourteen gates beside each other (`m4-refine.md`
+      §RF16): `reject/extern-erlang-function-name` on `geng-hs` lost the
+      "Detected problems in 1 module." tally that ends the report on stdout,
+      and passed on every target run alone. The likeliest cause is the CLI
+      ending the process before node has written a piped stdout; not looked
+      into.
 
 ### M7 — before the public release (D439)
 

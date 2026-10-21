@@ -12,7 +12,8 @@ fourth, loops, measured by inferring invariants over the lowered Core
 (D807–D810). §RF12 is the sixth, the errors, with counterexamples from the
 Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax
 (D814–D816), and §RF14 the order the work would be built in. §RF15 fixes
-the census's defects (D817, D818).** D797 kept the Haskell
+the census's defects (D817, D818). §RF16 builds §RF14's first step, the
+syntax (D819, D820).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1245,6 +1246,8 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
+Step 1 is built (§RF16, D819, D820).
+
 ## RF15 · The census's defects, fixed
 
 Built 2026-10-20, at Gilbert's word ("fix the census bugs"), before any of
@@ -1304,3 +1307,96 @@ sources the survey's commits had left unformatted, layout only. `beam`'s
 two timing rows that failed beside the other gates, a `sys` call during a
 sleep and a parent's shutdown, held when it ran alone. `gren-format-lib`'s
 own suite is 391 on `geng`.
+
+## RF16 · Step 1 built: the syntax
+
+Built 2026-10-20, §RF14's first step, at Gilbert's word ("start step 1 with
+both leanings"). Both parsers read §RF13's form, the formatter prints it, and
+`geng make` refuses it, so nothing that is read is yet checked, and nothing
+that compiles changes meaning. `docs/user/refinements.md` is a first draft of
+the page a user would read, written from §RF11–§RF13 before the checker
+exists, so that the design can be weighed as a user meets it.
+
+- **D819 · `geng make` refuses a named or a refined type until refinements
+  are checked.** Each is an error at canonicalization, `REFINEMENTS NOT
+  CHECKED YET` or `NAMED ARGUMENTS NOT CHECKED YET`, one a named type, with
+  its region, rather than being dropped: a refinement that compiles and is
+  not checked would read as a promise kept. A bare name is refused too,
+  since a name nothing reads looks as if it meant something. The refusal is
+  in every position a type is written; D816's later positions are refused
+  for a different reason from step 2 on, and say so then.
+- **D820 · The formatter keeps a named or refined type on one line,** as it
+  keeps every signature on one, whatever its length; a predicate written
+  across rows comes back on one row. How a long one breaks is the
+  formatter's to settle when signatures do. A signature broken before each
+  `->` stays broken, with each refined argument a segment.
+
+### RF16.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `Parse/Type.hs` | after a `(`, a lowercase name and a colon, looked at under `lookAhead` and never consumed, mean a named type, so `(a -> b)` is unchanged; then the type, an optional `where` and the predicate (`namedType`, `chain`, `operand`) |
+| fork, `AST/Source.hs` | `TNamed (Located Name) Type (Maybe Expr)`; the walkers that look through `TParens` look through it |
+| fork, `Reporting/Error/Syntax.hs` | `TParenthesisPredicate`, reported as `BAD REFINEMENT` with what a predicate may hold |
+| fork, `Canonicalize/Type.hs` | `RefinementNotChecked`, D819 |
+| `compiler-common` | `AST.TNamed { name, type_, refinement }`, `refinement : Maybe { whereAt, predicate }`; the same grammar in `Compiler.Parse.Type` (`parenthesized`, `named`, `predicate`), and `Type.BadRefinement` |
+| `gren-format-lib` | `InsertTypes` prints a named type in its parentheses, `name : Type where predicate`, the predicate a flow of leaves; `Compare` and the JSON encoder carry it |
+| `gren-format` | `ShiftPositions` moves it; `RemoveUnusedImports` counts a measure's module as used, so `import Bytes` used only in `Bytes.length b` stays |
+
+**The grammar as built.** The content is D808's and the parsers refuse
+anything else where it stands: a float, an operator outside the list, a
+constructor other than `True` and `False`. The operators are read as a chain,
+as each parser's expression parser reads one, flat in the Haskell AST and
+nested to the left in Geng's, and given their precedence where every chain
+is, rather than by §RF13.4's layers. A predicate is then the expression it
+would be anywhere else, which is D815's point. What the layers also said,
+that `a < b < c` has no meaning and that a `*` needs a literal side, is for
+step 2's type check and the checker, which have to say it with a reason.
+Which qualified names are measures is also step 2's question, since only
+the imports say what `Bytes.length` is. §RF7, §RF11 and §RF13.4 name two that
+`core` does not have: a `String`'s size is `String.count` and a `Set`'s is
+`Set.count`, not `String.length` and `Set.size`. A unary `-` is glued to its operand
+in both parsers, as in expressions, so `- 1` is refused.
+
+**Two findings while building it.**
+
+1. In the Haskell parser, `Space.chompAndCheckIndent` succeeds as having
+   consumed input even when it chomps nothing. Inside the choice that looks
+   for the next operator, the `)` ending `i < Bytes.length b)` was then an
+   error rather than the end. The space is chomped before the choice, as
+   `expression` chomps before its `->`. `reject/refinement-not-checked-yet`
+   found it.
+2. The `where` keyword had no position in Geng's AST, so the formatter
+   anchored it at the end of the type, as it anchors `:` and `->`. A comment
+   written between a multi-line record and the `where` then sorted after the
+   keyword and moved again on the next pass. Four cells of the comment
+   matrix found it (`tyRecord2` in a refined argument, a line or multi-line
+   comment, before or after). The AST now carries `whereAt`, and the
+   keyword is a real token.
+
+### RF16.2 · What holds it
+
+| check | count |
+|---|---|
+| `reject/refinement-not-checked-yet` | every form of §RF13.3: index-first `getAt`, a non-empty array, a result refinement, a callback's argument, and a predicate with `not`, unary `-`, `*`, `/=`, `True` and `False`. Both parsers read it; `geng make` gives nine errors, one a named type, six refined and three bare |
+| `reject/named-argument-not-checked-yet` | a bare `(s : String)`, `NAMED ARGUMENTS NOT CHECKED YET` |
+| `reject/refinement-float-literal`, `reject/refinement-operator-outside-grammar` | `"parses": false`: `BAD REFINEMENT` at the float and at the `\|>`, and `fmt.py` holds the formatter to refusing both |
+| `gren-format-lib`'s `Refinements/RefinementLayout` | six signatures, spaced and broken badly, come back in one shape; 392 tests where 391 |
+| `fuzz-idempotency.py` over that pair | a comment in each of 148 and 159 gaps, three kinds, and at 13 declaration ends: no finding |
+| `matrix-syntax.py --geng` | three constructs, `(n : Int)`, `(n : Int where 0 <= n)` and `(a : Array Int where Array.length a > 0)`, in every type context, and every type inside a refinement: 159 cells, all pass |
+| the same with `--comments` | 6,546 cells: 6,509 pass and 37 do not parse, each a comment glued in front of a definition's name at column 1, which every construct has |
+| `gen-random.py`, the gate's 300 seeds | 150 named or refined types among the modules, drawn from a stream of their own so each seed makes the module it made before, with some types wrapped; all 300 clean |
+
+**Gates.** All fourteen, `fmt-fuzz` among them since the syntax changed,
+beside each other in 4,063 s. `run` has 3,516 case-runs, 48 more than §RF15's
+3,468 for the four new reject cases on twelve targets, with the same 55
+diverges. `optimize` has 624 with 4, and suites are 38 of 38. `fmt` changed
+no Core, and its checks 1 to 3 now cover the four cases, the two `"parses":
+false` ones refused by the formatter too. `fmt-fuzz` passes its 4 fuzzers.
+`core-golden`, `cache`, `wire`, `embed` and `scaling` did not move, since no
+Core changed. Two gates failed beside the others and passed alone. `beam`'s
+four timing rows, a `sys` call during a sleep or a call and a parent's
+shutdown, are the ones registered as failing under load. `run` had one case,
+`reject/extern-erlang-function-name` on `geng-hs`, whose report lost its last
+line, the "Detected problems" tally. It passed on every target alone and is
+registered (`open-items.md`, M4), since it has nothing to do with this step.
