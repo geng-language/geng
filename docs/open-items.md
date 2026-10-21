@@ -8759,8 +8759,11 @@ every milestone piece starts (a survey that is meant to find things):
       named signature is a table on `Module`, wire field 18 at version 7
       (D824), each predicate lowered as a body is with its source text, read
       by all three codecs; `GENG_UNCHECKED_REFINEMENTS` builds one unchecked
-      so that `core-golden`'s `probe/refined-signatures` pins it (D825).
-      Next: step 4, the checker.*
+      so that `core-golden`'s `probe/refined-signatures` pins it (D825).*
+      *Step 4, the checker, planned 2026-10-21 in five pieces (`m4-refine.md`
+      §RF19, D826–D829); piece 4a, the solver, is built as
+      `packages/refine` with its own suite (§RF20). Next: 4b, the
+      conditions.*
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng

@@ -16,7 +16,8 @@ the census's defects (D817, D818). §RF16 builds §RF14's first step, the
 syntax (D819, D820), and §RF17 the second, names and types (D821, D822);
 Gilbert's answer to its question lets a `let`'s predicate read the names the
 signatures around it give (§RF17.5, D823). §RF18 builds the third, into Core
-(D824, D825).** D797 kept the Haskell
+(D824, D825). §RF19 plans the fourth, the checker, in five pieces
+(D826–D829), and §RF20 builds the first, the solver.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1249,7 +1250,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is planned in five pieces (§RF19, D826–D829), and its first, the solver, is built (§RF20).
 
 ## RF15 · The census's defects, fixed
 
@@ -1678,3 +1679,89 @@ outside `corpus/`, so it is now formatted, `within`'s predicate is on one line
 and its golden is re-recorded. A predicate split across lines keeps its newline
 in the source text, as was checked by hand, but no formatted file can hold one.
 `fmt` then passed alone. `fmt-fuzz` was not run, since the syntax did not change.
+
+## RF19 · Step 4's plan: the checker
+
+Started 2026-10-21, §RF14's fourth step, at Gilbert's word ("Next is step 4,
+the checker"). The checker is the largest step, so it is built in five
+pieces, each a checkpoint held to the gates. **Nothing refuses or accepts a
+program on the checker's word until the last piece**: until then D819 refuses
+every refinement as it does now, and the pieces before it are held by their
+own tests and by a report of every condition they raise.
+
+| piece | what | held by |
+|---|---|---|
+| 4a | the solver: §RF9's Omega test with §RF12.2's models, and a formula layer over it that splits `or`s and `/=` and answers *proved*, *refuted with a model* or *undecided* | the package's own suite in `suites.py`, against a brute-force oracle over small boxes; Z3 is step 5's |
+| 4b | conditions: each definition walked as §RF2's table reads Core. The facts are a `case` on a `Bool`'s test in each branch, an `Int` literal pattern, a definition's own argument refinements, and a callee's result refinement. The goals are a callee's argument refinements at a saturated call, a definition's result refinement at each tail, and a callback's both ways | a gate over `corpus/refine/`, each case's report of every goal and its verdict pinned |
+| 4c | D799's obligations, raised as D827 says | the same gate |
+| 4d | loop invariants, D805 and D806 | the same gate |
+| 4e | the CLI runs the checker after the Haskell process on every target and refuses on its word, which retires D819 and D825; the record of what was checked (D828); dependencies' signatures | `run.py`'s accept and reject cases on every target |
+
+The errors stay plain until step 6 (D811's five parts): a refusal names the
+call, the requirement as written, and why.
+
+- **D826 · The checker is a package, `packages/refine`
+  (`github.com/geng-language/refine`), its modules `Geng.Refine.*`, reading
+  `core-wire`'s `Geng.Core`.** The CLI depends on it as it does on the two
+  backends. The solver is the prototype ported as it was measured, its
+  coefficients `gren-bignum`'s `BigInt`; `Int64` coefficients wait for a
+  measurement that says the `BigInt`s cost something (§RF9.4).
+- **D827 · An obligation is raised for an addition, subtraction, product or
+  negation whose value reaches a goal (D800's "depends").** A goal's problem
+  holds the goal and those hypotheses that share an atom with it, followed
+  transitively; the arithmetic in any of them owes its obligation, proved
+  under the facts where the arithmetic is done. A hypothesis that shares
+  nothing with the goal is left out of its problem, so a hash's `+` beside a
+  read raises nothing. A refinement's own arithmetic is exact (D809) and owes
+  nothing; an argument passed into one brings the obligations of its own.
+- **D828 · The checker keeps its own record of what it checked**, for each
+  module: the hash of its `.grenc` and of the signature tables of the modules
+  it imports, and it checks a module again when either changed. The premise
+  of §RF4, that the checker reads the modules the build recompiled, does not
+  hold: a refinement is not in `.greni` (§RF3), D99 recompiles a module only
+  when an import's *interface* changed, so a callee whose refinement is
+  tightened would leave its callers unchecked against it. Built in 4e.
+- **D829 · A refined function is used only in a saturated call, or as an
+  argument whose parameter's callback refinements entail its own.** Its
+  promises are kept at the calls the checker sees, so a refined function
+  handed to code that calls it unseen (a record field, `Array.map`'s
+  unrefined callback) is refused, with the reason, as an unchecked call
+  would be. A partial application is already a lambda (C3), whose call
+  inside is checked.
+
+## RF20 · Piece 4a built: the solver
+
+Built 2026-10-21. **`packages/refine` holds the decision procedure the
+checker will call, and its own suite holds it on node, the BEAM and
+natively.** Nothing calls it yet.
+
+| module | what |
+|---|---|
+| `Geng.Refine.Lin` | a linear form over named variables with exact `BigInt` coefficients, none zero, and its arithmetic, substitution, value in a model and printing |
+| `Geng.Refine.Omega` | §RF9.2's Omega test with §RF12.2's models, the prototype's code on `Lin`, its budget of 4,096 splinters a lower bound unchanged |
+| `Geng.Refine.Formula` | comparisons joined by `and`, `or` and `not`; negation pushed to the comparisons, where it is exact over the integers; each `or`, and each `/=` as `<` or `>`, split one branch at a time with a budget of 1,024 leaves, past which the answer is *undecided*; `valid` answers *proved*, *refuted* with the model, or *undecided*; and `cone`, D827's cone of influence over a goal's hypotheses |
+
+**One thing the prototype did differently.** Its `or` gave up at the first
+branch that answered *unknown*, so a later branch with a solution was never
+tried; the formula layer goes on, and answers *unknown* only when no branch
+is satisfiable and one was unknown. For the checker both answers refuse the
+call, but a solution is the counterexample an error shows (D811).
+
+**What holds it.** `packages/refine/tests`, a new suite in `suites.py` as
+`refine`, `refine-beam` and `refine-native`, 17 tests on each: eight
+problems with known answers, Pugh's own grey-shadow example (`27 <= 11x +
+13y <= 45, -10 <= 7x - 9y <= 4`, no integer solution) among them; four
+validities from §RF8's cases; the formatter's loop refuted with `level =
+-1`, the value nearest 0 (§RF12.2); an `or` whose second branch is the
+solution; two cones; and 2,000 random problems over three variables, each
+bounded to [−4, 4], one to five comparisons with coefficients from −7 to 7,
+joined in four shapes, every answer held to a search of all 729 points of the
+box and every solution put back into its problem. The bounds make the search
+exact, so the suite needs no second solver; Z3 stays step 5's oracle
+(D803), over the conditions real Core raises. By the same generator in
+Python, about 18% of the problems have no solution.
+
+`suites` passes, 41 of 41, the three new ones among them, and the new
+files are held to `geng fmt --check` as every tracked `.geng` outside
+`corpus/` is. No other gate was run: nothing the compiler, the CLI or any
+corpus case reads changed, since nothing depends on the package yet.

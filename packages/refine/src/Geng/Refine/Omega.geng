@@ -1,0 +1,584 @@
+module Geng.Refine.Omega exposing
+    ( Answer(..)
+    , satisfiable
+    , splinterBudget
+    )
+
+{-| Pugh's Omega test (1991): whether a conjunction of linear equalities and
+inequalities over the integers has a solution, and one if it has (geng-lang
+`m4-refine.md` §RF9, §RF12.2, D802). Ported from the prototype in
+`bench/refine/lia` as it was measured (D826).
+
+An inequality says its form is at least 0, an equality that it is 0.
+Equalities are solved first: one with a coefficient of 1 or −1 is solved for
+that variable, which is substituted everywhere, and one with none is first
+given a variable whose coefficient is, by Pugh's "mod hat" step. A pair of
+opposite inequalities is taken as an equality. Then the inequalities lose one
+variable at a time: exactly, by Fourier–Motzkin, when every lower or every
+upper bound on the variable has coefficient 1; otherwise through the real
+shadow (no solution there, none at all), the dark shadow (a solution there,
+one in the integers) and the grey shadow's splinters, each an equality tried
+in turn. A splinter count past `splinterBudget` answers `Unknown` rather than
+run on.
+
+A solution is built as the answer is: an equality's variable takes its
+definition's value, and a variable eliminated by the exact case, the dark
+shadow or as bounded on one side only takes the value nearest 0 between its
+bounds, so that an error shows `level = -1` rather than the bottom of `Int`.
+
+@docs Answer, satisfiable, splinterBudget
+
+-}
+
+import BigInt exposing (BigInt)
+import Dict exposing (Dict)
+import Geng.Refine.Lin as Lin exposing (Lin, Model)
+
+
+{-| `Sat` with a solution, `Unsat`, or `Unknown` when the grey shadow needs more
+splinters than the budget allows.
+-}
+type Answer
+    = Sat Model
+    | Unsat
+    | Unknown
+
+
+{-| The most splinters one lower bound may need before the answer is
+`Unknown`.
+-}
+splinterBudget : Int
+splinterBudget =
+    4096
+
+
+{-| Whether `eqs` (each `= 0`) and `ineqs` (each `>= 0`) have a common integer
+solution.
+-}
+satisfiable : Array Lin -> Array Lin -> Answer
+satisfiable eqs ineqs =
+    solve { eqs = eqs, ineqs = ineqs, fresh = 0 }
+
+
+{-| `answer` with the model of a `Sat` changed by `f`: how each step that
+removed a variable gives it back a value. -}
+mapModel : (Model -> Model) -> Answer -> Answer
+mapModel f answer =
+    when answer is
+        Sat m ->
+            Sat (f m)
+
+        _ ->
+            answer
+
+
+ceilDiv : BigInt -> BigInt -> BigInt
+ceilDiv a d =
+    BigInt.negate (floorDiv (BigInt.negate a) d)
+
+
+{-| A value for `name` that meets every bound in `b` given the model of the
+rest: the one nearest 0 between the largest lower bound and the smallest
+upper one, so that an error shows `level = -1` rather than the bottom of
+`Int`. Fourier–Motzkin's exact case and the dark shadow both promise an
+integer between them. -}
+pick : Bounds -> Model -> Model
+pick b m =
+    let
+        lowerBound l =
+            -- a x + r >= 0, a > 0: x >= ceil(-r / a)
+            ceilDiv (BigInt.negate (Lin.valueIn m (Lin.without b.name l))) (Lin.coefficient b.name l)
+
+        upperBound u =
+            -- -c x + r >= 0, c > 0: x <= floor(r / c)
+            floorDiv (Lin.valueIn m (Lin.without b.name u)) (BigInt.negate (Lin.coefficient b.name u))
+
+        largest =
+            Array.map lowerBound b.lowers
+                |> Array.foldl (\x acc -> Just (Maybe.withDefault x (Maybe.map (BigInt.max x) acc))) Nothing
+
+        smallest =
+            Array.map upperBound b.uppers
+                |> Array.foldl (\x acc -> Just (Maybe.withDefault x (Maybe.map (BigInt.min x) acc))) Nothing
+
+        value =
+            when { lo = largest, hi = smallest } is
+                { lo = Just lo, hi = _ } ->
+                    if BigInt.isNegative lo then
+                        when smallest is
+                            Just hi ->
+                                BigInt.min hi BigInt.zero
+
+                            Nothing ->
+                                BigInt.zero
+
+                    else
+                        lo
+
+                { lo = Nothing, hi = Just hi } ->
+                    BigInt.min hi BigInt.zero
+
+                _ ->
+                    BigInt.zero
+    in
+    Dict.set b.name value m
+
+
+isPositive : BigInt -> Bool
+isPositive c =
+    not (BigInt.isZero c) && not (BigInt.isNegative c)
+
+
+gcd : BigInt -> BigInt -> BigInt
+gcd a b =
+    if BigInt.isZero b then
+        BigInt.abs a
+
+    else
+        gcd b (BigInt.modBy (BigInt.abs b) (BigInt.abs a) |> Maybe.withDefault BigInt.zero)
+
+
+floorDiv : BigInt -> BigInt -> BigInt
+floorDiv a d =
+    BigInt.divBy d a |> Maybe.withDefault BigInt.zero
+
+
+exactDiv : BigInt -> BigInt -> BigInt
+exactDiv a d =
+    BigInt.quotBy d a |> Maybe.withDefault BigInt.zero
+
+
+{-| Pugh's `a mod^ m`: `a - m * floor(a / m + 1/2)`, the residue nearest 0. -}
+modHat : BigInt -> BigInt -> BigInt
+modHat a m =
+    let
+        twoM =
+            BigInt.mul (BigInt.fromInt 2) m
+    in
+    BigInt.subBy (BigInt.mul m (floorDiv (BigInt.add (BigInt.mul (BigInt.fromInt 2) a) m) twoM)) a
+
+
+-- NORMALISING
+
+
+type Norm
+    = Trivial Bool
+    | Keep Lin
+
+
+coeffGcd : Lin -> BigInt
+coeffGcd a =
+    Dict.foldl (\_ c acc -> gcd acc c) BigInt.zero a.coeffs
+
+
+{-| An inequality divided through by its coefficients' gcd, its constant
+rounded down: over the integers, `2x + 3 >= 0` is `x + 1 >= 0`. -}
+normIneq : Lin -> Norm
+normIneq a =
+    if Dict.isEmpty a.coeffs then
+        Trivial (not (BigInt.isNegative a.const))
+
+    else
+        let
+            g =
+                coeffGcd a
+        in
+        Keep
+            { coeffs = Dict.map (\_ c -> exactDiv c g) a.coeffs
+            , const = floorDiv a.const g
+            }
+
+
+normEq : Lin -> Norm
+normEq a =
+    if Dict.isEmpty a.coeffs then
+        Trivial (BigInt.isZero a.const)
+
+    else
+        let
+            g =
+                coeffGcd a
+        in
+        if BigInt.isZero (BigInt.modBy g a.const |> Maybe.withDefault BigInt.one) then
+            Keep
+                { coeffs = Dict.map (\_ c -> exactDiv c g) a.coeffs
+                , const = exactDiv a.const g
+                }
+
+        else
+            Trivial False
+
+
+normAll : (Lin -> Norm) -> Array Lin -> Maybe (Array Lin)
+normAll norm items =
+    Array.foldl
+        (\item acc ->
+            when acc is
+                Nothing ->
+                    Nothing
+
+                Just kept ->
+                    when norm item is
+                        Trivial True ->
+                            Just kept
+
+                        Trivial False ->
+                            Nothing
+
+                        Keep n ->
+                            Just (Array.pushLast n kept)
+        )
+        (Just [])
+        items
+
+
+-- SOLVING
+
+
+type alias Problem =
+    { eqs : Array Lin
+    , ineqs : Array Lin
+    , fresh : Int
+    }
+
+
+solve : Problem -> Answer
+solve p =
+    when { e = normAll normEq p.eqs, i = normAll normIneq p.ineqs } is
+        { e = Just eqs, i = Just ineqs } ->
+            when Array.popFirst eqs is
+                Just { first, rest } ->
+                    solveEq first { p | eqs = rest, ineqs = ineqs }
+
+                Nothing ->
+                    when opposite ineqs is
+                        Just e ->
+                            solve { p | eqs = [ e ], ineqs = ineqs }
+
+                        Nothing ->
+                            eliminate { p | eqs = [], ineqs = ineqs }
+
+        _ ->
+            Unsat
+
+
+{-| Two inequalities that are each other's negation, `e >= 0` and `-e >= 0`,
+which together say `e = 0`: the first such `e`. Pugh's test finds these, since
+an equality is solved exactly where the pair would be eliminated through the
+shadows. -}
+opposite : Array Lin -> Maybe Lin
+opposite ineqs =
+    let
+        isNegationOf a b =
+            BigInt.isZero (BigInt.add a.const b.const)
+                && Dict.count a.coeffs == Dict.count b.coeffs
+                && Dict.all (\name c -> BigInt.isZero (BigInt.add c (Lin.coefficient name b))) a.coeffs
+    in
+    Array.foldl
+        (\a found ->
+            when found is
+                Just _ ->
+                    found
+
+                Nothing ->
+                    if Array.any (isNegationOf a) ineqs then
+                        Just a
+
+                    else
+                        Nothing
+        )
+        Nothing
+        ineqs
+
+
+{-| A variable whose coefficient in `e` is 1 or −1, if there is one. -}
+unitVar : Lin -> Maybe { name : String, coeff : BigInt }
+unitVar e =
+    Dict.findFirst (\_ c -> BigInt.compare (BigInt.abs c) BigInt.one == EQ) e.coeffs
+        |> Maybe.map (\found -> { name = found.key, coeff = found.value })
+
+
+substituteAll : String -> Lin -> Problem -> Problem
+substituteAll name def p =
+    { p
+        | eqs = Array.map (Lin.substitute name def) p.eqs
+        , ineqs = Array.map (Lin.substitute name def) p.ineqs
+    }
+
+
+solveEq : Lin -> Problem -> Answer
+solveEq e p =
+    when unitVar e is
+        Just { name, coeff } ->
+            -- coeff * name + rest = 0, coeff = ±1, so name = -coeff * rest.
+            let
+                def =
+                    Lin.scale (BigInt.negate coeff) (Lin.without name e)
+            in
+            solve (substituteAll name def p)
+                |> mapModel (\m -> Dict.set name (Lin.valueIn m def) m)
+
+        Nothing ->
+            let
+                smallest =
+                    Dict.foldl
+                        (\name c acc ->
+                            when acc is
+                                Nothing ->
+                                    Just { name = name, coeff = c }
+
+                                Just best ->
+                                    if BigInt.compare (BigInt.abs c) (BigInt.abs best.coeff) == LT then
+                                        Just { name = name, coeff = c }
+
+                                    else
+                                        acc
+                        )
+                        Nothing
+                        e.coeffs
+            in
+            when smallest is
+                Nothing ->
+                    solve p
+
+                Just k ->
+                    let
+                        m =
+                            BigInt.add (BigInt.abs k.coeff) BigInt.one
+
+                        sigma =
+                            "$sigma" ++ String.fromInt p.fresh
+
+                        hat =
+                            { coeffs =
+                                Dict.map (\_ c -> modHat c m) e.coeffs
+                                    |> Dict.keepIf (\_ c -> not (BigInt.isZero c))
+                                    |> Dict.set sigma (BigInt.negate m)
+                            , const = modHat e.const m
+                            }
+
+                        ck =
+                            Lin.coefficient k.name hat
+
+                        def =
+                            Lin.scale (BigInt.negate ck) (Lin.without k.name hat)
+                    in
+                    solve
+                        (substituteAll k.name
+                            def
+                            { eqs = Array.pushFirst e p.eqs, ineqs = p.ineqs, fresh = p.fresh + 1 }
+                        )
+                        |> mapModel (\model -> Dict.set k.name (Lin.valueIn model def) model)
+
+
+variablesOf : Array Lin -> Array String
+variablesOf items =
+    Array.foldl (\item acc -> Dict.foldl (\name _ inner -> Dict.set name {} inner) acc item.coeffs) Dict.empty items
+        |> Dict.keys
+
+
+type alias Bounds =
+    { name : String
+    , lowers : Array Lin
+    , uppers : Array Lin
+    , rest : Array Lin
+    , exact : Bool
+    }
+
+
+boundsOf : Array Lin -> String -> Bounds
+boundsOf ineqs name =
+    let
+        lowers =
+            Array.keepIf (\a -> isPositive (Lin.coefficient name a)) ineqs
+
+        uppers =
+            Array.keepIf (\a -> BigInt.isNegative (Lin.coefficient name a)) ineqs
+
+        isUnit a =
+            BigInt.compare (BigInt.abs (Lin.coefficient name a)) BigInt.one == EQ
+    in
+    { name = name
+    , lowers = lowers
+    , uppers = uppers
+    , rest = Array.keepIf (\a -> BigInt.isZero (Lin.coefficient name a)) ineqs
+    , exact = Array.all isUnit lowers || Array.all isUnit uppers
+    }
+
+
+eliminate : Problem -> Answer
+eliminate p =
+    let
+        all =
+            Array.map (boundsOf p.ineqs) (variablesOf p.ineqs)
+
+        cost b =
+            Array.length b.lowers * Array.length b.uppers
+    in
+    when Array.findFirst (\b -> Array.isEmpty b.lowers || Array.isEmpty b.uppers) all is
+        Just { value } ->
+            -- Bounded on one side only: it can always be chosen far enough out.
+            solve { p | ineqs = value.rest }
+                |> mapModel (pick value)
+
+        Nothing ->
+            let
+                exacts =
+                    Array.keepIf .exact all
+
+                pool =
+                    if Array.isEmpty exacts then
+                        all
+
+                    else
+                        exacts
+            in
+            when Array.sortBy cost pool |> Array.first is
+                Nothing ->
+                    Sat Dict.empty
+
+                Just b ->
+                    eliminateVar p b
+
+
+combine : String -> BigInt -> Lin -> Lin -> Lin
+combine name less lower upper =
+    let
+        a =
+            Lin.coefficient name lower
+
+        b =
+            BigInt.negate (Lin.coefficient name upper)
+
+        sum =
+            Lin.add (Lin.scale b (Lin.without name lower)) (Lin.scale a (Lin.without name upper))
+    in
+    if BigInt.isZero less then
+        sum
+
+    else
+        { sum | const = BigInt.subBy (BigInt.mul (BigInt.subBy BigInt.one a) (BigInt.subBy BigInt.one b)) sum.const }
+
+
+shadow : Bool -> Bounds -> Array Lin
+shadow dark b =
+    Array.foldl
+        (\lower acc ->
+            Array.foldl
+                (\upper inner ->
+                    Array.pushLast
+                        (combine b.name
+                            (if dark then
+                                BigInt.one
+
+                             else
+                                BigInt.zero
+                            )
+                            lower
+                            upper
+                        )
+                        inner
+                )
+                acc
+                b.uppers
+        )
+        b.rest
+        b.lowers
+
+
+eliminateVar : Problem -> Bounds -> Answer
+eliminateVar p b =
+    if b.exact then
+        solve { p | ineqs = shadow False b }
+            |> mapModel (pick b)
+
+    else
+        when solve { p | ineqs = shadow False b } is
+            Unsat ->
+                Unsat
+
+            real ->
+                when solve { p | ineqs = shadow True b } is
+                    Sat m ->
+                        Sat (pick b m)
+
+                    dark ->
+                        grey p b (isUnknown real || isUnknown dark)
+
+
+isUnknown : Answer -> Bool
+isUnknown answer =
+    when answer is
+        Unknown ->
+            True
+
+        _ ->
+            False
+
+
+{-| The grey shadow: for each lower bound `a x >= alpha` and the largest upper
+coefficient `bmax`, the splinters `a x = alpha + i` for `i` from 0 to
+`(a * bmax - a - bmax) // bmax`. -}
+grey : Problem -> Bounds -> Bool -> Answer
+grey p b shadowsUnknown =
+    let
+        bmax =
+            Array.foldl (\u acc -> BigInt.max acc (BigInt.negate (Lin.coefficient b.name u))) BigInt.zero b.uppers
+
+        splinters lower =
+            let
+                a =
+                    Lin.coefficient b.name lower
+            in
+            floorDiv (BigInt.subBy bmax (BigInt.subBy a (BigInt.mul a bmax))) bmax
+
+        try lower i limit =
+            if i > limit then
+                Unsat
+
+            else
+                when solve { p | eqs = Array.pushLast { lower | const = BigInt.subBy (BigInt.fromInt i) lower.const } p.eqs } is
+                    Sat m ->
+                        Sat m
+
+                    Unknown ->
+                        Unknown
+
+                    Unsat ->
+                        try lower (i + 1) limit
+    in
+    Array.foldl
+        (\lower acc ->
+            when acc is
+                Sat m ->
+                    Sat m
+
+                Unknown ->
+                    Unknown
+
+                Unsat ->
+                    when BigInt.toInt (splinters lower) is
+                        Just limit ->
+                            if limit > splinterBudget then
+                                Unknown
+
+                            else
+                                try lower 0 limit
+
+                        Nothing ->
+                            Unknown
+        )
+        Unsat
+        b.lowers
+        |> (\answer ->
+                when answer is
+                    Unsat ->
+                        if shadowsUnknown then
+                            Unknown
+
+                        else
+                            Unsat
+
+                    _ ->
+                        answer
+           )

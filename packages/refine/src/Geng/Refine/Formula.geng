@@ -1,0 +1,407 @@
+module Geng.Refine.Formula exposing
+    ( Formula(..)
+    , Verdict(..)
+    , all
+    , any
+    , atoms
+    , branchBudget
+    , cone
+    , eq
+    , ge
+    , gt
+    , le
+    , lt
+    , ne
+    , not
+    , satisfiable
+    , toString
+    , valid
+    )
+
+{-| Formulas of linear integer arithmetic, and whether one follows from
+others (geng-lang `m4-refine.md` §RF19, piece 4a).
+
+A formula is the comparisons of linear forms joined by `and`, `or` and `not`.
+To decide one, negation is pushed down to the comparisons, where it is
+exact over the integers (`not (a < b)` is `a >= b`), and each `or`, and each
+`/=` as the `or` of `<` and `>`, is split one branch at a time, the Omega test
+answering at each leaf (§RF9.2, `Geng.Refine.Omega`). More leaves than
+`branchBudget` answer undecided, as a grey shadow past its budget does.
+
+@docs Formula, lt, le, gt, ge, eq, ne, all, any, not
+@docs Verdict, valid, satisfiable, branchBudget
+@docs atoms, cone, toString
+
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Refine.Lin as Lin exposing (Lin, Model)
+import Geng.Refine.Omega as Omega exposing (Answer(..))
+
+
+{-| `AtLeastZero l` says `l >= 0`, `Zero l` that `l == 0` and `NonZero l` that
+`l /= 0`.
+-}
+type Formula
+    = Truth Bool
+    | AtLeastZero Lin
+    | Zero Lin
+    | NonZero Lin
+    | And (Array Formula)
+    | Or (Array Formula)
+    | Not Formula
+
+
+{-| `a < b`, which over the integers is `b - a - 1 >= 0`. -}
+lt : Lin -> Lin -> Formula
+lt a b =
+    AtLeastZero (Lin.sub (Lin.sub b a) (Lin.fromInt 1))
+
+
+le : Lin -> Lin -> Formula
+le a b =
+    AtLeastZero (Lin.sub b a)
+
+
+gt : Lin -> Lin -> Formula
+gt a b =
+    lt b a
+
+
+ge : Lin -> Lin -> Formula
+ge a b =
+    le b a
+
+
+eq : Lin -> Lin -> Formula
+eq a b =
+    Zero (Lin.sub a b)
+
+
+ne : Lin -> Lin -> Formula
+ne a b =
+    NonZero (Lin.sub a b)
+
+
+{-| Every one of them; `Truth True` for none. -}
+all : Array Formula -> Formula
+all fs =
+    when Array.first fs is
+        Nothing ->
+            Truth True
+
+        Just only ->
+            if Array.length fs == 1 then
+                only
+
+            else
+                And fs
+
+
+{-| At least one of them; `Truth False` for none. -}
+any : Array Formula -> Formula
+any fs =
+    when Array.first fs is
+        Nothing ->
+            Truth False
+
+        Just only ->
+            if Array.length fs == 1 then
+                only
+
+            else
+                Or fs
+
+
+not : Formula -> Formula
+not f =
+    Not f
+
+
+-- DECIDING
+
+
+{-| `Proved` when the goal holds wherever the hypotheses do; `Refuted` with
+values for which the hypotheses hold and the goal does not; `Undecided` when
+the search ran past a budget first.
+-}
+type Verdict
+    = Proved
+    | Refuted Model
+    | Undecided
+
+
+{-| The most leaves one decision visits before it is `Undecided`. -}
+branchBudget : Int
+branchBudget =
+    1024
+
+
+{-| Whether `goal` follows from `hypotheses`: whether the hypotheses with the
+goal's negation have no solution.
+-}
+valid : Array Formula -> Formula -> Verdict
+valid hypotheses goal =
+    when satisfiable (Array.pushLast (Not goal) hypotheses) is
+        Unsat ->
+            Proved
+
+        Sat m ->
+            Refuted m
+
+        Unknown ->
+            Undecided
+
+
+{-| Whether every one of `fs` can hold at once. -}
+satisfiable : Array Formula -> Answer
+satisfiable fs =
+    (search { eqs = [], ineqs = [] } (Array.map (normal True) fs) branchBudget).answer
+
+
+{-| `f` with negation pushed down to the comparisons: `f` itself when
+`positive`, its negation otherwise.
+-}
+normal : Bool -> Formula -> Formula
+normal positive f =
+    when f is
+        Truth b ->
+            Truth
+                (if positive then
+                    b
+
+                 else
+                    Basics.not b
+                )
+
+        AtLeastZero l ->
+            if positive then
+                f
+
+            else
+                -- not (l >= 0) is l <= -1, -l - 1 >= 0
+                AtLeastZero (Lin.sub (Lin.negate l) (Lin.fromInt 1))
+
+        Zero l ->
+            if positive then
+                f
+
+            else
+                NonZero l
+
+        NonZero l ->
+            if positive then
+                f
+
+            else
+                Zero l
+
+        And fs ->
+            if positive then
+                And (Array.map (normal True) fs)
+
+            else
+                Or (Array.map (normal False) fs)
+
+        Or fs ->
+            if positive then
+                Or (Array.map (normal True) fs)
+
+            else
+                And (Array.map (normal False) fs)
+
+        Not inner ->
+            normal (Basics.not positive) inner
+
+
+type alias Conjunction =
+    { eqs : Array Lin
+    , ineqs : Array Lin
+    }
+
+
+{-| The comparisons gathered so far, and the formulas still to add, each in
+normal form; `left` is how many more leaves the budget allows.
+-}
+search : Conjunction -> Array Formula -> Int -> { answer : Answer, left : Int }
+search conj pending left =
+    if left <= 0 then
+        { answer = Unknown, left = 0 }
+
+    else
+        when Array.popFirst pending is
+            Nothing ->
+                { answer = Omega.satisfiable conj.eqs conj.ineqs, left = left - 1 }
+
+            Just { first, rest } ->
+                when first is
+                    Truth True ->
+                        search conj rest left
+
+                    Truth False ->
+                        { answer = Unsat, left = left }
+
+                    AtLeastZero l ->
+                        search { conj | ineqs = Array.pushLast l conj.ineqs } rest left
+
+                    Zero l ->
+                        search { conj | eqs = Array.pushLast l conj.eqs } rest left
+
+                    NonZero l ->
+                        -- l < 0 or l > 0
+                        branches conj
+                            rest
+                            [ AtLeastZero (Lin.sub (Lin.negate l) (Lin.fromInt 1))
+                            , AtLeastZero (Lin.sub l (Lin.fromInt 1))
+                            ]
+                            left
+
+                    And fs ->
+                        search conj (fs ++ rest) left
+
+                    Or fs ->
+                        branches conj rest fs left
+
+                    Not inner ->
+                        search conj (Array.pushFirst (normal False inner) rest) left
+
+
+{-| Each of `alternatives` tried with `rest`: `Sat` as soon as one is, `Unsat`
+when all are, and `Unknown` when none is `Sat` and one is `Unknown`.
+-}
+branches : Conjunction -> Array Formula -> Array Formula -> Int -> { answer : Answer, left : Int }
+branches conj rest alternatives left =
+    Array.foldl
+        (\alternative acc ->
+            when acc.answer is
+                Sat _ ->
+                    acc
+
+                _ ->
+                    let
+                        tried =
+                            search conj (Array.pushFirst alternative rest) acc.left
+                    in
+                    when tried.answer is
+                        Sat _ ->
+                            tried
+
+                        Unknown ->
+                            { answer = Unknown, left = tried.left }
+
+                        Unsat ->
+                            { answer = acc.answer, left = tried.left }
+        )
+        { answer = Unsat, left = left }
+        alternatives
+
+
+-- WHAT A FORMULA MENTIONS
+
+
+{-| The variables `f` mentions, in order. -}
+atoms : Formula -> Array String
+atoms f =
+    atomSet f Dict.empty |> Dict.keys
+
+
+atomSet : Formula -> Dict String {} -> Dict String {}
+atomSet f acc =
+    let
+        ofLin l =
+            Array.foldl (\name inner -> Dict.set name {} inner) acc (Lin.variables l)
+    in
+    when f is
+        Truth _ ->
+            acc
+
+        AtLeastZero l ->
+            ofLin l
+
+        Zero l ->
+            ofLin l
+
+        NonZero l ->
+            ofLin l
+
+        And fs ->
+            Array.foldl atomSet acc fs
+
+        Or fs ->
+            Array.foldl atomSet acc fs
+
+        Not inner ->
+            atomSet inner acc
+
+
+{-| The indices of the hypotheses in `goal`'s cone of influence (D827): those
+that share a variable with the goal, or with a hypothesis that does, followed
+until nothing more joins. A hypothesis with no variables is in the cone, since
+a false one decides everything.
+-}
+cone : Array Formula -> Formula -> Array Int
+cone hypotheses goal =
+    let
+        each =
+            Array.indexedMap (\i h -> { index = i, atoms = atomSet h Dict.empty }) hypotheses
+
+        grow reached chosen =
+            let
+                joining =
+                    Array.keepIf
+                        (\h ->
+                            Basics.not (Dict.member (String.fromInt h.index) chosen)
+                                && (Dict.isEmpty h.atoms || Dict.any (\name _ -> Dict.member name reached) h.atoms)
+                        )
+                        each
+            in
+            if Array.isEmpty joining then
+                chosen
+
+            else
+                grow
+                    (Array.foldl (\h acc -> Dict.union acc h.atoms) reached joining)
+                    (Array.foldl (\h acc -> Dict.set (String.fromInt h.index) h.index acc) chosen joining)
+    in
+    grow (atomSet goal Dict.empty) Dict.empty
+        |> Dict.values
+        |> Array.sortBy identity
+
+
+-- PRINTING
+
+
+{-| `f` as text, each comparison as its form against 0: `i - n + 1 >= 0`,
+an `and` and an `or` in parentheses.
+-}
+toString : Formula -> String
+toString f =
+    let
+        joined word fs =
+            "(" ++ String.join (" " ++ word ++ " ") (Array.map toString fs) ++ ")"
+    in
+    when f is
+        Truth True ->
+            "True"
+
+        Truth False ->
+            "False"
+
+        AtLeastZero l ->
+            Lin.toString l ++ " >= 0"
+
+        Zero l ->
+            Lin.toString l ++ " == 0"
+
+        NonZero l ->
+            Lin.toString l ++ " /= 0"
+
+        And fs ->
+            joined "&&" fs
+
+        Or fs ->
+            joined "||" fs
+
+        Not inner ->
+            "not " ++ toString inner

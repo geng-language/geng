@@ -1,0 +1,209 @@
+module Geng.Refine.Lin exposing
+    ( Lin
+    , Model
+    , add
+    , coefficient
+    , constant
+    , fromInt
+    , isConstant
+    , negate
+    , scale
+    , sub
+    , substitute
+    , toString
+    , valueIn
+    , variable
+    , variables
+    , without
+    )
+
+{-| A linear form over the integers: a sum of coefficient times variable, and
+a constant (geng-lang `m4-refine.md` §RF9, D826).
+
+A variable is a name. The checker names its atoms (`Geng.Refine.Formula`), a
+local value or a measure of one, and the solver names the variables it
+introduces with a `$`, which no atom's name starts with. Coefficients are
+exact `BigInt`s and never zero: a form with a variable whose coefficient
+cancels no longer has that variable.
+
+@docs Lin, Model
+@docs constant, fromInt, variable, add, sub, negate, scale
+@docs coefficient, without, substitute, isConstant, variables
+@docs valueIn, toString
+
+-}
+
+import BigInt exposing (BigInt)
+import Dict exposing (Dict)
+
+
+{-| `coeffs` holds each variable's coefficient, none of them zero, and
+`const` the constant.
+-}
+type alias Lin =
+    { coeffs : Dict String BigInt
+    , const : BigInt
+    }
+
+
+{-| A value for each variable a problem constrains. A variable it does not name
+may be anything, and `valueIn` reads it as 0.
+-}
+type alias Model =
+    Dict String BigInt
+
+
+{-| The form with no variables. -}
+constant : BigInt -> Lin
+constant c =
+    { coeffs = Dict.empty, const = c }
+
+
+{-| `constant`, from an `Int`. -}
+fromInt : Int -> Lin
+fromInt n =
+    constant (BigInt.fromInt n)
+
+
+{-| The variable `name`, with coefficient 1. -}
+variable : String -> Lin
+variable name =
+    { coeffs = Dict.singleton name BigInt.one, const = BigInt.zero }
+
+
+addCoeff : String -> BigInt -> Dict String BigInt -> Dict String BigInt
+addCoeff name c acc =
+    let
+        sum =
+            BigInt.add c (Dict.get name acc |> Maybe.withDefault BigInt.zero)
+    in
+    if BigInt.isZero sum then
+        Dict.remove name acc
+
+    else
+        Dict.set name sum acc
+
+
+add : Lin -> Lin -> Lin
+add a b =
+    { coeffs = Dict.foldl addCoeff a.coeffs b.coeffs
+    , const = BigInt.add a.const b.const
+    }
+
+
+{-| `a` times `k`. -}
+scale : BigInt -> Lin -> Lin
+scale k a =
+    if BigInt.isZero k then
+        constant BigInt.zero
+
+    else
+        { coeffs = Dict.map (\_ c -> BigInt.mul k c) a.coeffs
+        , const = BigInt.mul k a.const
+        }
+
+
+negate : Lin -> Lin
+negate =
+    scale (BigInt.fromInt -1)
+
+
+{-| `a - b`. -}
+sub : Lin -> Lin -> Lin
+sub a b =
+    add a (negate b)
+
+
+{-| `name`'s coefficient in `a`, zero when `a` does not have it. -}
+coefficient : String -> Lin -> BigInt
+coefficient name a =
+    Dict.get name a.coeffs |> Maybe.withDefault BigInt.zero
+
+
+{-| `a` with `name`'s term taken out. -}
+without : String -> Lin -> Lin
+without name a =
+    { a | coeffs = Dict.remove name a.coeffs }
+
+
+{-| `a` with `name` replaced by `e`. -}
+substitute : String -> Lin -> Lin -> Lin
+substitute name e a =
+    let
+        c =
+            coefficient name a
+    in
+    if BigInt.isZero c then
+        a
+
+    else
+        add (without name a) (scale c e)
+
+
+isConstant : Lin -> Bool
+isConstant a =
+    Dict.isEmpty a.coeffs
+
+
+{-| The variables `a` has, in order. -}
+variables : Lin -> Array String
+variables a =
+    Dict.keys a.coeffs
+
+
+{-| `a`'s value when each variable has its value in `m`, 0 for one `m` does
+not name.
+-}
+valueIn : Model -> Lin -> BigInt
+valueIn m a =
+    Dict.foldl
+        (\name c acc -> BigInt.add acc (BigInt.mul c (Dict.get name m |> Maybe.withDefault BigInt.zero)))
+        a.const
+        a.coeffs
+
+
+{-| `2*x - y + 3`: the variables in order, a coefficient of 1 left out, the
+constant last and left out when it is 0 and there is a variable.
+-}
+toString : Lin -> String
+toString a =
+    let
+        term name c acc =
+            let
+                magnitude =
+                    BigInt.abs c
+
+                body =
+                    if BigInt.compare magnitude BigInt.one == EQ then
+                        name
+
+                    else
+                        BigInt.toString magnitude ++ "*" ++ name
+            in
+            if acc == "" then
+                if BigInt.isNegative c then
+                    "-" ++ body
+
+                else
+                    body
+
+            else if BigInt.isNegative c then
+                acc ++ " - " ++ body
+
+            else
+                acc ++ " + " ++ body
+
+        terms =
+            Dict.foldl term "" a.coeffs
+    in
+    if terms == "" then
+        BigInt.toString a.const
+
+    else if BigInt.isZero a.const then
+        terms
+
+    else if BigInt.isNegative a.const then
+        terms ++ " - " ++ BigInt.toString (BigInt.abs a.const)
+
+    else
+        terms ++ " + " ++ BigInt.toString a.const

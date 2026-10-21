@@ -1,0 +1,395 @@
+module Test.Formula exposing (tests)
+
+{-| The solver (geng-lang `m4-refine.md` §RF19, piece 4a): the Omega test and
+the formula layer over it, on cases whose answers are known and on random
+problems held to a brute-force search of a small box, which needs no second
+solver. Z3 is step 5's oracle; this one is exact because every variable is
+bounded.
+-}
+
+import BigInt
+import Dict
+import Expect exposing (Expectation)
+import Fuzz exposing (Fuzzer)
+import Geng.Refine.Formula as F exposing (Formula(..), Verdict(..))
+import Geng.Refine.Lin as Lin exposing (Lin, Model)
+import Geng.Refine.Omega exposing (Answer(..))
+import Test exposing (Test, describe, fuzzWith, test)
+
+
+tests : Test
+tests =
+    describe "Geng.Refine.Formula"
+        [ describe "known answers"
+            [ unsat "x >= 0 and x <= -1" [ F.ge x zero, F.le x (n -1) ]
+            , unsat "2x == 1" [ F.eq (times 2 x) (n 1) ]
+            , unsat "3 <= 2x <= 3" [ F.le (n 3) (times 2 x), F.le (times 2 x) (n 3) ]
+            , unsat "Pugh's: 27 <= 11x + 13y <= 45, -10 <= 7x - 9y <= 4"
+                [ F.le (n 27) (Lin.add (times 11 x) (times 13 y))
+                , F.le (Lin.add (times 11 x) (times 13 y)) (n 45)
+                , F.le (n -10) (Lin.sub (times 7 x) (times 9 y))
+                , F.le (Lin.sub (times 7 x) (times 9 y)) (n 4)
+                ]
+            , sat "x + y == 3, x - y == 1" [ F.eq (Lin.add x y) (n 3), F.eq (Lin.sub x y) (n 1) ]
+            , unsat "x /= x" [ F.ne x x ]
+            , sat "x /= 0 or y < 0, x == 0" [ F.any [ F.ne x zero, F.lt y zero ], F.eq x zero ]
+            , unsat "not (x <= y || y <= x)" [ F.not (F.any [ F.le x y, F.le y x ]) ]
+            ]
+        , describe "validity"
+            [ proves "the probe's read: 0 <= at <= len - 4 shows at + 3 < len"
+                [ F.le zero at, F.le at (Lin.sub len (n 4)) ]
+                (F.lt (Lin.add at (n 3)) len)
+            , proves "a refinement's sum is exact (D809): at + 4 <= len shows at + 3 < len"
+                [ F.le zero at, F.le (Lin.add at (n 4)) len ]
+                (F.lt (Lin.add at (n 3)) len)
+            , proves "a loop's step: index < count shows index + 1 <= count"
+                [ F.lt (v "index") (v "count") ]
+                (F.le (Lin.add (v "index") (n 1)) (v "count"))
+            , proves "the safe midpoint stays between: lo <= lo + (hi - lo) for lo <= hi"
+                [ F.le (v "lo") (v "hi") ]
+                (F.le (v "lo") (Lin.add (v "lo") (Lin.sub (v "hi") (v "lo"))))
+            , test "the formatter's loop is refuted with the value nearest 0 (§RF12.2)" <| \_ ->
+                when F.valid [ F.lt level len, F.ge len zero ] (F.le zero level) is
+                    Refuted model ->
+                        Expect.equal "level = -1, len = 0" (render model [ "level", "len" ])
+
+                    other ->
+                        Expect.fail ("expected a refutation, got " ++ verdictText other)
+            , test "an or's later branch is found after an earlier one fails" <| \_ ->
+                when F.satisfiable [ F.any [ F.lt x zero, F.gt x (n 5) ], F.ge x zero ] is
+                    Sat model ->
+                        Expect.equal "x = 6" (render model [ "x" ])
+
+                    _ ->
+                        Expect.fail "expected a solution"
+            ]
+        , describe "the cone of influence (D827)"
+            [ test "a hypothesis sharing nothing with the goal is left out" <| \_ ->
+                Expect.equal [ 0, 2 ]
+                    (F.cone
+                        [ F.le zero at
+                        , F.gt (Lin.add (v "hash") (n 1)) zero
+                        , F.le at len
+                        ]
+                        (F.lt at len)
+                    )
+            , test "a hypothesis joins through another" <| \_ ->
+                Expect.equal [ 0, 1, 2 ]
+                    (F.cone
+                        [ F.le x y
+                        , F.le y (v "z")
+                        , F.le (v "z") (v "w")
+                        ]
+                        (F.le x zero)
+                    )
+            ]
+        , fuzzWith { runs = 2000, distribution = Test.noDistribution }
+            problem
+            "random problems answer as a search of the box does, and every solution solves"
+            agreesWithSearch
+        ]
+
+
+-- CASES
+
+
+zero : Lin
+zero =
+    n 0
+
+
+n : Int -> Lin
+n =
+    Lin.fromInt
+
+
+v : String -> Lin
+v =
+    Lin.variable
+
+
+x : Lin
+x =
+    v "x"
+
+
+y : Lin
+y =
+    v "y"
+
+
+at : Lin
+at =
+    v "at"
+
+
+len : Lin
+len =
+    v "len"
+
+
+level : Lin
+level =
+    v "level"
+
+
+times : Int -> Lin -> Lin
+times k =
+    Lin.scale (BigInt.fromInt k)
+
+
+sat : String -> Array Formula -> Test
+sat name fs =
+    test name <| \_ ->
+        when F.satisfiable fs is
+            Sat model ->
+                if Array.all (holds model) fs then
+                    Expect.pass
+
+                else
+                    Expect.fail ("its solution does not solve it: " ++ render model (Dict.keys model))
+
+            Unsat ->
+                Expect.fail "answered unsat"
+
+            Unknown ->
+                Expect.fail "answered unknown"
+
+
+unsat : String -> Array Formula -> Test
+unsat name fs =
+    test name <| \_ ->
+        when F.satisfiable fs is
+            Unsat ->
+                Expect.pass
+
+            Sat model ->
+                Expect.fail ("answered sat: " ++ render model (Dict.keys model))
+
+            Unknown ->
+                Expect.fail "answered unknown"
+
+
+proves : String -> Array Formula -> Formula -> Test
+proves name hypotheses goal =
+    test name <| \_ ->
+        when F.valid hypotheses goal is
+            Proved ->
+                Expect.pass
+
+            other ->
+                Expect.fail (verdictText other)
+
+
+verdictText : Verdict -> String
+verdictText verdict =
+    when verdict is
+        Proved ->
+            "proved"
+
+        Refuted model ->
+            "refuted: " ++ render model (Dict.keys model)
+
+        Undecided ->
+            "undecided"
+
+
+render : Model -> Array String -> String
+render model names =
+    names
+        |> Array.map (\name -> name ++ " = " ++ (Dict.get name model |> Maybe.map BigInt.toString |> Maybe.withDefault "?"))
+        |> String.join ", "
+
+
+{-| Whether `f` holds where each variable has its value in `model`, 0 for one it
+does not name.
+-}
+holds : Model -> Formula -> Bool
+holds model f =
+    let
+        value l =
+            Lin.valueIn model l
+    in
+    when f is
+        Truth b ->
+            b
+
+        AtLeastZero l ->
+            not (BigInt.isNegative (value l))
+
+        Zero l ->
+            BigInt.isZero (value l)
+
+        NonZero l ->
+            not (BigInt.isZero (value l))
+
+        And fs ->
+            Array.all (holds model) fs
+
+        Or fs ->
+            Array.any (holds model) fs
+
+        Not inner ->
+            not (holds model inner)
+
+
+-- RANDOM PROBLEMS
+
+
+{-| How far each of the three variables may go from 0. -}
+box : Int
+box =
+    4
+
+
+{-| One comparison, `a*x + b*y + c*z` against `k`, by `kind`: `<`, `<=`, `>`,
+`>=`, `==` or `/=`.
+-}
+type alias Comparison =
+    { kind : Int
+    , a : Int
+    , b : Int
+    , c : Int
+    , k : Int
+    }
+
+
+{-| The comparisons, and how they are joined: all of them (0), the first two
+as an `or` (1), the first negated (2), or the first two as a negated `and`
+(3).
+-}
+type alias Problem =
+    { comparisons : Array Comparison
+    , shape : Int
+    }
+
+
+problem : Fuzzer Problem
+problem =
+    let
+        coefficient =
+            Fuzz.intRange -7 7
+
+        comparison =
+            Fuzz.map5 (\kind a b c k -> { kind = kind, a = a, b = b, c = c, k = k })
+                (Fuzz.intRange 0 5)
+                coefficient
+                coefficient
+                coefficient
+                (Fuzz.intRange -20 20)
+    in
+    Fuzz.map2 (\comparisons shape -> { comparisons = comparisons, shape = shape })
+        (Fuzz.arrayOfLengthBetween 1 5 comparison)
+        (Fuzz.intRange 0 3)
+
+
+toFormula : Comparison -> Formula
+toFormula cmp =
+    let
+        lhs =
+            times cmp.a x
+                |> Lin.add (times cmp.b y)
+                |> Lin.add (times cmp.c (v "z"))
+
+        rhs =
+            n cmp.k
+    in
+    when cmp.kind is
+        0 ->
+            F.lt lhs rhs
+
+        1 ->
+            F.le lhs rhs
+
+        2 ->
+            F.gt lhs rhs
+
+        3 ->
+            F.ge lhs rhs
+
+        4 ->
+            F.eq lhs rhs
+
+        _ ->
+            F.ne lhs rhs
+
+
+formulas : Problem -> Array Formula
+formulas p =
+    let
+        each =
+            Array.map toFormula p.comparisons
+
+        firstTwo =
+            Array.takeFirst 2 each
+
+        others =
+            Array.dropFirst 2 each
+
+        joined =
+            when p.shape is
+                1 ->
+                    Array.pushFirst (F.any firstTwo) others
+
+                2 ->
+                    Array.pushFirst (F.not (Array.first each |> Maybe.withDefault (Truth True))) (Array.dropFirst 1 each)
+
+                3 ->
+                    Array.pushFirst (F.not (F.all firstTwo)) others
+
+                _ ->
+                    each
+
+        bounds =
+            [ "x", "y", "z" ]
+                |> Array.mapAndFlatten (\name -> [ F.ge (v name) (n -box), F.le (v name) (n box) ])
+    in
+    bounds ++ joined
+
+
+agreesWithSearch : Problem -> Expectation
+agreesWithSearch p =
+    let
+        fs =
+            formulas p
+
+        range =
+            Array.range -box box
+
+        found =
+            Array.any
+                (\vx ->
+                    Array.any
+                        (\vy ->
+                            Array.any
+                                (\vz ->
+                                    Array.all
+                                        (holds (Dict.empty |> Dict.set "x" (BigInt.fromInt vx) |> Dict.set "y" (BigInt.fromInt vy) |> Dict.set "z" (BigInt.fromInt vz)))
+                                        fs
+                                )
+                                range
+                        )
+                        range
+                )
+                range
+    in
+    when F.satisfiable fs is
+        Sat model ->
+            if not found then
+                Expect.fail "answered sat where the box has no solution"
+
+            else if Array.all (holds model) fs then
+                Expect.pass
+
+            else
+                Expect.fail ("its solution does not solve it: " ++ render model [ "x", "y", "z" ])
+
+        Unsat ->
+            if found then
+                Expect.fail "answered unsat where the box has a solution"
+
+            else
+                Expect.pass
+
+        Unknown ->
+            Expect.fail "answered unknown"
