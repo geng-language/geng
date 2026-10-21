@@ -148,7 +148,9 @@ SUITES = [
             # 393 since 2026-10-16: D755's Test.Scaling.expect (m3-cost.md §CO13).
             # 394 since 2026-10-17: a test reaching Debug.todo is a failure,
             # beside the one running out of stack (m3-closeout.md D764).
-            Run("TestsMain", {"passed": 394, "failed": 0}),
+            # 397 since 2026-10-20: Fuzz.frequency over weights that sum past
+            # the largest Int, three tests (m4-refine.md §RF15).
+            Run("TestsMain", {"passed": 397, "failed": 0}),
             Run("SeedTestsMain", {"passed": 1, "failed": 0}),
         ],
         beam=True,
@@ -175,10 +177,12 @@ SUITES = [
     # carried, each with its tests, and a type's arguments are terms, a
     # body is to the right of its definition and a function's arguments take
     # no bare `as` (D738, m3-sweep.md §SW42).
+    # 470 since 2026-10-20: SemanticVersion.fromString refuses a part that is
+    # not a number (m4-refine.md §RF15).
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 469, "failed": 0})],
+        [Run("Main", {"passed": 470, "failed": 0})],
         beam=True,
         native=True,
     ),
@@ -276,13 +280,15 @@ SUITES = [
     Suite(
         "toml",
         "vendor/gilramir/gren-toml/tests",
-        [Run("Main", {"passed": 266, "failed": 0})],
+        # 268 since 2026-10-20: set and respell on an empty path (D818).
+        [Run("Main", {"passed": 268, "failed": 0})],
         kind="unit-node",
     ),
     Suite(
         "diff",
         "vendor/gilramir/gren-diff/tests",
-        [Run("Main", {"passed": 10, "failed": 0})],
+        # 12 since 2026-10-20: an empty side's hunk is 0,0 (m4-refine.md §RF15).
+        [Run("Main", {"passed": 12, "failed": 0})],
         beam=True,
         native=True,
     ),

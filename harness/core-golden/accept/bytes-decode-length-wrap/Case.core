@@ -1,0 +1,152 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+one : Bytes.Bytes
+one =
+  app
+    Bytes.fromString
+    ""
+
+show : (Maybe.Maybe Basics.Int -> String.String)
+show =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 n) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          app
+            String.fromInt
+            n
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "bytes max at offset 0"
+      .value =
+        app
+          Basics.apR
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map
+              Bytes.length
+              app
+                Bytes.Decode.bytes
+                2147483647i32
+            Case.one
+          Case.show
+    record
+      .name =
+        "bytes max after one byte"
+      .value =
+        app
+          Basics.apR
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \a, b ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    UInt8.toInt
+                    a
+                  app
+                    Bytes.length
+                    b
+              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.bytes
+                2147483647i32
+            Case.one
+          Case.show
+    record
+      .name =
+        "bytes max after one byte, then a byte"
+      .value =
+        app
+          Basics.apR
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map3
+              \a, $1, c ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    UInt8.toInt
+                    a
+                  app
+                    UInt8.toInt
+                    c
+              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.bytes
+                2147483647i32
+              Bytes.Decode.unsignedInt8
+            Case.one
+          Case.show
+    record
+      .name =
+        "string max after one byte"
+      .value =
+        app
+          Basics.apR
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \a, s ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    UInt8.toInt
+                    a
+                  app
+                    String.count
+                    s
+              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.string
+                2147483647i32
+            Case.one
+          Case.show
+    record
+      .name =
+        "bytes 0 after one byte"
+      .value =
+        app
+          Basics.apR
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \a, b ->
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    UInt8.toInt
+                    a
+                  app
+                    Bytes.length
+                    b
+              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.bytes
+                0i32
+            Case.one
+          Case.show
+

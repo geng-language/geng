@@ -110,7 +110,6 @@ parse toks =
     go 0 [ [] ]
 
 
-
 -- TRANSLATING
 
 
@@ -291,16 +290,44 @@ formula positive s ctx =
                         }
 
                     else if op == "<" then
-                        compare rest (\a b -> if positive then gt b a else ge a b)
+                        compare rest
+                            (\a b ->
+                                if positive then
+                                    gt b a
+
+                                else
+                                    ge a b
+                            )
 
                     else if op == "<=" then
-                        compare rest (\a b -> if positive then ge b a else gt a b)
+                        compare rest
+                            (\a b ->
+                                if positive then
+                                    ge b a
+
+                                else
+                                    gt a b
+                            )
 
                     else if op == ">" then
-                        compare rest (\a b -> if positive then gt a b else ge b a)
+                        compare rest
+                            (\a b ->
+                                if positive then
+                                    gt a b
+
+                                else
+                                    ge b a
+                            )
 
                     else if op == ">=" then
-                        compare rest (\a b -> if positive then ge a b else gt b a)
+                        compare rest
+                            (\a b ->
+                                if positive then
+                                    ge a b
+
+                                else
+                                    gt b a
+                            )
 
                     else if op == "=" then
                         compare rest
@@ -320,7 +347,6 @@ formula positive s ctx =
 
         _ ->
             { value = Truth False, ctx = ctx }
-
 
 
 -- SEARCHING
@@ -370,7 +396,6 @@ search conj pending =
                         )
                         Unsat
                         fs
-
 
 
 -- RUNNING

@@ -3,6 +3,7 @@ module Protobuf.Wire exposing
     , Sized
     , bad
     , decodeUnknown
+    , delimitedEnd
     , encodeUnknown
     , ended
     , fixed64
@@ -75,6 +76,23 @@ the input ended, as `Bytes.Decode` says and the Haskell reader of Core does
 ended : Bytes -> Res a
 ended data =
     Bad { offset = Bytes.length data, rule = InputEnded }
+
+
+{-| Where a length-delimited payload of `length` bytes starting at `start`
+ends: `start + length`, or one past the input when the payload runs past it,
+which a body refuses as `InputEnded` all the same. The sum is formed only when
+it is inside the input, so a length near 2^31 cannot wrap it negative, which
+read as a field or packed run overrunning its length rather than as the input
+ending (`m4-refine.md` §RF7.4). `start` is inside the input and `length` is not
+negative.
+-}
+delimitedEnd : Bytes -> Int -> Int -> Int
+delimitedEnd data start length =
+    if length > Bytes.length data - start then
+        Bytes.length data + 1
+
+    else
+        start + length
 
 
 {-| The byte at an offset the caller has checked is inside the input. -}
@@ -286,7 +304,7 @@ decodeUnknown number wire tagStart data at =
                 if varintHi data at lengthEnd /= 0 || length < 0 then
                     bad at LengthOutOfRange
 
-                else if end > Bytes.length data then
+                else if length > Bytes.length data - lengthEnd then
                     ended data
 
                 else

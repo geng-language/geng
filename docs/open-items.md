@@ -8742,35 +8742,23 @@ every milestone piece starts (a survey that is meant to find things):
       *Answered: D814 (the form, any argument named, callbacks included),
       D815 (a predicate grammar in each type parser), D816 (aliases, record
       fields and expression annotations after the native application).
-      Next, for Gilbert: build §RF14 from step 1, or the census's defects
-      first.*
-- [ ] **What the refinement census found** (`m4-refine.md` §RF7.4), each to
-      be decided on its own; none is fixed:
-  - [ ] **`core` `Bytes.Decode.bytes` and `sized` crash on every target** on
-        one byte and `bytes 2147483647`: `offset + n` wraps; segfault
-        natively. Fix: test `n` against `length - offset`. Case:
-        `bench/refine/decode-wrap/`. Natively a memory fault, so first.
-  - [ ] **`geng fmt` exponential in right-nested parentheses**:
-        `gren-format-lib` `compareBinopLevels` walks `Array.get -1` and on;
-        6.2 s at depth 24, doubling every level. Fix: stop at `level < 0`,
-        on `geng` and on the library's `main`.
-  - [ ] `protobuf` `lengthEnd + length` wraps (`Decode.geng:955`, `:859`,
-        `Wire.geng:284`): the wrong refusal reason on a 2³¹ length.
-  - [ ] `geng protobuf`'s lexer accepts `\U80000070` as `p`
-        (`Proto/Lexer.geng:455`).
-  - [ ] `test`'s `Fuzz.frequency` weight sum wraps (`Fuzz.geng:1212`).
-  - [ ] **`Maybe.withDefault "" (Bytes.toString …)` in the CLI** reads a
-        non-UTF-8 file or git listing as empty, six sites; a Latin-1
-        comment in the user config drops every `[sources]` override
-        silently. Read as bytes or fail with the reason (D546).
-  - [ ] `gren-toml`'s `Toml.Literal.key []` and `Toml.Edit.set []` accept an
-        empty path; `gren-diff`'s empty-side hunk headers say `1,0` where
-        GNU diff says `0,0`. Gilbert's packages.
-  - [ ] Two *unsure* rows to settle by reading Core: the BEAM backend's
-        `taskArg` (`Emit.geng:1785`) through nested function types, the C
-        backend's `fieldTypes` (`Low.geng:5220`) under a `TForall`.
-  - `SemanticVersion.fromString`'s dropped parts are stock's and wait as an
-    upstream report (`docs/upstream/compiler-common-semver-fromstring-drops-parts.md`).
+      The census's defects are fixed (§RF15). Next, for Gilbert: build
+      §RF14 from step 1.*
+- [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
+      fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
+      and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng
+      fmt` on right-nested parentheses is linear, 0.23 s where 6.04 s at depth
+      24, on the library's `geng` and `main`; `protobuf`'s delimited ends and
+      `geng protobuf`'s `\U` cannot wrap; `Fuzz.frequency`'s roll is bounded
+      by its index; the CLI refuses a TOML file that is not UTF-8 and reads
+      git lossily (D817); `gren-toml`'s empty path names no key (D818);
+      `gren-diff`'s empty side is `0,0`; `SemanticVersion.fromString` is
+      fixed in the fork; `os`'s capture limit and the C backend's
+      `fieldTypes` under a `TForall` are fixed; the BEAM's `taskArg` is no
+      defect, Core's function types being collapsed. Left: `upToNextBreaking`
+      at 2³¹ − 1 (defensible), `HttpServer`'s IPv6 `Host` (upstream `url#7`),
+      and `SemanticVersion`'s upstream report, not filed
+      (`docs/upstream/compiler-common-semver-fromstring-drops-parts.md`).
 
 ### M7 — before the public release (D439)
 

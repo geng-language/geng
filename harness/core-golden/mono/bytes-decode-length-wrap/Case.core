@@ -1,0 +1,422 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+  1 Basics
+  2 String
+
+one : Bytes.Bytes
+one =
+  app
+    Bytes.fromString
+    ""
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "bytes max at offset 0"
+      .value =
+        let
+          $n0 =
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.map$kPI4
+                Bytes.length
+                app
+                  Bytes.Decode.bytes
+                  2147483647i32
+              Case.one
+        in
+          case
+            $n0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n0
+              of
+                (Maybe.Just#0 $n2) ->
+                  let
+                    $n4 =
+                      let
+                        $m0 =
+                          prim i32_lt
+                            $n2
+                            0i32
+                      in
+                        case
+                          $m0
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n3 =
+                                app
+                                  String.intDigits
+                                  $n2
+                            in
+                              prim str_append
+                                "-"
+                                $n3
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n2
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n4
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes max after one byte"
+      .value =
+        let
+          $n7 =
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.map2$kI1PI4
+                \a, b ->
+                  let
+                    $n5 =
+                      prim u8_to_i32
+                        a
+                  in
+                    let
+                      $n6 =
+                        app
+                          Bytes.length
+                          b
+                    in
+                      prim i32_add
+                        $n5
+                        $n6
+                Bytes.Decode.unsignedInt8
+                app
+                  Bytes.Decode.bytes
+                  2147483647i32
+              Case.one
+        in
+          case
+            $n7
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n7
+              of
+                (Maybe.Just#0 $n9) ->
+                  let
+                    $n11 =
+                      let
+                        $m1 =
+                          prim i32_lt
+                            $n9
+                            0i32
+                      in
+                        case
+                          $m1
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n10 =
+                                app
+                                  String.intDigits
+                                  $n9
+                            in
+                              prim str_append
+                                "-"
+                                $n10
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n9
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n11
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes max after one byte, then a byte"
+      .value =
+        let
+          $n14 =
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.map3$kI1PI1I4
+                \a, $1, c ->
+                  let
+                    $n12 =
+                      prim u8_to_i32
+                        a
+                  in
+                    let
+                      $n13 =
+                        prim u8_to_i32
+                          c
+                    in
+                      prim i32_add
+                        $n12
+                        $n13
+                Bytes.Decode.unsignedInt8
+                app
+                  Bytes.Decode.bytes
+                  2147483647i32
+                Bytes.Decode.unsignedInt8
+              Case.one
+        in
+          case
+            $n14
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n14
+              of
+                (Maybe.Just#0 $n16) ->
+                  let
+                    $n18 =
+                      let
+                        $m2 =
+                          prim i32_lt
+                            $n16
+                            0i32
+                      in
+                        case
+                          $m2
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n17 =
+                                app
+                                  String.intDigits
+                                  $n16
+                            in
+                              prim str_append
+                                "-"
+                                $n17
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n16
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n18
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "string max after one byte"
+      .value =
+        let
+          $n21 =
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.map2$kI1PI4
+                \a, s ->
+                  let
+                    $n19 =
+                      prim u8_to_i32
+                        a
+                  in
+                    let
+                      $n20 =
+                        app
+                          String.count
+                          s
+                    in
+                      prim i32_add
+                        $n19
+                        $n20
+                Bytes.Decode.unsignedInt8
+                app
+                  Bytes.Decode.string
+                  2147483647i32
+              Case.one
+        in
+          case
+            $n21
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n21
+              of
+                (Maybe.Just#0 $n23) ->
+                  let
+                    $n25 =
+                      let
+                        $m3 =
+                          prim i32_lt
+                            $n23
+                            0i32
+                      in
+                        case
+                          $m3
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n24 =
+                                app
+                                  String.intDigits
+                                  $n23
+                            in
+                              prim str_append
+                                "-"
+                                $n24
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n23
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n25
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+    record
+      .name =
+        "bytes 0 after one byte"
+      .value =
+        let
+          $n28 =
+            app
+              Bytes.Decode.decode$kI4
+              app
+                Bytes.Decode.map2$kI1PI4
+                \a, b ->
+                  let
+                    $n26 =
+                      prim u8_to_i32
+                        a
+                  in
+                    let
+                      $n27 =
+                        app
+                          Bytes.length
+                          b
+                    in
+                      prim i32_add
+                        $n26
+                        $n27
+                Bytes.Decode.unsignedInt8
+                app
+                  Bytes.Decode.bytes
+                  0i32
+              Case.one
+        in
+          case
+            $n28
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n28
+              of
+                (Maybe.Just#0 $n30) ->
+                  let
+                    $n32 =
+                      let
+                        $m4 =
+                          prim i32_lt
+                            $n30
+                            0i32
+                      in
+                        case
+                          $m4
+                        of
+                          Basics.True#0 ->
+                            let
+                              $n31 =
+                                app
+                                  String.intDigits
+                                  $n30
+                            in
+                              prim str_append
+                                "-"
+                                $n31
+                          Basics.False#1 ->
+                            app
+                              String.intDigits
+                              prim i32_neg
+                                $n30
+
+                  in
+                    prim str_append
+                      "Just "
+                      $n32
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+
+show : (Maybe.Maybe Basics.Int -> String.String)
+show =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            let
+              $n1 =
+                let
+                  $m0 =
+                    prim i32_lt
+                      n
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n0 =
+                          app
+                            String.intDigits
+                            n
+                      in
+                        prim str_append
+                          "-"
+                          $n0
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          n
+
+            in
+              prim str_append
+                "Just "
+                $n1
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+

@@ -856,10 +856,10 @@ readValue decoder mode base data at =
                                 notCanonical ctx.tagStart (DefaultWritten ctx.number)
 
                             else
-                                d.body mode base data lengthEnd (lengthEnd + length)
+                                d.body mode base data lengthEnd (Wire.delimitedEnd data lengthEnd length)
 
                         Conforming ->
-                            d.body mode base data lengthEnd (lengthEnd + length)
+                            d.body mode base data lengthEnd (Wire.delimitedEnd data lengthEnd length)
 
 
 {-| A read's value put into the message. -}
@@ -952,7 +952,7 @@ repeated decoder get set =
 
                                     elements _ =
                                         into (\more -> set (get acc ++ more) acc)
-                                            (packed (s.read mode) data lengthEnd (lengthEnd + length) lengthEnd (Array.Builder.empty 0))
+                                            (packed (s.read mode) data lengthEnd (Wire.delimitedEnd data lengthEnd length) lengthEnd (Array.Builder.empty 0))
                                 in
                                 if Wire.varintHi data at lengthEnd /= 0 || length < 0 then
                                     Wire.bad at LengthOutOfRange

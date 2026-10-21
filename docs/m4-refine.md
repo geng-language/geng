@@ -11,7 +11,8 @@ fourth, loops, measured by inferring invariants over the lowered Core
 (D805, D806). §RF11 is the fifth, refinements in a published interface
 (D807–D810). §RF12 is the sixth, the errors, with counterexamples from the
 Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax
-(D814–D816), and §RF14 the order the work would be built in.** D797 kept the Haskell
+(D814–D816), and §RF14 the order the work would be built in. §RF15 fixes
+the census's defects (D817, D818).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1242,4 +1243,64 @@ held to the gates as the rest of the compiler is; none is started.
 | 8 | semver: D807's rule in the CLI over two versions' Core (D810), and the documentation printing refinements | `geng package diff`, `bump`, `validate` |
 
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
-its own, and the `Bytes.Decode` crash first.
+its own, and the `Bytes.Decode` crash first. §RF15 does that.
+
+## RF15 · The census's defects, fixed
+
+Built 2026-10-20, at Gilbert's word ("fix the census bugs"), before any of
+§RF14. Each row of §RF7.4 is fixed, or settled as no defect, here; nothing
+waits on a refinement. Where a fix reads the length that is left rather than
+forming a sum, it is the rewrite §RF8.3 proves under every model,
+`n <= length - offset` for `offset + n <= length`.
+
+| census row | fix | held by |
+|---|---|---|
+| `core` `Bytes.Decode.bytes`, `sized` | test `length - offset < n` over `i32_sub`; `0 <= offset <= length`, so it cannot wrap | `accept/bytes-decode-length-wrap`, new: five rows, `bytes`, `string` and a read after them at 2³¹ − 1. Without the fix it exits 1 on node and the BEAM and 127 natively |
+| `gren-format-lib` `compareBinopLevels` | stop at `level < 0`; on `geng` and on the library's `main`, whose stock `Array.get` is `array.at(index)` and so reads `-1` as the last element too | `geng fmt --check` on `x24 + (x23 + (… (x0)))`: 6.04 s before, 0.23 s after; at depth 200, 0.36 s. `main`'s 415 tests pass |
+| `protobuf` `lengthEnd + length` | `Wire.delimitedEnd`: the end, or one past the input when the payload runs past it, so the body refuses it as `InputEnded` exactly as an overrun that does not wrap; the unknown-field skip tests `length > Bytes.length data - lengthEnd` | `accept/protobuf-edges`, four rows: a packed field, a submessage, a string and an unknown field of length 2³¹ − 1 are each `InputEnded` |
+| compiler `Proto/Lexer.geng` `\U` | refuse `code < 0` beside `> 0x10FFFF`: eight digits past `7FFFFFFF` are negative in an `Int` | `corpus/proto/reject/unicode-escape-wrap` |
+| `test` `Fuzz.frequency` | the roll is an index, so `rollDice` is bounded by the last index rather than the weights' sum less one; a whole weight past 2³¹ − 1 takes the `Float` path, which `Math.round` could not answer | `test`'s suite, three new tests |
+| the CLI's `Maybe.withDefault "" (Bytes.toString …)` | D817 | — |
+| `gren-toml` `Toml.Edit.set []`, `Toml.Literal.key []` | D818 | `gren-toml`'s suite, two new tests |
+| `gren-diff` empty-side hunk header | an empty side starts at 0. With three lines of context a side has no line in a hunk only when the file has none, and GNU diff writes `-0,0` and `+0,0` there | `gren-diff`'s suite, two new tests, against GNU diff's output |
+| `compiler-common` `SemanticVersion.fromString` | carried in the fork: each part is read and refused on its own. Stock's report stays as it is, not filed | `compiler-common`'s suite, one new test |
+| `os` `Os.Process` captured-output limit (§RF8.3's fifth wrap) | `Bytes.length piece > limit - count`, since `count <= limit` | latent: a pipe does not deliver a 2 GiB piece. Read, not run |
+| C backend `fieldTypes` (*unsure*) | `recordFieldTypes` unwraps a `TForall` as `recordLayout` beside it does, so a record pattern's fields are never typed `{}` under one | read; the corpus and the native suites unchanged |
+| BEAM backend `taskArg` (*unsure*) | **no defect.** Core's function types are collapsed maximally, aliases included (`Core/Lower/Type.hs`, C3), so an impure extern's `Task` is its one `TFun`'s result. `Inbound.flatten`'s nesting comes from a type variable substituted with a function, which cannot sit where an extern's `Task` is | — |
+| compiler `upToNextBreaking` at 2³¹ − 1 | left, as §RF7.4 says: it falls back to an exact range | — |
+| `node` `HttpServer` IPv6 `Host` | left: upstream `url#7` | — |
+
+- **D817 · The CLI refuses a TOML file that is not UTF-8 and reads git's
+  output lossily.** The user's `config.toml`, `geng.lock` and the manifest
+  that `geng package install` and `uninstall` rewrite are TOML, which is
+  UTF-8 by definition, so each is refused with the path and "The file is not
+  UTF-8, which TOML requires" where it read as empty: one Latin-1 comment
+  dropped every `[sources]` override, and a manifest was written back empty.
+  `config.toml` that cannot be read for any reason but its absence is now
+  refused as well, as `geng.lock` already was. An extern module under
+  `src/Ext` that is not UTF-8 stops a BEAM build with its path where it gave
+  no rows. Git's output, `ls-remote --tags` above all, is read with
+  `Bytes.toStringLossy`: a tag name that is not UTF-8 is not a version tag
+  either way, and reading it strictly hid every other tag. git's `stderr` in
+  a failure report is read the same way, where it was dropped.
+- **D818 · An empty path names no key in `gren-toml`.** `Toml.Edit.set []`
+  and `respell []` answer the document unchanged, where they wrote a
+  top-level `"" = …`; the key `""` is the path `[ "" ]`. `Toml.Literal.key`
+  keeps its type and answers `""` for `[]`, now documented: a non-empty
+  argument is what an RT1 refinement would ask for, and changing the type
+  is a major version for a package that is Gilbert's to bump.
+
+**Gates.** All thirteen, beside each other, in 3,367 s: `run`'s 3,468
+case-runs with the same 55 diverges, twelve more than `m3-js-inline.md`'s 3,456 for the
+one new case; `optimize`'s 624 with 4; suites 38 of 38, with `test` at 397,
+`compiler-common` at 470, `gren-toml` at 268 and `gren-diff` at 12; embed
+138 of 145 with 7 skipped; proto 32; scaling with its 87 expected flags and
+no failures. Three failed the first time and pass on their own afterwards:
+`core-golden` and `beam`'s link check, whose goldens moved only in
+`core.Bytes.Decode`, `Protobuf.Wire` and `Protobuf.Decode` (one binding
+more, `sub` and `delimitedEnd`) and in `protobuf-edges`' new rows, and were
+re-recorded; `fmt`, on `Os/Process.geng` and the two `bench/refine/lia`
+sources the survey's commits had left unformatted, layout only. `beam`'s
+two timing rows that failed beside the other gates, a `sys` call during a
+sleep and a parent's shutdown, held when it ran alone. `gren-format-lib`'s
+own suite is 391 on `geng`.

@@ -205,6 +205,7 @@ results =
     , { name = "read them", value = inspect (field (\(Every m) -> m.zigzags) [ 42, 10, 128, 128, 128, 128, 16, 129, 128, 128, 128, 16 ]) }
     , { name = "a packed varint running past its length", value = accepted (decode [ 42, 1, 172, 2 ]) }
     , { name = "a packed field cut short by the input", value = accepted (decode [ 10, 8, 1, 0, 0, 0 ]) }
+    , { name = "a packed field of length 2^31 - 1", value = accepted (decode [ 10, 255, 255, 255, 255, 7, 1, 0, 0, 0 ]) }
     , { name = "a repeated string sent as a varint", value = inspect (field unknowns [ 72, 1 ]) }
     , { name = "empty strings in a repeated string", value = encodeEdit (\m -> { m | names = [ "", "" ] }) }
 
@@ -226,6 +227,9 @@ results =
     -- lengths and groups
     , { name = "a submessage longer than the message holding it", value = accepted (decode [ 90, 2, 90, 5, 101, 0, 0, 128, 63 ]) }
     , { name = "the same, with the outer length right", value = accepted (decode [ 90, 7, 90, 5, 101, 0, 0, 128, 63 ]) }
+    , { name = "a submessage of length 2^31 - 1", value = accepted (decode [ 90, 255, 255, 255, 255, 7, 8, 1 ]) }
+    , { name = "a string of length 2^31 - 1", value = accepted (decode [ 74, 255, 255, 255, 255, 7, 120 ]) }
+    , { name = "an unknown field of length 2^31 - 1", value = accepted (decode [ 170, 6, 255, 255, 255, 255, 7, 1 ]) }
     , { name = "a group running past the submessage holding it", value = accepted (decode [ 90, 2, 195, 12, 196, 12 ]) }
     , { name = "a group inside a group", value = inspect (field unknowns [ 195, 12, 203, 12, 8, 1, 204, 12, 196, 12 ]) }
     , { name = "a group inside a group, written back", value = rewrite [ 195, 12, 203, 12, 8, 1, 204, 12, 196, 12 ] }

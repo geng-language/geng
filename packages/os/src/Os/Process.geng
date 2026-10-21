@@ -261,7 +261,11 @@ readUpTo limit stop handle =
                         if Bytes.isEmpty piece then
                             Task.succeed { bytes = Bytes.flatten pieces, over = False }
 
-                        else if count + Bytes.length piece > limit then
+                        else if
+                            -- Against what is left, since count <= limit: the
+                            -- sum wraps for a piece near 2^31 (m4-refine.md §RF8.3).
+                            Bytes.length piece > limit - count
+                        then
                             stop
                                 |> Task.map
                                     (\_ ->

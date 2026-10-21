@@ -59,6 +59,7 @@ packed sint64 either side of 32 bits = Bytes [42, 10, 128, 128, 128, 128, 16, 12
 read them = Ok ([2147483648, -2147483649] : Array Int64)
 a packed varint running past its length = refused { offset = 2, rule = PackedOverrunLength }
 a packed field cut short by the input = refused { offset = 6, rule = InputEnded }
+a packed field of length 2^31 - 1 = refused { offset = 10, rule = InputEnded }
 a repeated string sent as a varint = Ok [Field { number = 9, value = Varint (1 : UInt64) }]
 empty strings in a repeated string = Bytes [74, 0, 74, 0]
 map<sint32, string> in key order = Bytes [50, 5, 8, 1, 18, 1, 97, 50, 5, 8, 2, 18, 1, 98]
@@ -76,6 +77,9 @@ one key in two entries: the last message wins whole = Ok True
 one entry with its message value twice: merged = Ok True
 a submessage longer than the message holding it = refused { offset = 2, rule = FieldsOverrunLength }
 the same, with the outer length right = accepted
+a submessage of length 2^31 - 1 = refused { offset = 8, rule = InputEnded }
+a string of length 2^31 - 1 = refused { offset = 7, rule = InputEnded }
+an unknown field of length 2^31 - 1 = refused { offset = 8, rule = InputEnded }
 a group running past the submessage holding it = refused { offset = 2, rule = FieldsOverrunLength }
 a group inside a group = Ok [Field { number = 200, value = Group [Field { number = 201, value = Group [Field { number = 1, value = Varint (1 : UInt64) }] }] }]
 a group inside a group, written back = Ok (Bytes [195, 12, 203, 12, 8, 1, 204, 12, 196, 12])

@@ -754,6 +754,24 @@ recordLayout t type_ =
             Nothing
 
 
+{-| A record type's fields, under any `TForall`, as `recordLayout` reads them.
+A record pattern's fields are typed from these, and reading only a bare
+`TRecord` typed every field of a quantified one as `{}`, a shape its layout
+did not have (geng-lang m4-refine.md §RF7.4).
+-}
+recordFieldTypes : Core.Type -> Array Core.FieldType
+recordFieldTypes type_ =
+    when type_ is
+        Core.TRecord r ->
+            r.fields
+
+        Core.TForall f ->
+            recordFieldTypes f.body
+
+        _ ->
+            []
+
+
 {-| A constructor at the type its value has: the datatype's arguments'
 shapes decide the struct, and substituting them into the constructor's
 declared fields gives each field's shape.
@@ -5204,12 +5222,7 @@ irrefutable known ctx path pattern read type_ =
                 Just layout ->
                     let
                         fieldTypes =
-                            when type_ is
-                                Core.TRecord t ->
-                                    t.fields
-
-                                _ ->
-                                    []
+                            recordFieldTypes type_
                     in
                     Array.indexedFoldl
                         (\i f acc ->
