@@ -13,7 +13,8 @@ fourth, loops, measured by inferring invariants over the lowered Core
 Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax
 (D814–D816), and §RF14 the order the work would be built in. §RF15 fixes
 the census's defects (D817, D818). §RF16 builds §RF14's first step, the
-syntax (D819, D820).** D797 kept the Haskell
+syntax (D819, D820), and §RF17 the second, names and types (D821, D822), with
+one question for Gilbert (§RF17.4).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1246,7 +1247,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820).
+Step 1 is built (§RF16, D819, D820), and step 2 (§RF17, D821, D822).
 
 ## RF15 · The census's defects, fixed
 
@@ -1400,3 +1401,133 @@ shutdown, are the ones registered as failing under load. `run` had one case,
 `reject/extern-erlang-function-name` on `geng-hs`, whose report lost its last
 line, the "Detected problems" tally. It passed on every target alone and is
 registered (`open-items.md`, M4), since it has nothing to do with this step.
+
+## RF17 · Step 2 built: names and types
+
+Built 2026-10-21, §RF14's second step, at Gilbert's word ("step 2: resolving
+the names a predicate uses and checking that it's a Bool"). **A signature's
+names are resolved and its predicates type-checked as `Bool`s, by the
+compiler's own canonicalizer and type checker, and only then is each named
+or refined type refused as D819 refuses it.** Nothing that compiles changes
+meaning, and every error a refinement can have before the checker exists is
+now reported, with its reason, ahead of the refusal. The predicates carry
+their node types, which step 3 needs to lower them.
+
+- **D821 · A name that no refinement reads, and that is not refined itself,
+  is refused** (`UNUSED NAME`). D819 refused every bare name, since a name
+  nothing reads looks as if it meant something; once names resolve, a bare
+  name another argument's predicate reads is what D814 has names for, and
+  only one nothing reads is still refused, for D819's reason.
+- **D822 · A predicate is about `Int`s.** A name it reads directly must be an
+  `Int`, through an alias or not; an argument of any other type is read only
+  through a measure. Its operators carry `Int` signatures in place of their
+  classes', `+ - *` from two `Int`s to an `Int`, the six comparisons from
+  two `Int`s to a `Bool`, `&&` and `||` on `Bool`s; and a comparison compares
+  two sums, never two conditions, which is §RF13.4's `compare = sum op sum`.
+  The checker reasons about 32-bit `Int`s (D799) and nothing else, so a
+  `Float`, an `Int64` or a `Bool` read in a predicate would be a fact it
+  cannot use. A consequence: an argument of type `UInt8` or `Bool` cannot be
+  refined in the first design.
+
+The refusal moves with this step: D819's errors come after the type checker
+rather than at canonicalization (`Compile.refuseRefinements`), one per named
+type with the region of all of it, as before.
+
+### RF17.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `AST/Canonical.hs` | `Refinement { region, path, name, type, predicate }`, the last field of `TypedDef`. The path is where in the signature's type the name is, `[Arg 1]`, `[Result]`, `[Arg 1, Arg 0]` for a callback's first argument, so it does not depend on how many patterns the definition takes; the type is the named type with the name taken off, and the annotation has no names in it, so nothing after canonicalization sees a named signature as different |
+| fork, `Canonicalize/Type.hs` | `toSignature`, for a top-level or `let` signature: walks the arrows, each argument and the result a position, a callback's arguments and result positions of its own; checks each name occurs once, canonicalizes each predicate against the names it may see, and checks D821 and D822. Every other type goes through `canonicalize` with the place it is written, which refuses a name there (`MISPLACED REFINEMENT`) |
+| fork, `Canonicalize/Binops.hs` | the precedence stepper, moved out of `Canonicalize.Expression` so a predicate's chain is resolved by the same code without an import cycle (D815's reason, one module down) |
+| fork, `Type/Constrain/Expression.hs` | `constrainRefinements`: inside the definition's rigid variables, a `CLet` binds every name of the signature at its declared type and checks each predicate against `Bool`; both `TypedDef` cases, the recursive one included |
+| fork, `Canonicalize/NodeId.hs` | predicates numbered after the definition's body, so a module that names nothing is numbered as it was, and walked by `nodes`, so `GENG_CHECK_NODE_TYPES` holds them to a recorded type |
+| fork, `Compile.hs` | `refuseRefinements`, after the type checker and the node-type check |
+| fork, `Reporting/Error/` | ten canonicalization errors (below) and a type-error context, "The refinement of `n` is not a condition" |
+
+**What a predicate may name** (§RF13.2, as built): any argument of its own
+arrows and of the arrows around them, before or after it; a result only in
+that result's own predicate (`NAME OUT OF REACH`, "the arguments are what a
+call is checked against, before there is a result"); a callback's arguments
+only in the callback's own predicates (`NAME OUT OF REACH`, "it has a value
+only when the callback is called"). A name is never resolved against the
+values in scope: a top-level value or a local of the same name is `UNKNOWN
+NAME IN REFINEMENT`, which lists the names the predicate can see. Two
+positions with one name are a `NAME CLASH`.
+
+**What a predicate may use**: a measure is resolved through the imports, so
+`import Array as A` makes `A.length` a measure, and is held to the five of
+D808 by the module and name it resolves to (`NOT A MEASURE`, which lists
+them; `String.length`, the survey's slip, is one). `not`, `True`, `False`
+and each operator must resolve to `core`'s `Basics` (`NOT CORE'S IN A
+REFINEMENT`). A `*` needs a literal on one side, a literal's negation
+counting (`NONLINEAR REFINEMENT`). These are the two rules §RF16 left to this
+step, and `a < b < c` is the ordinary `infix non` error, as in any
+expression.
+
+**Where a name may not be written** (`MISPLACED REFINEMENT`, with the place):
+a type alias, a record field and an expression annotation, which say D816;
+a type's argument, `Array (n : Int)`, which names no value a function takes;
+a variant's argument, a class method's signature, an instance head and a
+bodiless extern's signature. An alias or a variant is refused while the
+module's types are collected, so its error is the only one the module gets.
+
+### RF17.2 · Two findings
+
+1. **The stock message for `==` misled.** `(n < 0) /= (n > 9)` was first a
+   type error, and the type checker's message for an `==` or `/=` whose sides
+   differ assumes the operator is polymorphic: it said "The left side of
+   (/=) is: Int", from the `Int` signature D822 gives the operator, when the
+   left side is a `Bool`. The grammar already says a comparison compares
+   sums, so that is now checked at canonicalization, `COMPARED CONDITIONS`,
+   and a comparison's operands always type as `Int`: the message cannot be
+   reached from a predicate.
+2. **A `let`'s predicate cannot read the enclosing function's arguments.**
+   §RF13.2 scopes a predicate to its own signature, and D808 to arguments,
+   literals and measures, so in `sum a = let go : (i : Int where i <=
+   Array.length a) -> …` the `a` is `UNKNOWN NAME IN REFINEMENT`
+   (`reject/refinement-names`'s `local`). D805 infers a `let` loop's facts,
+   so the author writes one only to state more, and §RF10's loops read the
+   enclosing function's array in nearly every case. D808's reason, that a
+   published refinement must be comparable across versions, does not reach
+   a `let`, which is never published. A question for Gilbert below.
+
+### RF17.3 · What holds it
+
+All eight cases are skipped on stock (`refinement-syntax`), recorded for
+`geng-hs`, and refused by the other eleven targets. Each was also built with
+`GENG_CHECK_NODE_TYPES=1`, which holds every predicate node to a type.
+
+| case | what it holds |
+|---|---|
+| `reject/refinement-not-checked-yet` | §RF13.3's forms, now resolved and type-checked, with an alias (`Index`) as a refined argument's type and a `let` signature, refused by D819 after the type checker: nine errors, two of them named types. `odd`'s predicate lost its `True /= False` (D822) and its unread `(f : …)` (D821) |
+| `reject/named-argument-not-checked-yet` | a bare `(s : String)` read by the next argument's refinement: one named and one refined error |
+| `reject/refinement-names` | a top-level value's name, a result read by an argument, a callback's argument read outside it, a name twice, a name nothing reads, and a `let` reading its function's argument: six errors |
+| `reject/refinement-content` | a `String` read directly, `String.length` and `Bytes.foo`, `n * m`, and two conditions compared: six errors |
+| `reject/refinement-type-errors` | `n + 1` as a predicate, `n && True`, and `Array.length` of `Bytes`: three type errors |
+| `reject/refinement-misplaced` | a type's argument, a record field and an expression annotation |
+| `reject/refinement-misplaced-alias`, `-variant` | a type alias, a variant's argument |
+
+`fmt.py` reads all eight with both parsers and the formatter changes none.
+
+The thirteen gates a non-syntax change needs pass, `run` at 3,588 case-runs,
+§RF16's 3,516 and the six new cases on twelve targets, and the fork's 423
+unit tests pass. `scaling` failed once beside the others, the BEAM's
+`firstIndexOf-loop` on ASCII missing D750's expected flag; run alone three
+times it raised that flag each time, and the second run instead flagged
+`toArray` on emoji at 7.00 against a bound of 6, so it is those rows' BEAM
+counts moving, not this change, which emits no new code. `fmt-fuzz` was not
+run: the syntax did not change.
+
+### RF17.4 · Questions for Gilbert
+
+1. **May a `let` signature's predicate read names from outside its
+   signature?** As built, it may not (finding 2). Two ways it could: (a) the
+   names the enclosing signatures give, `sum : (a : Array Int) -> Int`,
+   which is §RF13.2's scope rule extended outward and needs nothing from the
+   checker; or (b) the enclosing function's argument variables, `a` in `sum
+   a =`, which is how §RF10's loops are written and needs the checker to
+   treat a pattern variable as the argument it binds. Leaning: (a), since it
+   is the rule as it stands and costs one line, and (b) only if the native
+   application writes many `let` refinements and finds naming the argument
+   twice a burden.

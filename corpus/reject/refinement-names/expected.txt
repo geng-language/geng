@@ -1,0 +1,55 @@
+-- UNKNOWN NAME IN REFINEMENT ------------------------------------ src/Main.geng
+
+This refinement reads `n`, which is not an argument of its signature:
+
+42|         inner : (a : Array Int where Array.length a > n) -> Int
+                                                          ^
+A refinement names only the arguments of the signature it is in, never a value
+in scope. It can see `a`.
+
+-- UNUSED NAME --------------------------------------------------- src/Main.geng
+
+This signature names `s`, and no refinement reads it:
+
+34| unused : (s : String) -> Int
+              ^
+A name is there for a refinement to read. One nothing reads would look as if it
+meant something, so write the type without it, or refine it.
+
+-- NAME CLASH ---------------------------------------------------- src/Main.geng
+
+This signature names `n` more than once.
+
+29| twice : (n : Int) -> (n : Int where n > 0) -> Int
+             ^            ^
+How can I know which one you want? Rename one of them!
+
+-- NAME OUT OF REACH --------------------------------------------- src/Main.geng
+
+This refinement reads `i`, which it cannot see:
+
+24| callbackOut : (n : Int where n < i) -> ((i : Int where i < n) -> x) -> x
+                                     ^
+`i` names an argument of a callback, and only the callback's own refinements may
+read it: it has a value only when the callback is called.
+
+-- NAME OUT OF REACH --------------------------------------------- src/Main.geng
+
+This refinement reads `r`, which it cannot see:
+
+19| resultEarly : (a : Array x where Array.length a < Array.length r) -> (r : Array x where Array.length r > 0)
+                                                                   ^
+`r` names a result, and only that result's own refinement may read it: the
+arguments are what a call is checked against, before there is a result.
+
+-- UNKNOWN NAME IN REFINEMENT ------------------------------------ src/Main.geng
+
+This refinement reads `limit`, which is not an argument of its signature:
+
+14| topLevel : (n : Int where n < limit) -> Int
+                                  ^^^^^
+A refinement names only the arguments of the signature it is in, never a value
+in scope. It can see `n`.
+
+
+Detected problems in 1 module.

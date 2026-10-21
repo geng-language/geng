@@ -1,0 +1,59 @@
+-- COMPARED CONDITIONS ------------------------------------------- src/Main.geng
+
+This refinement compares a condition:
+
+27| bools : (n : Int where (n < 0) /= (n > 9)) -> Int
+                            ^^^^^
+A comparison in a refinement compares two `Int`s, never two conditions.
+Conditions are joined with `&&`, `||` and `not`.
+
+-- COMPARED CONDITIONS ------------------------------------------- src/Main.geng
+
+This refinement compares a condition:
+
+27| bools : (n : Int where (n < 0) /= (n > 9)) -> Int
+                                       ^^^^^
+A comparison in a refinement compares two `Int`s, never two conditions.
+Conditions are joined with `&&`, `||` and `not`.
+
+-- NONLINEAR REFINEMENT ------------------------------------------ src/Main.geng
+
+This refinement multiplies two things that are not numbers written out:
+
+22| nonlinear : (n : Int) -> (m : Int where n * m > 0 && 2 * m > -3 * n) -> Int
+                                            ^^^^^
+A refinement's arithmetic is linear, which is what lets the checker decide it:
+one side of each `*` is a literal, as in `2 * n`.
+
+-- NOT A MEASURE ------------------------------------------------- src/Main.geng
+
+This refinement calls `String.length`, which is not one of core's measures:
+
+17| notMeasure : (s : String where String.length s > 0) -> (b : Bytes where Bytes.foo b > 0) -> Int
+                                   ^^^^^^^^^^^^^
+A refinement may apply only `Array.length`, `Bytes.length`, `String.count`,
+`Dict.count` and `Set.count`, each to a name, so that the checker knows what
+each means.
+
+-- NOT A MEASURE ------------------------------------------------- src/Main.geng
+
+This refinement calls `Bytes.foo`, which is not one of core's measures:
+
+17| notMeasure : (s : String where String.length s > 0) -> (b : Bytes where Bytes.foo b > 0) -> Int
+                                                                            ^^^^^^^^^
+A refinement may apply only `Array.length`, `Bytes.length`, `String.count`,
+`Dict.count` and `Set.count`, each to a name, so that the checker knows what
+each means.
+
+-- REFINEMENT READS A NON-INT ------------------------------------ src/Main.geng
+
+This refinement reads `s` directly, and it is not an `Int`:
+
+12| notInt : (s : String where s > 0) -> Int
+                               ^
+A refinement's arithmetic and comparisons are on `Int`s. An argument of any
+other type is read through a measure, `Array.length`, `Bytes.length`,
+`String.count`, `Dict.count` or `Set.count`.
+
+
+Detected problems in 1 module.

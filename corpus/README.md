@@ -141,8 +141,13 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/host-export-does-not-cross` | D619, D620, D623; `ffi.md` F2; `m3-embed.md` §EM15 | skipped on stock (`classes`, `toolchain-core`); a library's export with a type variable, a constraint, an open record or a `Task`, each named, and the wrapper beside them accepted |
 | `reject/host-main` | D619, D622; `portable-core.md` P8 | skipped on stock (`toolchain-core`); a library has no `main`, refused at the `main` |
 | `reject/host-nothing-to-export` | D619, D622 | skipped on stock (`toolchain-core`); a library whose module exposes no value |
-| `reject/refinement-not-checked-yet` | D814, D815, D819; `m4-refine.md` §RF16 | skipped on stock (`refinement-syntax`); every form of §RF13 parses in both parsers and is refused, one error a named type, until refinements are checked |
-| `reject/named-argument-not-checked-yet` | D814, D819 | skipped on stock (`refinement-syntax`); a named argument with no refinement is refused as a refined one is |
+| `reject/refinement-not-checked-yet` | D814, D815, D819; `m4-refine.md` §RF16, §RF17 | skipped on stock (`refinement-syntax`); every form of §RF13 parses in both parsers, resolves and type-checks, and is then refused, two errors named types, until refinements are checked |
+| `reject/named-argument-not-checked-yet` | D814, D819; §RF17 | skipped on stock (`refinement-syntax`); a named argument with no refinement, read by another's, is refused as a refined one is |
+| `reject/refinement-names` | D814, D821; §RF17 | skipped on stock (`refinement-syntax`); a predicate names only its signature's arguments, a result only in its own predicate and a callback's arguments only in the callback's, each name once, and a name nothing reads is refused |
+| `reject/refinement-content` | D808, D822; §RF17 | skipped on stock (`refinement-syntax`); a non-`Int` read directly, a name that is not a measure, a `*` with no literal side and two compared conditions are refused |
+| `reject/refinement-type-errors` | D822; §RF17 | skipped on stock (`refinement-syntax`); a predicate that is not a `Bool`, an `Int` under `&&` and a measure of the wrong type are type errors |
+| `reject/refinement-misplaced` | D816; §RF17 | skipped on stock (`refinement-syntax`); a refinement as a type's argument, a record field and an expression annotation is `MISPLACED REFINEMENT` |
+| `reject/refinement-misplaced-alias`, `reject/refinement-misplaced-variant` | D816; §RF17 | skipped on stock (`refinement-syntax`); in a type alias and on a variant's argument |
 | `reject/refinement-float-literal` | D808, D815 | skipped on stock (`refinement-syntax`); rejected by both parsers, `BAD REFINEMENT` at the float |
 | `reject/refinement-operator-outside-grammar` | D808, D815 | skipped on stock (`refinement-syntax`); rejected by both parsers, `BAD REFINEMENT` at the `\|>` |
 | `accept/bytes-decode-fail` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.fail` throws past `decode` and the program dies printing nothing, exit 0. Reported in `docs/upstream/core-bytes-decode-fail-crashes.md`, not yet filed |

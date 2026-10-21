@@ -3,13 +3,18 @@ module Main exposing (main)
 -- D814 (`m4-refine.md` §RF13): a refinement is written on a named argument
 -- or result, and its predicate, read by the type parser's own grammar (D815),
 -- may name any argument of the signature. Every form below parses, in both
--- parsers, and `geng fmt` leaves it as it is; `geng make` refuses each until
--- refinements are checked, rather than drop them (D819).
+-- parsers, and `geng fmt` leaves it as it is. `geng make` resolves each
+-- predicate's names and checks it as a `Bool` (§RF17), and then refuses each
+-- until refinements are checked, rather than drop them (D819).
 
 import Bytes exposing (Bytes)
 
 
-getAt : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> Int
+type alias Index =
+    Int
+
+
+getAt : (i : Index where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> Int
 getAt i b =
     i
 
@@ -29,9 +34,14 @@ initialize n f =
     Array.initialize n 0 f
 
 
-odd : (n : Int where not (n == 2 * 3) || -n < -1 && True /= False) -> (f : (a -> a)) -> Int
+odd : (n : Int where not (n == 2 * 3) || -n < -1 && True || False) -> (a -> a) -> Int
 odd n f =
-    n
+    let
+        inner : (s : String where String.count s > 0) -> Int
+        inner s =
+            n
+    in
+    inner "x"
 
 
 main : String

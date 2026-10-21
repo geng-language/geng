@@ -1,0 +1,51 @@
+module Main exposing (main)
+
+-- A predicate may read any argument of its signature, before or after it,
+-- a result only in that result's own predicate, and a callback's arguments
+-- only in the callback's predicates (§RF13.2). Each of these breaks one of
+-- those rules, or names an argument nothing reads (D821).
+
+
+limit : Int
+limit =
+    10
+
+
+topLevel : (n : Int where n < limit) -> Int
+topLevel n =
+    n
+
+
+resultEarly : (a : Array x where Array.length a < Array.length r) -> (r : Array x where Array.length r > 0)
+resultEarly a =
+    a
+
+
+callbackOut : (n : Int where n < i) -> ((i : Int where i < n) -> x) -> x
+callbackOut n f =
+    f 0
+
+
+twice : (n : Int) -> (n : Int where n > 0) -> Int
+twice a b =
+    a
+
+
+unused : (s : String) -> Int
+unused s =
+    0
+
+
+local : Int -> Int
+local n =
+    let
+        inner : (a : Array Int where Array.length a > n) -> Int
+        inner a =
+            0
+    in
+    inner []
+
+
+main : String
+main =
+    "x"

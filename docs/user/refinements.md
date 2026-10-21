@@ -2,8 +2,8 @@
 
 *Draft, 2026-10-20, written before the feature is built, so that the design can
 be read the way a user would meet it. For people writing Geng. The syntax is
-read and formatted today, and `geng make` refuses it, since nothing checks it
-yet (see [Where it stands](#where-it-stands)). Everything else here is what
+read and formatted today, and its names and types are checked; `geng make`
+then refuses it, since nothing checks the facts yet (see [Where it stands](#where-it-stands)). Everything else here is what
 has been decided, in [`m4-refine.md`], and the error messages are drafts on
 real code, not output. Numbers were measured on the code Geng builds.*
 
@@ -58,7 +58,8 @@ builds found both ([`m4-refine.md` §RF7]):
 
 **A name**, `(b : Bytes)`, lets other refinements in the signature talk
 about the argument. **A refinement**, `(i : Int where 0 <= i)`, is a name
-and a predicate after `where`.
+and a predicate after `where`. A name that no refinement reads is refused
+(D821): it would look as if it meant something.
 
 ```gren
 -- An argument, naming an argument after it: the index stays first, as
@@ -78,12 +79,14 @@ firstOf : (a : Array x where Array.length a > 0) -> x
 **A predicate holds** ([`m4-refine.md` §RF13.4], D808):
 
 - integer literals, and the names of the signature's arguments, or the
-  result's own name in the result's predicate;
-- a measure applied to an argument: `core`'s sizes, `Array.length`,
-  `Bytes.length`, `String.count`, `Dict.count` and `Set.count` (which names
-  count as measures is settled in step 2, below);
+  result's own name in the result's predicate, or a callback's arguments in
+  the callback's own predicates; never a value in scope;
+- a name read directly is an `Int` (D822); an argument of any other type is
+  read through a measure: `core`'s sizes, `Array.length`, `Bytes.length`,
+  `String.count`, `Dict.count` and `Set.count`, each applied to a name;
 - `+`, `-`, unary `-`, and `*` with a literal on one side;
-- `<`, `<=`, `>`, `>=`, `==` and `/=`;
+- `<`, `<=`, `>`, `>=`, `==` and `/=`, each comparing two numbers, never two
+  conditions;
 - `&&`, `||`, `not`, `True`, `False` and parentheses.
 
 Nothing else: no function calls of your own, no records, no floats. Both
@@ -264,7 +267,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | step | what | state |
 |---|---|---|
 | 1 | the syntax, in both parsers and the formatter | built (§RF16) |
-| 2 | names and types: a predicate's names resolved, and the predicate checked as a `Bool` | not started |
+| 2 | names and types: a predicate's names resolved, and the predicate checked as a `Bool` | built (§RF17) |
 | 3 | refinements carried into Core, with their source text | not started |
 | 4 | the checker: conditions from Core, the decision procedure, loop inference, `Int`'s wrap | not started |
 | 5 | a gate that puts every condition the checker decides to Z3 as well | not started |
@@ -272,8 +275,10 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 7 | `core`'s refined functions: `getAt` for `Bytes` and `Array`, and the rest | not started |
 | 8 | semver: the comparison above, and documentation that prints refinements | not started |
 
-Today, `geng fmt` reads and lays out every form on this page, and `geng make`
-refuses each one, so that nothing looks checked when it is not:
+Today, `geng fmt` reads and lays out every form on this page. `geng make`
+resolves each predicate's names and type-checks it, reporting what is wrong
+with it, and then refuses each one, so that nothing looks checked when it is
+not:
 
 ```
 -- REFINEMENTS NOT CHECKED YET ----------------------------------- src/Main.geng
@@ -287,7 +292,8 @@ its name and refinement until refinements are checked.
 ```
 
 **Not in the first design:** refinements on type aliases, record fields and
-expression annotations (D816); facts about sets, such as an element being in
+expression annotations (D816); a refinement on an argument that is not an
+`Int` and has no measure, such as a `UInt8` or a `Bool` (D822); facts about sets, such as an element being in
 a `Dict` (D804); and a cap on lengths, which would let two of them be added
 without a check (D801). Each is to be looked at again once a real program
 has used the first design.
