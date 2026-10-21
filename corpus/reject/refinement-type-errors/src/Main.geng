@@ -3,7 +3,8 @@ module Main exposing (main)
 -- The type checker checks each predicate as a `Bool` (§RF17), with the
 -- signature's names at their declared types and the operators at `Int`
 -- (D822): a sum is not a condition, an `Int` is not an operand of `&&`, and
--- `Array.length` does not measure `Bytes`.
+-- `Array.length` does not measure `Bytes`, nor `Bytes.length` an `Array` a
+-- `let`'s predicate reads from the signature around it (D823).
 
 import Bytes exposing (Bytes)
 
@@ -20,6 +21,16 @@ both n =
 
 wrongMeasure : (b : Bytes where Array.length b > 0) -> Int
 wrongMeasure b =
+    0
+
+
+wrongEnclosing : (xs : Array x) -> Int
+wrongEnclosing items =
+    let
+        g : (t : Int where t < Bytes.length xs) -> Int
+        g t =
+            t
+    in
     0
 
 

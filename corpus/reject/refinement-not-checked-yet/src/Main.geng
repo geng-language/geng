@@ -2,7 +2,8 @@ module Main exposing (main)
 
 -- D814 (`m4-refine.md` §RF13): a refinement is written on a named argument
 -- or result, and its predicate, read by the type parser's own grammar (D815),
--- may name any argument of the signature. Every form below parses, in both
+-- may name any argument of the signature, and a `let`'s may name an argument
+-- of a signature around it (D823). Every form below parses, in both
 -- parsers, and `geng fmt` leaves it as it is. `geng make` resolves each
 -- predicate's names and checks it as a `Bool` (§RF17), and then refuses each
 -- until refinements are checked, rather than drop them (D819).
@@ -42,6 +43,16 @@ odd n f =
             n
     in
     inner "x"
+
+
+total : (a : Array Int) -> Int
+total items =
+    let
+        go : (i : Int where 0 <= i && i <= Array.length a) -> Int -> Int
+        go i acc =
+            acc
+    in
+    go 0 0
 
 
 main : String

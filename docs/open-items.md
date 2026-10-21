@@ -8752,9 +8752,9 @@ every milestone piece starts (a survey that is meant to find things):
       predicate's names resolve against its signature and it is type-checked
       as a `Bool`, its operators at `Int`; a name nothing reads is refused
       (D821); a predicate reads only `Int`s directly and compares sums
-      (D822); D819's refusal now follows the type checker. One question for
-      Gilbert (§RF17.4): may a `let`'s predicate read outside its signature.
-      Next: step 3, into Core.*
+      (D822); D819's refusal now follows the type checker. Gilbert answered
+      §RF17.4 the same day: a `let`'s predicate reads the arguments the
+      signatures around it name (§RF17.5, D823). Next: step 3, into Core.*
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng

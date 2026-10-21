@@ -1,0 +1,41 @@
+-- UNUSED NAME --------------------------------------------------- src/Main.geng
+
+This signature names `u`, and no refinement reads it:
+
+39| unread : (u : Int) -> Int
+              ^
+A name is there for a refinement to read. One nothing reads would look as if it
+meant something, so write the type without it, or refine it.
+
+-- NAME OUT OF REACH --------------------------------------------- src/Main.geng
+
+This refinement reads `c`, which it cannot see:
+
+32|         inner : (z : Int where z < c) -> Int
+                                       ^
+`c` names an argument of a callback, and only the callback's own refinements may
+read it: it has a value only when the callback is called.
+
+-- NAME OUT OF REACH --------------------------------------------- src/Main.geng
+
+This refinement reads `r`, which it cannot see:
+
+22|         inner : (y : Int where y < r) -> Int
+                                       ^
+`r` names a result, and only that result's own refinement may read it: the
+arguments are what a call is checked against, before there is a result.
+
+-- NAME CLASH ---------------------------------------------------- src/Main.geng
+
+This signature names `n`, and so does a signature around it. One here:
+
+9| clash : (n : Int) -> Int
+            ^
+And another one here:
+
+12|         inner : (n : Int where n > 0) -> Int
+                     ^
+How can I know which one you want? Rename one of them!
+
+
+Detected problems in 1 module.

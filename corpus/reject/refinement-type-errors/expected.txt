@@ -2,7 +2,7 @@
 
 I am struggling with this boolean operation:
 
-16| both : (n : Int where n && True) -> Int
+17| both : (n : Int where n && True) -> Int
                           ^
 Both sides of (&&) must be Bool values, but the left side is:
 
@@ -15,7 +15,7 @@ automatically converted to booleans. Do that conversion explicitly!
 
 The refinement of `n` is not a condition:
 
-11| sum : (n : Int where n + 1) -> Int
+12| sum : (n : Int where n + 1) -> Int
                          ^^^^^
 It is:
 
@@ -30,7 +30,21 @@ automatically converted to booleans. Do that conversion explicitly!
 
 The 1st argument to `length` is not what I expect:
 
-21| wrongMeasure : (b : Bytes where Array.length b > 0) -> Int
+30|         g : (t : Int where t < Bytes.length xs) -> Int
+                                                ^^
+This `xs` value is a:
+
+    Array x
+
+But `length` needs the 1st argument to be:
+
+    Bytes
+
+-- TYPE MISMATCH ------------------------------------------------- src/Main.geng
+
+The 1st argument to `length` is not what I expect:
+
+22| wrongMeasure : (b : Bytes where Array.length b > 0) -> Int
                                                  ^
 This `b` value is a:
 

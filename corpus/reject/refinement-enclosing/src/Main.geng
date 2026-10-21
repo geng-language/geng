@@ -1,0 +1,51 @@
+module Main exposing (main)
+
+-- A `let`'s predicate may read an argument of a signature around it (D823),
+-- and nothing else of one: not its result, not a callback's argument. No
+-- signature gives a name one around it gives, and a name nothing reads, a
+-- `let` included, is still refused (D821).
+
+
+clash : (n : Int) -> Int
+clash n =
+    let
+        inner : (n : Int where n > 0) -> Int
+        inner x =
+            x
+    in
+    inner n
+
+
+result : (n : Int where n > 0) -> (r : Int where r > n)
+result n =
+    let
+        inner : (y : Int where y < r) -> Int
+        inner y =
+            y
+    in
+    inner n
+
+
+callback : ((c : Int where c > 0) -> Int) -> Int
+callback f =
+    let
+        inner : (z : Int where z < c) -> Int
+        inner z =
+            z
+    in
+    f (inner 1)
+
+
+unread : (u : Int) -> Int
+unread u =
+    let
+        inner : (v : Int where v > 0) -> Int
+        inner v =
+            v
+    in
+    inner u
+
+
+main : String
+main =
+    "x"

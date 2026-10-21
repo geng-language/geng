@@ -23,7 +23,8 @@ The short version:
 
 1. Name an argument or the result with `(name : Type)`, and refine it with
    `where` and a predicate. A predicate may name any argument of the same
-   signature, before or after it.
+   signature, before or after it, and a `let`'s may also name the arguments
+   of the signatures around it.
 2. A predicate is integer arithmetic and comparison over arguments,
    literals and a few measures such as `Bytes.length`: nothing that has to
    run.
@@ -102,6 +103,30 @@ arithmetic that wraps, and the checker that watches it (below).
 a top-level or `let` signature, callbacks included. Not yet on a type alias,
 a record field or an expression's annotation. Those wait until real
 programs show whether they are wanted.
+
+**Inside a `let`** (D823), a predicate may also name an argument of the
+signatures around it: the name the signature gives, not the name the body's
+pattern gives. Name the argument in the outer signature for the `let` to
+read; a name only a `let` reads is not unused.
+
+```gren
+sum : (a : Array Int) -> Int
+sum arr =
+    let
+        go : (i : Int where 0 <= i && i <= Array.length a) -> Int -> Int
+        go i acc =
+            if i < Array.length arr then
+                go (i + 1) (acc + getAt i arr)
+
+            else
+                acc
+    in
+    go 0 0
+```
+
+The outer result and a callback's arguments are out of reach, as they are
+for the outer signature's own arguments, and a `let`'s signature may not
+give a name a signature around it already gives.
 
 **Layout.** `geng fmt` keeps a refined type on one line, as it keeps every
 signature, with one space around each operator (D820). A signature broken

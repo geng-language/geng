@@ -13,8 +13,9 @@ fourth, loops, measured by inferring invariants over the lowered Core
 Geng procedure (D811–D813). §RF13 is the seventh and last, the syntax
 (D814–D816), and §RF14 the order the work would be built in. §RF15 fixes
 the census's defects (D817, D818). §RF16 builds §RF14's first step, the
-syntax (D819, D820), and §RF17 the second, names and types (D821, D822), with
-one question for Gilbert (§RF17.4).** D797 kept the Haskell
+syntax (D819, D820), and §RF17 the second, names and types (D821, D822);
+Gilbert's answer to its question lets a `let`'s predicate read the names the
+signatures around it give (§RF17.5, D823).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1247,7 +1248,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), and step 2 (§RF17, D821, D822).
+Step 1 is built (§RF16, D819, D820), and step 2 (§RF17, D821–D823).
 
 ## RF15 · The census's defects, fixed
 
@@ -1531,3 +1532,53 @@ run: the syntax did not change.
    is the rule as it stands and costs one line, and (b) only if the native
    application writes many `let` refinements and finds naming the argument
    twice a burden.
+
+   *Answered 2026-10-21: (a) ("Proceed with a."), built in §RF17.5 as D823.*
+
+### RF17.5 · A `let`'s refinement reads the signatures around it
+
+Built 2026-10-21, Gilbert's answer to §RF17.4.
+
+- **D823 · A `let` signature's predicate may read an argument named by a
+  signature around it, and no other name of one.** The enclosing
+  signature names the argument, `sum : (a : Array Int) -> Int`, and the
+  `let`'s predicate reads `a`, whatever the body's pattern calls it. Only an
+  argument of the enclosing signature's own arrows: its result has no value
+  until the body is done, and a callback's arguments none until it is
+  called, so each is `NAME OUT OF REACH` with the message §RF17 gives it. A
+  pattern variable is still never read (§RF17.4's (b)), so `sum : Array Int
+  -> Int` with `Array.length arr` in the `let` is `UNKNOWN NAME IN
+  REFINEMENT`. No signature gives a name a signature around it gives
+  (`NAME CLASH`, "and so does a signature around it"), as no `let` may
+  shadow a name in Gren: what a predicate read would otherwise depend on
+  which was nearer, and the checker can map every name read to one argument
+  of one definition. D821 counts a read from a `let` at any depth, so an
+  argument named only for the `let`s to read is not unread.
+
+§RF17.4 put (a) at one line. The lookup was about that; what cost more is
+D821, which could no longer be checked when the signature was read, since a
+`let` in the body may be the only reader, and so waits for the body.
+
+| where | what |
+|---|---|
+| fork, `AST/Canonical.hs` | `Enclosing { def, name, path, type }`, a name a signature around a `let` gives; `Refinement` gains `_ref_enclosing`, the enclosing names its predicate reads, which step 3 lowers with the definition each belongs to |
+| fork, `Canonicalize/Environment.hs` | `Env._signatures`, the names of the signatures around the point being canonicalized, outermost first, empty at the top level |
+| fork, `Canonicalize/Type.hs` | `toSignature` takes the definition's name and returns a `Signature`: the annotation, the refinements, the environment for the body with this signature's names added, and the arguments no predicate of its own reads; `checkBody` refuses those that no `let` in the canonical body reads either. A name is looked up in its own signature first, then in the enclosing ones; a name that clashes with an enclosing one is refused before its predicate is read |
+| fork, `Canonicalize/Expression.hs`, `Canonicalize/Module.hs` | a typed `let` and a top-level value canonicalize their body in the signature's environment and call `checkBody` after it |
+| fork, `Type/Constrain/Expression.hs` | `constrainRefinements` binds the enclosing names a predicate reads beside the signature's own, at their declared types: an enclosing definition's type variables are already rigid in the inner one's scope, so `(xs : Array x)` is the outer `x` |
+
+Measured with the scratch project's `GENG_CHECK_NODE_TYPES=1` build: a `let`
+two deep reading an `Array x` and an `Int` from two levels out resolves,
+types and is refused by D819 with every node typed, and `Bytes.length` of an
+enclosing `Array x` is a type mismatch at the name.
+
+| case | what it holds |
+|---|---|
+| `reject/refinement-enclosing` (new) | an inner signature giving an outer name again, an outer result read, an outer callback's argument read, and an outer argument no `let` reads: four errors |
+| `reject/refinement-not-checked-yet` | `total`, whose `(a : Array Int)` only its `let`'s predicate reads: eleven errors where nine |
+| `reject/refinement-type-errors` | `Bytes.length` of an enclosing `Array x`: four type errors where three |
+| `reject/refinement-names` | `local`, a pattern variable read, is still refused; `UNKNOWN NAME IN REFINEMENT`'s text names the signatures around a `let` |
+
+All thirteen gates a non-syntax change needs pass, `run` at 3,600 case-runs,
+§RF17's 3,588 and the new case on twelve targets, and the fork's 423 unit
+tests pass. `fmt-fuzz` was not run: the syntax did not change.
