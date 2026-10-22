@@ -2,23 +2,18 @@ module Case exposing (results)
 
 {-| A refined program, every goal of it proved (D833, `m4-refine.md` §RF24).
 
-`getAt`'s index is refined, and every call of it below is proved: under a
-test, in a loop whose invariant is inferred (D805, D831), in a binary search,
-from a result refinement (`clamp`'s) and inside a callback whose argument is
-refined (`initialize`'s). The program then runs as any other does, its
+`core`'s `Array.getAt` and `Bytes.getAt` have their index refined (§RF28),
+and every call of them below is proved: under a test, in a loop whose
+invariant is inferred (D805, D831), in a binary search, from a result
+refinement (`clamp`'s, and `Array.map`'s and `Array.reverse`'s lengths) and
+inside a callback whose argument is refined (`initialize`'s and
+`Array.indexedMap`'s). The program then runs as any other does, its
 refinements erased.
 
 -}
 
-
-getAt : (i : Int where 0 <= i && i < Array.length a) -> (a : Array Int) -> Int
-getAt i a =
-    when Array.get i a is
-        Just x ->
-            x
-
-        Nothing ->
-            -1
+import Bytes exposing (Bytes)
+import UInt8
 
 
 total : Array Int -> Int
@@ -26,7 +21,7 @@ total arr =
     let
         go i acc =
             if i < Array.length arr then
-                go (i + 1) (acc + getAt i arr)
+                go (i + 1) (acc + Array.getAt i arr)
 
             else
                 acc
@@ -44,7 +39,7 @@ search a target =
                         lo + (hi - lo) // 2
 
                     x =
-                        getAt mid a
+                        Array.getAt mid a
                 in
                 if x == target then
                     mid
@@ -83,12 +78,54 @@ sorted =
     [ 2, 3, 5, 7, 11, 13, 17, 19 ]
 
 
+{-| Each element beside its mirror: `reverse` keeps the length, so the index
+the callback is given reads the reversed array too.
+-}
+mirrored : Array Int -> Array Int
+mirrored a =
+    let
+        back =
+            Array.reverse a
+    in
+    Array.indexedMap (\i x -> x * 100 + Array.getAt i back) a
+
+
+{-| The last of the doubled, which `map` makes as long as what it is given. -}
+lastDoubled : Array Int -> Int
+lastDoubled a =
+    let
+        doubled =
+            Array.map (\x -> x * 2) a
+    in
+    if Array.length a > 0 then
+        Array.getAt (Array.length a - 1) doubled
+
+    else
+        0
+
+
+byteSum : Bytes -> Int
+byteSum b =
+    let
+        go i acc =
+            if i < Bytes.length b then
+                go (i + 1) (acc + UInt8.toInt (Bytes.getAt i b))
+
+            else
+                acc
+    in
+    go 0 0
+
+
 results : Array { name : String, value : String }
 results =
     [ { name = "total", value = String.fromInt (total sorted) }
     , { name = "search 13", value = String.fromInt (search sorted 13) }
     , { name = "search 4", value = String.fromInt (search sorted 4) }
-    , { name = "clamp -5", value = String.fromInt (getAt (clamp -5 sorted) sorted) }
-    , { name = "clamp 99", value = String.fromInt (getAt (clamp 99 sorted) sorted) }
-    , { name = "squares", value = initialize 4 (\i -> getAt i sorted * getAt i sorted) |> Array.map String.fromInt |> String.join ", " }
+    , { name = "clamp -5", value = String.fromInt (Array.getAt (clamp -5 sorted) sorted) }
+    , { name = "clamp 99", value = String.fromInt (Array.getAt (clamp 99 sorted) sorted) }
+    , { name = "squares", value = initialize 4 (\i -> Array.getAt i sorted * Array.getAt i sorted) |> Array.map String.fromInt |> String.join ", " }
+    , { name = "mirrored", value = mirrored sorted |> Array.map String.fromInt |> String.join ", " }
+    , { name = "last doubled", value = String.fromInt (lastDoubled sorted) }
+    , { name = "byte sum", value = String.fromInt (byteSum (Bytes.fromString "abc")) }
     ]

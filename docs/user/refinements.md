@@ -4,9 +4,9 @@
 could be read the way a user would meet it, and brought up to date as it is.
 For people writing Geng. `geng make` checks refinements on every target and
 refuses a program whose facts it cannot prove, with the errors shown below,
-which are its output. `core`'s own reads are proved the same way. What is
-not built yet is `core`'s refined API, `getAt` among it, and the semver check
-(see [Where it stands](#where-it-stands)). Numbers were measured on the code
+which are its output. `core`'s own reads are proved the same way, and `core`
+has refined functions of its own, `Array.getAt` and `Bytes.getAt` among them.
+What is not built yet is the semver check (see [Where it stands](#where-it-stands)). Numbers were measured on the code
 Geng builds.*
 
 A refinement is a fact about an argument or a result, written in its type,
@@ -17,7 +17,7 @@ getAt : (i : Int where 0 <= i && i < Bytes.length b) -> (b : Bytes) -> UInt8
 ```
 
 `getAt` needs no `Maybe` and no bounds check, because a call that might read
-outside `b` does not compile. The facts are checked at compile time and then
+outside `b` does not compile. This one is `core`'s `Bytes.getAt`. The facts are checked at compile time and then
 erased: a refined program runs the same code as an unrefined one, with no
 check added at run time.
 
@@ -175,7 +175,7 @@ refinement is something it must show at each place it returns.
 
 **Which facts you write** (D805). An exposed function's arguments and
 results are its contract, and you write them. A function that is not
-exposed and calls itself, a loop, has its facts inferred. In `core`, 67
+exposed and calls itself, a loop, has its facts inferred. In `core`, 105
 loops' invariants are inferred with nothing written. What inference does
 not reach is a helper whose caller tests the index, functions that call each
 other, and a loop whose facts relate three values, such as a merge's output
@@ -225,6 +225,57 @@ A value inside a `Maybe` cannot be refined, so a helper that answers
 `Maybe Int` loses what its caller tested. Answering a sentinel with a
 refinement saying so keeps it, as `core`'s `Array.Builder` does:
 `(r : Int where r == -1 || (0 <= r && r < Array.length a))`.
+
+## `core`'s refined functions
+
+`core` has two reads with a refined index and no test of it
+([`m4-refine.md` §RF28]):
+
+```gren
+Array.getAt : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a
+Bytes.getAt : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8
+```
+
+Use them where a test you write anyway keeps the index in range, as a loop
+from 0 while `i < Array.length a` does. Elsewhere, `Array.get` and
+`Bytes.get` answer `Nothing` outside the array. `Array.getAt` does not count
+a negative index from the end, as `Array.get` does.
+
+Other functions in `Array` say what they answer, so a read after them is
+proved from that:
+
+- `map`, `indexedMap`, `reverse` and `set` answer an array of the same
+  length;
+- `pushFirst` and `pushLast` answer one more;
+- `prepend` and `append` answer the sum of the two lengths;
+- `indexedMap`, `indexedFoldl` and `indexedFoldr` give their function an
+  index inside the array.
+
+```gren
+-- proved: `reverse` keeps the length, and `indexedMap` gives `i` inside `a`
+mirrored : Array Int -> Array Int
+mirrored a =
+    let
+        back =
+            Array.reverse a
+    in
+    Array.indexedMap (\i x -> x * 100 + Array.getAt i back) a
+```
+
+**A refinement that tells the caller something asks nothing of it** (D853).
+A program that calls `Array.map` and `Array.pushLast` and has no refinement
+of its own builds exactly as one did before they were refined, and
+`Array.foldl Array.pushLast` or `Array.map (Array.pushLast 0)` can be passed
+around like any other function. A function that asks something of its
+arguments, as `getAt` does, cannot be used that way: the checker could not
+see its calls. Pass a lambda that calls it, so that the call is seen with what
+the lambda is told: `Array.indexedMap (\i _ -> Array.getAt i b) a`, when `b`
+is as long as `a`.
+
+**A function passed for a refined callback** is checked as if it were the
+lambda that calls it. A function `small : (i : Int where 0 <= i && i < 3) ->
+Int` passed for a callback that is promised only `0 <= i && i < 4` is
+refused, with `i = 3`. A function that asks nothing is accepted as it is.
 
 ## Errors
 
@@ -340,7 +391,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 4 | the checker: conditions from Core, the decision procedure, loop inference, `Int`'s wrap | built (§RF20–§RF24) |
 | 5 | a gate that puts every question the checker asks its solver to Z3 as well | built (§RF25) |
 | 6 | the errors above | built (§RF26) |
-| 7 | `core`'s refined functions: its primitives, and then `getAt` for `Bytes` and `Array` and the rest | primitives built (§RF27); the API next |
+| 7 | `core`'s refined functions: its primitives, and then `getAt` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
 | 8 | semver: the comparison above, and documentation that prints refinements | not started |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
@@ -351,15 +402,18 @@ prove, with the errors above.
 
 `core` checks its own reads this way: each primitive that indexes an
 `Array`, a `Bytes` or an array being built carries its precondition as a
-refinement, and every call `core` makes of one is proved, 271 goals. That is
+refinement, and every call `core` makes of one is proved, 320 goals with
+the refined functions above. That is
 checked when the compiler is, not in your build, since `core` comes with the
 compiler. It found four sums in `core`'s sort that wrapped past 2^30
 elements, now fixed.
 
 A program with no refinement in it, or in any package it uses, is built
-exactly as before. One that has them is built in two runs of the compiler with
-the check between them: a warm build of a small refined program took 0.95
-seconds, against 0.44 for the same program unrefined.
+exactly as before, and so is one that calls only `core` functions whose
+refinements tell it something, such as `Array.map`. One that has them, or
+calls `getAt`, is built in two runs of the compiler with the check between
+them: a warm build of a small program calling `Array.getAt` took 1.0
+seconds, against 0.44 for one calling `Array.map`.
 
 **Not in the first design:** refinements on type aliases, record fields and
 expression annotations (D816); a refinement on an argument that is not an
@@ -376,3 +430,4 @@ has used the first design.
 [`m4-refine.md` §RF15]: ../m4-refine.md#rf15--the-censuss-defects-fixed
 [`m4-refine.md` §RF26]: ../m4-refine.md#rf26--step-6-built-the-errors
 [`m4-refine.md` §RF27]: ../m4-refine.md#rf27--step-7s-first-piece-cores-primitives
+[`m4-refine.md` §RF28]: ../m4-refine.md#rf28--step-7s-second-piece-cores-api

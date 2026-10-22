@@ -6,31 +6,7 @@ module Case
 -- files
   0 Case
 
-signature getAt at 15:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
-  arg 0 i : Basics.Int where "0 <= i && i < Array.length a"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        i
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.lt
-            Basics.$i$Ord$Int
-          i
-          app
-            Array.length
-            a
-      Basics.False#1 ->
-        Basics.False#1
-
-  arg 1 a : Array.Array Basics.Int
-
-signature clamp at 65:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+signature clamp at 60:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
   arg 1 a : Array.Array Basics.Int where "Array.length a > 0"
     app
       witapp
@@ -62,7 +38,7 @@ signature clamp at 65:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
         Basics.False#1
 
 
-signature initialize at 77:1 : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
+signature initialize at 72:1 : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
   arg 0 n : Basics.Int where "0 <= n"
     app
       witapp
@@ -90,6 +66,47 @@ signature initialize at 77:1 : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.
         Basics.False#1
 
 
+
+byteSum : (Bytes.Bytes -> Basics.Int)
+byteSum =
+  \b ->
+    letrec
+      go =
+        \i, acc ->
+          case
+            app
+              witapp
+                Basics.lt
+                Basics.$i$Ord$Int
+              i
+              app
+                Bytes.length
+                b
+          of
+            Basics.True#0 ->
+              app
+                go
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  1i32
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  app
+                    UInt8.toInt
+                    app
+                      Bytes.getAt
+                      i
+                      b
+            Basics.False#1 ->
+              acc
+
+    in
+      app
+        go
+        0i32
+        0i32
 
 clamp : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
 clamp =
@@ -125,21 +142,6 @@ clamp =
           Basics.False#1 ->
             i
 
-
-
-getAt : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
-getAt =
-  \i, a ->
-    case
-      app
-        Array.get
-        i
-        a
-    of
-      (Maybe.Just#0 x) ->
-        x
-      Maybe.Nothing#1 ->
-        -1i32
 
 
 initialize : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
@@ -178,6 +180,68 @@ initialize =
             0i32
 
 
+lastDoubled : (Array.Array Basics.Int -> Basics.Int)
+lastDoubled =
+  \a ->
+    let
+      doubled =
+        app
+          Array.map
+          \x ->
+            app
+              Basics.$i$Num$Int$mul
+              x
+              2i32
+          a
+    in
+      case
+        app
+          witapp
+            Basics.gt
+            Basics.$i$Ord$Int
+          app
+            Array.length
+            a
+          0i32
+      of
+        Basics.True#0 ->
+          app
+            Array.getAt
+            app
+              Basics.$i$Num$Int$sub
+              app
+                Array.length
+                a
+              1i32
+            doubled
+        Basics.False#1 ->
+          0i32
+
+
+mirrored : (Array.Array Basics.Int -> Array.Array Basics.Int)
+mirrored =
+  \a ->
+    let
+      back =
+        app
+          Array.reverse
+          a
+    in
+      app
+        Array.indexedMap
+        \i, x ->
+          app
+            Basics.$i$Num$Int$add
+            app
+              Basics.$i$Num$Int$mul
+              x
+              100i32
+            app
+              Array.getAt
+              i
+              back
+        a
+
 search : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
 search =
   \a, target ->
@@ -209,7 +273,7 @@ search =
                 let
                   x =
                     app
-                      Case.getAt
+                      Array.getAt
                       mid
                       a
                 in
@@ -301,7 +365,7 @@ total =
                   Basics.$i$Num$Int$add
                   acc
                   app
-                    Case.getAt
+                    Array.getAt
                     i
                     arr
             Basics.False#1 ->
@@ -352,7 +416,7 @@ results =
         app
           String.fromInt
           app
-            Case.getAt
+            Array.getAt
             app
               Case.clamp
               -5i32
@@ -365,7 +429,7 @@ results =
         app
           String.fromInt
           app
-            Case.getAt
+            Array.getAt
             app
               Case.clamp
               99i32
@@ -386,11 +450,11 @@ results =
                 app
                   Basics.$i$Num$Int$mul
                   app
-                    Case.getAt
+                    Array.getAt
                     i
                     Case.sorted
                   app
-                    Case.getAt
+                    Array.getAt
                     i
                     Case.sorted
             app
@@ -399,4 +463,41 @@ results =
           app
             String.join
             ", "
+    record
+      .name =
+        "mirrored"
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Case.mirrored
+              Case.sorted
+            app
+              Array.map
+              String.fromInt
+          app
+            String.join
+            ", "
+    record
+      .name =
+        "last doubled"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.lastDoubled
+            Case.sorted
+    record
+      .name =
+        "byte sum"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.byteSum
+            app
+              Bytes.fromString
+              "abc"
 

@@ -8,32 +8,9 @@ module Case
   1 Array
   2 Basics
   3 String
+  4 UInt8
 
-signature getAt at 15:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
-  arg 0 i : Basics.Int where "0 <= i && i < Array.length a"
-    case
-      app
-        witapp
-          Basics.le
-          Basics.$i$Ord$Int
-        0i32
-        i
-    of
-      Basics.True#0 ->
-        app
-          witapp
-            Basics.lt
-            Basics.$i$Ord$Int
-          i
-          app
-            Array.length
-            a
-      Basics.False#1 ->
-        Basics.False#1
-
-  arg 1 a : Array.Array Basics.Int
-
-signature clamp at 65:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+signature clamp at 60:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
   arg 1 a : Array.Array Basics.Int where "Array.length a > 0"
     app
       witapp
@@ -65,7 +42,7 @@ signature clamp at 65:1 : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
         Basics.False#1
 
 
-signature initialize at 77:1 : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
+signature initialize at 72:1 : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.Array Basics.Int)
   arg 0 n : Basics.Int where "0 <= n"
     app
       witapp
@@ -93,6 +70,60 @@ signature initialize at 77:1 : (Basics.Int, (Basics.Int -> Basics.Int) -> Array.
         Basics.False#1
 
 
+
+byteSum : (Bytes.Bytes -> Basics.Int)
+byteSum =
+  \b ->
+    letrec
+      go =
+        \i, acc ->
+          join
+            $t0 =
+              \i, acc ->
+                let
+                  $n0 =
+                    app
+                      Bytes.length
+                      b
+                in
+                  let
+                    $m0 =
+                      prim i32_lt
+                        i
+                        $n0
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        jump $t0
+                          prim i32_add
+                            i
+                            1i32
+                          let
+                            $n1 =
+                              prim bytes_get_u8
+                                b
+                                i
+                            $n2 =
+                              prim u8_to_i32
+                                $n1
+                          in
+                            prim i32_add
+                              acc
+                              $n2
+                      Basics.False#1 ->
+                        acc
+
+          in
+            jump $t0
+              i
+              acc
+    in
+      app
+        go
+        0i32
+        0i32
 
 clamp : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
 clamp =
@@ -134,67 +165,6 @@ clamp =
                     prim i32_sub
                       $n2
                       1i32
-
-
-
-getAt : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
-getAt =
-  \i, a ->
-    let
-      $n0 =
-        prim arr_length
-          a
-    in
-      let
-        $n1 =
-          let
-            $m0 =
-              prim i32_lt
-                i
-                0i32
-          in
-            case
-              $m0
-            of
-              Basics.True#0 ->
-                prim i32_add
-                  $n0
-                  i
-              Basics.False#1 ->
-                i
-
-      in
-        let
-          $m1 =
-            prim i32_lt
-              $n1
-              0i32
-        in
-          case
-            $m1
-          of
-            Basics.True#0 ->
-              -1i32
-            Basics.False#1 ->
-              let
-                $n2 =
-                  prim i32_lt
-                    $n1
-                    $n0
-              in
-                case
-                  $n2
-                of
-                  Basics.True#0 ->
-                    let
-                      $n3 =
-                        prim arr_get
-                          a
-                          $n1
-                    in
-                      $n3
-                  Basics.False#1 ->
-                    -1i32
 
 
 
@@ -272,6 +242,127 @@ initialize =
               $n0
 
 
+lastDoubled : (Array.Array Basics.Int -> Basics.Int)
+lastDoubled =
+  \a ->
+    let
+      $n0 =
+        prim arr_length
+          a
+      $n1 =
+        app
+          Array.mapHelp$kI4I4
+          \x ->
+            prim i32_mul
+              x
+              2i32
+          a
+          0i32
+          $n0
+          prim tr_new
+            $n0
+      doubled =
+        prim tr_to_array
+          $n1
+    in
+      let
+        $n2 =
+          prim arr_length
+            a
+      in
+        let
+          $m1 =
+            let
+              $m0 =
+                prim i32_lt
+                  $n2
+                  0i32
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  Basics.False#1
+                Basics.False#1 ->
+                  prim i32_lt
+                    0i32
+                    $n2
+
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              let
+                $n3 =
+                  prim arr_length
+                    a
+                $n4 =
+                  prim i32_sub
+                    $n3
+                    1i32
+              in
+                prim arr_get
+                  doubled
+                  $n4
+            Basics.False#1 ->
+              0i32
+
+
+mirrored : (Array.Array Basics.Int -> Array.Array Basics.Int)
+mirrored =
+  \a ->
+    let
+      $n0 =
+        prim arr_length
+          a
+      $n1 =
+        app
+          Array.reverseHelp$kI4
+          a
+          prim i32_add
+            $n0
+            -1i32
+          prim tr_new
+            $n0
+      back =
+        prim tr_to_array
+          $n1
+    in
+      let
+        $n4 =
+          prim arr_length
+            a
+      in
+        let
+          $n5 =
+            app
+              Array.indexedMapHelp$kI4I4
+              \i, x ->
+                let
+                  $n2 =
+                    prim i32_mul
+                      x
+                      100i32
+                in
+                  let
+                    $n3 =
+                      prim arr_get
+                        back
+                        i
+                  in
+                    prim i32_add
+                      $n2
+                      $n3
+              a
+              0i32
+              $n4
+              prim tr_new
+                $n4
+        in
+          prim tr_to_array
+            $n5
+
 search : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
 search =
   \a, target ->
@@ -331,10 +422,9 @@ search =
                       in
                         let
                           x =
-                            app
-                              Case.getAt
-                              mid
+                            prim arr_get
                               a
+                              mid
                         in
                           let
                             $m3 =
@@ -433,10 +523,9 @@ total =
                             1i32
                           let
                             $n1 =
-                              app
-                                Case.getAt
-                                i
+                              prim arr_get
                                 arr
+                                i
                           in
                             prim i32_add
                               acc
@@ -570,15 +659,16 @@ results =
       .value =
         let
           $n9 =
-            app
-              Case.getAt
+            Case.sorted
+          $n10 =
+            prim arr_get
+              $n9
               0i32
-              Case.sorted
         in
           let
             $m3 =
               prim i32_lt
-                $n9
+                $n10
                 0i32
           in
             case
@@ -586,64 +676,63 @@ results =
             of
               Basics.True#0 ->
                 let
-                  $n10 =
+                  $n11 =
                     app
                       String.intDigits
-                      $n9
+                      $n10
                 in
                   prim str_append
                     "-"
-                    $n10
+                    $n11
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n9
+                    $n10
 
     record
       .name =
         "clamp 99"
       .value =
         let
-          $n16 =
-            app
-              Case.getAt
-              let
-                $n11 =
-                  Case.sorted
-              in
-                let
-                  $n14 =
-                    prim arr_length
-                      $n11
-                in
+          $n12 =
+            Case.sorted
+          $n15 =
+            prim arr_length
+              $n12
+          $n17 =
+            let
+              $m4 =
+                prim i32_lt
+                  99i32
+                  $n15
+            in
+              case
+                $m4
+              of
+                Basics.True#0 ->
+                  99i32
+                Basics.False#1 ->
                   let
-                    $m4 =
-                      prim i32_lt
-                        99i32
-                        $n14
+                    $n16 =
+                      prim arr_length
+                        $n12
                   in
-                    case
-                      $m4
-                    of
-                      Basics.True#0 ->
-                        99i32
-                      Basics.False#1 ->
-                        let
-                          $n15 =
-                            prim arr_length
-                              $n11
-                        in
-                          prim i32_sub
-                            $n15
-                            1i32
+                    prim i32_sub
+                      $n16
+                      1i32
 
-              Case.sorted
+          $n18 =
+            Case.sorted
+          $n19 =
+            prim arr_get
+              $n18
+              $n17
         in
           let
             $m5 =
               prim i32_lt
-                $n16
+                $n19
                 0i32
           in
             case
@@ -651,67 +740,172 @@ results =
             of
               Basics.True#0 ->
                 let
-                  $n17 =
+                  $n20 =
                     app
                       String.intDigits
-                      $n16
+                      $n19
                 in
                   prim str_append
                     "-"
-                    $n17
+                    $n20
               Basics.False#1 ->
                 app
                   String.intDigits
                   prim i32_neg
-                    $n16
+                    $n19
 
     record
       .name =
         "squares"
       .value =
         let
-          $n20 =
+          $n25 =
             String.fromInt
-          $n21 =
+          $n26 =
             app
               Case.initialize
               4i32
               \i ->
                 let
-                  $n18 =
-                    app
-                      Case.getAt
+                  $n21 =
+                    Case.sorted
+                  $n23 =
+                    prim arr_get
+                      $n21
                       i
-                      Case.sorted
                 in
                   let
-                    $n19 =
-                      app
-                        Case.getAt
+                    $n22 =
+                      Case.sorted
+                    $n24 =
+                      prim arr_get
+                        $n22
                         i
-                        Case.sorted
                   in
                     prim i32_mul
-                      $n18
-                      $n19
-          $n22 =
+                      $n23
+                      $n24
+          $n27 =
             prim arr_length
-              $n21
-          $n23 =
+              $n26
+          $n28 =
             app
               Array.mapHelp$kI4P
-              $n20
-              $n21
+              $n25
+              $n26
               0i32
-              $n22
+              $n27
               prim tr_new
-                $n22
-          $n24 =
+                $n27
+          $n29 =
             prim tr_to_array
-              $n23
+              $n28
         in
           app
             String.join
             ", "
-            $n24
+            $n29
+    record
+      .name =
+        "mirrored"
+      .value =
+        let
+          $n31 =
+            String.fromInt
+          $n32 =
+            app
+              Case.mirrored
+              Case.sorted
+          $n33 =
+            prim arr_length
+              $n32
+          $n34 =
+            app
+              Array.mapHelp$kI4P
+              $n31
+              $n32
+              0i32
+              $n33
+              prim tr_new
+                $n33
+          $n35 =
+            prim tr_to_array
+              $n34
+        in
+          app
+            String.join
+            ", "
+            $n35
+    record
+      .name =
+        "last doubled"
+      .value =
+        let
+          $n37 =
+            app
+              Case.lastDoubled
+              Case.sorted
+        in
+          let
+            $m6 =
+              prim i32_lt
+                $n37
+                0i32
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                let
+                  $n38 =
+                    app
+                      String.intDigits
+                      $n37
+                in
+                  prim str_append
+                    "-"
+                    $n38
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n37
+
+    record
+      .name =
+        "byte sum"
+      .value =
+        let
+          $n39 =
+            app
+              Case.byteSum
+              app
+                Bytes.fromString
+                "abc"
+        in
+          let
+            $m7 =
+              prim i32_lt
+                $n39
+                0i32
+          in
+            case
+              $m7
+            of
+              Basics.True#0 ->
+                let
+                  $n40 =
+                    app
+                      String.intDigits
+                      $n39
+                in
+                  prim str_append
+                    "-"
+                    $n40
+              Basics.False#1 ->
+                app
+                  String.intDigits
+                  prim i32_neg
+                    $n39
+
 

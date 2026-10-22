@@ -6,7 +6,7 @@
 
 and I cannot show it here:
 
-31|     f n
+35|     f n
         ^^^
 
 With this call's values for its names, it can never hold.
@@ -16,7 +16,7 @@ With this call's values for its names, it can never hold.
 
 I cannot check `getAt`'s refinements here:
 
-73|             getAt
+97|             getAt
                 ^^^^^
 
 The reason: getAt is used as a value, so its calls are not seen (D829).
@@ -24,19 +24,9 @@ The reason: getAt is used as a value, so its calls are not seen (D829).
 
 -- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
 
-I cannot check the refined callback `build` takes here:
-
-51|     build 3 named
-                ^^^^^
-
-The reason: a refined callback is checked only when a lambda is passed for it.
-
-
--- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
-
 I cannot check `getAt`'s refinements here:
 
-66|     Array.map (getAt 0) rows
+90|     Array.map (getAt 0) rows
                   ^^^^^^^^^
 
 The reason: the call gives 1 of its 2 arguments.
@@ -50,7 +40,27 @@ The reason: the call gives 1 of its 2 arguments.
 
 and I cannot show it here:
 
-61|     positive 3 (\i -> i) + positive 3 (\i -> 7)
+80|     positive 3 named
+                   ^^^^^
+
+Here, with this value for its result, that is:
+
+    0 < the call at 80:16
+
+I know nothing here that bears on it.
+
+With `the call at 80:16 = 0`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`positive` requires this of the result of the function it is given:
+
+    r > 0
+
+and I cannot show it here:
+
+85|     positive 3 (\i -> i) + positive 3 (\i -> 7)
                           ^
 
 Here, with this value for its result, that is:
@@ -64,13 +74,35 @@ With `i = 0`, it is False.
 
 -- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
+`small` requires this of its argument `i`:
+
+    0 <= i && i < 3
+
+and I cannot show it here:
+
+75|     build 4 small
+                ^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= i && i <= 2
+
+What I know here:
+
+    0 <= i && i <= 3    from the refinement on `build`'s callback's `i`
+
+With `i = 3`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
 `getAt` requires this of its argument `i`:
 
     0 <= i && i < Array.length a
 
 and I cannot show it here:
 
-41|     build (Array.length a) (\i -> getAt (i + 1) a)
+45|     build (Array.length a) (\i -> getAt (i + 1) a)
                                       ^^^^^^^^^^^^^^^
 
 Here, with this call's values for its names, that is:

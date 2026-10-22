@@ -13,6 +13,7 @@ still writes both (D825), and compares them.
 
 `core/` is the one case whose report is not written by hand. A case with a
 `checks-core` file is built with `GENG_REFINE_CORE`, so its report holds every
-goal `core` owes, which no build checks (§RF27, D845): 338 lines, recorded from
-the checker and read through. Its `errors.txt` is empty, and `refine.py`
-refuses it any error, since every one of `core`'s goals is to be proved.
+goal `core` owes, which no build checks (§RF27, D845): 425 lines with
+§RF28's API, recorded from the checker and read through. Its `errors.txt` is
+empty, and `refine.py` refuses it any error, since every one of `core`'s goals
+is to be proved.

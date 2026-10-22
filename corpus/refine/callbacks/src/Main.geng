@@ -1,7 +1,11 @@
 module Main exposing (main)
 
 {-| A callback's refinements, both ways (m4-refine.md §RF19, piece 4b), and
-D829's refusal of a refined function used where its calls are not seen.
+D829's refusal of a refined function used where its calls are not seen. A
+function passed for a refined callback is read as the lambda that calls it
+(D853): `small`'s requirement is asked of `build`'s facts, and `named`, which
+asks nothing, owes nothing, while `positive` asks a result of it that it does
+not give.
 -}
 
 import Task exposing (Task)
@@ -54,6 +58,26 @@ notALambda =
 positive : Int -> (Int -> (r : Int where r > 0)) -> Int
 positive n f =
     f n
+
+
+small : (i : Int where 0 <= i && i < 3) -> Int
+small i =
+    i
+
+
+smallFits : Int
+smallFits =
+    build 3 small
+
+
+smallTooFew : Int
+smallTooFew =
+    build 4 small
+
+
+namedNotPositive : Int
+namedNotPositive =
+    positive 3 named
 
 
 owes : Int

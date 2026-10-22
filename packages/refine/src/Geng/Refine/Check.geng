@@ -1299,10 +1299,13 @@ escape key state =
         state
 
 
-{-| D829: a refined function anywhere but a call the checker sees. -}
+{-| D829: a refined function anywhere but a call the checker sees. Only a
+requirement is lost when the calls are not seen (D853); a function whose
+predicates are all facts its caller is given, a result's or a callback's
+argument's, is an ordinary value. -}
 usedAsValue : Env -> Core.Span -> Callable -> State -> State
 usedAsValue env span callable state =
-    if Array.any (\named -> hasPredicate named) callable.named then
+    if Array.any (\named -> hasPredicate named && requires named.path) callable.named then
         notChecked env span (Refinements callable.name) "" (callable.name ++ " is used as a value, so its calls are not seen (D829)") state
 
     else
@@ -1443,11 +1446,24 @@ callRefined ctx env e callable args state =
                 _ ->
                     False
 
+        -- D853: a function passed for a refined callback is read as the
+        -- lambda that calls it, so its own refinements are asked of the
+        -- callback's facts as a lambda's body is.
+        callbackArg i arg =
+            if not (refinedCallback i) then
+                Nothing
+
+            else if isLambda arg then
+                Just (stripTypes arg)
+
+            else
+                etaExpand (callbackAt i) arg
+
         plain =
             Array.indexedMap (\i arg -> { i = i, arg = arg }) args
                 |> Array.foldl
                     (\{ i, arg } acc ->
-                        if refinedCallback i && isLambda arg then
+                        if isJust (callbackArg i arg) then
                             { acc | values = Array.pushLast VOther acc.values }
 
                         else
@@ -1483,11 +1499,12 @@ callRefined ctx env e callable args state =
             Array.indexedMap (\i arg -> { i = i, arg = arg }) args
                 |> Array.foldl
                     (\{ i, arg } acc ->
-                        if refinedCallback i && isLambda arg then
-                            callbackLambda ctx env callable.name names (callbackAt i) (stripTypes arg) acc
+                        when callbackArg i arg is
+                            Just lambda ->
+                                callbackLambda ctx env callable.name names (callbackAt i) lambda acc
 
-                        else
-                            acc
+                            Nothing ->
+                                acc
                     )
                     plain.state
 
@@ -1505,7 +1522,7 @@ callRefined ctx env e callable args state =
                 callable.named
 
         goals =
-            if Array.length args < needed then
+            if Array.length args < needed && Array.any (\named -> hasPredicate named && requires named.path) callable.named then
                 notChecked env e.span (Refinements callable.name) "" ("the call gives " ++ String.fromInt (Array.length args) ++ " of its " ++ String.fromInt needed ++ " arguments") withCallbacks
 
             else
@@ -1639,6 +1656,88 @@ callbackLambda ctx env callee names callbacks lambda state =
 
         _ ->
             state
+
+
+{-| `f` as `\i x -> f i x`, by its type's arity, or Nothing when its type is
+not a function's (D853). An argument is named as the callback names it, so
+that an error reads in the callback's names, when the function passed is a
+name, which a binder cannot capture; otherwise, and when the callback does
+not name it, it is `$eta` and its place.
+-}
+etaExpand : Array Core.Named -> Expr -> Maybe Expr
+etaExpand callbacks arg =
+    when functionType arg.type_ is
+        Just { args, result } ->
+            let
+                isName =
+                    when (stripTypes arg).node is
+                        EGlobal _ ->
+                            True
+
+                        EVar _ ->
+                            True
+
+                        _ ->
+                            False
+
+                written j =
+                    Array.findFirst
+                        (\named ->
+                            when named.path is
+                                [ StepArg k ] ->
+                                    k == j
+
+                                _ ->
+                                    False
+                        )
+                        callbacks
+                        |> Maybe.map (\found -> found.value.binder.name)
+
+                nameAt j =
+                    when { name = written j, node = (stripTypes arg).node } is
+                        { name = Just n, node = EVar v } ->
+                            if isName && n /= v then
+                                n
+
+                            else
+                                "$eta" ++ String.fromInt j
+
+                        { name = Just n } ->
+                            if isName then
+                                n
+
+                            else
+                                "$eta" ++ String.fromInt j
+
+                        _ ->
+                            "$eta" ++ String.fromInt j
+
+                binders =
+                    Array.indexedMap (\j t -> { name = nameAt j, type_ = t, span = arg.span }) args
+
+                applied =
+                    { node = EApp { fn = arg, args = Array.map (\b -> { node = EVar b.name, type_ = b.type_, span = arg.span }) binders }
+                    , type_ = result
+                    , span = arg.span
+                    }
+            in
+            Just { node = ELam { binders = binders, body = applied }, type_ = arg.type_, span = arg.span }
+
+        Nothing ->
+            Nothing
+
+
+functionType : Core.Type -> Maybe { args : Array Core.Type, result : Core.Type }
+functionType t =
+    when t is
+        Core.TFun f ->
+            Just f
+
+        Core.TForall { body } ->
+            functionType body
+
+        _ ->
+            Nothing
 
 
 stripTypes : Expr -> Expr
@@ -4194,6 +4293,26 @@ isResult path =
 hasPredicate : Core.Named -> Bool
 hasPredicate named =
     isJust named.predicate
+
+
+{-| Whether a predicate at this path is asked of the caller (D853): an
+argument's is, a callback's argument's is a fact the caller's callback is
+given, and a callback's result's is asked of it again. Each argument step
+turns it over.
+-}
+requires : Array Step -> Bool
+requires path =
+    modBy 2 (Array.length (Array.keepIf isArgStep path)) == 1
+
+
+isArgStep : Step -> Bool
+isArgStep step =
+    when step is
+        StepArg _ ->
+            True
+
+        StepResult ->
+            False
 
 
 isNothing : Maybe a -> Bool

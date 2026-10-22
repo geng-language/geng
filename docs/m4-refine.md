@@ -24,7 +24,8 @@ on every target (D833–D835): step 4 is built. §RF25 builds the fifth step,
 the oracle gate that puts every question the checker asks its solver to Z3
 (D836–D838), and §RF26 the sixth, the errors (D839–D844). §RF27 builds
 the seventh's first piece, `core`'s primitives refined and every goal
-`core` owes proved (D845–D852).** D797 kept the Haskell
+`core` owes proved (D845–D852), and §RF28 its second, `core`'s API, with
+`Array.getAt` and `Bytes.getAt` (D853): step 7 is built.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1257,7 +1258,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844). Step 7 is built in two pieces: `core`'s primitives refined and every goal `core` owes proved (§RF27, D845–D852), and the API (§RF28).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844). Step 7 is built in two pieces: `core`'s primitives refined and every goal `core` owes proved (§RF27, D845–D852), and the API (§RF28, D853).
 
 ## RF15 · The census's defects, fixed
 
@@ -2635,3 +2636,109 @@ The gates moved in four places, each re-recorded and read:
   built.
 - **A `when` over more than two branches is not merged**, nor is an `if`
   in the probe walk (D850).
+
+## RF28 · Step 7's second piece: `core`'s API
+
+Built 2026-10-21, after §RF27 in the same session. **`Array.getAt` and
+`Bytes.getAt` are exposed, each with its index refined and no test of it.
+Nine more of `Array`'s functions say the length they answer, and its three
+indexed functions refine the index they give their callback. A refinement
+that gives the caller a fact asks nothing of it, so a module that calls
+only those owes no check, and the build's cut and D829's refusal now look
+only at what a signature asks (D853). A function passed for a refined
+callback is read as the lambda that calls it, so a named function is
+checked against the callback's facts as a lambda is.**
+
+- **D853 · A predicate is a requirement or a fact by its path, and only a
+  requirement owes anything outside its own definition.** A predicate on an
+  argument, or on a callback's result, is asked of the caller; one on the
+  result, or on a callback's argument, is given to it. Each argument step
+  in the path turns it over, so a requirement has an odd number. Three
+  places read it:
+  - The build's cut (`owesCheck`): a module outside `core` owes a check
+    when it has a signature of its own or names a function with a
+    requirement. A program that calls `Array.map` and `Array.pushLast` and
+    has no refinement builds in one run, as it did before §RF28.
+  - D829's refusal of a refined function used as a value, which now
+    refuses only one with a requirement. `Array.foldl Array.pushLast` is an
+    ordinary value; its fact is not known at the calls it is not seen
+    making, and nothing depends on it there.
+  - A partial application, which is refused only when the function has a
+    requirement. `Array.map (Array.pushLast 0) rows` owes nothing.
+
+  A function passed for a refined callback that is not a lambda is read as
+  `\i x -> f i x`, by its type's arity, and walked as a lambda passed there
+  is. A function with requirements has them asked of the callback's facts,
+  and one with none owes nothing. Before, either was "not checked", which a
+  build refuses. The lambda's arguments take the callback's own names
+  when the function passed is a name, so that the error reads `i`, not a
+  made-up name. `$eta` and the argument's place are used otherwise, since
+  a binder could capture a name inside an expression.
+
+  **The body of each `getAt` is the primitive, with no test.** D833 builds
+  a program that calls one only after the checker has proved every call,
+  so no unchecked call reaches a backend. A call the checker cannot see,
+  where the function is used as a value or partly applied, is refused
+  (D829). A test in the body would be dead code. A crash would be one more
+  primitive, and the one place it could fire is a program the checker has
+  already refused. `GENG_UNCHECKED_REFINEMENTS`, D825's development
+  switch, is the one way to build a program whose reads are not shown in
+  range, and its builds promise nothing.
+
+### RF28.1 · What was built
+
+| where | what |
+|---|---|
+| `Array` | `getAt : (i : Int where 0 <= i && i < Array.length array) -> (array : Array a) -> a`, `@inline`, its body `unsafeGet array i` |
+| `Bytes` | `getAt : (index : Int where 0 <= index && index < Bytes.length bytes) -> (bytes : Bytes) -> UInt8`, its body `primGetU8 bytes index` |
+| `Array`, result lengths | `map`, `indexedMap`, `reverse` and `set` the same length; `pushFirst` and `pushLast` one more; `prepend` and `append` the sum |
+| `Array`, callbacks | `indexedMap`, `indexedFoldl` and `indexedFoldr` give `0 <= i && i < Array.length array` |
+| `Array`'s helpers | `mapHelp`, `indexedMapHelp`, `reverseHelp`, `indexedFoldlHelp` and `indexedFoldrHelp` carry the bounds and the transient's length that the results need |
+| the checker | `requires` (D853) in `usedAsValue` and the partial-call refusal; `etaExpand` for a function passed for a refined callback |
+| the fork | `owesCheck` counts a function only when a predicate of it is a requirement |
+| `corpus/refine/callbacks` | `small` passed for `build`'s callback is proved at 3 and refuted at 4; `named` passed for `positive`'s refuted, since it promises no result; `notALambda` now owes nothing |
+| `accept/refinements-checked` | uses `Array.getAt` and `Bytes.getAt` and no `getAt` of its own, and gains `mirrored` (`reverse`'s length read through `indexedMap`'s index), `lastDoubled` (`map`'s length) and `byteSum` |
+
+All 320 goals `core` owes are proved, with 105 loops' invariants inferred.
+More of `core`'s modules call a refined function now, so more are walked.
+
+### RF28.2 · What it measured
+
+Warm builds of three small programs with no checker variables set:
+
+| program | warm build | |
+|---|---|---|
+| calls `Array.map` and `Array.pushLast`, no refinement | 0.43–0.44 s | one run, as before |
+| calls `Array.getAt 0 a` under `0 < Array.length a` | 0.99–1.02 s | checked, built |
+| calls `Array.getAt 1 a` with no test | 0.72 s | refused: `2 <= Array.length a` cannot be shown |
+
+The oracle asks 7,764 questions over its 12 programs, where it asked 7,088,
+`refine/core` 3,315 of them where 2,767, and Z3 agrees on every one.
+core-golden moves by `core.Array`'s and `core.Bytes`' hashes and by
+`accept/refinements-checked`, whose own `getAt` is gone and whose three new
+functions and `core`'s helpers they reach take its link from 48 bindings
+to 61 before the passes and from 11 to 19 as emitted, which `beam`'s link
+check holds the Geng linker to; no other case's
+Core moves, `getAt` being called by none of them. `fmt` asked for
+`etaExpand`'s two `if`s to be laid out. Of the fifteen gates, these three
+failed on the first run and passed after those recordings, and `scaling`
+failed once on the BEAM's `inspect-nested` (7.58, 6.35 against 6, the series
+registered in §CO10 as stepping ×10 at its last size) beside the others and
+passed alone; `getAt` is the only body in `core` that changed.
+
+### RF28.3 · What the second piece does not do
+
+- **`Array.initialize`'s callback is still not refined** (§RF27.4).
+- **`slice`, `takeFirst`, `dropFirst` and the rest that clamp do not say
+  their length.** Each is a `min` and a `max` over a negative index's
+  rule, which the checker reads (D849), but nothing in the corpus needed
+  them, and each one owes its own proof.
+- **`Bytes` has no length results.** `slice`'s length is `Array.slice`'s
+  rule over the bytes, and `flatten`'s sum waits on §RF27.4's
+  `Bytes.Transient`.
+- **`keepIf`, `mapAndKeepJust` and `partition` say nothing of their
+  length**, which is at most what they are given.
+- **A function passed for a callback loses the callback's facts about its
+  result.** The lambda's body is `f i x`, whose value is fresh unless `f`'s
+  own result is refined. `positive 3 named` is refuted although `named`
+  answers `i + 1`, because `named` does not say so.

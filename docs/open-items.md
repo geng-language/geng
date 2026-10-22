@@ -8790,6 +8790,14 @@ every milestone piece starts (a survey that is meant to find things):
       `corpus/refine/core`; no build checks `core` (D845). Three checker
       defects fixed (D848–D850), and four sums in the merge sort that wrapped
       past 2^30 elements (D851). Next: the API, §RF28.*
+      *Step 7's second piece, the API, built 2026-10-21 (`m4-refine.md`
+      §RF28, D853): `Array.getAt` and `Bytes.getAt` with the index refined
+      and no test, nine `Array` functions' result lengths and the indexed
+      callbacks' index; a predicate that gives the caller a fact owes it
+      nothing, in the build's cut and in D829's refusal, and a function
+      passed for a refined callback is checked as the lambda that calls it.
+      320 goals in `core`, all proved. **Step 7 is done.** Next: step 8,
+      semver.*
 - [ ] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
       `Bytes.flatten` sums its pieces' lengths with `+`, which wraps past
       2^31 − 1 bytes in all, and `toHexString` sizes its output as
