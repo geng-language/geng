@@ -1,0 +1,448 @@
+module Geng.Refine.Error exposing
+    ( Block(..)
+    , Error
+    , excerpt
+    , fromGoal
+    )
+
+{-| A refused goal as an error (geng-lang `m4-refine.md` §RF26, D811): the
+requirement as written, the call or the arithmetic with a caret under it, the
+requirement as it reads there, what the checker knew there with where each
+fact came from, the values that break it, and a rewrite when D813's list has
+one the checker proved.
+
+An error is blocks of prose and of code, which the CLI lays out as the
+compiler's own reports are laid out, prose wrapped and code as it is. The
+source is the module's text as the build read it; an error without it names
+the line and column instead of showing them.
+
+@docs Error, Block, fromGoal, excerpt
+
+-}
+
+import Geng.Core as Core
+import Geng.Refine.Check exposing (About(..), Goal, Outcome(..))
+import Geng.Refine.Formula as F
+import UInt32
+
+
+{-| A title, as the compiler's reports have one, the package and module the
+goal is in, and the blocks of its message.
+-}
+type alias Error =
+    { title : String
+    , package : String
+    , module_ : String
+    , blocks : Array Block
+    }
+
+
+{-| `Prose` is wrapped to the width; `Code` is lines kept as they are. -}
+type Block
+    = Prose String
+    | Code (Array String)
+
+
+{-| The error for a goal that refuses the program, given its module's source
+when there is one.
+-}
+fromGoal : Maybe String -> Goal -> Error
+fromGoal source goal =
+    { title = title goal
+    , package = goal.package
+    , module_ = goal.module_
+    , blocks = blocks source goal
+    }
+
+
+title : Goal -> String
+title goal =
+    when goal.outcome is
+        Refuted _ ->
+            when goal.about is
+                Obligation _ ->
+                    "ARITHMETIC MAY WRAP"
+
+                _ ->
+                    "CANNOT SHOW A REFINEMENT"
+
+        Undecided ->
+            "CANNOT DECIDE A REFINEMENT"
+
+        _ ->
+            "REFINEMENT NOT CHECKED"
+
+
+blocks : Maybe String -> Goal -> Array Block
+blocks source goal =
+    let
+        shown =
+            whereItIs source goal
+    in
+    when goal.outcome is
+        NotChecked reason ->
+            Array.flatten
+                [ [ Prose ("I cannot check " ++ uncheckedPhrase goal.about ++ " here:") ]
+                , shown
+                , [ Prose ("The reason: " ++ reason ++ ".") ]
+                ]
+
+        Refuted values ->
+            if goal.here == "False" then
+                Array.flatten
+                    [ opening goal False
+                    , shown
+                    , [ Prose ("With " ++ boundTo goal.about ++ ", it can never hold.") ]
+                    ]
+
+            else
+                Array.flatten
+                    [ opening goal False
+                    , shown
+                    , reading goal
+                    , known goal
+                    , [ Prose (breaking goal values) ]
+                    , rewritten goal
+                    ]
+
+        Undecided ->
+            Array.flatten
+                [ opening goal True
+                , shown
+                , reading goal
+                , known goal
+                , [ Prose
+                        ("The facts here need more cases than I try for one goal ("
+                            ++ String.fromInt F.branchBudget
+                            ++ "). A test of the values it is about just before it, or a function of its own with the fact as a refinement, makes it one I can decide."
+                        )
+                  ]
+                , rewritten goal
+                ]
+
+        _ ->
+            []
+
+
+{-| What is required, as its author wrote it, and how it is not shown. -}
+opening : Goal -> Bool -> Array Block
+opening goal undecided =
+    let
+        stated intro =
+            [ Prose intro
+            , Code [ "    " ++ goal.requirement ]
+            , Prose
+                (if undecided then
+                    "and I could not decide whether it holds here:"
+
+                 else
+                    "and I cannot show it here:"
+                )
+            ]
+    in
+    when goal.about is
+        Argument { callee, name } ->
+            stated ("`" ++ callee ++ "` requires this of its argument `" ++ name ++ "`:")
+
+        Result name ->
+            stated ("`" ++ name ++ "` promises this of its result:")
+
+        CallbackResult callee ->
+            stated ("`" ++ callee ++ "` requires this of the result of the function it is given:")
+
+        Invariant name ->
+            stated ("The loop `" ++ name ++ "` keeps this at every call, as its invariant was inferred:")
+
+        Obligation { text } ->
+            [ Prose
+                (if undecided then
+                    "I could not decide whether `" ++ text ++ "` stays inside `Int` here:"
+
+                 else
+                    "I cannot show that `" ++ text ++ "` stays inside `Int` here:"
+                )
+            ]
+
+        _ ->
+            stated "This is required:"
+
+
+{-| The requirement with the call's values for its names, when that reads
+differently from what was written.
+-}
+reading : Goal -> Array Block
+reading goal =
+    if goal.here == "" || goal.here == goal.requirement then
+        []
+
+    else
+        [ Prose ("Here, with " ++ boundTo goal.about ++ ", that is:")
+        , Code [ "    " ++ goal.here ]
+        ]
+
+
+{-| What the requirement's names are bound to where it is decided. -}
+boundTo : About -> String
+boundTo about =
+    when about is
+        Result _ ->
+            "this value for its result"
+
+        CallbackResult _ ->
+            "this value for its result"
+
+        _ ->
+            "this call's values for its names"
+
+
+{-| The facts in the goal's cone, each with where it came from, the origins
+lined up. A fact too long for the line is broken before each `&&` or `||`
+at its top, with its origin on a line of its own.
+-}
+known : Goal -> Array Block
+known goal =
+    if Array.isEmpty goal.facts then
+        [ Prose "I know nothing here that bears on it." ]
+
+    else
+        let
+            fits f =
+                4 + String.count f.text + 4 + String.count f.origin <= width
+
+            column =
+                Array.foldl
+                    (\f acc ->
+                        if fits f then
+                            max acc (String.count f.text)
+
+                        else
+                            acc
+                    )
+                    0
+                    goal.facts
+
+            lines f =
+                if fits f && 4 + column + 4 + String.count f.origin <= width then
+                    [ "    " ++ f.text ++ String.repeat (column - String.count f.text + 4) " " ++ f.origin ]
+
+                else if fits f then
+                    [ "    " ++ f.text ++ "    " ++ f.origin ]
+
+                else
+                    broken f.text ++ [ "        " ++ f.origin ]
+        in
+        [ Prose "What I know here:"
+        , Code (Array.mapAndFlatten lines goal.facts)
+        ]
+
+
+{-| The width the compiler's reports are laid out to. -}
+width : Int
+width =
+    80
+
+
+{-| A long fact over several lines, each after the first starting with the
+`&&` or `||` it was broken before.
+-}
+broken : String -> Array String
+broken text =
+    let
+        parts =
+            splitTop text
+    in
+    Array.foldl
+        (\part acc ->
+            when Array.popLast acc is
+                Just { last, initial } ->
+                    if String.count last + String.count part <= width then
+                        Array.pushLast (last ++ part) initial
+
+                    else
+                        Array.pushLast ("        " ++ String.trimLeft part) acc
+
+                Nothing ->
+                    [ "    " ++ part ]
+        )
+        []
+        parts
+
+
+{-| `text` cut before each ` && ` and ` || ` outside parentheses, each cut
+keeping its operator at the front of the part after it.
+-}
+splitTop : String -> Array String
+splitTop text =
+    let
+        step char acc =
+            let
+                depth =
+                    if char == '(' then
+                        acc.depth + 1
+
+                    else if char == ')' then
+                        acc.depth - 1
+
+                    else
+                        acc.depth
+
+                current =
+                    acc.current ++ String.fromChar char
+
+                cut =
+                    acc.depth == 0 && (String.endsWith " &&" current || String.endsWith " ||" current) && char /= ' '
+            in
+            if cut then
+                { depth = depth, parts = Array.pushLast (String.dropLast 3 current) acc.parts, current = String.takeLast 3 current }
+
+            else
+                { acc | depth = depth, current = current }
+
+        done =
+            String.foldl step { depth = 0, parts = [], current = "" } text
+    in
+    Array.pushLast done.current done.parts
+
+
+{-| The counterexample, and for arithmetic the value it reaches. -}
+breaking : Goal -> Array { name : String, value : String } -> String
+breaking goal values =
+    let
+        given =
+            if Array.isEmpty values then
+                "For values the facts allow"
+
+            else
+                "With " ++ listed (Array.map (\v -> "`" ++ v.name ++ " = " ++ v.value ++ "`") values)
+    in
+    when { about = goal.about, exact = goal.exact } is
+        { about = Obligation { text }, exact = Just value } ->
+            given ++ ", `" ++ text ++ "` is " ++ value ++ ", " ++ outside value ++ "."
+
+        _ ->
+            given ++ ", it is False."
+
+
+outside : String -> String
+outside value =
+    if String.startsWith "-" value then
+        "below the smallest `Int`, -2147483648"
+
+    else
+        "past the largest `Int`, 2147483647"
+
+
+rewritten : Goal -> Array Block
+rewritten goal =
+    when goal.rewrite is
+        Just text ->
+            [ Prose text ]
+
+        Nothing ->
+            []
+
+
+listed : Array String -> String
+listed items =
+    when Array.popLast items is
+        Nothing ->
+            ""
+
+        Just { last, initial } ->
+            if Array.isEmpty initial then
+                last
+
+            else
+                String.join ", " initial ++ " and " ++ last
+
+
+uncheckedPhrase : About -> String
+uncheckedPhrase about =
+    when about is
+        Argument { callee, name } ->
+            "`" ++ callee ++ "`'s refinement on `" ++ name ++ "`"
+
+        Result name ->
+            "`" ++ name ++ "`'s result refinement"
+
+        CallbackResult callee ->
+            "the result refinement of `" ++ callee ++ "`'s callback"
+
+        Callback callee ->
+            "the refined callback `" ++ callee ++ "` takes"
+
+        Refinements callee ->
+            "`" ++ callee ++ "`'s refinements"
+
+        OwnRefinements name ->
+            "the refinements of `" ++ name ++ "`"
+
+        Invariant name ->
+            "the invariant of the loop `" ++ name ++ "`"
+
+        Obligation { text } ->
+            "that `" ++ text ++ "` stays inside `Int`"
+
+
+{-| The excerpt, or where it is when the source is not at hand. -}
+whereItIs : Maybe String -> Goal -> Array Block
+whereItIs source goal =
+    when source is
+        Just text ->
+            [ Code (excerpt text goal.span) ]
+
+        Nothing ->
+            [ Prose
+                ("At line "
+                    ++ String.fromInt (UInt32.toInt goal.span.startRow)
+                    ++ ", column "
+                    ++ String.fromInt (UInt32.toInt goal.span.startCol)
+                    ++ " of "
+                    ++ goal.module_
+                    ++ "."
+                )
+            ]
+
+
+{-| The lines of `source` a span covers, as the compiler's own errors show
+them: each line after its number and a bar, and a caret under the span when
+it is on one line; on more, a `>` after the bar of each.
+-}
+excerpt : String -> Core.Span -> Array String
+excerpt source span =
+    let
+        first =
+            UInt32.toInt span.startRow
+
+        last =
+            UInt32.toInt span.endRow
+
+        lines =
+            String.lines source
+
+        gutter =
+            String.count (String.fromInt last)
+
+        numbered n =
+            String.repeat (gutter - String.count (String.fromInt n)) " " ++ String.fromInt n ++ "|"
+
+        lineAt n =
+            Array.get (n - 1) lines |> Maybe.withDefault ""
+
+        rows =
+            Array.range first last
+    in
+    if first == last then
+        let
+            startCol =
+                UInt32.toInt span.startCol
+
+            endCol =
+                UInt32.toInt span.endCol
+        in
+        [ numbered first ++ " " ++ lineAt first
+        , String.repeat (startCol + gutter + 1) " " ++ String.repeat (max 1 (endCol - startCol)) "^"
+        ]
+
+    else
+        Array.map (\n -> numbered n ++ ">" ++ lineAt n) rows

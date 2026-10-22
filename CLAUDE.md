@@ -101,7 +101,8 @@ from the schema, `./harness/cache.py` builds every case twice and demands
 the same bytes, `./harness/proto.py` holds `geng protobuf`'s reader and
 generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
 `geng.lock` to `corpus/resolve/` against a local git daemon, `./harness/refine.py`
-holds the refinement checker's report of every goal to `corpus/refine/`,
+holds the refinement checker's report of every goal, and the errors it
+refuses with, to `corpus/refine/`,
 `./harness/oracle.py` puts every question the checker asks its solver to Z3 and
 demands the same answer (`m4-refine.md` §RF25, D803), and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among

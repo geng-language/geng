@@ -4,6 +4,7 @@
     ./harness/refine.py                  # every case
     ./harness/refine.py -f callbacks -v  # the cases whose name contains "callbacks", with diffs
     ./harness/refine.py --show results   # print a case's report as it is now
+    ./harness/refine.py --show-errors results  # and its errors
 
 Each `corpus/refine/<case>/` is an application's `src/`, `Main` its root, and an
 authored `expected.txt` (D68): one line a goal, the module, the definition, where,
@@ -14,6 +15,12 @@ which has the CLI write every goal's line, proved or not; and
 `GENG_UNCHECKED_REFINEMENTS`, which lets a case written to be refused build
 anyway, so that its report is there to compare (D825). The report must equal
 `expected.txt` byte for byte.
+
+A third, `GENG_REFINE_ERRORS`, has the CLI write the errors the goals that
+are not proved would refuse the program with, without colour (§RF26, D811),
+and those must equal the case's `errors.txt`. The case's `src/` is copied into
+the work directory, so an error's header names `src/Main.geng` as an
+application's would.
 
 Builds go to `.harness-work/refine/<case>/`, with a `GENG_HOME` of the gate's
 own so a user's cache is not touched, shared by the cases so `core` is built once.
@@ -54,16 +61,17 @@ def env(work: Path) -> dict[str, str]:
     e["NO_COLOR"] = "1"
     e["GENG_UNCHECKED_REFINEMENTS"] = "1"
     e["GENG_REFINE_REPORT"] = str(work / "report.txt")
+    e["GENG_REFINE_ERRORS"] = str(work / "errors.txt")
     return e
 
 
 def report(case: Path) -> tuple[str | None, str]:
-    """The case's report, or None and why it could not be had."""
+    """The case's report and its errors, or None and why they could not be had."""
     work = WORK / case.name
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    src = os.path.relpath(case / "src", work)
-    (work / "geng.toml").write_text(MANIFEST.format(src=src))
+    shutil.copytree(case / "src", work / "src")
+    (work / "geng.toml").write_text(MANIFEST.format(src="src"))
     proc = subprocess.run(
         ["node", str(FORK / "app"), "make", "Main", "--output=out.js"],
         cwd=work,
@@ -74,9 +82,12 @@ def report(case: Path) -> tuple[str | None, str]:
     if proc.returncode != 0:
         return None, (proc.stdout + proc.stderr).decode("utf-8", "replace")
     out = work / "report.txt"
+    errors = work / "errors.txt"
     if not out.exists():
         return None, "the build wrote no report"
-    return out.read_text(), ""
+    if not errors.exists():
+        return None, "the build wrote no errors file"
+    return out.read_text(), errors.read_text()
 
 
 def main() -> int:
@@ -84,45 +95,53 @@ def main() -> int:
     parser.add_argument("-f", "--filter", action="append", default=[], help="only cases whose name contains this")
     parser.add_argument("-v", "--verbose", action="store_true", help="print each failing case's diff")
     parser.add_argument("--show", metavar="CASE", help="print CASE's report as the checker writes it now")
+    parser.add_argument("--show-errors", metavar="CASE", help="print CASE's errors as the CLI writes them now")
     args = parser.parse_args()
 
-    if args.show:
-        text, why = report(CORPUS / args.show)
-        sys.stdout.write(text if text is not None else why)
-        return 0 if text is not None else 1
+    if args.show or args.show_errors:
+        text, errors = report(CORPUS / (args.show or args.show_errors))
+        if text is None:
+            sys.stdout.write(errors)
+            return 1
+        sys.stdout.write(text if args.show else errors)
+        return 0
 
     cases = sorted(p for p in CORPUS.iterdir() if (p / "src").is_dir())
     if args.filter:
         cases = [c for c in cases if any(f in c.name for f in args.filter)]
     failed = []
     for case in cases:
-        expected_path = case / "expected.txt"
-        text, why = report(case)
+        text, errors = report(case)
         if text is None:
             print(f"[ FAIL ] {case.name}: does not build")
             if args.verbose:
-                print(why)
+                print(errors)
             failed.append(case.name)
             continue
-        if not expected_path.exists():
-            print(f"[ FAIL ] {case.name}: no expected.txt")
-            failed.append(case.name)
-            continue
-        expected = expected_path.read_text()
-        if text == expected:
-            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals")
-        else:
-            print(f"[ FAIL ] {case.name}: the report differs")
-            if args.verbose:
-                sys.stdout.writelines(
-                    difflib.unified_diff(
-                        expected.splitlines(keepends=True),
-                        text.splitlines(keepends=True),
-                        fromfile=f"{case.name}/expected.txt",
-                        tofile="report",
+        differs = []
+        for name, got in (("expected.txt", text), ("errors.txt", errors)):
+            path = case / name
+            if not path.exists():
+                differs.append(f"no {name}")
+                continue
+            want = path.read_text()
+            if got != want:
+                differs.append(f"{name} differs")
+                if args.verbose:
+                    sys.stdout.writelines(
+                        difflib.unified_diff(
+                            want.splitlines(keepends=True),
+                            got.splitlines(keepends=True),
+                            fromfile=f"{case.name}/{name}",
+                            tofile="now",
+                        )
                     )
-                )
+        if differs:
+            print(f"[ FAIL ] {case.name}: " + ", ".join(differs))
             failed.append(case.name)
+        else:
+            refused = errors.count("\n-- ") + (1 if errors.startswith("-- ") else 0)
+            print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors")
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

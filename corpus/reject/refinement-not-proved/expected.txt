@@ -1,21 +1,87 @@
--- REFINEMENTS NOT PROVED------------------------------------------------------
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
 
-I could not prove these 5 refinements, so I stop here:
+`getAt` requires this of its argument `i`:
 
-    Main.levels 51:9 getAt's i "0 <= i && i < Array.length a": refuted, with
-    Array.length a = 0, level = -1
-    Main.levels 51:34 the difference level - 1 stays within Int: refuted, with
-    Array.length a = 0, level = -2147483648
-    Main.mapped 64:22 getAt's i "0 <= i && i < Array.length a": refuted, with
-    Array.length a = 0, i = -1
-    Main.tooWeak 33:9 getAt's i "0 <= i && i < Array.length a": refuted, with
-    Array.length a = 0, i = -1
-    Main.wraps 41:19 the sum at + 4 stays within Int: refuted, with at =
-    2147483644
+    0 <= i && i < Array.length a
 
-Each line is the module and definition, the line and column, what is required as
-written, and why it is not proved. A refuted one gives values that meet every
-fact there and break the requirement.
+and I cannot show it here:
+
+51|         getAt level a + levels a (level - 1)
+            ^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= level && level < Array.length a
+
+What I know here:
+
+    level < Array.length a    inferred for the loop `levels`
+
+With `Array.length a = 0` and `level = -1`, it is False.
 
 
-Success!
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `level - 1` stays inside `Int` here:
+
+51|         getAt level a + levels a (level - 1)
+                                     ^^^^^^^^^^^
+
+What I know here:
+
+    level < Array.length a    inferred for the loop `levels`
+
+With `Array.length a = 0` and `level = -2147483648`, `level - 1` is -2147483649,
+below the smallest `Int`, -2147483648.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+64|     Array.map (\i -> getAt i a) a
+                         ^^^^^^^^^
+
+I know nothing here that bears on it.
+
+With `Array.length a = 0` and `i = -1`, it is False.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+33|         getAt i a
+            ^^^^^^^^^
+
+What I know here:
+
+    i < Array.length a    from the test on line 32
+
+With `Array.length a = 0` and `i = -1`, it is False.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `at + 4` stays inside `Int` here:
+
+41|     if 0 <= at && at + 4 <= Array.length a then
+                      ^^^^^^
+
+What I know here:
+
+    0 <= at    from the test on line 41
+
+With `at = 2147483644`, `at + 4` is 2147483648, past the largest `Int`,
+2147483647.
+
+`at <= Array.length a - 4` tests the same thing and cannot wrap.
+

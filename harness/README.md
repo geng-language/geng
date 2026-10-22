@@ -293,20 +293,25 @@ modules, `v7.proto`'s among them, must compile together on `geng-hs`.
 
 ## The refinement checker: `refine.py`
 
-`./harness/refine.py` holds the refinement checker's conditions to
-`corpus/refine/` (`docs/m4-refine.md` §RF19, §RF21, §RF24). Each case is an
-application's `src/`, built on node by `geng make`, which checks refinements
-on every build (D833), with `GENG_REFINE_REPORT` set, so the CLI writes one
-line a goal, proved or not, and with `GENG_UNCHECKED_REFINEMENTS`, so that a
-case written to be refused still builds and has its report (D825). The report
-must equal the case's authored `expected.txt`. `-f` picks cases, `-v` prints diffs, and
-`--show CASE` prints a case's report as it is now, which is how an
-`expected.txt` is checked by hand before it is written.
+`./harness/refine.py` holds the refinement checker's conditions, and the
+errors it refuses a program with, to `corpus/refine/` (`docs/m4-refine.md`
+§RF19, §RF21, §RF24, §RF26). Each case is an application's `src/`, copied
+into the work directory and built on node by `geng make`, which checks
+refinements on every build (D833). `GENG_REFINE_REPORT` has the CLI write one
+line a goal, proved or not; `GENG_REFINE_ERRORS` has it write the errors of
+the goals that are not, as a refusal prints them without colour (D811); and
+`GENG_UNCHECKED_REFINEMENTS` lets a case written to be refused still build
+and write both (D825). The report must equal the case's authored
+`expected.txt`, and the errors its `errors.txt`. `-f` picks cases, `-v`
+prints diffs, and `--show CASE` and `--show-errors CASE` print a case's report
+and errors as they are now, which is how each file is checked by hand before
+it is written.
 
 ```
 ./harness/refine.py
 ./harness/refine.py -f callbacks -v
 ./harness/refine.py --show results
+./harness/refine.py --show-errors results
 ```
 
 ## The checker's solver against Z3: `oracle.py`

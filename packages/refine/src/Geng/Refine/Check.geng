@@ -1,7 +1,9 @@
 module Geng.Refine.Check exposing
-    ( Goal
+    ( About(..)
+    , Goal
     , Outcome(..)
     , Query
+    , aboutText
     , check
     , checkWith
     , refused
@@ -55,7 +57,7 @@ and every recursive call keeps. The walk proper knows the invariant in the
 loop's body and raises it at every call, its line written only when it is not
 proved. A loop used as a value has nothing inferred.
 
-@docs check, refused, Goal, Outcome, render
+@docs check, refused, Goal, About, aboutText, Outcome, render
 @docs checkWith, Query, renderQueries
 
 -}
@@ -71,17 +73,91 @@ import UInt32
 -- RESULTS
 
 
-{-| One condition the walk raised: in which module and definition, where
-(the call, or the tail), what was required as its author wrote it, and how
-it came out.
+{-| One condition the walk raised: in which package, module and definition,
+where (the call, or the tail), what it is about, what was required as its
+author wrote it, and how it came out; and what an error needs (D811, §RF26):
+the requirement as it reads here, its names the call's values; the facts the
+solver was given, each with where it came from; for arithmetic refuted, its
+exact value under the counterexample; and a rewrite from D813's list, when
+one applies and is proved.
 -}
 type alias Goal =
     { module_ : String
+    , package : String
     , definition : String
     , span : Core.Span
-    , what : String
+    , about : About
     , requirement : String
+    , here : String
+    , facts : Array { text : String, origin : String }
+    , exact : Maybe String
+    , rewrite : Maybe String
     , outcome : Outcome
+    }
+
+
+{-| What a goal is about: a callee's argument refinement at a call (a refined
+callback's, at a call of it, among them); a definition's result refinement
+at a tail; the result refinement of a callback, at a lambda's tail; a
+refined callback or a callee's refinements as a whole, which are not checked
+where they are; a definition whose own refinements cannot be bound; a loop's
+invariant, where it is inferred and at each call; and arithmetic's
+obligation (D799), by its kind (`the sum`) and as written.
+-}
+type About
+    = Argument { callee : String, name : String }
+    | Result String
+    | CallbackResult String
+    | Callback String
+    | Refinements String
+    | OwnRefinements String
+    | Invariant String
+    | Obligation { kind : String, text : String }
+
+
+{-| The report's words for what a goal is about. -}
+aboutText : About -> String
+aboutText about =
+    when about is
+        Argument { callee, name } ->
+            callee ++ "'s " ++ name
+
+        Result name ->
+            "the result of " ++ name
+
+        CallbackResult callee ->
+            callee ++ "'s callback's result"
+
+        Callback callee ->
+            callee ++ "'s callback"
+
+        Refinements callee ->
+            callee ++ "'s refinements"
+
+        OwnRefinements name ->
+            "the refinements of " ++ name
+
+        Invariant name ->
+            name ++ "'s invariant"
+
+        Obligation { kind, text } ->
+            kind ++ " " ++ text ++ " stays within Int"
+
+
+{-| A goal raised where it is, with nothing yet of what an error shows. -}
+newGoal : String -> Core.Span -> About -> String -> Outcome -> Goal
+newGoal definitionName span about requirement outcome =
+    { module_ = ""
+    , package = ""
+    , definition = definitionName
+    , span = span
+    , about = about
+    , requirement = requirement
+    , here = ""
+    , facts = []
+    , exact = Nothing
+    , rewrite = Nothing
+    , outcome = outcome
     }
 
 
@@ -102,7 +178,8 @@ type Outcome
 (geng-lang `m4-refine.md` §RF25, D803): whether `goal` follows from
 `hypotheses`, and the solver's verdict. `kind` is what asked it: a `goal` or
 an `obligation` (each atom's range among its hypotheses), an `invariant`
-candidate tried at a loop's call, or the `pruning` of an invariant's line.
+candidate tried at a loop's call, the `pruning` of an invariant's line, or a
+`rewrite` D813 offers only when it is proved (§RF26).
 -}
 type alias Query =
     { module_ : String
@@ -364,7 +441,7 @@ checkModule recording globals constants m =
                 m.defs
 
         named state =
-            { goals = Array.map (\g -> { g | module_ = m.name.module_ }) state.goals
+            { goals = Array.map (\g -> { g | module_ = m.name.module_, package = m.name.package }) state.goals
             , queries = Array.map (\q -> { q | module_ = m.name.module_ }) state.queries
             }
 
@@ -458,6 +535,7 @@ type alias Context =
     }
 
 
+{-| A fact, with where it came from as an error says it (§RF26). -}
 type alias Fact =
     { formula : Formula
     , origin : String
@@ -519,7 +597,19 @@ type alias Sum =
     , known : Int
     , definition : String
     , span : Core.Span
+    , parts : Maybe { left : Lin, right : Lin }
+    , use : Maybe SumUse
     }
+
+
+{-| Where a sum's value goes, when it goes straight into one of D813's two
+shapes (§RF26): compared with another value, the sum on the left or not, or
+halved by `// 2`. Only a sum that is itself the operand is noted, so its value
+goes nowhere else and a rewrite there is the whole of its use.
+-}
+type SumUse
+    = Compared { symbol : String, other : Lin, sumOnLeft : Bool }
+    | Halved
 
 
 {-| Where a top-level definition starts: its name is filled in by
@@ -552,7 +642,7 @@ emptyState recording =
 
 {-| What the result of a definition owes at each tail of its body. -}
 type alias Tail =
-    { what : String
+    { about : About
     , named : Core.Named
     , names : Dict String Value
     }
@@ -742,7 +832,7 @@ refined ctx env written loopInfo bind state =
                         { path = [ StepArg _ ], predicate = Just p } ->
                             when predicate names p is
                                 Just f ->
-                                    Array.pushLast { formula = f, origin = "the refinement on " ++ n.binder.name } acc
+                                    Array.pushLast { formula = f, origin = "from the refinement on `" ++ n.binder.name ++ "`" } acc
 
                                 Nothing ->
                                     acc
@@ -757,13 +847,13 @@ refined ctx env written loopInfo bind state =
                             ++ (inferred
                                     |> Maybe.map .invariant
                                     |> Maybe.withDefault []
-                                    |> Array.map (\c -> { formula = c.formula, origin = "the invariant of " ++ bind.binder.name })
+                                    |> Array.map (\c -> { formula = c.formula, origin = "inferred for the loop `" ++ bind.binder.name ++ "`" })
                                )
                    )
 
         tail =
             Array.findFirst (\named -> isResult named.path && hasPredicate named) sig.named
-                |> Maybe.map (\found -> { what = "the result of " ++ env.definition, named = found.value, names = names })
+                |> Maybe.map (\found -> { about = Result env.definition, named = found.value, names = names })
 
         inner =
             { env
@@ -780,7 +870,7 @@ refined ctx env written loopInfo bind state =
             }
     in
     if tooFew then
-        notChecked env sig.binder.span ("the refinements of " ++ env.definition) "" "its definition does not name every argument a refinement is on" reported
+        notChecked env sig.binder.span (OwnRefinements env.definition) "" "its definition does not name every argument a refinement is on" reported
 
     else
         (eval ctx inner tail lambda.body reported).state
@@ -803,7 +893,7 @@ reportLoop env binder l state =
                 else
                     String.join " && " (Array.map .text l.invariant)
         in
-        { state | goals = Array.pushLast { module_ = "", definition = env.definition, span = binder.span, what = binder.name ++ "'s invariant", requirement = text, outcome = Inferred l.reason } state.goals }
+        { state | goals = Array.pushLast (newGoal env.definition binder.span (Invariant binder.name) text (Inferred l.reason)) state.goals }
 
 
 {-| The binders of a definition's lambda and its body, through the type and
@@ -1143,7 +1233,7 @@ globalValue ctx env e q state =
                         withLength =
                             when { constant = constant, value = made.value } is
                                 { constant = Just (ConstArray n), value = VContainer key } ->
-                                    know (F.eq (Lin.variable (measureKey "Array.length" key)) (Lin.fromInt n)) ("the length of " ++ q.name) st
+                                    know (F.eq (Lin.variable (measureKey "Array.length" key)) (Lin.fromInt n)) ("from the definition of `" ++ q.name ++ "`") st
 
                                 _ ->
                                     st
@@ -1166,7 +1256,7 @@ escape key state =
 usedAsValue : Env -> Core.Span -> Callable -> State -> State
 usedAsValue env span callable state =
     if Array.any (\named -> hasPredicate named) callable.named then
-        notChecked env span (callable.name ++ "'s refinements") "" (callable.name ++ " is used as a value, so its calls are not seen (D829)") state
+        notChecked env span (Refinements callable.name) "" (callable.name ++ " is used as a value, so its calls are not seen (D829)") state
 
     else
         state
@@ -1218,7 +1308,7 @@ call ctx env e fn args state =
                 walked =
                     evalAll ctx env args state
             in
-            applyOperation env e op walked.values walked.state
+            applyOperation env e op args walked.values walked.state
 
         Nothing ->
             when callableOf ctx env head.fn is
@@ -1320,7 +1410,7 @@ callRefined ctx env e callable args state =
 
                                 afterCallback =
                                     if refinedCallback i then
-                                        notChecked env arg.span (callable.name ++ "'s callback") "" "a refined callback is checked only when a lambda is passed for it" walked.state
+                                        notChecked env arg.span (Callback callable.name) "" "a refined callback is checked only when a lambda is passed for it" walked.state
 
                                     else
                                         walked.state
@@ -1369,14 +1459,14 @@ callRefined ctx env e callable args state =
 
         goals =
             if Array.length args < needed then
-                notChecked env e.span (callable.name ++ "'s refinements") "" ("the call gives " ++ String.fromInt (Array.length args) ++ " of its " ++ String.fromInt needed ++ " arguments") withCallbacks
+                notChecked env e.span (Refinements callable.name) "" ("the call gives " ++ String.fromInt (Array.length args) ++ " of its " ++ String.fromInt needed ++ " arguments") withCallbacks
 
             else
                 Array.foldl
                     (\named acc ->
                         when { path = named.path, predicate = named.predicate } is
                             { path = [ StepArg _ ], predicate = Just p } ->
-                                require env e.span (callable.name ++ "'s " ++ named.binder.name) named.source names p acc
+                                require env e.span (Argument { callee = callable.name, name = named.binder.name }) named.source names p acc
 
                             _ ->
                                 acc
@@ -1407,10 +1497,10 @@ callRefined ctx env e callable args state =
                             (\c acc ->
                                 when substitute l.params plain.values c.formula is
                                     Just f ->
-                                        decideQuietly env e.span (callable.name ++ "'s invariant") c.text f acc
+                                        decideQuietly env e.span (Invariant callable.name) c.text f acc
 
                                     Nothing ->
-                                        notChecked env e.span (callable.name ++ "'s invariant") c.text "an argument is not one the invariant can be about" acc
+                                        notChecked env e.span (Invariant callable.name) c.text "an argument is not one the invariant can be about" acc
                             )
                             goals
                             l.invariant
@@ -1433,7 +1523,7 @@ knowResult name named names value state =
                 Just p ->
                     when predicate (Dict.set result.binder.name value names) p is
                         Just f ->
-                            know f ("the result refinement of " ++ name) state
+                            know f ("from the result refinement of `" ++ name ++ "`") state
 
                         Nothing ->
                             state
@@ -1480,7 +1570,7 @@ callbackLambda ctx env callee names callbacks lambda state =
                                 { path = [ StepArg _ ], predicate = Just p } ->
                                     when predicate cbNames p is
                                         Just f ->
-                                            Array.pushLast { formula = f, origin = "the refinement on " ++ callee ++ "'s callback's " ++ named.binder.name } acc
+                                            Array.pushLast { formula = f, origin = "from the refinement on `" ++ callee ++ "`'s callback's `" ++ named.binder.name ++ "`" } acc
 
                                         Nothing ->
                                             acc
@@ -1493,7 +1583,7 @@ callbackLambda ctx env callee names callbacks lambda state =
 
                 tail =
                     Array.findFirst (\named -> isResult named.path && hasPredicate named) callbacks
-                        |> Maybe.map (\found -> { what = callee ++ "'s callback's result", named = found.value, names = cbNames })
+                        |> Maybe.map (\found -> { about = CallbackResult callee, named = found.value, names = cbNames })
 
                 inner =
                     bound.env
@@ -1664,32 +1754,39 @@ operation head args =
             Nothing
 
 
-applyOperation : Env -> Expr -> Operation -> Array Value -> State -> Walked
-applyOperation env e op values state =
+applyOperation : Env -> Expr -> Operation -> Array Expr -> Array Value -> State -> Walked
+applyOperation env e op args values state =
     let
         fresh =
             freshFor ("the value at " ++ spanText e.span) e.type_ state
     in
     when { op = op, values = values } is
         { op = OCompare { symbol, f }, values = [ VInt a, VInt b ] } ->
+            let
+                noted =
+                    state
+                        |> noteUse args 0 a (Compared { symbol = symbol, other = b, sumOnLeft = True })
+                        |> noteUse args 1 b (Compared { symbol = symbol, other = a, sumOnLeft = False })
+            in
             { value = VBool (f a b)
             , state =
-                if state.probing && Basics.not (Dict.isEmpty env.inLoops) then
+                if noted.probing && Basics.not (Dict.isEmpty env.inLoops) then
                     { state
                         | compared =
                             Array.pushLast
                                 { candidate = { formula = f a b, text = operand state a ++ " " ++ symbol ++ " " ++ operand state b }
                                 , inLoops = env.inLoops
                                 }
-                                state.compared
+                                noted.compared
                     }
 
                 else
-                    state
+                    noted
             }
 
         { op = OAdd, values = [ VInt a, VInt b ] } ->
             arithmetic env e "the sum" (operand state a ++ " + " ++ operand state b) (Just (Lin.add a b)) state
+                |> noteParts a b
 
         { op = OSub, values = [ VInt a, VInt b ] } ->
             arithmetic env e "the difference" (operand state a ++ " - " ++ operand state b) (Just (Lin.sub a b)) state
@@ -1716,7 +1813,14 @@ applyOperation env e op values state =
 
         { op = ODivide, values = [ VInt a, VInt b ] } ->
             if Lin.isConstant b && Basics.not (BigInt.isNegative b.const) && Basics.not (BigInt.isZero b.const) then
-                divide a b.const state
+                divide a
+                    b.const
+                    (if BigInt.compare b.const (BigInt.fromInt 2) == EQ then
+                        noteUse args 0 a Halved state
+
+                     else
+                        state
+                    )
 
             else
                 fresh
@@ -1733,6 +1837,71 @@ applyOperation env e op values state =
 
         _ ->
             fresh
+
+
+{-| The sum an operand is, when the operand is that sum's own expression: its
+value then goes only here.
+-}
+sumOperand : Array Expr -> Int -> Lin -> State -> Maybe { key : String, sum : Sum }
+sumOperand args i l state =
+    when { arg = Array.get i args, vars = Lin.variables l } is
+        { arg = Just arg, vars = [ key ] } ->
+            if isAtom l && isSum key then
+                Dict.get key state.sums
+                    |> Maybe.andThen
+                        (\sum ->
+                            if sum.span == arg.span then
+                                Just { key = key, sum = sum }
+
+                            else
+                                Nothing
+                        )
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| A sum's first use, when it goes straight into one of D813's shapes. -}
+noteUse : Array Expr -> Int -> Lin -> SumUse -> State -> State
+noteUse args i l use state =
+    when sumOperand args i l state is
+        Just found ->
+            if isNothing found.sum.use then
+                { state | sums = Dict.set found.key { found.sum | use = Just use } state.sums }
+
+            else
+                state
+
+        Nothing ->
+            state
+
+
+{-| A new sum's two operands, which the rewrites move one of (D813). -}
+noteParts : Lin -> Lin -> Walked -> Walked
+noteParts a b walked =
+    when walked.value is
+        VInt l ->
+            when Lin.variables l is
+                [ key ] ->
+                    when Dict.get key walked.state.sums is
+                        Just sum ->
+                            let
+                                st =
+                                    walked.state
+                            in
+                            { walked | state = { st | sums = Dict.set key { sum | parts = Just { left = a, right = b } } st.sums } }
+
+                        Nothing ->
+                            walked
+
+                _ ->
+                    walked
+
+        _ ->
+            walked
 
 
 {-| The value of an addition, subtraction, product or negation: a constant
@@ -1791,6 +1960,8 @@ newSum env e kind text exact state =
             , known = Array.length state.known
             , definition = env.definition
             , span = e.span
+            , parts = Nothing
+            , use = Nothing
             }
     in
     { value = VInt (Lin.variable key)
@@ -1917,7 +2088,7 @@ divide a k state =
                 , F.all [ F.lt a zero, F.le (Lin.sub kq km1) a, F.le a kq ]
                 ]
     in
-    { value = VInt (Lin.variable made.key), state = know fact "what // says of its quotient" made.state }
+    { value = VInt (Lin.variable made.key), state = know fact "" made.state }
 
 
 -- CASES
@@ -1944,7 +2115,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                     bound.env
 
                 walked =
-                    eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = "the case at " ++ spanText e.span }) facts.here } tail alt.body bound.state
+                    eval ctx { inner | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) facts.here } tail alt.body bound.state
             in
             { prior = facts.after
             , state = walked.state
@@ -1962,7 +2133,7 @@ evalCase ctx env tail e scrutinee alts fallback state =
                 Just body ->
                     let
                         walked =
-                            eval ctx { env | facts = env.facts ++ Array.map (\f -> { formula = f, origin = "the case at " ++ spanText e.span }) walkedAlts.prior } tail body walkedAlts.state
+                            eval ctx { env | facts = env.facts ++ Array.map (\f -> { formula = f, origin = caseOrigin subject e }) walkedAlts.prior } tail body walkedAlts.state
                     in
                     { walkedAlts
                         | state = walked.state
@@ -2097,52 +2268,52 @@ owe : Env -> Core.Span -> Tail -> Value -> State -> State
 owe env span tail value state =
     when tail.named.predicate is
         Just p ->
-            require env span tail.what tail.named.source (Dict.set tail.named.binder.name value tail.names) p state
+            require env span tail.about tail.named.source (Dict.set tail.named.binder.name value tail.names) p state
 
         Nothing ->
             state
 
 
 {-| A predicate, its names bound to `names`, decided under the facts here. -}
-require : Env -> Core.Span -> String -> String -> Dict String Value -> Expr -> State -> State
-require env span what source names p state =
+require : Env -> Core.Span -> About -> String -> Dict String Value -> Expr -> State -> State
+require env span about source names p state =
     when predicate names p is
         Just goal ->
-            decide env span what source goal state
+            decide env span about source goal state
 
         Nothing ->
-            notChecked env span what source "the refinement reads a value the checker does not follow here" state
+            notChecked env span about source "the refinement reads a value the checker does not follow here" state
 
 
-notChecked : Env -> Core.Span -> String -> String -> String -> State -> State
-notChecked env span what source reason state =
+notChecked : Env -> Core.Span -> About -> String -> String -> State -> State
+notChecked env span about source reason state =
     if state.probing then
         state
 
     else
-        { state | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = NotChecked reason } state.goals }
+        { state | goals = Array.pushLast (newGoal env.definition span about source (NotChecked reason)) state.goals }
 
 
 {-| The goal's problem: the facts in its cone (D827), each atom held to `Int`'s
 range and each measure to at least 0. Each sum the problem reaches owes its
 obligation first, once (D830).
 -}
-decide : Env -> Core.Span -> String -> String -> Formula -> State -> State
-decide env span what source goal state =
-    decideHow True env span what source goal state
+decide : Env -> Core.Span -> About -> String -> Formula -> State -> State
+decide env span about source goal state =
+    decideHow True env span about source goal state
 
 
 {-| An invariant's goal at a loop's call: what inference showed, so its line
 is written only if it does not hold, but the sums it reaches owe as any
 goal's do.
 -}
-decideQuietly : Env -> Core.Span -> String -> String -> Formula -> State -> State
-decideQuietly env span what source goal state =
-    decideHow False env span what source goal state
+decideQuietly : Env -> Core.Span -> About -> String -> Formula -> State -> State
+decideQuietly env span about source goal state =
+    decideHow False env span about source goal state
 
 
-decideHow : Bool -> Env -> Core.Span -> String -> String -> Formula -> State -> State
-decideHow always env span what source goal state =
+decideHow : Bool -> Env -> Core.Span -> About -> String -> Formula -> State -> State
+decideHow always env span about source goal state =
     if state.probing then
         state
 
@@ -2164,7 +2335,11 @@ decideHow always env span what source goal state =
                 asked.state
         in
         if always || Basics.not (isProved outcome) then
-            { after | goals = Array.pushLast { module_ = "", definition = env.definition, span = span, what = what, requirement = source, outcome = outcome } after.goals }
+            let
+                raised =
+                    newGoal env.definition span about source outcome
+            in
+            { after | goals = Array.pushLast { raised | here = renderFormula after goal, facts = shownFacts after problem.facts } after.goals }
 
         else
             after
@@ -2180,16 +2355,343 @@ isProved outcome =
             False
 
 
+{-| Where a case's facts came from, as an error says it: a `Bool`'s test, or
+an `Int`'s literal patterns.
+-}
+caseOrigin : Value -> Expr -> String
+caseOrigin subject e =
+    when subject is
+        VBool _ ->
+            "from the test on line " ++ String.fromInt (UInt32.toInt e.span.startRow)
+
+        _ ->
+            "from the patterns on line " ++ String.fromInt (UInt32.toInt e.span.startRow)
+
+
+{-| The facts an error shows (D811): those in the goal's cone, each as a
+program would write it with where it came from, once each. A fact with no
+origin is the checker's own, what `//` says of its quotient, and is not shown;
+nor are the bounds every atom has.
+-}
+shownFacts : State -> Array Fact -> Array { text : String, origin : String }
+shownFacts state facts =
+    facts
+        |> Array.keepIf (\fact -> fact.origin /= "")
+        |> Array.map (\fact -> { text = renderFormula state fact.formula, origin = fact.origin })
+        |> Array.foldl
+            (\shown acc ->
+                if Dict.member shown.text acc.seen then
+                    acc
+
+                else
+                    { seen = Dict.set shown.text {} acc.seen, kept = Array.pushLast shown acc.kept }
+            )
+            { seen = Dict.empty, kept = [] }
+        |> .kept
+
+
+{-| `f` as a program would write it: each comparison with its terms on the
+side where they are positive, `i < Array.length a` and not
+`Array.length a - i - 1 >= 0`, and `not` pushed to the comparisons.
+-}
+renderFormula : State -> Formula -> String
+renderFormula state f =
+    let
+        nested g =
+            when pushNot g is
+                F.And _ ->
+                    "(" ++ renderFormula state g ++ ")"
+
+                F.Or _ ->
+                    "(" ++ renderFormula state g ++ ")"
+
+                _ ->
+                    renderFormula state g
+    in
+    when tidy (pushNot f) is
+        F.Truth True ->
+            "True"
+
+        F.Truth False ->
+            "False"
+
+        F.AtLeastZero l ->
+            let
+                sides =
+                    split l
+
+                k =
+                    l.const
+            in
+            if Array.isEmpty sides.negative && BigInt.compare k (BigInt.negate BigInt.one) /= EQ then
+                BigInt.toString (BigInt.negate k) ++ " <= " ++ side state sides.positive BigInt.zero
+
+            else if Array.isEmpty sides.positive && BigInt.compare k (BigInt.negate BigInt.one) /= EQ then
+                side state sides.negative BigInt.zero ++ " <= " ++ BigInt.toString k
+
+            else if BigInt.compare k (BigInt.negate BigInt.one) == EQ then
+                side state sides.negative BigInt.zero ++ " < " ++ side state sides.positive BigInt.zero
+
+            else if BigInt.isNegative k then
+                side state sides.negative (BigInt.negate k) ++ " <= " ++ side state sides.positive BigInt.zero
+
+            else
+                side state sides.negative BigInt.zero ++ " <= " ++ side state sides.positive k
+
+        F.Zero l ->
+            equation state " == " l
+
+        F.NonZero l ->
+            equation state " /= " l
+
+        F.And fs ->
+            String.join " && " (Array.map nested fs)
+
+        F.Or fs ->
+            String.join " || " (Array.map nested fs)
+
+        F.Not inner ->
+            "not (" ++ renderFormula state inner ++ ")"
+
+
+equation : State -> String -> Lin -> String
+equation state symbol l =
+    let
+        sides =
+            split l
+
+        k =
+            l.const
+
+        left =
+            if BigInt.isNegative k then
+                { terms = sides.positive, k = BigInt.zero, otherTerms = sides.negative, otherK = BigInt.negate k }
+
+            else
+                { terms = sides.negative, k = BigInt.zero, otherTerms = sides.positive, otherK = k }
+    in
+    if Array.isEmpty left.terms then
+        side state left.otherTerms left.otherK ++ symbol ++ side state left.terms left.k
+
+    else
+        side state left.terms left.k ++ symbol ++ side state left.otherTerms left.otherK
+
+
+{-| A formula as a reader wants it: `and`s and `or`s inside their own kind
+flattened, `True` left out of an `and` and `False` out of an `or`, either
+answered when it holds the other, a part that repeats one before it left out,
+and in an `or`, a conjunct saying an earlier part is false. The merged
+branches of a `Bool` case have all of these, and none changes what the
+formula says.
+-}
+tidy : Formula -> Formula
+tidy f =
+    let
+        flat isAnd fs =
+            Array.mapAndFlatten
+                (\g ->
+                    when { g = tidy (pushNot g), isAnd = isAnd } is
+                        { g = F.And inner, isAnd = True } ->
+                            inner
+
+                        { g = F.Or inner, isAnd = False } ->
+                            inner
+
+                        { g = other } ->
+                            [ other ]
+                )
+                fs
+
+        once fs =
+            Array.foldl
+                (\g acc ->
+                    let
+                        key =
+                            F.toString g
+                    in
+                    if Dict.member key acc.seen then
+                        acc
+
+                    else
+                        { seen = Dict.set key {} acc.seen, kept = Array.pushLast g acc.kept }
+                )
+                { seen = Dict.empty, kept = [] }
+                fs
+                |> .kept
+
+        -- `a || b` lowers to `a || (not a && b)` (D344): in an `or`, a part's
+        -- conjunct that says an earlier part is false says nothing more.
+        withoutNegations parts =
+            Array.foldl
+                (\g acc ->
+                    let
+                        refuted =
+                            Array.foldl (\earlier seen -> Dict.set (F.toString (tidy (F.not earlier))) {} seen) Dict.empty acc
+
+                        kept =
+                            when g is
+                                F.And inner ->
+                                    F.all (Array.keepIf (\c -> Basics.not (Dict.member (F.toString c) refuted)) inner)
+
+                                _ ->
+                                    g
+                    in
+                    Array.pushLast kept acc
+                )
+                []
+                parts
+
+        joined isAnd fs =
+            let
+                flattened =
+                    flat isAnd fs |> Array.keepIf (\g -> Basics.not (isTruth isAnd g)) |> once
+
+                parts =
+                    if isAnd then
+                        flattened
+
+                    else
+                        withoutNegations flattened
+            in
+            if Array.any (isTruth (Basics.not isAnd)) parts then
+                F.Truth (Basics.not isAnd)
+
+            else if isAnd then
+                F.all parts
+
+            else
+                F.any parts
+    in
+    when pushNot f is
+        F.And fs ->
+            joined True fs
+
+        F.Or fs ->
+            joined False fs
+
+        F.AtLeastZero l ->
+            if Lin.isConstant l then
+                F.Truth (Basics.not (BigInt.isNegative l.const))
+
+            else
+                f
+
+        F.Zero l ->
+            if Lin.isConstant l then
+                F.Truth (BigInt.isZero l.const)
+
+            else
+                f
+
+        F.NonZero l ->
+            if Lin.isConstant l then
+                F.Truth (Basics.not (BigInt.isZero l.const))
+
+            else
+                f
+
+        other ->
+            other
+
+
+{-| `not` pushed through to the comparisons, where it is exact. -}
+pushNot : Formula -> Formula
+pushNot f =
+    when f is
+        F.Not inner ->
+            when inner is
+                F.Truth b ->
+                    F.Truth (Basics.not b)
+
+                F.AtLeastZero l ->
+                    F.AtLeastZero (Lin.sub (Lin.negate l) (Lin.fromInt 1))
+
+                F.Zero l ->
+                    F.NonZero l
+
+                F.NonZero l ->
+                    F.Zero l
+
+                F.And fs ->
+                    F.Or (Array.map F.Not fs)
+
+                F.Or fs ->
+                    F.And (Array.map F.Not fs)
+
+                F.Not g ->
+                    pushNot g
+
+        _ ->
+            f
+
+
+{-| A form's terms with a positive coefficient, and those with a negative one
+negated, each in the order the walk made its atom. -}
+split : Lin -> { positive : Array { atom : String, c : BigInt.BigInt }, negative : Array { atom : String, c : BigInt.BigInt } }
+split l =
+    Lin.variables l
+        |> Array.sortBy atomIndex
+        |> Array.foldl
+            (\a acc ->
+                let
+                    c =
+                        Lin.coefficient a l
+                in
+                if BigInt.isNegative c then
+                    { acc | negative = Array.pushLast { atom = a, c = BigInt.negate c } acc.negative }
+
+                else
+                    { acc | positive = Array.pushLast { atom = a, c = c } acc.positive }
+            )
+            { positive = [], negative = [] }
+
+
+{-| One side of a comparison: its terms and a constant at least 0, `0` when
+there is nothing; a sum's atom in parentheses unless it is the side. -}
+side : State -> Array { atom : String, c : BigInt.BigInt } -> BigInt.BigInt -> String
+side state terms k =
+    let
+        alone =
+            Array.length terms == 1 && BigInt.isZero k
+
+        written1 t =
+            let
+                name =
+                    if isSum t.atom && Basics.not (alone && BigInt.compare t.c BigInt.one == EQ) then
+                        "(" ++ displayOf state t.atom ++ ")"
+
+                    else
+                        displayOf state t.atom
+            in
+            if BigInt.compare t.c BigInt.one == EQ then
+                name
+
+            else
+                BigInt.toString t.c ++ " * " ++ name
+
+        written =
+            String.join " + " (Array.map written1 terms)
+    in
+    if Array.isEmpty terms then
+        BigInt.toString k
+
+    else if BigInt.isZero k then
+        written
+
+    else
+        written ++ " + " ++ BigInt.toString k
+
+
 {-| A goal's problem: the hypotheses in its cone, with the definition of each
 sum it reaches, and every atom in it. The cone follows a sum to its operands
 and never back, so a value computed from the goal's atoms, a hash of an index,
 is not in it unless the goal or a fact in it reads that value.
 -}
-gather : Array Fact -> Dict String Sum -> Formula -> { hypotheses : Array Formula, atoms : Array String, sums : Array String }
+gather : Array Fact -> Dict String Sum -> Formula -> { hypotheses : Array Formula, facts : Array Fact, atoms : Array String, sums : Array String }
 gather facts sums goal =
     let
         each =
-            Array.indexedMap (\i fact -> { index = i, formula = fact.formula, atoms = atomSet fact.formula }) facts
+            Array.indexedMap (\i fact -> { index = i, formula = fact.formula, origin = fact.origin, atoms = atomSet fact.formula }) facts
 
         definitionOf key =
             Dict.get key sums
@@ -2234,6 +2736,7 @@ gather facts sums goal =
     { hypotheses =
         (Dict.values grown.chosen |> Array.sortBy .index |> Array.map .formula)
             ++ Array.mapAndKeepJust definitionOf reachedSums
+    , facts = Dict.values grown.chosen |> Array.sortBy .index |> Array.map (\h -> { formula = h.formula, origin = h.origin })
     , atoms = atoms
     , sums = reachedSums |> Array.sortBy atomIndex
     }
@@ -2249,7 +2752,7 @@ every measure at least 0: a sum's range is its own obligation, assumed here.
 A refutation names the atoms the program does, not the sums made of them.
 When the state is recording, the question is kept as a `Query` of `kind`.
 -}
-solve : String -> String -> { hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> { outcome : Outcome, state : State }
+solve : String -> String -> { p | hypotheses : Array Formula, atoms : Array String, sums : Array String } -> Formula -> State -> { outcome : Outcome, model : Maybe Lin.Model, state : State }
 solve kind definitionName problem goal state =
     let
         bounds =
@@ -2294,6 +2797,13 @@ solve kind definitionName problem goal state =
                     Undecided
     in
     { outcome = outcome
+    , model =
+        when verdict is
+            F.Refuted model ->
+                Just model
+
+            _ ->
+                Nothing
     , state =
         if state.recording then
             { state | queries = Array.pushLast { module_ = "", definition = definitionName, kind = kind, hypotheses = hypotheses, goal = goal, verdict = verdict } state.queries }
@@ -2356,31 +2866,137 @@ where it was done. A product of two values is not linear and is not checked.
 oweSum : Sum -> State -> State
 oweSum sum state =
     let
-        what =
-            sum.kind ++ " " ++ sum.text ++ " stays within Int"
-
-        line outcome st =
-            { st | goals = Array.pushLast { module_ = "", definition = sum.definition, span = sum.span, what = what, requirement = "", outcome = outcome } st.goals }
+        raised outcome =
+            newGoal sum.definition sum.span (Obligation { kind = sum.kind, text = sum.text }) "" outcome
     in
     when sum.exact is
         Nothing ->
-            line (NotChecked "a product of two values is not linear") state
+            { state | goals = Array.pushLast (raised (NotChecked "a product of two values is not linear")) state.goals }
 
         Just l ->
             let
-                goal =
-                    F.all [ F.ge l (Lin.fromInt intMin), F.le l (Lin.fromInt intMax) ]
+                facts =
+                    sum.facts ++ Array.takeFirst sum.known state.known
 
                 problem =
-                    gather (sum.facts ++ Array.takeFirst sum.known state.known) state.sums goal
+                    gather facts state.sums (withinInt l)
 
                 owing =
                     oweSums problem.sums state
 
                 asked =
-                    solve "obligation" sum.definition problem goal owing
+                    solve "obligation" sum.definition problem (withinInt l) owing
+
+                offered =
+                    if isProved asked.outcome then
+                        { rewrite = Nothing, state = asked.state }
+
+                    else
+                        rewriteFor sum facts asked.state
+
+                after =
+                    offered.state
+
+                goal =
+                    raised asked.outcome
             in
-            line asked.outcome asked.state
+            { after
+                | goals =
+                    Array.pushLast
+                        { goal
+                            | facts = shownFacts after problem.facts
+                            , exact = asked.model |> Maybe.map (\model -> BigInt.toString (Lin.valueIn model l))
+                            , rewrite = offered.rewrite
+                        }
+                        after.goals
+            }
+
+
+{-| `l` within `Int`'s 32 bits. -}
+withinInt : Lin -> Formula
+withinInt l =
+    F.all [ F.ge l (Lin.fromInt intMin), F.le l (Lin.fromInt intMax) ]
+
+
+{-| D813's rewrites (§RF26), each offered only when the solver proves, under
+the facts where the sum was done, what makes it the same and safe:
+
+  - a sum compared with a value, `p + q <= t`, is `p <= t - q`, the same test
+    over the integers, and safe when `t - q` stays within `Int`; `q` is the
+    right operand moved if that is proved, and otherwise the left;
+  - a midpoint, `(p + q) // 2`, is `p + (q - p) // 2` when `p <= q` and
+    `0 <= p + q` (so both truncate as a floor does) and `q - p` stays within
+    `Int`, and the same with `p` and `q` the other way round.
+
+Each question asked is a `rewrite` query for the oracle gate (D803).
+-}
+rewriteFor : Sum -> Array Fact -> State -> { rewrite : Maybe String, state : State }
+rewriteFor sum facts state =
+    let
+        provedUnder goal st =
+            let
+                problem =
+                    gather facts st.sums goal
+
+                asked =
+                    solve "rewrite" sum.definition problem goal st
+            in
+            { proved = isProved asked.outcome, state = asked.state }
+
+        firstOf tries st =
+            when Array.popFirst tries is
+                Nothing ->
+                    { rewrite = Nothing, state = st }
+
+                Just { first, rest } ->
+                    let
+                        tried =
+                            provedUnder first.goal st
+                    in
+                    if tried.proved then
+                        { rewrite = Just first.text, state = tried.state }
+
+                    else
+                        firstOf rest tried.state
+    in
+    when { parts = sum.parts, use = sum.use } is
+        { parts = Just { left, right }, use = Just (Compared { symbol, other, sumOnLeft }) } ->
+            let
+                moving kept moved =
+                    let
+                        difference =
+                            Lin.sub other moved
+
+                        written =
+                            operand state other ++ " - " ++ operand state moved
+                    in
+                    { goal = withinInt difference
+                    , text =
+                        if sumOnLeft then
+                            "`" ++ operand state kept ++ " " ++ symbol ++ " " ++ written ++ "` tests the same thing and cannot wrap."
+
+                        else
+                            "`" ++ written ++ " " ++ symbol ++ " " ++ operand state kept ++ "` tests the same thing and cannot wrap."
+                    }
+            in
+            firstOf [ moving left right, moving right left ] state
+
+        { parts = Just { left, right }, use = Just Halved } ->
+            let
+                halfway low high =
+                    { goal =
+                        F.all
+                            [ F.le low high
+                            , F.ge (Lin.add low high) (Lin.fromInt 0)
+                            , withinInt (Lin.sub high low)
+                            ]
+                    , text = "`" ++ operand state low ++ " + (" ++ operand state high ++ " - " ++ operand state low ++ ") // 2` is the same value and cannot wrap."
+                    }
+            in
+            firstOf [ halfway left right, halfway right left ] state
+
+        _ ->
+            { rewrite = Nothing, state = state }
 
 
 intMax : Int
@@ -3198,7 +3814,7 @@ render goals =
                     ++ " "
                     ++ spanText g.span
                     ++ " "
-                    ++ g.what
+                    ++ aboutText g.about
                     ++ (if g.requirement == "" then
                             ""
 

@@ -8776,6 +8776,13 @@ every milestone piece starts (a survey that is meant to find things):
       accept and reject cases and every module of `core`. Z3 agrees on all
       2,651. Repeated hypotheses had left two of `core`'s undecided at the
       branch budget, and are dropped (D838). Next: step 6, the errors.*
+      *Step 6, the errors, built 2026-10-21 (`m4-refine.md` §RF26,
+      D839–D844): a refused goal is an error of its own with D811's five
+      parts, its excerpt from the source the CLI sent the binary, its facts
+      the goal's cone written as a program would, and D813's two rewrites
+      offered only when the solver proves them. `refine.py` pins 33 errors
+      over eight cases; a build stopped for the checker holds its
+      `Success!`. Next: step 7, `core`'s refined API.*
 - [ ] **A refined build decodes every module** (`m4-refine.md` §RF24, D834):
       a warm build of `accept/refinements-checked` takes 1.11 s against 0.44 s
       unrefined, about a third of it in the CLI between the two runs, mostly

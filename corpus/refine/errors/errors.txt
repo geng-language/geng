@@ -1,0 +1,117 @@
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `offset + n` stays inside `Int` here:
+
+34|     if Array.length a < add offset n || n <= 0 then
+                            ^^^^^^^^^^^^
+
+What I know here:
+
+    0 <= offset && offset <= Array.length a    from the refinement on `offset`
+
+With `Array.length a = 1`, `n = 2147483647` and `offset = 1`, `offset + n` is
+2147483648, past the largest `Int`, 2147483647.
+
+`Array.length a - offset < n` tests the same thing and cannot wrap.
+
+
+-- CANNOT DECIDE A REFINEMENT ------------------------------------ src/Main.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I could not decide whether it holds here:
+
+26|         getAt i a
+            ^^^^^^^^^
+
+What I know here:
+
+    (i == 0 || (i /= 0 && i == 1)) && (i == 0 || (i /= 0 && i == 2))
+        && (i == 0 || (i /= 0 && i == 3)) && (i == 0 || (i /= 0 && i == 4))
+        && (i == 0 || (i /= 0 && i == 5)) && (i == 0 || (i /= 0 && i == 6))
+        && (i == 0 || (i /= 0 && i == 7)) && (i == 0 || (i /= 0 && i == 8))
+        && (i == 0 || (i /= 0 && i == 9)) && (i == 0 || (i /= 0 && i == 10))
+        && (i == 0 || (i /= 0 && i == 11)) && 0 < Array.length a
+        from the test on line 25
+
+The facts here need more cases than I try for one goal (1024). A test of the
+values it is about just before it, or a function of its own with the fact as a
+refinement, makes it one I can decide.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `i + j` stays inside `Int` here:
+
+43|     if i + j < Array.length a then
+           ^^^^^
+
+I know nothing here that bears on it.
+
+With `i = -2147483648` and `j = -1`, `i + j` is -2147483649, below the smallest
+`Int`, -2147483648.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+44|         getAt 0 a
+            ^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 < Array.length a
+
+What I know here:
+
+    i + j < Array.length a    from the test on line 43
+
+With `Array.length a = 0`, `i = -1` and `j = 0`, it is False.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `lo + hi` stays inside `Int` here:
+
+52|     getAt ((lo + hi) // 2) arr
+               ^^^^^^^^^
+
+What I know here:
+
+    0 <= hi                              from the refinement on `hi`
+    hi <= lo && lo < Array.length arr    from the refinement on `lo`
+
+With `Array.length arr = 1073741825`, `hi = 1073741824` and `lo = 1073741824`,
+`lo + hi` is 2147483648, past the largest `Int`, 2147483647.
+
+`hi + (lo - hi) // 2` is the same value and cannot wrap.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length a
+
+and I cannot show it here:
+
+57|     getAt (i + 2) a
+        ^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    0 <= i + 2 && i + 2 < Array.length a
+
+What I know here:
+
+    0 <= i && i + 2 <= Array.length a    from the refinement on `i`
+
+With `Array.length a = 2` and `i = 0`, it is False.
+

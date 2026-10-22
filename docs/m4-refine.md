@@ -22,7 +22,7 @@ the conditions, §RF22 the third, D799's obligations (D830), §RF23
 the fourth, loop invariants (D831, D832), and §RF24 the fifth, the refusal
 on every target (D833–D835): step 4 is built. §RF25 builds the fifth step,
 the oracle gate that puts every question the checker asks its solver to Z3
-(D836–D838).** D797 kept the Haskell
+(D836–D838), and §RF26 the sixth, the errors (D839–D844).** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1255,7 +1255,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844).
 
 ## RF15 · The census's defects, fixed
 
@@ -2200,3 +2200,187 @@ decided, since that is what they cost.
 - **Only programs the corpus has.** A question no case or `core` module
   raises is not asked. A fuzzer over the checker's own problems is
   4a's suite, over small boxes.
+
+## RF26 · Step 6 built: the errors
+
+Built 2026-10-21, §RF14's sixth step, at Gilbert's word ("Proceed to step
+6"). **A program the checker refuses is now refused with one error a goal,
+each in §RF12.1's five parts (D811):**
+
+- the requirement as its author wrote it;
+- the call, or the arithmetic, under a caret in the source;
+- the requirement as it reads there, with the call's values for its names;
+- what the checker knew there, each fact with where it came from;
+- the values that break it, and for arithmetic the value they reach;
+- and, when D813's list has one the solver proves, the rewrite.
+
+The one-line report stays, held by `refine.py` as before. The errors are a
+second file beside it, which `refine.py` now pins too, 33 of them over eight
+cases. A build stopped for the checker no longer prints `Success!` before
+its refusal, and a checked build prints it once instead of twice. Both were
+§RF24.2's.
+
+The new case's first error, `corpus/refine/errors`, as `geng make` prints it:
+
+```
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `offset + n` stays inside `Int` here:
+
+34|     if Array.length a < add offset n || n <= 0 then
+                            ^^^^^^^^^^^^
+
+What I know here:
+
+    0 <= offset && offset <= Array.length a    from the refinement on `offset`
+
+With `Array.length a = 1`, `n = 2147483647` and `offset = 1`, `offset + n` is
+2147483648, past the largest `Int`, 2147483647.
+
+`Array.length a - offset < n` tests the same thing and cannot wrap.
+```
+
+It has the shape of §RF12.3's second draft, the decoder's crash.
+
+- **D839 · An error is made in two places.** The checker gives each goal what
+  an error needs. `Goal` has an `About` where it had a phrase, so the report's
+  words come from it (`aboutText`) and are unchanged. It also carries the
+  requirement as it reads at the goal, the facts in its cone and, for
+  arithmetic refuted, its exact value under the model. A new module,
+  `Geng.Refine.Error`, turns a goal and its module's source into a title and
+  blocks of prose and code. The CLI lays these out as the compiler's own
+  reports are laid out. A refusal is still one `Report`. The first error is
+  the report, and each after it goes under a bar of its own, drawn as
+  `Cli.Report` draws one, so that `--report=json` stays one object.
+- **D840 · The excerpt is from the source the CLI sent the binary.** Every
+  checked build has a package resolution, which holds the application's
+  modules with their paths and each dependency's sources by module. Core
+  keeps no paths, by design (C10's byte-identical Core), so none were added
+  to it. Neither the binary nor the wire changed for the excerpt. An
+  application's path is printed relative to the project, as the compiler's
+  errors print it. A dependency's is its root's `src/` and the module's path.
+  No case has a refined dependency yet, so that path is not exercised.
+- **D841 · The facts shown are the goal's cone.** That is what the solver
+  was given (D827), less the range every atom has and the fact `//` makes
+  about its quotient. Each fact is written as a comparison with its terms on
+  the side where they are positive. `i < Array.length a` is shown, not
+  `Array.length a - i - 1 >= 0`, and a one-sided one keeps its constant
+  apart (`-1 <= Array.length arr`). A `Bool` case's merged branches are
+  tidied before they are shown. Nested `and`s and `or`s are flattened,
+  `True` and `False` are left out, and repeats are dropped. A comparison of
+  constants is folded. In an `or`, a part's conjunct that says an earlier
+  part is false is left out: D344 lowers `a || b` to `a || (not a && b)`.
+  None of this changes what a fact says, and it brought `corpus/refine/errors`'
+  `if`, with twelve `&&`s and eleven `||`s, back to the test as written. A
+  fact too long for the line is broken before each `&&` or `||` at its top.
+  Each fact's origin is the whole phrase: "from the test on line 32",
+  "from the refinement on `at`", "inferred for the loop `levels`", "from the
+  result refinement of `clamp`".
+- **D842 · The requirement is shown twice when it reads differently at the
+  goal.** The model names the caller's atoms, and the requirement names the
+  callee's. `getAt (i + 1) a` refuted "with `Array.length a = 1` and `i = 0`"
+  reads as a wrong answer until the requirement is shown as it is at the
+  call, `0 <= i + 1 && i + 1 < Array.length a`. When that folds to `False`,
+  as `f n` does for `i < n`, the error says it can never hold with the
+  call's values and shows no facts. Facts cannot help then.
+- **D843 · D813's list has two rewrites, each offered only when the solver
+  proves it.** The proof is made under the facts where the sum was done.
+  - A sum compared with a value, `p + q <= t`, is `p <= t - q`. It is the
+    same test over the integers, and safe when `t - q` stays within `Int`.
+    The right operand is moved across if that is proved, and otherwise the
+    left.
+  - A midpoint, `(p + q) // 2`, is `p + (q - p) // 2`. It is the same value
+    when `p <= q` and `0 <= p + q`, so that both truncate as a floor does,
+    and safe when `q - p` stays within `Int`. The operands are also tried the
+    other way round.
+
+  A sum is noted only when it is itself the operand, its span the operand's.
+  Its value then goes nowhere else, and the rewrite replaces the whole of its
+  use. Each question is a `rewrite` query, which the oracle gate puts to Z3
+  with the rest.
+- **D844 · A build run for the checker holds its `Success!`.** The first
+  run stops after the modules are built, so the build's message was printed
+  before the CLI knew whether it would refuse. With `GENG_REFINE_STAGE` set,
+  `Reporting`'s terminal style keeps the message in a slot and clears the
+  progress line. `Make.hs` prints the message when the cut says the build
+  goes on in that run, which is the program with no refinement. A failed
+  build's message is printed as before. The released message is flushed
+  right away. A build that goes on can still be refused later in the same
+  run, as `reject/extern-target-gating-beam` is by its backend's gate.
+  In the first gate run, before the flush, that case's stdout came back
+  without the line once in 3,600 case-runs, under the full gate's load. Run
+  alone, it passed 8 runs out of 8. The likely cause is the line waiting in
+  the buffer for the exit, but that was not shown.
+
+### RF26.1 · What was built
+
+| where | what |
+|---|---|
+| `packages/refine`, `Geng.Refine.Check` | `About` and `aboutText`; `Goal` gains `package`, `here`, `facts`, `exact`, `rewrite`; `gather` returns the facts it chose; `solve` returns the model; `renderFormula`, `tidy`, `pushNot`; each sum's operands and its use (`SumUse`), and `rewriteFor` (D843); the origins' wording |
+| `packages/refine`, `Geng.Refine.Error` | new: an error's title and blocks from a goal and its source, `excerpt` as `Reporting.Render.Code` draws one |
+| fork, `src/Terminal/Refine.geng` | `Sources` and `sourcesOf`; the refusal from `Geng.Refine.Error`, later errors under bars of their own; `GENG_REFINE_ERRORS` |
+| fork, `src/Main.geng` | each of the five checked builds passes its resolution's sources |
+| fork, `builder/src/Reporting.hs`, `terminal/Make.hs` | D844: `Terminal`'s slot, `heldTerminal`, `releaseHeld` |
+| `harness/refine.py` | `errors.txt` beside `expected.txt`, `--show-errors`; the case's `src/` copied so a header says `src/Main.geng` |
+| `corpus/refine/*/errors.txt` | recorded from the CLI and read through, each against the report line it explains |
+| `corpus/refine/errors` | new: an undecided goal, a sum tested in the function form, one whose rewrite is not proved, a midpoint the other way round, a call whose requirement reads differently |
+| `corpus/reject/refinement-not-proved` | its recording is the five errors, and no `Success!` |
+
+The fork's 425 unit tests pass.
+
+### RF26.2 · What it measured
+
+| case | goals | errors | wrap | not shown | undecided | not checked | rewrites |
+|---|---|---|---|---|---|---|---|
+| `callbacks` | 15 | 6 | | 3 | | 3 | |
+| `errors` | 9 | 6 | 3 | 2 | 1 | | 2 |
+| `local-functions` | 10 | 1 | | 1 | | | |
+| `loops` | 44 | 7 | 2 | 5 | | | |
+| `modules` | 2 | 1 | | 1 | | | |
+| `obligations` | 23 | 7 | 5 | 1 | | 1 | 3 |
+| `path-tests` | 15 | 3 | | 3 | | | |
+| `results` | 12 | 2 | | 2 | | | |
+| **all** | **130** | **33** | **10** | **18** | **1** | **4** | **5** |
+
+A rewrite is offered on five of the ten wraps. Of the other five, three are
+not in either shape: `loops`' `i + 2` goes to a call, `three`'s
+`(a + b) + c` is a result, and a negation has no rewrite. `loops`'
+`level - 1` is a difference, and only sums are in the list. `noRewrite`'s
+`i + j < Array.length a` is in the first shape, but either operand moved
+across can wrap, so none is offered. In the reject case, `at + 4 <= Array.length a`
+is offered `at <= Array.length a - 4`, §RF12.3's first draft.
+
+The oracle gate asks 2,672 questions where it asked 2,651. Twelve are
+rewrites, 6 proved and 6 refuted. `core` asks two, both refuted, and is
+offered none. The other nine are the new case's goals
+and obligations. Z3 agrees on every decided one. The one undecided,
+`manyCases`' read, is one Z3 finds `unsat`: the goal holds, and the error
+says the checker could not decide it, which is the case's point.
+
+A warm build of `accept/refinements-checked` took 0.95 s, five runs within
+0.02 s, against §RF24's 1.11 s for the same build. The error code does not
+run on a build that is not refused, so the difference is not this step's to
+claim. A warm build of the reject case, refused with five errors, took
+0.72 s.
+
+### RF26.3 · What step 6 does not do
+
+- **Facts are printed from their formulas, not as written.** `a < 100`
+  reads `a <= 99`. A refinement's fact names the definition's binders, so
+  `window`'s `a` is `arr` there, as the excerpt has it. Printing the source
+  instead was built and taken out, once tidying made the merged tests
+  readable. It would have printed what the author wrote, but only for a
+  test, and a fact can come from a refinement.
+- **An atom with no name in the program** is named after its position, as
+  the report names it: `Array.length the array at 118:35`.
+- **The caret is under the whole call**, not the argument the requirement is
+  about, and the report's columns are the call's.
+- **The counterexample can name the caller's `i` beside the callee's**, as
+  `noRewrite`'s second error does. The requirement's reading at the call is
+  what tells them apart.
+- **`--report=json`** carries every error in the first one's message.
+- **A dependency's error and an invariant broken at a call** have their
+  wording, but no case reaches them.
+- **Rewrites are two shapes, for sums.** A difference compared with a value
+  (`level - 1`) would be the same rewrite the other way, and is not in
+  D813's list.

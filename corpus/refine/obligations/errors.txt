@@ -1,0 +1,111 @@
+-- REFINEMENT NOT CHECKED ---------------------------------------- src/Main.geng
+
+I cannot check that `w * h` stays inside `Int` here:
+
+78|     w * h
+        ^^^^^
+
+The reason: a product of two values is not linear.
+
+
+-- CANNOT SHOW A REFINEMENT -------------------------------------- src/Main.geng
+
+`area` promises this of its result:
+
+    r >= 0
+
+and I cannot show it here:
+
+78|     w * h
+        ^^^^^
+
+Here, with this value for its result, that is:
+
+    0 <= w * h
+
+I know nothing here that bears on it.
+
+With `w * h = -1`, it is False.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `-x` stays inside `Int` here:
+
+60|         negate x
+            ^^^^^^^^
+
+What I know here:
+
+    x < 0    from the test on line 59
+
+With `x = -2147483648`, `-x` is 2147483648, past the largest `Int`, 2147483647.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `lo + hi` stays inside `Int` here:
+
+40|     getAt ((lo + hi) // 2) arr
+               ^^^^^^^^^
+
+What I know here:
+
+    0 <= lo                              from the refinement on `lo`
+    lo <= hi && hi < Array.length arr    from the refinement on `hi`
+
+With `Array.length arr = 1073741825`, `hi = 1073741824` and `lo = 1073741824`,
+`lo + hi` is 2147483648, past the largest `Int`, 2147483647.
+
+`lo + (hi - lo) // 2` is the same value and cannot wrap.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `i + 1` stays inside `Int` here:
+
+50|     if i + 1 < Array.length a then
+           ^^^^^
+
+What I know here:
+
+    0 <= i    from the refinement on `i`
+
+With `i = 2147483647`, `i + 1` is 2147483648, past the largest `Int`, 2147483647.
+
+`i < Array.length a - 1` tests the same thing and cannot wrap.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `at + 4` stays inside `Int` here:
+
+26|     if 0 <= at && at + 4 <= Array.length a then
+                      ^^^^^^
+
+What I know here:
+
+    0 <= at    from the test on line 26
+
+With `at = 2147483644`, `at + 4` is 2147483648, past the largest `Int`,
+2147483647.
+
+`at <= Array.length a - 4` tests the same thing and cannot wrap.
+
+
+-- ARITHMETIC MAY WRAP ------------------------------------------- src/Main.geng
+
+I cannot show that `(a + b) + c` stays inside `Int` here:
+
+68|     a + b + c
+        ^^^^^^^^^
+
+What I know here:
+
+    0 <= a && a <= 99    from the refinement on `a`
+    0 <= b && b <= 99    from the refinement on `b`
+    0 <= c               from the refinement on `c`
+
+With `a = 1`, `b = 0` and `c = 2147483647`, `(a + b) + c` is 2147483648, past the
+largest `Int`, 2147483647.
+
