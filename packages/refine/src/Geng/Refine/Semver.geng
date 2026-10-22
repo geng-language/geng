@@ -118,7 +118,12 @@ compare { home, value } old new =
                     Dict.get key newPlaces
 
                 found =
-                    when (if isJust newNamed then newNamed else oldNamed) is
+                    when (if isJust newNamed then
+                            newNamed
+
+                          else
+                            oldNamed
+                         ) is
                         Just shown ->
                             comparePlace context shown oldNamed newNamed
 
@@ -231,10 +236,32 @@ comparePlace context named old new =
                         Just <|
                             when { o = written old, n = written new } is
                                 { o = Just o, n = Nothing } ->
-                                    name ++ "'s " ++ what ++ " " ++ o ++ " is gone, which " ++ (if asked then "asks less of a caller." else "promises a caller more.")
+                                    name
+                                        ++ "'s "
+                                        ++ what
+                                        ++ " "
+                                        ++ o
+                                        ++ " is gone, which "
+                                        ++ (if asked then
+                                                "asks less of a caller."
+
+                                            else
+                                                "promises a caller more."
+                                           )
 
                                 { o = Nothing, n = Just n } ->
-                                    name ++ "'s " ++ what ++ " " ++ n ++ " is new, which " ++ (if asked then "asks less of a caller." else "promises a caller more.")
+                                    name
+                                        ++ "'s "
+                                        ++ what
+                                        ++ " "
+                                        ++ n
+                                        ++ " is new, which "
+                                        ++ (if asked then
+                                                "asks less of a caller."
+
+                                            else
+                                                "promises a caller more."
+                                           )
 
                                 _ ->
                                     if asked then
@@ -290,7 +317,13 @@ implies context kind given a b =
 
         hypotheses =
             Check.atomBounds (F.atoms (F.all [ given, goal ]))
-                |> (\bounds -> if isTruth given then bounds else Array.pushFirst given bounds)
+                |> (\bounds ->
+                        if isTruth given then
+                            bounds
+
+                        else
+                            Array.pushFirst given bounds
+                   )
 
         verdict =
             F.valid hypotheses goal
@@ -325,7 +358,13 @@ callsMeet keys named =
     named
         |> Array.keepIf (\n -> Array.length n.path == 1 && Check.requires n.path)
         |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Check.predicateOver keys))
-        |> (\fs -> if Array.isEmpty fs then F.Truth True else F.all fs)
+        |> (\fs ->
+                if Array.isEmpty fs then
+                    F.Truth True
+
+                else
+                    F.all fs
+           )
 
 
 {-| The values the model gives the atoms `f` reads, by the names the new
@@ -340,7 +379,16 @@ modelText context model f =
                 , value = Dict.get atom model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
                 }
             )
-        |> Array.sortBy (\a -> (if String.contains " " a.name then "1" else "0") ++ a.name)
+        |> Array.sortBy
+            (\a ->
+                (if String.contains " " a.name then
+                    "1"
+
+                 else
+                    "0"
+                )
+                    ++ a.name
+            )
         |> Array.map (\a -> a.name ++ " = " ++ a.value)
         |> String.join ", "
 

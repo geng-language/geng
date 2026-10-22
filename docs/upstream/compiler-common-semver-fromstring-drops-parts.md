@@ -3,7 +3,7 @@
 **Repository:** `gren-lang/compiler-common`
 **Found against:** `gren` 0.6.6, `gren-lang/compiler-common` 4.0.0, `gren-lang/core` 7.6.1, `gren-lang/node` 6.2.0, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-10-20-semver-fromstring-drops-parts
-**Filed:** not yet.
+**Filed:** no; fixed upstream 2026-10-22 by `d510bb9` (`compiler-common` 4.1.0), the same fix this report gives, so it need not be filed.
 
 ## Summary
 

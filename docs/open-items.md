@@ -8812,7 +8812,13 @@ every milestone piece starts (a survey that is meant to find things):
       D857): `geng make` with no module, `geng docs` and `validate` accept a
       package whose goals are not proved; every application listing it is
       refused for them, imported or not, and pays 0.87 s a build where 0.29 s
-      without it. Four questions (§RF30.5) wait for Gilbert.*
+      without it. Gilbert's answers are D858–D861: correctness first.*
+      *Built 2026-10-22 (§RF31): `geng make` in a package and `validate`, a
+      first release too, refuse a package whose goals are not proved; an
+      application still checks every dependency each build (D860), and a
+      dependency's error names the package and version (D861).
+      `corpus/refine/package/` holds it. Left: (b) below, and `bump`/`diff`
+      do not check own goals.*
 - [ ] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
       `Bytes.flatten` sums its pieces' lengths with `+`, which wraps past
       2^31 − 1 bytes in all, and `toHexString` sizes its output as
@@ -8831,6 +8837,9 @@ every milestone piece starts (a survey that is meant to find things):
       fix; D828's record is the other, and is not built. Revisit when a real
       program measures it. A refined dependency puts every application
       that lists it on this path: 0.87 s against 0.29 s (§RF30.2).
+      D860 keeps that check; its other fix, a record per dependency version
+      keyed by the version, its dependencies' resolved versions and the
+      checker, is registered here and not built (§RF30.4's (b)).
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng

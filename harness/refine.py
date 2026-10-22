@@ -42,6 +42,15 @@ case is one. The repository git fetches from is a bare clone holding only
 1.0.0, so that 1.0.1 is not taken for a version already published. Each case
 has a cache of its own, since the package cache keeps a version's clone by its
 number.
+
+**The package cases** (§RF30, D858–D861). Each `corpus/refine/package/<case>/`
+is a package's one module, `Refined.geng`, and an application's `Main.geng`
+that lists the package by path. The package is committed, tagged `v1.0.0` and
+published as the semver cases' is. `expected.txt` holds three commands' output:
+`geng make` in the package, `geng package validate` there as a first release,
+and `geng make Main` in the application. The progress lines a build prints are
+dropped, each line kept from its last carriage return, and the work directory
+is written `<work>` wherever it shows.
 """
 
 from __future__ import annotations
@@ -192,6 +201,76 @@ def semver(case: Path, queries: Path | None = None) -> tuple[str | None, str]:
     return diff, bump + validate
 
 
+PACKAGES = CORPUS / "package"
+
+APPLICATION = """[application]
+geng = "0.6.0 <= v < 0.7.0"
+runtime = "node"
+
+[dependencies]
+"example.com/refined" = "1.0.0 <= v < 2.0.0"
+
+[sources]
+"example.com/refined" = { path = "../repo" }
+"""
+
+
+def package(case: Path, queries: Path | None = None) -> tuple[str | None, str]:
+    """The three commands' output for a package case, or None and why."""
+    work = WORK / "package" / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    repo = work / "repo"
+    app = work / "app"
+    (repo / "src").mkdir(parents=True)
+    (app / "src").mkdir(parents=True)
+    (repo / "geng.toml").write_text(PACKAGE.replace('"A semver case"', '"A package case"'))
+    (repo / ".gitignore").write_text(".gren/\ngeng.lock\n")
+    (repo / "README.md").write_text("# Refined\n\n" + "A package case of the refinement checker's gate. " * 8 + "\n")
+    (repo / "LICENSE").write_text("BSD-3-Clause\n")
+    shutil.copy(case / "Refined.geng", repo / "src" / "Refined.geng")
+    (app / "geng.toml").write_text(APPLICATION)
+    shutil.copy(case / "Main.geng", app / "src" / "Main.geng")
+    e = semver_env(work)
+    (work / "gitconfig").write_text(
+        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined.git\n'
+        "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
+    )
+    for git in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "1.0.0"], ["tag", "v1.0.0"]):
+        subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
+    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(work / "published.git")], env=e, check=True, capture_output=True)
+
+    def geng(where: Path, *command: str, extra: dict[str, str] | None = None) -> str:
+        proc = subprocess.run(
+            ["node", str(FORK / "app"), *command],
+            cwd=where,
+            env={**e, **(extra or {})},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=600,
+        )
+        text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        # A progress line is rewritten in place: keep what is after its last return.
+        text = "\n".join(line.split("\r")[-1].rstrip() for line in text.split("\n"))
+        text = re.sub(r"(?m)^Compiling \.\.\.$\n?", "", text).replace(str(work), "<work>").strip("\n") + "\n"
+        return f"exit {'0' if proc.returncode == 0 else 'non-zero'}\n{text}"
+
+    try:
+        made = geng(repo, "make", extra={"GENG_REFINE_QUERIES": str(queries)} if queries else None)
+        validated = geng(repo, "package", "validate")
+        application = geng(app, "make", "Main", "--output=/dev/null")
+    except (subprocess.SubprocessError, OSError) as failed:
+        return None, str(failed)
+    return (
+        f"== geng make, in the package\n{made}\n"
+        f"== geng package validate, a first release\n{validated}\n"
+        f"== geng make Main, in an application that lists it\n{application}"
+    ), ""
+
+
+def package_cases() -> list[Path]:
+    return sorted(p for p in PACKAGES.iterdir() if (p / "Refined.geng").exists()) if PACKAGES.is_dir() else []
+
+
 def semver_cases() -> list[Path]:
     return sorted(p for p in SEMVER.iterdir() if (p / "old.geng").exists()) if SEMVER.is_dir() else []
 
@@ -206,6 +285,10 @@ def main() -> int:
 
     if args.show or args.show_errors:
         name = args.show or args.show_errors
+        if name.startswith("package/"):
+            text, errors = package(CORPUS / name)
+            sys.stdout.write(text if text is not None else errors)
+            return 0 if text is not None else 1
         if name.startswith("semver/"):
             text, errors = semver(CORPUS / name)
             if text is None:
@@ -290,7 +373,27 @@ def main() -> int:
             failed.append(name)
         else:
             print(f"[  ok  ] {name}: {diff.splitlines()[0]}")
-    cases = cases + versions
+    packages = package_cases()
+    if args.filter:
+        packages = [c for c in packages if any(f in f"package/{c.name}" for f in args.filter)]
+    for case in packages:
+        text, why = package(case)
+        name = f"package/{case.name}"
+        path = case / "expected.txt"
+        want = path.read_text() if path.exists() else None
+        if text is None or text != want:
+            print(f"[ FAIL ] {name}: " + ("does not run" if text is None else "expected.txt differs" if want is not None else "no expected.txt"))
+            if args.verbose and text is None:
+                print(why)
+            if args.verbose and text is not None and want is not None:
+                sys.stdout.writelines(
+                    difflib.unified_diff(want.splitlines(keepends=True), text.splitlines(keepends=True), fromfile=f"{name}/expected.txt", tofile="now")
+                )
+            failed.append(name)
+        else:
+            refused = text.count("\n-- ")
+            print(f"[  ok  ] {name}: {refused} errors over three commands")
+    cases = cases + versions + packages
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

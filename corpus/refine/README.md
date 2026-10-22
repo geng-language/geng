@@ -27,3 +27,12 @@ module of a package `example.com/refined` at 1.0.0 and in its working copy.
 against §RF11.4's table: `patch`'s changes are the same both ways, `minor`'s
 ask no more and promise no less, and each of `major`'s breaks a caller, with
 values that show it.
+
+`package/` holds the cases for a package's own goals (§RF30, §RF31,
+D858–D861): each `package/<case>/` is `Refined.geng`, the one module of a
+package `example.com/refined` at 1.0.0, and `Main.geng`, an application that
+lists it by path and imports it. `expected.txt` is three commands' output:
+`geng make` in the package, `geng package validate` as a first release, and
+`geng make Main` in the application. `unproved` owes two goals it cannot
+prove and one it can, and all three commands refuse it, the application's
+errors saying whose they are; `proved` passes all three.

@@ -28,7 +28,9 @@ the seventh's first piece, `core`'s primitives refined and every goal
 `Array.getAt` and `Bytes.getAt` (D853): step 7 is built. §RF29 builds the
 eighth and last, semver (D854–D856): every step of §RF14 is built. §RF30
 surveys a package's own goals, which nothing but an application's build
-checks (D857), with four questions for Gilbert.** D797 kept the Haskell
+checked (D857). Gilbert's answers are D858–D861: correctness first, so
+§RF31 has `geng make` in a package and `validate` check them, and an
+application keep checking every dependency.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1261,7 +1263,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844). Step 7 is built in two pieces: `core`'s primitives refined and every goal `core` owes proved (§RF27, D845–D852), and the API (§RF28, D853). Step 8, semver, is built (§RF29, D854–D856): every step is.
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844). Step 7 is built in two pieces: `core`'s primitives refined and every goal `core` owes proved (§RF27, D845–D852), and the API (§RF28, D853). Step 8, semver, is built (§RF29, D854–D856): every step is. A package's own goals are checked by `geng make` in it and by `validate` (§RF31, D858–D861).
 
 ## RF15 · The census's defects, fixed
 
@@ -2081,7 +2083,7 @@ tests pass.
   `Build.fromExposed`, which hands back no Core, so it is not cut. Its
   refinements are checked in every application that builds it, since a
   dependency's modules are offered to the checker like the application's.
-  No case yet has a refined dependency.
+  No case yet has a refined dependency. §RF31 checks it (D859).
 - **`geng docs`, `package validate` and the REPL** compile without
   generating a program and are not checked. Publishing waits for step 8's
   semver comparison anyway.
@@ -2869,7 +2871,7 @@ syntax being unchanged.
   `bump` and `diff` build docs, not a program, and the checker is not run
   over the package's bodies; a package that refines a function it cannot
   prove would publish. §RF24.2's "a package built alone" is this; §RF30
-  surveys it.
+  surveys it, and §RF31 builds the check (D858–D861).
 - **An exposed operator's function is compared by its type only.** A
   `Binop` in the docs carries no names, so a refinement on the function an
   operator names is not seen.
@@ -2894,7 +2896,8 @@ its manifest, whether or not it imports it. Such an application is refused
 for goals its author cannot fix, and every build of it runs the binary
 twice: 0.87 s where the same application without the dependency takes
 0.29 s.** This is §RF24.2's "a package built alone" and §RF29.3's first
-item. D857 records the survey; §RF30.5's four questions wait for Gilbert.
+item. D857 records the survey; §RF30.6 has Gilbert's answers, D858–D861,
+and §RF31 builds them.
 
 - **D857 · A package's goals are checked only where an application builds
   it, and §RF30 measures what that does.** Only `core` has refinements
@@ -3012,3 +3015,85 @@ measures more than a sub-second cost.
    the file under the dependency's `src/` and nothing more. Leaning: add a
    line naming the package and its version, saying the application's
    author cannot fix it there and can choose another version.
+
+### RF30.6 · Gilbert's answers
+
+Yes to all four, 2026-10-22, with the rule they come from: **Geng prefers
+correctness over everything else by default, and gives a strong guarantee
+of it.** A check is not traded for speed by default; its cost is measured
+and registered.
+
+- **D858 · `validate` checks the version's own goals and refuses one not
+  proved, a first release too.** The previous version is not checked; it is
+  already published.
+- **D859 · `geng make` with no module named checks a package as a program
+  is.** `geng docs` does not.
+- **D860 · An application checks every dependency on every build**, §RF30.4's
+  (a), at 0.58 s a build with a refined dependency. (b), a record per
+  dependency version keyed by its source, its dependencies' resolved
+  versions and the checker, is registered, not built. (c) is not taken.
+- **D861 · A dependency's refused goal says whose it is**: a line naming
+  the package and its version, saying the project cannot fix it and that the
+  package's author or another version can.
+
+## RF31 · A package's own goals built
+
+Built 2026-10-22. **`geng make` in a package and `geng package validate`
+check the package's own goals and refuse one not proved, with D811's errors
+located in the package's `src/`. A package with no refinement is built and
+validated in one run, as before. An application refused for a dependency's
+goal is told whose it is, and the dependency's file is shown from the
+project, `../repo/src/Refined.geng`, where that is shorter than its path from
+the root.**
+
+### RF31.1 · What was built
+
+| where | what |
+|---|---|
+| fork, `builder/src/Build.hs` | `KeepCore`, a docs goal that keeps each module's Core and makes no docs; `toCore` takes a cached module's Core too |
+| fork, `builder/src/Generate.hs` | `packageCut`: D833's cut over a package's modules and its dependencies', writing to a subdirectory of `GENG_REFINE_STAGE`; `refinementCut` shares it |
+| fork, `terminal/Make.hs` | `geng make` with no module builds with `KeepCore` and cuts there (D859) |
+| fork, `terminal/Package/Validate.hs` | the version being validated is built and cut to `own` (D858); a first run that stopped there stops for the comparison too, so both are done between the same two runs |
+| fork, `builder/src/Reporting/Exit.hs` | `ValidateBadGenerate`; `REFINEMENTS NOT CHECKED` says "project" and "run the command through geng", since a package meets it now |
+| fork, `src/Terminal/Refine.geng` | `checkGoals`, the check without the second run; `compareVersions` checks `own` first and gives the second run `GENG_REFINE_CHECKED` beside `GENG_REFINE_VERDICTS`; a dependency's error gains D861's line, and its path is the shorter one |
+| fork, `src/Main.geng` | `validate` gives the checker the version's sources, so its errors show the source |
+| `corpus/refine/package/` | `unproved` and `proved`: a package, and an application listing it by path |
+| `harness/refine.py` | runs each package case's `geng make`, its `validate` as a first release, and the application's build, held to `expected.txt` |
+| `harness/oracle.py` | puts each package case's questions to Z3 |
+
+The binary run alone, with neither variable set, refuses a package that owes
+a check, as it refuses such a program.
+
+### RF31.2 · What it measured
+
+Warm, five runs each, on §RF30.1's probe made provable:
+
+| command | seconds |
+|---|---|
+| `geng make` in the package, its refinements taken out | 0.29–0.32 |
+| `geng make` in the package | 0.88–0.96 |
+| `geng package validate`, 2.0.0 over 1.0.0, own goals and comparison | 1.10–1.21 |
+
+`unproved` is refused by all three commands, two errors each, the
+application's with D861's line; `proved` passes all three. The oracle asks
+7,818 questions over 17 programs, the package cases' six among them, and Z3
+agrees on all. `cabal test` passes its 425 examples.
+
+Of the fifteen gates, thirteen passed on the first run: refine at 14 cases,
+the oracle at 7,818 questions, the rest unmoved. fmt failed on
+`packages/refine/src/Geng/Refine/Semver.geng`, six one-line `if`s from
+§RF29: the gate checks only tracked files, and the file was not yet tracked
+when §RF29's gates ran. It is formatted now. beam failed on two of the
+runtime's 111 rows, a `sys` call during a declared sleep and a parent's
+shutdown, each a task finishing before the message reached it under the
+full run's load; nothing here touches the runtime. Rerun together, fmt and
+beam both pass.
+
+### RF31.3 · What this does not do
+
+- **`geng package bump` and `diff` do not check the package's own goals.**
+  Neither publishes; `validate` is the gate.
+- **D860's (b) is registered**, not built.
+- **A dependency fetched into the cache is shown by its path from the
+  root**, which is the cache's, long and wrapped by the report's bar at 80
+  columns, as any long path is.

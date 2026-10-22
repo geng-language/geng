@@ -7,7 +7,9 @@ refuses a program whose facts it cannot prove, with the errors shown below,
 which are its output. `core`'s own reads are proved the same way, and `core`
 has refined functions of its own, `Array.getAt` and `Bytes.getAt` among them.
 `geng package diff`, `bump` and `validate` give a changed refinement its
-semver magnitude. Numbers were measured on the code Geng builds.*
+semver magnitude, and `geng make` in a package and `validate` refuse a
+package whose own goals are not proved. Numbers were measured on the code
+Geng builds.*
 
 A refinement is a fact about an argument or a result, written in its type,
 that the compiler proves at every call before the program runs:
@@ -40,7 +42,9 @@ The short version:
    from, values that break it, and a rewrite when there is a safe one.
 6. In a package, changing a refinement is a semver change like changing a
    type, and `geng package diff`, `bump` and `validate` work out its
-   magnitude.
+   magnitude. A package is checked as a program is, by `geng make` and by
+   `validate`, and an application checks every package it uses on every
+   build.
 
 ## Why
 
@@ -408,8 +412,58 @@ This is a MAJOR change.
 
 The two versions are compared between two runs of the compiler, as a refined
 build is: a warm `diff` of a small package took 0.60 seconds with a
-refinement changed, against 0.36 with none. `validate` does not yet check
-that a package's own functions meet their refinements.
+refinement changed, against 0.36 with none.
+
+### A package's own goals
+
+A package is held to its refinements as a program is ([`m4-refine.md`
+§RF30]). `geng make` with no module named, the build you run in a package,
+proves every goal its modules owe, and refuses the package with the errors
+above when one is not proved. `geng package validate` does the same before
+it compares versions, a first release included, so a package whose goals
+are not proved cannot be validated for publishing. `geng docs` does not
+check; it only writes documentation.
+
+An application checks every package it uses on every build, whether or not
+it imports it, rather than trusting that the package was validated: nothing
+makes a tag pass `validate` before it is published, a package's goals can
+lean on its own dependencies' refinements, which differ between the versions
+an application resolves, and a newer checker can decide what an older one
+did not. So an application can be refused for a goal in a package it uses.
+That error says so, and whose it is:
+
+```
+-- CANNOT SHOW A REFINEMENT --------------------------- ../repo/src/Refined.geng
+
+`getAt` requires this of its argument `i`:
+
+    0 <= i && i < Array.length array
+
+and I cannot show it here:
+
+12|     Array.getAt 2 arr
+        ^^^^^^^^^^^^^^^^^
+
+Here, with this call's values for its names, that is:
+
+    3 <= Array.length arr
+
+What I know here:
+
+    0 < Array.length arr    from the refinement on `arr`
+
+With `Array.length arr = 1`, it is False.
+
+This is in example.com/refined 1.0.0, a dependency, and this project cannot fix
+it. Its author can, or another version of example.com/refined may prove it.
+```
+
+That check has a cost. A small application took 0.29 seconds to build warm
+with no refined package in its manifest, and 0.87 with one, imported or not,
+since it is then built in two runs with the check between them. `geng make`
+in a small refined package took 0.88 to 0.96 seconds against 0.30 with its
+refinements taken out, and `validate` 1.1 to 1.2 seconds, its own goals and
+the comparison checked between the same two runs.
 
 ## Where it stands
 
@@ -440,6 +494,8 @@ checked when the compiler is, not in your build, since `core` comes with the
 compiler. It found four sums in `core`'s sort that wrapped past 2^30
 elements, now fixed.
 
+A package is checked the same way, by `geng make` in it and by `validate`.
+
 A program with no refinement in it, or in any package it uses, is built
 exactly as before, and so is one that calls only `core` functions whose
 refinements tell it something, such as `Array.map`. One that has them, or
@@ -463,3 +519,4 @@ has used the first design.
 [`m4-refine.md` §RF26]: ../m4-refine.md#rf26--step-6-built-the-errors
 [`m4-refine.md` §RF27]: ../m4-refine.md#rf27--step-7s-first-piece-cores-primitives
 [`m4-refine.md` §RF28]: ../m4-refine.md#rf28--step-7s-second-piece-cores-api
+[`m4-refine.md` §RF30]: ../m4-refine.md#rf30--survey-a-packages-own-goals

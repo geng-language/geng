@@ -314,6 +314,13 @@ must print `expected.txt`, and `bump`, then `validate` with the working copy
 committed as 1.0.1, `versions.txt`. `--show semver/minor` and
 `--show-errors semver/minor` print the two.
 
+The cases in `corpus/refine/package/` are a package and an application that
+lists it by path (§RF31, D858–D861). The package is committed, tagged and
+published the same way, and `geng make` in it, `geng package validate` as a
+first release, and `geng make Main` in the application must print
+`expected.txt`, with progress lines dropped and the work directory written
+`<work>`. `--show package/unproved` prints it.
+
 ```
 ./harness/refine.py
 ./harness/refine.py -f callbacks -v
@@ -328,7 +335,8 @@ committed as 1.0.1, `versions.txt`. `--show semver/minor` and
 §RF25, D803). It builds every `corpus/refine/` case, the accept and reject
 cases with a refinement, and `core`, which is the accept case built with
 `GENG_REFINE_EVERY_MODULE` so that every module of the program is walked, and
-the semver cases, whose `diff` puts the questions comparing two versions (§RF29). Each
+the semver cases, whose `diff` puts the questions comparing two versions (§RF29),
+and the package cases, whose `geng make` in the package puts its own goals' (§RF31). Each
 is built with `GENG_REFINE_QUERIES`, and the CLI writes each question as
 SMT-LIB with the verdict it got. All of a program's questions go to one Z3
 process, each in its own `push`/`pop`. A *proved* question must be `unsat`. A

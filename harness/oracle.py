@@ -31,7 +31,9 @@ file is built with `GENG_REFINE_CORE`, as `refine.py` builds it, so its
 questions are the ones `core`'s own goals put (§RF27, D845). Each
 `corpus/refine/semver/` case is run as `refine.py` runs it, its `geng package
 diff` with `GENG_REFINE_QUERIES`, so the questions comparing two versions'
-refinements are put to Z3 too (§RF29, D856).
+refinements are put to Z3 too (§RF29, D856), and each `corpus/refine/package/`
+case's `geng make` in the package, so the questions a package's own goals put
+are (§RF30, D859).
 
 Z3 is a development dependency only (D803), from nixpkgs through
 `devbox.json`. Builds go to `.harness-work/oracle/<program>/`, with a
@@ -84,6 +86,7 @@ class Program:
     every_module: bool = False
     with_core: bool = False
     semver: bool = False
+    package: bool = False
 
 
 def programs() -> list[Program]:
@@ -96,6 +99,7 @@ def programs() -> list[Program]:
     found.append(Program("reject/refinement-not-proved", CORPUS / "reject" / "refinement-not-proved" / "src", "Main"))
     found.append(Program("core", CORPUS / "accept" / "refinements-checked" / "src", "Case", every_module=True))
     found += [Program(f"refine/semver/{p.name}", p, "", semver=True) for p in refine_gate.semver_cases()]
+    found += [Program(f"refine/package/{p.name}", p, "", package=True) for p in refine_gate.package_cases()]
     return found
 
 
@@ -158,15 +162,16 @@ def build(program: Program) -> tuple[str | None, str, float]:
     work = WORK / program.name.replace("/", "-")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
-    if program.semver:
+    if program.semver or program.package:
         started = time.monotonic()
         out = work / "queries.smt2"
-        diff, why = refine_gate.semver(program.src, queries=out)
+        run = refine_gate.semver if program.semver else refine_gate.package
+        diff, why = run(program.src, queries=out)
         seconds = time.monotonic() - started
         if diff is None:
             return None, why, seconds
         if not out.exists():
-            return None, "the diff wrote no queries", seconds
+            return None, "the diff wrote no queries" if program.semver else "the package's make wrote no queries", seconds
         return out.read_text(), "", seconds
     src = os.path.relpath(program.src, work)
     (work / "geng.toml").write_text(MANIFEST.format(src=src))

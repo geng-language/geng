@@ -1,0 +1,24 @@
+module Refined exposing (third, size, first)
+
+{-| A package whose own goals are not all proved (m4-refine.md §RF30, D858–D861): `geng make` in it and `geng package validate` refuse it, and so does an application that lists it, whose errors say whose they are.
+
+@docs third, size, first
+-}
+
+
+{-| Reads index 2, though it asks only for one element. -}
+third : (arr : Array Int where 1 <= Array.length arr) -> Int
+third arr =
+    Array.getAt 2 arr
+
+
+{-| Promises at least one, which an empty array breaks. -}
+size : Array Int -> (n : Int where 1 <= n)
+size arr =
+    Array.length arr
+
+
+{-| Reads index 0 of an array it asks to be non-empty, which is proved. -}
+first : (arr : Array Int where 1 <= Array.length arr) -> Int
+first arr =
+    Array.getAt 0 arr
