@@ -1,0 +1,48 @@
+This is a MINOR change.
+
+---- Refined - MINOR ----
+
+    Changed:
+      - clampAt : (i : Basics.Int where 0 <= i) -> Basics.Int
+      + clampAt : Basics.Int -> Basics.Int
+        `i`'s requirement `0 <= i` is gone, which asks less of a caller.
+
+      - count : (n : Basics.Int where 1 <= n) -> (r : Basics.Int where 1 <= r)
+      + count :
+            (n : Basics.Int where 1 <= n)
+            -> (r : Basics.Int where 1 <= r && r <= n)
+        `r`'s refinement promises a caller more than it did.
+
+      - each :
+            (n : Basics.Int where 0 <= n)
+            -> ((i : Basics.Int where 0 <= i) -> Basics.Int)
+            -> Basics.Int
+      + each :
+            (n : Basics.Int where 0 <= n)
+            -> ((i : Basics.Int where 0 <= i && i < n) -> Basics.Int)
+            -> Basics.Int
+        `i`'s refinement promises a caller more than it did.
+
+      - getAt :
+            (i : Basics.Int where 0 <= i && i < Array.length array)
+            -> (array : Array.Array Basics.Int)
+            -> Basics.Int
+      + getAt :
+            (i : Basics.Int where 0 - Array.length array <= i && i < Array.length array)
+            -> (array : Array.Array Basics.Int)
+            -> Basics.Int
+        `i`'s requirement asks less of a caller than it did.
+
+      - keep : (Basics.Int -> (r : Basics.Int where 0 <= r)) -> Basics.Int
+      + keep : (Basics.Int -> Basics.Int) -> Basics.Int
+        `r`'s requirement `0 <= r` is gone, which asks less of a caller.
+
+      - size : Array.Array Basics.Int -> Basics.Int
+      + size :
+            (array : Array.Array Basics.Int)
+            -> (n : Basics.Int where n == Array.length array)
+        `n`'s refinement `n == Array.length array` is new, which promises a
+        caller more.
+
+
+

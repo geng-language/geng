@@ -307,6 +307,13 @@ prints diffs, and `--show CASE` and `--show-errors CASE` print a case's report
 and errors as they are now, which is how each file is checked by hand before
 it is written.
 
+The cases in `corpus/refine/semver/` are two versions of a package's module
+(§RF29, D855). Each old one is committed and tagged `v1.0.0`, and git is told
+to fetch the package's URL from a bare clone of it; `geng package diff 1.0.0`
+must print `expected.txt`, and `bump`, then `validate` with the working copy
+committed as 1.0.1, `versions.txt`. `--show semver/minor` and
+`--show-errors semver/minor` print the two.
+
 ```
 ./harness/refine.py
 ./harness/refine.py -f callbacks -v
@@ -320,7 +327,8 @@ it is written.
 (D802), to Z3 over every question the checker asks it (`docs/m4-refine.md`
 §RF25, D803). It builds every `corpus/refine/` case, the accept and reject
 cases with a refinement, and `core`, which is the accept case built with
-`GENG_REFINE_EVERY_MODULE` so that every module of the program is walked. Each
+`GENG_REFINE_EVERY_MODULE` so that every module of the program is walked, and
+the semver cases, whose `diff` puts the questions comparing two versions (§RF29). Each
 is built with `GENG_REFINE_QUERIES`, and the CLI writes each question as
 SMT-LIB with the verdict it got. All of a program's questions go to one Z3
 process, each in its own `push`/`pop`. A *proved* question must be `unsat`. A

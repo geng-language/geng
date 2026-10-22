@@ -1,0 +1,407 @@
+module Geng.Refine.Semver exposing
+    ( Magnitude(..)
+    , Verdict
+    , compare
+    , magnitudeText
+    )
+
+{-| The magnitude of a change to a published refinement (geng-lang
+`m4-refine.md` §RF11.4, §RF29, D807, D856).
+
+A signature's predicates are compared place by place: the same path in both
+versions is the same value, whatever each version calls it. A predicate a
+caller is asked to show, a requirement (D853), is compatible when the old one
+implies the new, since then it asks no more; one the caller is given, a fact,
+when the new one implies the old, since then it promises no less. Where each
+implies the other the change is a PATCH, where only the compatible way holds
+a MINOR, and otherwise a MAJOR, as it is when the solver cannot decide or a
+predicate cannot be read. A place with no predicate has `True`, so a
+requirement added is MAJOR and one removed MINOR, and a fact the other way
+round.
+
+Each place is compared alone, knowing that each value is an `Int`, each
+measure at least 0, and the requirements on the arguments in the version it
+starts from, which every call meets (D856). So a predicate moved from one
+argument to another, its conjunction unchanged, is a PATCH. A callback's
+requirement on its result is compared without the facts its own arguments
+are given, which is sound and can say MAJOR of a change that is not one.
+
+@docs Magnitude, magnitudeText, Verdict, compare
+
+-}
+
+import BigInt
+import Dict exposing (Dict)
+import Geng.Core as Core exposing (Step(..))
+import Geng.Refine.Check as Check
+import Geng.Refine.Formula as F exposing (Formula)
+import Geng.Refine.Lin as Lin
+
+
+{-| -}
+type Magnitude
+    = Patch
+    | Minor
+    | Major
+
+
+{-| How `PATCH`, `MINOR` and `MAJOR` are written. -}
+magnitudeText : Magnitude -> String
+magnitudeText m =
+    when m is
+        Patch ->
+            "PATCH"
+
+        Minor ->
+            "MINOR"
+
+        Major ->
+            "MAJOR"
+
+
+rank : Magnitude -> Int
+rank m =
+    when m is
+        Patch ->
+            0
+
+        Minor ->
+            1
+
+        Major ->
+            2
+
+
+{-| A value's magnitude, a line for each place whose predicate changed saying
+how, and every question put to the solver, for the oracle gate (§RF25).
+-}
+type alias Verdict =
+    { magnitude : Magnitude
+    , reasons : Array String
+    , queries : Array Check.Query
+    }
+
+
+{-| The verdict on `old` becoming `new`, the names the signature of `value`,
+in module `home`, gives in two versions whose erased types are the same; a
+version whose signature names nothing has none.
+-}
+compare : { home : String, value : String } -> Array Core.Named -> Array Core.Named -> Verdict
+compare { home, value } old new =
+    let
+        oldPlaces =
+            places old
+
+        newPlaces =
+            places new
+
+        paths =
+            Dict.keys (Dict.union (Dict.keepIf (\_ n -> isJust n.predicate) oldPlaces) (Dict.keepIf (\_ n -> isJust n.predicate) newPlaces))
+
+        context =
+            { home = home
+            , definition = value
+            , oldKeys = keysOf old
+            , newKeys = keysOf new
+            , oldCalls = callsMeet (keysOf old) old
+            , newCalls = callsMeet (keysOf new) new
+            , display = displays old new
+            }
+    in
+    Array.foldl
+        (\key acc ->
+            let
+                oldNamed =
+                    Dict.get key oldPlaces
+
+                newNamed =
+                    Dict.get key newPlaces
+
+                found =
+                    when (if isJust newNamed then newNamed else oldNamed) is
+                        Just shown ->
+                            comparePlace context shown oldNamed newNamed
+
+                        Nothing ->
+                            { magnitude = Patch, reason = Nothing, queries = [] }
+            in
+            { magnitude =
+                if rank found.magnitude > rank acc.magnitude then
+                    found.magnitude
+
+                else
+                    acc.magnitude
+            , reasons =
+                when found.reason is
+                    Just reason ->
+                        Array.pushLast reason acc.reasons
+
+                    Nothing ->
+                        acc.reasons
+            , queries = acc.queries ++ found.queries
+            }
+        )
+        { magnitude = Patch, reasons = [], queries = [] }
+        paths
+
+
+type alias Context =
+    { home : String
+    , definition : String
+    , oldKeys : Dict String { key : String, type_ : Core.Type }
+    , newKeys : Dict String { key : String, type_ : Core.Type }
+    , oldCalls : Formula
+    , newCalls : Formula
+    , display : Dict String String
+    }
+
+
+{-| One place: its predicate in each version, `True` where it has none.
+
+Each way is asked knowing the requirements on the arguments in the version it
+starts from (D856): every call meets them, so a caller's program that called
+the old version met the old ones, and what a fact gives it is had only after
+such a call.
+-}
+comparePlace : Context -> Core.Named -> Maybe Core.Named -> Maybe Core.Named -> { magnitude : Magnitude, reason : Maybe String, queries : Array Check.Query }
+comparePlace context named old new =
+    let
+        name =
+            "`" ++ named.binder.name ++ "`"
+
+        asked =
+            Check.requires named.path
+
+        read keys maybeNamed =
+            when maybeNamed |> Maybe.andThen .predicate is
+                Just p ->
+                    Check.predicateOver keys p
+
+                Nothing ->
+                    Just (F.Truth True)
+
+        written maybeNamed =
+            when maybeNamed is
+                Just n ->
+                    if n.source == "" then
+                        Nothing
+
+                    else
+                        Just ("`" ++ n.source ++ "`")
+
+                Nothing ->
+                    Nothing
+    in
+    when { o = read context.oldKeys old, n = read context.newKeys new } is
+        { o = Just oldF, n = Just newF } ->
+            let
+                -- The way that keeps a caller's program right: a requirement
+                -- that asks no more, a fact that promises no less.
+                compatible =
+                    if asked then
+                        implies context "compatible" context.oldCalls oldF newF
+
+                    else
+                        implies context "compatible" context.oldCalls newF oldF
+
+                converse =
+                    if asked then
+                        implies context "converse" context.newCalls newF oldF
+
+                    else
+                        implies context "converse" context.newCalls oldF newF
+
+                queries =
+                    [ compatible.query, converse.query ]
+
+                what =
+                    if asked then
+                        "requirement"
+
+                    else
+                        "refinement"
+            in
+            when { c = compatible.verdict, v = converse.verdict } is
+                { c = F.Proved, v = F.Proved } ->
+                    { magnitude = Patch, reason = Nothing, queries = queries }
+
+                { c = F.Proved } ->
+                    { magnitude = Minor
+                    , reason =
+                        Just <|
+                            when { o = written old, n = written new } is
+                                { o = Just o, n = Nothing } ->
+                                    name ++ "'s " ++ what ++ " " ++ o ++ " is gone, which " ++ (if asked then "asks less of a caller." else "promises a caller more.")
+
+                                { o = Nothing, n = Just n } ->
+                                    name ++ "'s " ++ what ++ " " ++ n ++ " is new, which " ++ (if asked then "asks less of a caller." else "promises a caller more.")
+
+                                _ ->
+                                    if asked then
+                                        name ++ "'s requirement asks less of a caller than it did."
+
+                                    else
+                                        name ++ "'s refinement promises a caller more than it did."
+                    , queries = queries
+                    }
+
+                { c = F.Refuted model } ->
+                    let
+                        values =
+                            "`" ++ modelText context model (F.all [ context.oldCalls, oldF, newF ]) ++ "`"
+                    in
+                    { magnitude = Major
+                    , reason =
+                        Just <|
+                            when { o = written old, n = written new, asked = asked } is
+                                { o = Nothing, n = Just n, asked = True } ->
+                                    name ++ "'s requirement " ++ n ++ " is new, and a caller may not meet it: " ++ values ++ " met the old version's requirements and does not meet it."
+
+                                { o = Just o, n = Nothing, asked = False } ->
+                                    name ++ "'s refinement " ++ o ++ " is gone, and a caller may rely on it: nothing now rules out " ++ values ++ "."
+
+                                { asked = True } ->
+                                    name ++ "'s requirement asks more of a caller than it did: " ++ values ++ " met the old one and does not meet the new one."
+
+                                { asked = False } ->
+                                    name ++ "'s refinement promises a caller less than it did: " ++ values ++ " meets the new one and not the old one."
+                    , queries = queries
+                    }
+
+                _ ->
+                    { magnitude = Major
+                    , reason = Just (name ++ "'s " ++ what ++ " changed, and the checker cannot decide whether a caller's program stays right.")
+                    , queries = queries
+                    }
+
+        _ ->
+            { magnitude = Major
+            , reason = Just (name ++ "'s refinement changed, and the checker cannot read it.")
+            , queries = []
+            }
+
+
+{-| Whether `a` implies `b`, knowing `given` and what every value is. -}
+implies : Context -> String -> Formula -> Formula -> Formula -> { verdict : F.Verdict, query : Check.Query }
+implies context kind given a b =
+    let
+        goal =
+            F.any [ F.not a, b ]
+
+        hypotheses =
+            Check.atomBounds (F.atoms (F.all [ given, goal ]))
+                |> (\bounds -> if isTruth given then bounds else Array.pushFirst given bounds)
+
+        verdict =
+            F.valid hypotheses goal
+    in
+    { verdict = verdict
+    , query =
+        { module_ = context.home
+        , definition = context.definition
+        , kind = "semver-" ++ kind
+        , hypotheses = hypotheses
+        , goal = goal
+        , verdict = verdict
+        }
+    }
+
+
+isTruth : Formula -> Bool
+isTruth f =
+    when f is
+        F.Truth True ->
+            True
+
+        _ ->
+            False
+
+
+{-| What every call of a version meets: its requirements on its arguments,
+each it can read.
+-}
+callsMeet : Dict String { key : String, type_ : Core.Type } -> Array Core.Named -> Formula
+callsMeet keys named =
+    named
+        |> Array.keepIf (\n -> Array.length n.path == 1 && Check.requires n.path)
+        |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Check.predicateOver keys))
+        |> (\fs -> if Array.isEmpty fs then F.Truth True else F.all fs)
+
+
+{-| The values the model gives the atoms `f` reads, by the names the new
+version gives them, `i = 4, Array.length array = 4`.
+-}
+modelText : Context -> Lin.Model -> Formula -> String
+modelText context model f =
+    F.atoms f
+        |> Array.map
+            (\atom ->
+                { name = displayAtom context atom
+                , value = Dict.get atom model |> Maybe.map BigInt.toString |> Maybe.withDefault "0"
+                }
+            )
+        |> Array.sortBy (\a -> (if String.contains " " a.name then "1" else "0") ++ a.name)
+        |> Array.map (\a -> a.name ++ " = " ++ a.value)
+        |> String.join ", "
+
+
+displayAtom : Context -> String -> String
+displayAtom context atom =
+    when String.split " " atom is
+        [ measure, key ] ->
+            measure ++ " " ++ (Dict.get key context.display |> Maybe.withDefault key)
+
+        _ ->
+            Dict.get atom context.display |> Maybe.withDefault atom
+
+
+{-| A signature's names by the key of their place. -}
+places : Array Core.Named -> Dict String Core.Named
+places named =
+    Array.foldl (\n acc -> Dict.set (pathKey n.path) n acc) Dict.empty named
+
+
+{-| Each name a signature gives, keyed by its place, so that both versions'
+predicates read the same atom for the same place.
+-}
+keysOf : Array Core.Named -> Dict String { key : String, type_ : Core.Type }
+keysOf named =
+    Array.foldl (\n acc -> Dict.set n.binder.name { key = pathKey n.path, type_ = n.binder.type_ } acc) Dict.empty named
+
+
+{-| What each place is called: its name in the new version, or in the old
+when the new one does not name it.
+-}
+displays : Array Core.Named -> Array Core.Named -> Dict String String
+displays old new =
+    let
+        add named acc =
+            Array.foldl (\n inner -> Dict.set (pathKey n.path) n.binder.name inner) acc named
+    in
+    add new (add old Dict.empty)
+
+
+pathKey : Array Step -> String
+pathKey path =
+    path
+        |> Array.map
+            (\step ->
+                when step is
+                    StepArg i ->
+                        "a" ++ String.fromInt i
+
+                    StepResult ->
+                        "r"
+            )
+        |> String.join "_"
+        |> (\s -> "p_" ++ s)
+
+
+isJust : Maybe a -> Bool
+isJust m =
+    when m is
+        Just _ ->
+            True
+
+        Nothing ->
+            False

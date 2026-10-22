@@ -4,11 +4,14 @@ module Geng.Refine.Check exposing
     , Outcome(..)
     , Query
     , aboutText
+    , atomBounds
     , check
     , checkWith
+    , predicateOver
     , refused
     , render
     , renderQueries
+    , requires
     )
 
 {-| The refinement checker's conditions (geng-lang `m4-refine.md` §RF19,
@@ -59,6 +62,7 @@ proved. A loop used as a value has nothing inferred.
 
 @docs check, refused, Goal, About, aboutText, Outcome, render
 @docs checkWith, Query, renderQueries
+@docs predicateOver, atomBounds, requires
 
 -}
 
@@ -3111,19 +3115,7 @@ solve : String -> String -> { p | hypotheses : Array Formula, atoms : Array Stri
 solve kind definitionName problem goal state =
     let
         bounds =
-            Array.mapAndFlatten
-                (\a ->
-                    let
-                        atom =
-                            Lin.variable a
-                    in
-                    if isMeasure a then
-                        [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt intMax) ]
-
-                    else
-                        [ F.ge atom (Lin.fromInt intMin), F.le atom (Lin.fromInt intMax) ]
-                )
-                problem.atoms
+            atomBounds problem.atoms
 
         hypotheses =
             distinct (problem.hypotheses ++ bounds)
@@ -4033,6 +4025,49 @@ term names e =
 
         _ ->
             Nothing
+
+
+{-| A refinement's predicate as a formula, each name it reads given an atom by
+`keys`, with the name's type: an `Int` is that atom, and a container its
+measure over it, `Array.length` and the rest. What two versions of a signature
+are compared over (§RF29, D856): the same key for the same place in both.
+`Nothing` for a predicate the checker cannot read.
+-}
+predicateOver : Dict String { key : String, type_ : Core.Type } -> Expr -> Maybe Formula
+predicateOver keys e =
+    let
+        valueOf entry =
+            when containerOrInt entry.type_ is
+                IsInt ->
+                    VInt (Lin.variable entry.key)
+
+                IsContainer ->
+                    VContainer entry.key
+
+                Neither ->
+                    VOther
+    in
+    predicate (Dict.map (\_ entry -> valueOf entry) keys) e
+
+
+{-| What every problem knows of its atoms: each within `Int`'s 32 bits, and a
+measure at least 0.
+-}
+atomBounds : Array String -> Array Formula
+atomBounds atoms =
+    Array.mapAndFlatten
+        (\a ->
+            let
+                atom =
+                    Lin.variable a
+            in
+            if isMeasure a then
+                [ F.ge atom (Lin.fromInt 0), F.le atom (Lin.fromInt intMax) ]
+
+            else
+                [ F.ge atom (Lin.fromInt intMin), F.le atom (Lin.fromInt intMax) ]
+        )
+        atoms
 
 
 {-| `(t && y) || (not t && False)` as `t && y`, and the like: what `&&` and `||`

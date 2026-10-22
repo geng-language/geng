@@ -6,8 +6,8 @@ For people writing Geng. `geng make` checks refinements on every target and
 refuses a program whose facts it cannot prove, with the errors shown below,
 which are its output. `core`'s own reads are proved the same way, and `core`
 has refined functions of its own, `Array.getAt` and `Bytes.getAt` among them.
-What is not built yet is the semver check (see [Where it stands](#where-it-stands)). Numbers were measured on the code
-Geng builds.*
+`geng package diff`, `bump` and `validate` give a changed refinement its
+semver magnitude. Numbers were measured on the code Geng builds.*
 
 A refinement is a fact about an argument or a result, written in its type,
 that the compiler proves at every call before the program runs:
@@ -39,7 +39,8 @@ The short version:
 5. An error names the requirement, the call, each fact it had and where
    from, values that break it, and a rewrite when there is a safe one.
 6. In a package, changing a refinement is a semver change like changing a
-   type, and `geng package bump` works out its magnitude.
+   type, and `geng package diff`, `bump` and `validate` work out its
+   magnitude.
 
 ## Why
 
@@ -360,8 +361,9 @@ refinement, makes it one I can decide.
 ## In a package
 
 A refinement on an exposed function is part of its type, so changing one is
-a semver change. `geng package bump` and `diff` work out its magnitude by
-asking which refinement implies which (D807, [`m4-refine.md` §RF11]):
+a semver change. `geng package diff`, `bump` and `validate` work out its
+magnitude by asking which refinement implies which (D807, D856,
+[`m4-refine.md` §RF11, §RF29]):
 
 | change | magnitude |
 |---|---|
@@ -373,11 +375,41 @@ asking which refinement implies which (D807, [`m4-refine.md` §RF11]):
 | a result promises less, or its refinement is removed | MAJOR |
 | the checker cannot decide which implies which | MAJOR |
 
+A callback's argument counts as a result, since the function gives it to
+your callback, and a callback's result as an argument, since the function
+asks it of your callback. Each comparison knows that a call meets the
+version's requirements on its arguments, so a predicate moved from one
+argument to another is a PATCH.
+
 `getAt`'s `0 <= i && i < len` rewritten as `0 <= i && i <= len - 1` is a
 PATCH. Keeping back the last four bytes, `i < len - 4`, is MAJOR. A published
 refinement names only arguments, literals and `core`'s measures (D808), so
 two versions can always be compared. The package documentation prints each
-refinement as it was written (D810, D812).
+refinement as it was written (D810, D812, D854), and so does the diff:
+
+```
+$ geng package diff 1.0.0
+This is a MAJOR change.
+
+---- Refined - MAJOR ----
+
+    Changed:
+      - getAt :
+            (i : Basics.Int where 0 <= i && i < Array.length array)
+            -> (array : Array.Array Basics.Int)
+            -> Basics.Int
+      + getAt :
+            (i : Basics.Int where 0 <= i && i < Array.length array - 4)
+            -> (array : Array.Array Basics.Int)
+            -> Basics.Int
+        `i`'s requirement asks more of a caller than it did: `i = 0,
+        Array.length array = 1` met the old one and does not meet the new one.
+```
+
+The two versions are compared between two runs of the compiler, as a refined
+build is: a warm `diff` of a small package took 0.60 seconds with a
+refinement changed, against 0.36 with none. `validate` does not yet check
+that a package's own functions meet their refinements.
 
 ## Where it stands
 
@@ -392,7 +424,7 @@ The work is built in eight steps ([`m4-refine.md` §RF14]):
 | 5 | a gate that puts every question the checker asks its solver to Z3 as well | built (§RF25) |
 | 6 | the errors above | built (§RF26) |
 | 7 | `core`'s refined functions: its primitives, and then `getAt` for `Bytes` and `Array` and the rest | built (§RF27, §RF28) |
-| 8 | semver: the comparison above, and documentation that prints refinements | not started |
+| 8 | semver: the comparison above, and documentation that prints refinements | built (§RF29) |
 
 Today, `geng fmt` reads and lays out every form on this page. `geng make`
 resolves each predicate's names and type-checks it, then proves every call,

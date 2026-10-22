@@ -1,0 +1,51 @@
+module Refined exposing (getAt, clampAt, count, size, each, keep)
+
+{-| Each change here asks a caller no more and promises it no less, and one of them is not the same both ways, so the diff is a MINOR (m4-refine.md §RF11.4, §RF29).
+
+@docs getAt, clampAt, count, size, each, keep
+-}
+
+
+{-| `getAt`. -}
+getAt : (i : Int where 0 - Array.length array <= i && i < Array.length array) -> (array : Array Int) -> Int
+getAt i array =
+    when Array.get i array is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+{-| `clampAt`. -}
+clampAt : Int -> Int
+clampAt i =
+    max 0 i
+
+
+{-| `count`. -}
+count : (n : Int where 1 <= n) -> (r : Int where 1 <= r && r <= n)
+count n =
+    n
+
+
+{-| `size`. -}
+size : (array : Array Int) -> (n : Int where n == Array.length array)
+size array =
+    Array.length array
+
+
+{-| `each`. -}
+each : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i < n) -> Int) -> Int
+each n f =
+    if n > 0 then
+        f 0
+
+    else
+        0
+
+
+{-| `keep`. -}
+keep : (Int -> Int) -> Int
+keep f =
+    f 0

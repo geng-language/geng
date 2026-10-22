@@ -1,0 +1,52 @@
+module Refined exposing (getAt, fixed32, renamed, each, moved)
+
+{-| Each change here keeps every caller's program right both ways, so the diff is a PATCH (m4-refine.md §RF11.4, §RF29).
+
+@docs getAt, fixed32, renamed, each, moved
+-}
+
+import Bytes exposing (Bytes)
+
+
+{-| `getAt`. -}
+getAt : (i : Int where 0 <= i && i <= Array.length array - 1) -> (array : Array Int) -> Int
+getAt i array =
+    when Array.get i array is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+{-| `fixed32`. -}
+fixed32 : (at : Int where 0 <= at && at + 4 <= Bytes.length bytes) -> (bytes : Bytes) -> Int
+fixed32 at bytes =
+    at
+
+
+{-| `renamed`. -}
+renamed : (index : Int where 0 <= index && index < Array.length items) -> (items : Array Int) -> Int
+renamed index items =
+    when Array.get index items is
+        Just x ->
+            x
+
+        Nothing ->
+            0
+
+
+{-| `each`. -}
+each : (n : Int where 0 <= n) -> ((i : Int where 0 <= i && i <= n - 1) -> Int) -> Int
+each n f =
+    if n > 0 then
+        f 0
+
+    else
+        0
+
+
+{-| `moved`. -}
+moved : (lo : Int where 0 <= lo && lo <= hi) -> (hi : Int) -> Int
+moved lo hi =
+    hi - lo

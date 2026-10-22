@@ -25,7 +25,8 @@ the oracle gate that puts every question the checker asks its solver to Z3
 (D836–D838), and §RF26 the sixth, the errors (D839–D844). §RF27 builds
 the seventh's first piece, `core`'s primitives refined and every goal
 `core` owes proved (D845–D852), and §RF28 its second, `core`'s API, with
-`Array.getAt` and `Bytes.getAt` (D853): step 7 is built.** D797 kept the Haskell
+`Array.getAt` and `Bytes.getAt` (D853): step 7 is built. §RF29 builds the
+eighth and last, semver (D854–D856): every step of §RF14 is built.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -1258,7 +1259,7 @@ held to the gates as the rest of the compiler is; none is started.
 The census's defects (§RF7.4) are not in this list: each is fixed or left on
 its own, and the `Bytes.Decode` crash first. §RF15 does that.
 
-Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844). Step 7 is built in two pieces: `core`'s primitives refined and every goal `core` owes proved (§RF27, D845–D852), and the API (§RF28, D853).
+Step 1 is built (§RF16, D819, D820), step 2 (§RF17, D821–D823), and step 3 (§RF18, D824, D825). Step 4 is built in five pieces (§RF19, D826–D829): the solver, the conditions, the obligations, loop invariants and the refusal (§RF20–§RF24, D830–D835). Step 5, the oracle gate, is built (§RF25, D836–D838), and step 6, the errors (§RF26, D839–D844). Step 7 is built in two pieces: `core`'s primitives refined and every goal `core` owes proved (§RF27, D845–D852), and the API (§RF28, D853). Step 8, semver, is built (§RF29, D854–D856): every step is.
 
 ## RF15 · The census's defects, fixed
 
@@ -2742,3 +2743,139 @@ passed alone; `getAt` is the only body in `core` that changed.
   result.** The lambda's body is `f i x`, whose value is fresh unless `f`'s
   own result is refined. `positive 3 named` is refuted although `named`
   answers `i + 1`, because `named` does not say so.
+
+## RF29 · Step 8 built: semver
+
+Built 2026-10-22, §RF14's eighth and last step, at Gilbert's word ("Continue
+the refinements work, step 8, semver"). **`geng package diff`, `bump` and
+`validate` now give a changed refinement the magnitude D807's entailment
+gives it, and print each exposed value's signature with its names and
+predicates as written. Before, a refinement was erased before the
+comparison, and `at`'s `i < Array.length array` tightened to
+`i < Array.length array - 4` was "No API changes detected, so this is a
+PATCH change", and `bump` wrote 1.0.1.** The type comparison stays in
+Haskell; a value whose erased type is the same in both versions and whose
+refinements are not is decided by the checker in the CLI, over both
+versions' Core, between two runs of the binary, as a refined build is
+(D810, D833).
+
+What the premises said and what was found. D807–D810 held as written: D808
+is already enforced (a predicate calling anything but `core`'s measures is
+NOT A MEASURE, §RF17), and the comparison's procedure is the checker's own.
+Two things needed deciding. §RF11.4's table is by argument and result, and
+D853 has since made the line between them a predicate's path, so the rule is
+restated by path (D856). And all three commands build both versions and
+print in one Haskell process, `bump` asking its question there too, so the
+checker's verdicts have to reach that process before it prints (D855).
+
+- **D854 · The documentation carries each exposed value's names.**
+  `Docs.Value` keeps, beside the erased type, every name its signature
+  gives: the path, the name and the predicate as written (D812), empty when
+  the name has none. `docs.json` writes them as a `named` field, only when
+  there are any, each path a list of steps, `"arg 1"` or `"result"`, so a
+  reader of the old shape reads it unchanged. The diff prints a value as its
+  signature is written: `at : (i : Int where 0 <= i && i < Array.length
+  array) -> (array : Array Int) -> Int`, a callback's names inside its
+  parentheses.
+
+- **D855 · Two runs, as a refined build is.** `Build.fromExposed` keeps each
+  module's Core beside its docs (`KeepDocsAndCore`). The CLI's first run of
+  `diff`, `bump` or `validate` is asked with `GENG_REFINE_STAGE`: when a
+  value is exposed in both versions with equivalent erased types and
+  different names or predicates, the binary writes each version's Core of
+  those modules to `old/` and `new/`, the values to `values`, and stops with
+  nothing printed. `Terminal.Refine.compareVersions` decides each and runs
+  the binary again with `GENG_REFINE_VERDICTS` naming a file of
+  `Module value MAGNITUDE` lines, each followed by its reasons, and that run
+  is the command. With no such value the first run is the command, except
+  `bump`'s, which always stops: its question reads our input, and the first
+  run is not given it (§RF24's reason). A value whose verdict is PATCH is no
+  change; one whose verdict is MINOR is listed as changed with its reasons,
+  and its module is MINOR, where before any changed value made a module
+  MAJOR. The binary run alone, with neither variable, leaves each such value
+  MAJOR, with a line saying the checker did not compare it.
+
+- **D856 · Each place is compared by its path, knowing the requirements on
+  the arguments.** A signature's names are matched by path, so a renamed
+  argument is the same atom in both versions. At each path where either
+  version has a predicate, a missing one being `True`: a requirement (an
+  odd count of argument steps, D853) is compatible when the old one implies
+  the new, a fact when the new one implies the old. Each implication is
+  asked knowing what every call of the version it starts from meets, its
+  requirements on its arguments, since a caller's program met the old ones
+  and a fact is had only after such a call. Both ways is PATCH, only the
+  compatible way MINOR, and otherwise MAJOR, as is a predicate the checker
+  cannot read or an implication it cannot decide. The value's magnitude is
+  the largest. A MAJOR from a refutation says which values break it, from
+  the solver's model: `` `i = 0, Array.length array = 1` met the old one
+  and does not meet the new one``. The requirements known make a predicate
+  moved from one argument to another a PATCH, and keep a counterexample to
+  values a call can have: `count`'s result `1 <= r && r <= n` weakened to
+  `0 <= r` is shown with `n = 1`, not with an `n` its own `1 <= n` rules
+  out, which is what the first version, comparing each place knowing
+  nothing, showed. The questions are the oracle gate's too.
+
+§RF11.4's rows, restated by path:
+
+| path | changed | added | removed |
+|---|---|---|---|
+| a requirement: an argument, or a callback's result | MINOR when it asks no more, PATCH both ways | MAJOR | MINOR |
+| a fact: the result, or a callback's argument | MINOR when it promises no less, PATCH both ways | MINOR | MAJOR |
+
+### RF29.1 · What was built
+
+| where | what |
+|---|---|
+| `Gren.Docs` | `Value`'s `[Named]`, from `TypedDef`'s refinements; `named` in `docs.json` |
+| `Build` | `KeepDocsAndCore` |
+| `Deps.Diff` | `Verdict`, `refinementCandidates`; `diff` takes the verdicts, and a changed value's magnitude is its verdict's |
+| `Deps.Refinements` | the stage and the verdicts, shared by the three commands |
+| `terminal/Package/Diff.hs` | a value printed with its names, a changed one with its reasons |
+| `Geng.Refine.Semver` | the comparison; `Check` exposes `predicateOver`, `atomBounds` and `requires` |
+| `Terminal.Refine.compareVersions` | the CLI's half, used by `diff`, `bump` and `validate` |
+| `corpus/refine/semver/` | three cases, `patch`, `minor` and `major`, each two versions of a module |
+| `harness/refine.py` | runs each semver case's `diff`, `bump` and `validate`; `oracle.py` puts their questions to Z3 |
+
+The three cases hold §RF11.4's nine before-and-after pairs and what D853
+adds: a callback's argument fact strengthened and weakened, a callback's
+result requirement added and removed, a result refinement added, a renamed
+argument, and a predicate moved between arguments. `refine.py` builds each as
+a package tagged `v1.0.0`, fetched by git from a bare clone, holds `diff
+1.0.0`'s output to `expected.txt`, and then `bump`'s and, committed as 1.0.1,
+`validate`'s to `versions.txt`: 1.0.1 is good for `patch`, and refused as
+MINOR and MAJOR for the others.
+
+### RF29.2 · What it measured
+
+On the probe package of one module, two functions, warm: `geng package diff`
+took 0.36 s with no refinement changed, one run, and 0.60 s with one changed,
+two runs and the check. The three semver cases ask 48 questions, 14 for
+`patch`, 16 for `minor` and 18 for `major`, and Z3 agrees on all of them. The
+first version compared each place knowing nothing else. On `minor` and
+`major` it gave the same magnitudes, but `count`'s counterexample had
+`n = 0`; and by its rule the moved predicate is MAJOR, `lo <= hi` being a new
+requirement on `lo` with nothing known of `hi`. That is why D856 knows the
+requirements; `patch` was written after.
+
+The oracle asks 7,812 questions over 15 programs, the 7,764 of §RF28.2 and
+the 48. All fifteen gates pass on the first run; fmt-fuzz was not run, the
+syntax being unchanged.
+
+### RF29.3 · What step 8 does not do
+
+- **A package's own goals are not checked by `validate`.** `validate`,
+  `bump` and `diff` build docs, not a program, and the checker is not run
+  over the package's bodies; a package that refines a function it cannot
+  prove would publish. §RF24.2's "a package built alone" is this.
+- **An exposed operator's function is compared by its type only.** A
+  `Binop` in the docs carries no names, so a refinement on the function an
+  operator names is not seen.
+- **A callback's result requirement is compared without the facts the
+  callback's own arguments are given**, which is sound and can call MAJOR a
+  change that is not one.
+- **A path through a type alias** is not printed with its names, since the
+  docs' type has the alias, not its arrows; the comparison, over Core, is
+  not affected.
+- **The diff prints qualified type names** (`Basics.Int`), as it did before
+  for every type, and `validate`'s refusal names `geng diff`, not
+  `geng package diff`; both are inherited.

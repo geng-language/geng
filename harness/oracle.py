@@ -28,7 +28,10 @@ with a refinement, and `core`: the accept case built with
 the invariant candidates `core`'s loops raise are put to Z3 too (§RF23's D806
 measurement asked for that run). A `corpus/refine/` case with a `checks-core`
 file is built with `GENG_REFINE_CORE`, as `refine.py` builds it, so its
-questions are the ones `core`'s own goals put (§RF27, D845).
+questions are the ones `core`'s own goals put (§RF27, D845). Each
+`corpus/refine/semver/` case is run as `refine.py` runs it, its `geng package
+diff` with `GENG_REFINE_QUERIES`, so the questions comparing two versions'
+refinements are put to Z3 too (§RF29, D856).
 
 Z3 is a development dependency only (D803), from nixpkgs through
 `devbox.json`. Builds go to `.harness-work/oracle/<program>/`, with a
@@ -46,6 +49,12 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import importlib.util
+
+_spec = importlib.util.spec_from_file_location("refine_gate", Path(__file__).resolve().parent / "refine.py")
+refine_gate = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(refine_gate)
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
@@ -74,6 +83,7 @@ class Program:
     root: str
     every_module: bool = False
     with_core: bool = False
+    semver: bool = False
 
 
 def programs() -> list[Program]:
@@ -85,6 +95,7 @@ def programs() -> list[Program]:
     found.append(Program("accept/refinements-checked", CORPUS / "accept" / "refinements-checked" / "src", "Case"))
     found.append(Program("reject/refinement-not-proved", CORPUS / "reject" / "refinement-not-proved" / "src", "Main"))
     found.append(Program("core", CORPUS / "accept" / "refinements-checked" / "src", "Case", every_module=True))
+    found += [Program(f"refine/semver/{p.name}", p, "", semver=True) for p in refine_gate.semver_cases()]
     return found
 
 
@@ -147,6 +158,16 @@ def build(program: Program) -> tuple[str | None, str, float]:
     work = WORK / program.name.replace("/", "-")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    if program.semver:
+        started = time.monotonic()
+        out = work / "queries.smt2"
+        diff, why = refine_gate.semver(program.src, queries=out)
+        seconds = time.monotonic() - started
+        if diff is None:
+            return None, why, seconds
+        if not out.exists():
+            return None, "the diff wrote no queries", seconds
+        return out.read_text(), "", seconds
     src = os.path.relpath(program.src, work)
     (work / "geng.toml").write_text(MANIFEST.format(src=src))
     started = time.monotonic()

@@ -17,3 +17,13 @@ goal `core` owes, which no build checks (§RF27, D845): 425 lines with
 §RF28's API, recorded from the checker and read through. Its `errors.txt` is
 empty, and `refine.py` refuses it any error, since every one of `core`'s goals
 is to be proved.
+
+`semver/` holds the cases for comparing two versions' refinements (§RF29,
+D854–D856): each `semver/<case>/` is `old.geng` and `new.geng`, the one
+module of a package `example.com/refined` at 1.0.0 and in its working copy.
+`expected.txt` is `geng package diff 1.0.0`'s output, and `versions.txt`
+`geng package bump`'s and then, with the working copy committed as 1.0.1,
+`geng package validate`'s. Each was recorded from the CLI and read through
+against §RF11.4's table: `patch`'s changes are the same both ways, `minor`'s
+ask no more and promise no less, and each of `major`'s breaks a caller, with
+values that show it.

@@ -8798,6 +8798,16 @@ every milestone piece starts (a survey that is meant to find things):
       passed for a refined callback is checked as the lambda that calls it.
       320 goals in `core`, all proved. **Step 7 is done.** Next: step 8,
       semver.*
+      *Step 8, semver, built 2026-10-22 (`m4-refine.md` §RF29, D854–D856):
+      `geng package diff`, `bump` and `validate` decide a changed refinement
+      by entailment in the CLI, over both versions' Core, between two runs
+      of the binary; each place is matched by path and asked knowing the
+      starting version's requirements on its arguments, and a MAJOR shows
+      values that break it. The docs and the diff print each signature's
+      names and predicates. `corpus/refine/semver/` holds §RF11.4's nine
+      changes and the callbacks' in three cases; Z3 agrees on their 48
+      questions. **Every step of §RF14 is built.** Left: a package's own
+      goals unchecked by `validate`, and the rest of §RF29.3.*
 - [ ] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
       `Bytes.flatten` sums its pieces' lengths with `+`, which wraps past
       2^31 − 1 bytes in all, and `toHexString` sizes its output as

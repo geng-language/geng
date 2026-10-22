@@ -29,6 +29,19 @@ application's would.
 
 Builds go to `.harness-work/refine/<case>/`, with a `GENG_HOME` of the gate's
 own so a user's cache is not touched, shared by the cases so `core` is built once.
+
+**The semver cases** (§RF29, D855). Each `corpus/refine/semver/<case>/` is two
+versions of a package's one module, `old.geng` and `new.geng`. The old one is
+committed to a git repository and tagged `v1.0.0`, which git is told to fetch
+`https://example.com/refined.git` from, and the new one is the working copy.
+`geng package diff 1.0.0` there must print the case's `expected.txt`, and
+`geng package bump`, with no input, the first line of its `versions.txt`. Then
+the working copy is committed as 1.0.1, a PATCH, and tagged, and
+`geng package validate` must print the rest, which is a refusal unless the
+case is one. The repository git fetches from is a bare clone holding only
+1.0.0, so that 1.0.1 is not taken for a version already published. Each case
+has a cache of its own, since the package cache keeps a version's clone by its
+number.
 """
 
 from __future__ import annotations
@@ -36,6 +49,7 @@ from __future__ import annotations
 import argparse
 import difflib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -97,6 +111,91 @@ def report(case: Path) -> tuple[str | None, str]:
     return out.read_text(), errors.read_text()
 
 
+SEMVER = CORPUS / "semver"
+
+PACKAGE = """[package]
+name = "example.com/refined"
+version = "1.0.0"
+summary = "A semver case"
+license = "BSD-3-Clause"
+geng = "0.6.0 <= v < 0.7.0"
+
+[platform]
+runtime = "any"
+
+[modules]
+exposed = ["Refined"]
+"""
+
+
+def semver_env(work: Path) -> dict[str, str]:
+    e = dict(os.environ)
+    e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
+    e["GENG_BIN"] = str(FORK / "geng")
+    e["GENG_DEP_ERRORS"] = "1"
+    e["NO_COLOR"] = "1"
+    e["XDG_CACHE_HOME"] = str(work / "cache")
+    e["GIT_CONFIG_GLOBAL"] = str(work / "gitconfig")
+    e["GIT_CONFIG_NOSYSTEM"] = "1"
+    for name in ("GENG_REFINE_STAGE", "GENG_REFINE_VERDICTS", "GENG_UNCHECKED_REFINEMENTS"):
+        e.pop(name, None)
+    return e
+
+
+def semver(case: Path, queries: Path | None = None) -> tuple[str | None, str]:
+    """`geng package diff`'s output for the case and `bump`'s, or None and why."""
+    work = WORK / "semver" / case.name
+    shutil.rmtree(work, ignore_errors=True)
+    repo = work / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "geng.toml").write_text(PACKAGE)
+    (repo / ".gitignore").write_text(".gren/\ngeng.lock\n")
+    shutil.copy(case / "old.geng", repo / "src" / "Refined.geng")
+    e = semver_env(work)
+    (work / "gitconfig").write_text(
+        f'[url "file://{work / "published.git"}"]\n\tinsteadOf = https://example.com/refined.git\n'
+        "[user]\n\tname = refine.py\n\temail = refine.py@example.com\n"
+    )
+    for git in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "1.0.0"], ["tag", "v1.0.0"]):
+        subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
+    subprocess.run(["git", "clone", "-q", "--bare", str(repo), str(work / "published.git")], env=e, check=True, capture_output=True)
+    shutil.copy(case / "new.geng", repo / "src" / "Refined.geng")
+    if queries is not None:
+        e["GENG_REFINE_QUERIES"] = str(queries)
+    def geng(*command: str, refusing: bool = False) -> str:
+        proc = subprocess.run(
+            ["node", str(FORK / "app"), *command],
+            cwd=repo,
+            env=e,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=600,
+        )
+        text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        if proc.returncode != 0 and not refusing:
+            raise RuntimeError(f"geng {' '.join(command)} exited {proc.returncode}:\n{text}")
+        return text
+
+    try:
+        diff = geng("package", "diff", "1.0.0")
+        e.pop("GENG_REFINE_QUERIES", None)
+        bump = geng("package", "bump")
+        toml = repo / "geng.toml"
+        toml.write_text(re.sub(r'(?m)^version = ".*"$', 'version = "1.0.1"', toml.read_text()))
+        (repo / "README.md").write_text("# Refined\n\n" + "A semver case of the refinement checker's gate. " * 8 + "\n")
+        (repo / "LICENSE").write_text("BSD-3-Clause\n")
+        for git in (["add", "-A"], ["commit", "-qm", "1.0.1"], ["tag", "v1.0.1"]):
+            subprocess.run(["git", *git], cwd=repo, env=e, check=True, capture_output=True)
+        validate = geng("package", "validate", refusing=True)
+    except RuntimeError as failed:
+        return None, str(failed)
+    return diff, bump + validate
+
+
+def semver_cases() -> list[Path]:
+    return sorted(p for p in SEMVER.iterdir() if (p / "old.geng").exists()) if SEMVER.is_dir() else []
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-f", "--filter", action="append", default=[], help="only cases whose name contains this")
@@ -106,7 +205,15 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.show or args.show_errors:
-        text, errors = report(CORPUS / (args.show or args.show_errors))
+        name = args.show or args.show_errors
+        if name.startswith("semver/"):
+            text, errors = semver(CORPUS / name)
+            if text is None:
+                sys.stdout.write(errors)
+                return 1
+            sys.stdout.write(text if args.show else errors)
+            return 0
+        text, errors = report(CORPUS / name)
         if text is None:
             sys.stdout.write(errors)
             return 1
@@ -151,6 +258,39 @@ def main() -> int:
         else:
             refused = errors.count("\n-- ") + (1 if errors.startswith("-- ") else 0)
             print(f"[  ok  ] {case.name}: {len(text.splitlines())} goals, {refused} errors")
+    versions = semver_cases()
+    if args.filter:
+        versions = [c for c in versions if any(f in f"semver/{c.name}" for f in args.filter)]
+    for case in versions:
+        diff, bump = semver(case)
+        name = f"semver/{case.name}"
+        if diff is None:
+            print(f"[ FAIL ] {name}: {bump.splitlines()[0] if bump else 'failed'}")
+            if args.verbose:
+                print(bump)
+            failed.append(name)
+            continue
+        differs = []
+        for file, got in (("expected.txt", diff), ("versions.txt", bump)):
+            path = case / file
+            want = path.read_text() if path.exists() else None
+            if got != want:
+                differs.append(f"{file} differs" if want is not None else f"no {file}")
+                if args.verbose and want is not None:
+                    sys.stdout.writelines(
+                        difflib.unified_diff(
+                            want.splitlines(keepends=True),
+                            got.splitlines(keepends=True),
+                            fromfile=f"{name}/{file}",
+                            tofile="now",
+                        )
+                    )
+        if differs:
+            print(f"[ FAIL ] {name}: " + ", ".join(differs))
+            failed.append(name)
+        else:
+            print(f"[  ok  ] {name}: {diff.splitlines()[0]}")
+    cases = cases + versions
     print(f"\n{len(cases) - len(failed)}/{len(cases)} cases pass")
     if failed:
         print("failed: " + " ".join(failed))

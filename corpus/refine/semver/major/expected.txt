@@ -1,0 +1,62 @@
+This is a MAJOR change.
+
+---- Refined - MAJOR ----
+
+    Changed:
+      - count :
+            (n : Basics.Int where 1 <= n)
+            -> (r : Basics.Int where 1 <= r && r <= n)
+      + count : (n : Basics.Int where 1 <= n) -> (r : Basics.Int where 0 <= r)
+        `r`'s refinement promises a caller less than it did: `n = 1, r = 0`
+        meets the new one and not the old one.
+
+      - each :
+            (n : Basics.Int where 0 <= n)
+            -> ((i : Basics.Int where 0 <= i && i < n) -> Basics.Int)
+            -> Basics.Int
+      + each :
+            (n : Basics.Int where 0 <= n)
+            -> ((i : Basics.Int where 0 <= i) -> Basics.Int)
+            -> Basics.Int
+        `i`'s refinement promises a caller less than it did: `i = 0, n = 0`
+        meets the new one and not the old one.
+
+      - getAt :
+            (i : Basics.Int where 0 <= i && i < Array.length array)
+            -> (array : Array.Array Basics.Int)
+            -> Basics.Int
+      + getAt :
+            (i : Basics.Int where 0 <= i && i < Array.length array - 4)
+            -> (array : Array.Array Basics.Int)
+            -> Basics.Int
+        `i`'s requirement asks more of a caller than it did: `i = 0,
+        Array.length array = 1` met the old one and does not meet the new one.
+
+      - half : Basics.Int -> Basics.Int
+      + half : (n : Basics.Int where 0 <= n) -> Basics.Int
+        `n`'s requirement `0 <= n` is new, and a caller may not meet it: `n =
+        -1` met the old version's requirements and does not meet it.
+
+      - index :
+            (i : Basics.Int where i < Array.length array)
+            -> (array : Array.Array Basics.Int)
+            -> Basics.Int
+      + index :
+            (i : Basics.Int where 0 <= i)
+            -> Array.Array Basics.Int
+            -> Basics.Int
+        `i`'s requirement asks more of a caller than it did: `i = -1,
+        Array.length array = 0` met the old one and does not meet the new one.
+
+      - keep : (Basics.Int -> Basics.Int) -> Basics.Int
+      + keep : (Basics.Int -> (r : Basics.Int where 0 <= r)) -> Basics.Int
+        `r`'s requirement `0 <= r` is new, and a caller may not meet it: `r =
+        -1` met the old version's requirements and does not meet it.
+
+      - size : Array.Array Basics.Int -> (n : Basics.Int where 0 <= n)
+      + size : Array.Array Basics.Int -> Basics.Int
+        `n`'s refinement `0 <= n` is gone, and a caller may rely on it: nothing
+        now rules out `n = -1`.
+
+
+
