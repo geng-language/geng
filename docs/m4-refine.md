@@ -26,7 +26,9 @@ the oracle gate that puts every question the checker asks its solver to Z3
 the seventh's first piece, `core`'s primitives refined and every goal
 `core` owes proved (D845–D852), and §RF28 its second, `core`'s API, with
 `Array.getAt` and `Bytes.getAt` (D853): step 7 is built. §RF29 builds the
-eighth and last, semver (D854–D856): every step of §RF14 is built.** D797 kept the Haskell
+eighth and last, semver (D854–D856): every step of §RF14 is built. §RF30
+surveys a package's own goals, which nothing but an application's build
+checks (D857), with four questions for Gilbert.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -2866,7 +2868,8 @@ syntax being unchanged.
 - **A package's own goals are not checked by `validate`.** `validate`,
   `bump` and `diff` build docs, not a program, and the checker is not run
   over the package's bodies; a package that refines a function it cannot
-  prove would publish. §RF24.2's "a package built alone" is this.
+  prove would publish. §RF24.2's "a package built alone" is this; §RF30
+  surveys it.
 - **An exposed operator's function is compared by its type only.** A
   `Binop` in the docs carries no names, so a refinement on the function an
   operator names is not seen.
@@ -2879,3 +2882,133 @@ syntax being unchanged.
 - **The diff prints qualified type names** (`Basics.Int`), as it did before
   for every type, and `validate`'s refusal names `geng diff`, not
   `geng package diff`; both are inherited.
+
+## RF30 · Survey: a package's own goals
+
+Surveyed 2026-10-22; nothing is built. **A package's author has no command
+that checks the package's own goals other than its tests. `geng make` with
+no module, `geng docs` and `geng package validate` all accept a package
+whose goals are not proved, and `validate` passes it for publishing. The
+goals are checked instead in every application that lists the package in
+its manifest, whether or not it imports it. Such an application is refused
+for goals its author cannot fix, and every build of it runs the binary
+twice: 0.87 s where the same application without the dependency takes
+0.29 s.** This is §RF24.2's "a package built alone" and §RF29.3's first
+item. D857 records the survey; §RF30.5's four questions wait for Gilbert.
+
+- **D857 · A package's goals are checked only where an application builds
+  it, and §RF30 measures what that does.** Only `core` has refinements
+  today, and D845 keeps its goals out of builds, so no package has been
+  affected yet. The first other package that refines a function meets all
+  of what follows.
+
+### RF30.1 · What each command does with the goals
+
+The probe is a package, `example.com/refined`, with one module and two
+exposed functions, each owing a goal that cannot be proved:
+
+- `third` requires `1 <= Array.length arr` and reads `Array.getAt 2 arr`.
+- `size` promises `1 <= n` of `Array.length arr`.
+
+An application lists the package by path in `[sources]`.
+
+| command | what it did |
+|---|---|
+| `geng make` in the package, no module named | `Success! Compiled 1 module.` |
+| `geng docs` in the package | `Success!` |
+| `geng package validate`, 1.0.1 over 1.0.0 (only `third`'s body changed) | `Everything looks good!` |
+| `geng make Main` in the application, which imports `Refined` and calls nothing | refused, both goals, each error naming the file under the package's `src/` |
+| the same, with the import taken out | refused, the same two errors |
+
+`geng make` with no module and `validate` build through `Build.fromExposed`,
+which D833's cut never sees. `validate` with no previous version, a first
+release, makes the same build and does not reach D855's stage at all. A
+package's tests are an application listing the package by path
+(`packages/refine/tests/geng.toml`), so `geng test` is refused as the
+application above is; that is read from the manifest, not run.
+
+`Generate.owesCheck` cuts a build when any module outside `core` has a
+signature or calls a refined function. "Any module" is every module of
+every dependency the manifest lists, which is why an application that
+imports nothing from the package is checked and refused.
+
+### RF30.2 · What it costs an application
+
+Warm, five runs each, with the probe made provable (`third` requiring
+`4 <= Array.length arr`, `size` promising `0 <= n`):
+
+| application | seconds |
+|---|---|
+| without the dependency | 0.29–0.30 |
+| lists the refined package, imports nothing | 0.86–0.88 |
+| imports it | 0.86–0.88 |
+
+`validate` on the package took 0.39–0.44 s, with no check. The 0.58 s
+difference is D834's registered cost, two runs of the binary and the
+check between them. Until now it was paid only by a program that refines
+something itself. With a refined dependency, every application that lists
+it pays it on every build, by its dependency's choice. `core` avoided this
+through D845, which is open to `core` alone because it is the only package
+whose version is fixed by the compiler.
+
+### RF30.3 · What a check in `validate` needs
+
+- **The Core.** `validate` already builds the new version with
+  `KeepDocsAndCore` (D855), which gives the package's own modules' Core.
+  The checker also needs every dependency's signatures, `core`'s measures
+  among them, which `Generate.programCore` reads from the package cache
+  for `make`.
+- **The stage.** The first run writes that Core beside D855's two versions
+  when any of the package's modules has a signature or calls a refined
+  function: D833's rule, applied to the package's own modules. A first
+  release, with no previous version, would stage it too.
+- **The walk.** `Terminal.Refine.checked` is what `make` uses. It would walk
+  the package's own modules and read the dependencies' signatures, as it
+  already reads `core`'s.
+- **The refusal.** `REFINEMENTS NOT PROVED` with D811's errors, located in
+  the package's `src/` as an application's are in its own.
+- **The cost.** A refined package's `validate` would take the second run
+  and the check, expected near `make`'s 0.58 s. That is not measured until
+  it is built, and a package with no refinement keeps one run.
+
+`geng make` with no module named would take the same path, through
+`fromExposed`. It is the build a package's author runs most, so it is
+where an unproved goal would be found first.
+
+### RF30.4 · What an application does with a dependency's goals
+
+Checking `validate` does not by itself change what an application does,
+and there are three positions:
+
+- **(a) As now: every dependency is checked on every build.** This is
+  sound, and §RF11.3 says nothing published is taken on trust. It costs
+  0.58 s per build, and it refuses an application for goals in someone
+  else's package.
+- **(b) A dependency's version is checked once and recorded.** A tagged
+  version in the package cache does not change (D101). Its goals depend on
+  its source, on its own dependencies' signatures as resolved, and on the
+  checker. A record keyed by all three would be exact, which D828's record
+  was not (D834). A path source changes under the cache and would always
+  be checked. This is a cache, and D834's register entry already gives the
+  cheaper fix of writing only the modules the checker reads.
+- **(c) A validated package is trusted.** This is not sound. Nothing makes
+  a tag pass `validate` before it is published, and a newer checker can
+  refuse what an older one proved.
+
+D834 and "measure before optimizing" both say (a) until a real package
+measures more than a sub-second cost.
+
+### RF30.5 · Questions
+
+1. **`validate` checks the package's own goals and refuses one not proved,
+   for a first release too?** Leaning: yes. It is the gap, and the
+   machinery is D855's stage plus `checked`.
+2. **`geng make` with no module named checks the same way?** Leaning: yes.
+   It is a package author's everyday build. `geng docs` does not; it builds
+   documentation, and `validate` covers publishing.
+3. **An application goes on checking its dependencies on every build,
+   (a), with (b) registered under the key above?** Leaning: yes, by D834.
+4. **A dependency's refused goal says whose it is?** Today the error names
+   the file under the dependency's `src/` and nothing more. Leaning: add a
+   line naming the package and its version, saying the application's
+   author cannot fix it there and can choose another version.

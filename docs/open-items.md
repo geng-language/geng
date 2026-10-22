@@ -8808,6 +8808,11 @@ every milestone piece starts (a survey that is meant to find things):
       changes and the callbacks' in three cases; Z3 agrees on their 48
       questions. **Every step of §RF14 is built.** Left: a package's own
       goals unchecked by `validate`, and the rest of §RF29.3.*
+      *A package's own goals surveyed 2026-10-22 (`m4-refine.md` §RF30,
+      D857): `geng make` with no module, `geng docs` and `validate` accept a
+      package whose goals are not proved; every application listing it is
+      refused for them, imported or not, and pays 0.87 s a build where 0.29 s
+      without it. Four questions (§RF30.5) wait for Gilbert.*
 - [ ] **`Bytes`' sizes reach unchecked writes** (`m4-refine.md` §RF27.4):
       `Bytes.flatten` sums its pieces' lengths with `+`, which wraps past
       2^31 − 1 bytes in all, and `toHexString` sizes its output as
@@ -8824,7 +8829,8 @@ every milestone piece starts (a survey that is meant to find things):
       decoding every module's Core, `core`'s 78 among them. Writing only the modules the checker
       reads (those with a signature or a call of a refined function) is the
       fix; D828's record is the other, and is not built. Revisit when a real
-      program measures it.
+      program measures it. A refined dependency puts every application
+      that lists it on this path: 0.87 s against 0.29 s (§RF30.2).
 - [x] **What the refinement census found** (`m4-refine.md` §RF7.4): **all
       fixed or settled, 2026-10-20 (§RF15, D817, D818).** `Bytes.Decode.bytes`
       and `sized` test what is left (`accept/bytes-decode-length-wrap`); `geng
