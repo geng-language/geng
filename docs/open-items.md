@@ -8835,6 +8835,28 @@ every milestone piece starts (a survey that is meant to find things):
       Needs the transient's size as a measure, and a decision on what a
       `flatten` past `Int`'s range answers. A trusted `arr_append` assumes
       the same of arrays: natively the sum of the lengths is formed in 32 bits.
+- [x] **A callback's result requirement is compared without its arguments'
+      facts** (`m4-refine.md` §RF29.3): *done 2026-10-22 (§RF33, D865):
+      each way is asked knowing what both versions promise the callback's
+      arguments; `corpus/refine/semver`'s `bounded` is a PATCH and
+      `stretch` a MINOR, both MAJOR before.*
+- [ ] **An exposed operator is compared by its type only** (`m4-refine.md`
+      §RF29.3, §RF33.2): a `Binop` in the docs carries no names. It cannot
+      arise today: only `core` declares an operator, and none of its
+      nineteen names a function a refinement can be written on (eight are
+      class methods, the rest take `Bool`s or type variables, D822). Build
+      it when `core` gains an operator whose function takes an `Int` or a
+      type with a measure: names on `Docs.Binop`, the stage naming each
+      version's function, verdicts for binops, and a test package that is
+      `core`.
+- [ ] **A fact moved between a callback's arguments is MAJOR**
+      (`m4-refine.md` §RF33.4): each callback argument is compared without
+      its siblings' facts, so `x <= y` moved from `y` to `x`, the
+      conjunction unchanged, is MAJOR. Compare a callback's argument facts
+      as one conjunction to make it a PATCH.
+- [ ] **A long callback signature prints its parentheses alone on lines**
+      (`m4-refine.md` §RF33.4): `geng package diff`'s D854 printer breaks
+      `(` and `)` onto lines of their own around a callback that does not fit.
 - [ ] **Growth past 2^31 − 1 has a checked form only in `Bytes`**
       (`m4-refine.md` §RF32.4, D864): `++` on `String` and `Array`,
       `String.repeat`, `Array.pushLast` and the rest end the program past the

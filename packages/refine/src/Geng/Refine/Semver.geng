@@ -23,8 +23,10 @@ Each place is compared alone, knowing that each value is an `Int`, each
 measure at least 0, and the requirements on the arguments in the version it
 starts from, which every call meets (D856). So a predicate moved from one
 argument to another, its conjunction unchanged, is a PATCH. A callback's
-requirement on its result is compared without the facts its own arguments
-are given, which is sound and can say MAJOR of a change that is not one.
+result is compared knowing, besides, what both versions give that callback's
+own arguments (D865): the callback a caller wrote answers what the old
+version asked for arguments the old version promised, and the new version
+relies on its answer only for arguments it promises.
 
 @docs Magnitude, magnitudeText, Verdict, compare
 
@@ -105,6 +107,8 @@ compare { home, value } old new =
             , newKeys = keysOf new
             , oldCalls = callsMeet (keysOf old) old
             , newCalls = callsMeet (keysOf new) new
+            , oldNamed = old
+            , newNamed = new
             , display = displays old new
             }
     in
@@ -157,6 +161,8 @@ type alias Context =
     , newKeys : Dict String { key : String, type_ : Core.Type }
     , oldCalls : Formula
     , newCalls : Formula
+    , oldNamed : Array Core.Named
+    , newNamed : Array Core.Named
     , display : Dict String String
     }
 
@@ -176,6 +182,15 @@ comparePlace context named old new =
 
         asked =
             Check.requires named.path
+
+        arguments =
+            callbackArguments context named.path
+
+        oldGiven =
+            conjoin context.oldCalls arguments
+
+        newGiven =
+            conjoin context.newCalls arguments
 
         read keys maybeNamed =
             when maybeNamed |> Maybe.andThen .predicate is
@@ -204,17 +219,17 @@ comparePlace context named old new =
                 -- that asks no more, a fact that promises no less.
                 compatible =
                     if asked then
-                        implies context "compatible" context.oldCalls oldF newF
+                        implies context "compatible" oldGiven oldF newF
 
                     else
-                        implies context "compatible" context.oldCalls newF oldF
+                        implies context "compatible" oldGiven newF oldF
 
                 converse =
                     if asked then
-                        implies context "converse" context.newCalls newF oldF
+                        implies context "converse" newGiven newF oldF
 
                     else
-                        implies context "converse" context.newCalls oldF newF
+                        implies context "converse" newGiven oldF newF
 
                 queries =
                     [ compatible.query, converse.query ]
@@ -275,7 +290,7 @@ comparePlace context named old new =
                 { c = F.Refuted model } ->
                     let
                         values =
-                            "`" ++ modelText context model (F.all [ context.oldCalls, oldF, newF ]) ++ "`"
+                            "`" ++ modelText context model (F.all [ oldGiven, oldF, newF ]) ++ "`"
                     in
                     { magnitude = Major
                     , reason =
@@ -348,6 +363,59 @@ isTruth f =
 
         _ ->
             False
+
+
+{-| What a callback's result is compared knowing (D865): the predicates both
+versions give the arguments of the callback whose result it is, each that can
+be read; `True` for a place that is not a callback's result.
+
+Both versions', since the callback a caller wrote answers what the old version
+asked only for arguments the old version promised, and the new version relies
+on the answer only for arguments it promises. Where the new version promises
+an argument more than the old one did, that argument's own place is MAJOR.
+-}
+callbackArguments : Context -> Array Step -> Formula
+callbackArguments context path =
+    let
+        prefix =
+            Array.dropLast 1 path
+
+        depth =
+            Array.length path
+
+        isArgument named =
+            Array.length named.path == depth
+                && Array.takeFirst (depth - 1) named.path == prefix
+                && (Array.last named.path |> Maybe.map isArgStep |> Maybe.withDefault False)
+
+        read keys named =
+            named
+                |> Array.keepIf isArgument
+                |> Array.mapAndKeepJust (\n -> n.predicate |> Maybe.andThen (Check.predicateOver keys))
+    in
+    when Array.last path is
+        Just StepResult ->
+            if Array.isEmpty prefix then
+                F.Truth True
+
+            else
+                Array.foldl conjoin (F.Truth True) (read (keysOf context.oldNamed) context.oldNamed ++ read (keysOf context.newNamed) context.newNamed)
+
+        _ ->
+            F.Truth True
+
+
+{-| Both, `True` dropped. -}
+conjoin : Formula -> Formula -> Formula
+conjoin a b =
+    if isTruth a then
+        b
+
+    else if isTruth b then
+        a
+
+    else
+        F.all [ a, b ]
 
 
 {-| What every call of a version meets: its requirements on its arguments,
@@ -443,6 +511,16 @@ pathKey path =
             )
         |> String.join "_"
         |> (\s -> "p_" ++ s)
+
+
+isArgStep : Step -> Bool
+isArgStep step =
+    when step is
+        StepArg _ ->
+            True
+
+        StepResult ->
+            False
 
 
 isJust : Maybe a -> Bool

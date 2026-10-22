@@ -402,7 +402,10 @@ A callback's argument counts as a result, since the function gives it to
 your callback, and a callback's result as an argument, since the function
 asks it of your callback. Each comparison knows that a call meets the
 version's requirements on its arguments, so a predicate moved from one
-argument to another is a PATCH.
+argument to another is a PATCH. A callback's result is compared knowing what
+both versions promise the callback's arguments, so a requirement on it
+rewritten to say the same thing for every argument it can be given is a PATCH
+too.
 
 `getAt`'s `0 <= i && i < len` rewritten as `0 <= i && i <= len - 1` is a
 PATCH. Keeping back the last four bytes, `i < len - 4`, is MAJOR. A published

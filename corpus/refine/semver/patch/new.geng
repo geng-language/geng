@@ -1,8 +1,8 @@
-module Refined exposing (getAt, fixed32, renamed, each, moved)
+module Refined exposing (getAt, fixed32, renamed, each, moved, bounded)
 
 {-| Each change here keeps every caller's program right both ways, so the diff is a PATCH (m4-refine.md §RF11.4, §RF29).
 
-@docs getAt, fixed32, renamed, each, moved
+@docs getAt, fixed32, renamed, each, moved, bounded
 -}
 
 import Bytes exposing (Bytes)
@@ -50,3 +50,9 @@ each n f =
 moved : (lo : Int where 0 <= lo && lo <= hi) -> (hi : Int) -> Int
 moved lo hi =
     hi - lo
+
+
+{-| `bounded`. -}
+bounded : ((x : Int where 0 <= x) -> (r : Int where r <= x && r <= x + x)) -> Int
+bounded f =
+    f 0

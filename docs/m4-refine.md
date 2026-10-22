@@ -32,7 +32,9 @@ checked (D857). Gilbert's answers are D858–D861: correctness first, so
 §RF31 has `geng make` in a package and `validate` check them, and an
 application keep checking every dependency. §RF32 proves every write into
 a bytes transient (D863) and has a size past 2^31 − 1 end the program
-naming the limit, a checked form answering `Nothing` (D864).** D797 kept the Haskell
+naming the limit, a checked form answering `Nothing` (D864). §RF33
+compares a callback's result knowing its arguments' facts (D865), and finds
+that an operator's refinement cannot arise.** D797 kept the Haskell
 front end through refinement types on one condition: that the checker can be a
 Geng program reading Core, as the BEAM and C backends are, with the refinements
 erased after it. If Core could not carry what the checker reads, the checker
@@ -2876,10 +2878,11 @@ syntax being unchanged.
   surveys it, and §RF31 builds the check (D858–D861).
 - **An exposed operator's function is compared by its type only.** A
   `Binop` in the docs carries no names, so a refinement on the function an
-  operator names is not seen.
+  operator names is not seen. §RF33.2 finds it cannot arise today, and
+  registers it.
 - **A callback's result requirement is compared without the facts the
   callback's own arguments are given**, which is sound and can call MAJOR a
-  change that is not one.
+  change that is not one. §RF33 closes it (D865).
 - **A path through a type alias** is not printed with its names, since the
   docs' type has the alias, not its arrows; the comparison, over Core, is
   not affected.
@@ -3256,3 +3259,100 @@ since the syntax is unchanged.
   `Bytes.toStringLossy`'s, and ends the program past the limit with it.
 - **A `Bytes` built natively by other primitives** is not refined:
   `str_to_utf8` and the externs answer what they answer.
+
+## RF33 · The semver gaps: a callback's result, and operators
+
+Taken 2026-10-22 at Gilbert's word, the second of the four items he put
+before the native application: §RF29.3's two gaps in the comparison, a
+callback's result requirement compared without its arguments' facts, and an
+exposed operator compared by its type only. **The first is closed (D865).
+The second cannot arise today, and is not built: only `core` declares an
+operator, and none of `core`'s nineteen operators names a function a
+refinement can be written on.**
+
+- **D865 · A callback's result is compared knowing what both versions give
+  that callback's arguments.** At a place that is the result of a callback,
+  each way of the implication is asked knowing, besides D856's requirements
+  on the arguments, each predicate either version puts on the callback's
+  own arguments. A caller's callback was written against the old version:
+  it answers what the old version asked for an argument the old version
+  promised. The new version calls it with an argument the new version
+  promises, and relies on the answer only for those. So the old version's
+  facts and the new version's are both had. Where the new version promises
+  less of an argument than the old one, that argument's own place is MAJOR,
+  and the value with it. A result that is not a callback's is D856's, and a
+  callback's argument is compared as before.
+
+  Before, `bounded`'s `r <= x` rewritten as `r <= x && r <= x + x`, the
+  same for every `x` with `0 <= x`, the only `x` either version gives the
+  callback, was MAJOR, `` `r = -1, x = -1` met the old one and does not
+  meet the new one``: an `x` no call can have. It is a PATCH now, and
+  `stretch`'s `r <= x` loosened to `r <= x + x` is a MINOR, where it was
+  MAJOR too.
+
+### RF33.1 · What was built
+
+| where | what |
+|---|---|
+| `Geng.Refine.Semver` | `callbackArguments`, the predicates both versions put on a callback's arguments, and `comparePlace` asking each way knowing them |
+| `corpus/refine/semver/patch` | `bounded`, a callback's result requirement rewritten, the same given its argument's fact: PATCH |
+| `corpus/refine/semver/minor` | `stretch`, a callback's result requirement loosened given its argument's fact: MINOR |
+
+### RF33.2 · Operators
+
+§RF29.3 registered that a `Binop` in the docs carries no names, so a
+refinement on the function an operator names would not be compared, and a
+change to it would be a PATCH. Before building that, whether it can happen:
+
+- **Only `core` declares an operator.** `Parse.Module` reads `infix`
+  declarations only when `Pkg.isKernel`, and that is `core` alone. A
+  package `geng package diff` compares is any package, but an operator in
+  one is always `core`'s.
+- **None of `core`'s operators can carry a refinement.** `core` declares
+  nineteen, all in `Basics`. Eight name class methods, which have no
+  signature of their own to refine: `+`, `-`, `*` and `^` `Num`'s, `//`
+  `Integral`'s, `/` `Fractional`'s, `++` `Appendable`'s and `==` `Eq`'s.
+  `&&` and `||` take `Bool`s, and `/=`, `<`, `>`, `<=`, `>=`, `<|`, `|>`,
+  `<<` and `>>` take type variables. D822 lets a predicate read
+  a name only when it is an `Int` or through a measure, and neither
+  `Bool` nor a type variable has one, so no name on those arguments can be
+  read, and D821 refuses a name that is not read.
+
+So the gap needs an operator in `core` whose function takes an `Int` or a
+type with a measure and is refined, which is a change to `core` and to the
+language's operators. What closing it would take, measured from §RF29's
+code: `Docs.Binop` carrying the function's name and its names as
+`Docs.Value` does (D854), a `named` and a `function` field in `docs.json`;
+`refinementCandidates` and the stage naming each version's function for an
+operator, whose name may differ between them; and the binops' changes
+taking verdicts as the values' do. Its test needs a package that is `core`,
+since no other can declare an operator. Not built; registered, with the
+condition that makes it matter.
+
+### RF33.3 · What it measured
+
+The three semver cases ask 56 questions where they asked 48, four for each
+new value, its result's place and its argument's, each both ways; Z3 agrees
+on all. `bounded` and `stretch` were MAJOR on §RF32's binary and are PATCH
+and MINOR now; the other cases' output is unchanged. The oracle asks 9,084
+questions over 17 programs.
+
+Of the fifteen gates, thirteen passed on the first run. fmt refused
+`Semver.geng`'s new `isArgument`, a line layout only, and passes formatted;
+beam failed two runtime rows, `sys` during a declared sleep and a parent's
+shutdown, timing rows under the load of the other gates, untouched by this
+work, and passes alone. fmt-fuzz was not run, the syntax being unchanged.
+
+### RF33.4 · What this does not do
+
+- **A fact moved between a callback's arguments is MAJOR.** A callback's
+  argument is compared knowing only D856's requirements, not its sibling
+  arguments' facts. A probe, `((x : Int where 0 <= x) -> (y : Int where
+  x <= y) -> Int) -> Int` rewritten with `x <= y` on `x`, the conjunction
+  unchanged, is MAJOR: `` `y`'s refinement `x <= y` is gone ``, with
+  `x = 1, y = 0`. Sound, and the callback's facts compared as a
+  conjunction would make it a PATCH.
+- **A callback signature that does not fit on a line is printed with its
+  parentheses on lines of their own**, `(` and `)` alone around the
+  callback's arrows, by D854's printer; the same probe shows it.
+- **An operator** (§RF33.2), registered.
